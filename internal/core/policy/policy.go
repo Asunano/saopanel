@@ -1,0 +1,323 @@
+// Package policy implements the three-zone resource allowlist (01 §7.3).
+//
+// The decision object is "what is allowed", never "what is blocked". Resolution
+// order is fixed:
+//
+//	Clean → absolute → EvalSymlinks(parents only, the leaf is left alone)
+//	    → non-grantable floor → zone lookup, component by component
+//	    → ro/rw check
+//
+// Two invariants make the result safe without ever enumerating attackers:
+//   - no string prefix comparison (a component-wise walk instead),
+//   - anything not matched by a rule is denied.
+package policy
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Decision reasons. They are stable strings so tests and audit rows can assert
+// on them.
+const (
+	ReasonOK            = "ok"
+	ReasonInvalidPath   = "invalid_path"
+	ReasonNotAbsolute   = "not_absolute"
+	ReasonUnresolvable  = "unresolvable_parent"
+	ReasonSymlinkLeaf   = "symlink_leaf"
+	ReasonNonGrantable  = "non_grantable"
+	ReasonOutsideZones  = "outside_zones"
+	ReasonDotEntry      = "dot_entry"
+	ReasonSystemNotRead = "system_not_readable"
+	ReasonReadOnly      = "granular_read_only"
+	ReasonNestedMount   = "nested_mount"
+	ReasonExpiredGrant  = "expired_grant"
+)
+
+// Decision is the outcome of a path check. Path is the normalized path the
+// caller should act on — never the raw input.
+type Decision struct {
+	Input   string
+	Path    string
+	Zone    Zone
+	Granted Mode
+	Allowed bool
+	Reason  string
+	Root    string // the rule root that matched
+}
+
+// DeniedError is returned by Allow/Open when a decision is negative. Code maps
+// to the invoke error code so the API and the AI can branch on it.
+type DeniedError struct {
+	Path   string
+	Reason string
+	Zone   Zone
+}
+
+func (e *DeniedError) Error() string {
+	return fmt.Sprintf("policy: %s denied (%s, zone=%s)", e.Path, e.Reason, e.Zone)
+}
+
+// Code is the stable machine-readable code used by the invoke envelope.
+func (e *DeniedError) Code() string { return "permission_denied" }
+
+// Options configures a Policy.
+type Options struct {
+	// DataDir is the panel data directory; it is auto-enrolled as managed so
+	// "-data /tmp/p1" behaves like the production path.
+	DataDir string
+	// Extra grants, typically module Resources() or test fixtures.
+	Extra []Grant
+	// MountInfo is overridable for tests; defaults to /proc/self/mountinfo.
+	MountInfo string
+	// Now is overridable for clock-dependent grant expiry tests.
+	Now func() time.Time
+}
+
+// Policy is an immutable-at-runtime allowlist plus the mount table snapshot
+// used to detect bind mounts.
+type Policy struct {
+	rules     []rule
+	mounts    []string
+	mountInfo string
+	now       func() time.Time
+}
+
+// New builds a policy from the built-in zones plus any extra grants.
+func New(o Options) *Policy {
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
+	mountInfo := o.MountInfo
+	if mountInfo == "" {
+		mountInfo = "/proc/self/mountinfo"
+	}
+
+	rules := defaults(o.DataDir)
+	for _, g := range o.Extra {
+		if r, err := grantToRule(g); err == nil {
+			rules = append(rules, r)
+		}
+	}
+	sortRules(rules)
+
+	p := &Policy{rules: rules, mountInfo: mountInfo, now: now}
+	p.mounts, _ = readMountPoints(mountInfo) // missing mountinfo is not fatal
+	return p
+}
+
+// AddGrant adds a grant at runtime (auto-enroll, user approval, one-shot grant).
+func (p *Policy) AddGrant(g Grant) error {
+	r, err := grantToRule(g)
+	if err != nil {
+		return err
+	}
+	p.rules = append(p.rules, r)
+	sortRules(p.rules)
+	return nil
+}
+
+// ReloadMounts re-reads the mount table. Needed after a mount changes under a
+// running panel (install scripts, tests).
+func (p *Policy) ReloadMounts() error {
+	mounts, err := readMountPoints(p.mountInfo)
+	if err != nil {
+		return err
+	}
+	p.mounts = mounts
+	return nil
+}
+
+func grantToRule(g Grant) (rule, error) {
+	if g.Path == "" {
+		return rule{}, fmt.Errorf("policy: grant path is empty")
+	}
+	if !filepath.IsAbs(g.Path) {
+		return rule{}, fmt.Errorf("policy: grant path %q must be absolute", g.Path)
+	}
+	mode, err := ParseMode(g.Mode)
+	if err != nil {
+		return rule{}, err
+	}
+	zone := Zone(g.Zone)
+	switch zone {
+	case ZoneSystem, ZoneManaged, ZoneWorkspace:
+	default:
+		return rule{}, fmt.Errorf("policy: grant zone %q invalid", g.Zone)
+	}
+	return rule{
+		root:       cleanRoot(g.Path),
+		zone:       zone,
+		mode:       mode,
+		dotBlocked: zone != ZoneSystem,
+		source:     g.Source,
+		ref:        g.Ref,
+		expires:    g.Expires,
+	}, nil
+}
+
+// Decide classifies path and reports what the caller may do with it.
+func (p *Policy) Decide(input string, want Mode) Decision {
+	d := Decision{Input: input, Zone: ZoneUnknown, Reason: ReasonInvalidPath}
+
+	if input == "" || containsNUL(input) {
+		return d
+	}
+	if !filepath.IsAbs(input) {
+		d.Reason = ReasonNotAbsolute
+		return d
+	}
+
+	// Step 1: lexical normalization. This is what stops "../" escapes.
+	clean := filepath.Clean(input)
+
+	// Step 2: resolve parents only. The leaf is deliberately left unresolved:
+	// a symlink leaf is rejected here and O_NOFOLLOW guards the open race.
+	parent := filepath.Dir(clean)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		d.Path = clean
+		d.Reason = ReasonUnresolvable
+		return d
+	}
+	d.Path = filepath.Join(resolvedParent, filepath.Base(clean))
+	logical := d.Path // the allowlisted name, before any leaf resolution
+
+	// Step 3: a symlink as the final element never inherits the parent grant.
+	// Writes refuse it outright (O_NOFOLLOW would fail anyway); reads resolve
+	// it first and are re-checked against the target's zone, so a link out of
+	// /data into /etc is still an escape.
+	if fi, err := os.Lstat(d.Path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if want == ModeWrite {
+			d.Reason = ReasonSymlinkLeaf
+			return d
+		}
+		resolved, err := filepath.EvalSymlinks(d.Path)
+		if err != nil {
+			d.Reason = ReasonSymlinkLeaf
+			return d
+		}
+		d.Path = resolved
+	}
+
+	// Step 4: the non-grantable floor wins over every grant.
+	if isNonGrantable(d.Path) {
+		d.Zone = ZoneSystem
+		d.Reason = ReasonNonGrantable
+		return d
+	}
+
+	// Step 5: zone lookup, most specific root first.
+	r, ok := p.match(d.Path)
+	if !ok {
+		d.Reason = ReasonOutsideZones
+		return d
+	}
+	d.Zone = r.zone
+	d.Root = r.root
+
+	// Step 6: a mount nested inside a zone hides a different tree behind an
+	// innocuous path. Refuse it instead of trusting the path.
+	if p.hasNestedMount(r.root, d.Path) {
+		d.Reason = ReasonNestedMount
+		return d
+	}
+
+	// Step 7: dot entries do not inherit (grant /home/u ≠ /home/u/.ssh).
+	if r.dotBlocked && hasDotComponent(r.root, d.Path) {
+		d.Reason = ReasonDotEntry
+		return d
+	}
+
+	// Step 8: system zone is read-only and only for the read-only group. The
+	// group is matched on the allowlisted name as well as the resolved target,
+	// because distro files like /etc/os-release are symlinks into /usr.
+	if r.zone == ZoneSystem {
+		if !matchReadOnlyGroup(logical) && !matchReadOnlyGroup(d.Path) {
+			d.Reason = ReasonSystemNotRead
+			return d
+		}
+		d.Granted = ModeRead
+	} else {
+		d.Granted = r.mode
+	}
+
+	if want == ModeWrite && d.Granted != ModeWrite {
+		d.Reason = ReasonReadOnly
+		return d
+	}
+
+	d.Allowed = true
+	d.Reason = ReasonOK
+	return d
+}
+
+// Allow is Decide plus error conversion, for callers that only need a verdict.
+func (p *Policy) Allow(path string, want Mode) error {
+	d := p.Decide(path, want)
+	if d.Allowed {
+		return nil
+	}
+	return &DeniedError{Path: d.Path, Reason: d.Reason, Zone: d.Zone}
+}
+
+// Open returns a file handle for path, enforcing the allowlist and refusing to
+// follow a symlink at the final component (O_NOFOLLOW covers the TOCTOU window
+// between Decide and open).
+func (p *Policy) Open(path string, mode Mode) (*os.File, error) {
+	flags := os.O_RDONLY
+	if mode == ModeWrite {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	d := p.Decide(path, mode)
+	if !d.Allowed {
+		return nil, &DeniedError{Path: d.Path, Reason: d.Reason, Zone: d.Zone}
+	}
+	f, err := os.OpenFile(d.Path, flags|oNoFollow, 0o600)
+	if err != nil {
+		if isELOOP(err) {
+			return nil, &DeniedError{Path: d.Path, Reason: ReasonSymlinkLeaf, Zone: d.Zone}
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// match returns the most specific rule covering p.
+func (p *Policy) match(target string) (rule, bool) {
+	for _, r := range p.rules {
+		if r.expires != 0 && p.now().Unix() > r.expires {
+			continue
+		}
+		if containsPath(r.root, target) {
+			return r, true
+		}
+	}
+	return rule{}, false
+}
+
+// hasNestedMount reports whether a mount point sits strictly below root and at
+// or above path: that is what a bind mount looks like from userspace.
+func (p *Policy) hasNestedMount(root, target string) bool {
+	for _, mp := range p.mounts {
+		if mp == root || mp == "/" {
+			continue
+		}
+		if containsPath(root, mp) && containsPath(mp, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsNUL(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0 {
+			return true
+		}
+	}
+	return false
+}

@@ -17,7 +17,7 @@ import (
 	"strings"
 	"syscall"
 
-	"saopanel/internal/core/config"
+	"saopanel/internal/config"
 )
 
 const (

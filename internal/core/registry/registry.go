@@ -1,15 +1,22 @@
 // Package registry is the single wiring point for panel modules.
 //
-// One import line in internal/modules/registry.go plus one Register call per
-// module is the only shared change a new module needs (01 §2.3). Registration
-// happens at startup, before serving, so the registry needs no locking; it must
-// never do I/O (red line: no I/O in init/Register beyond recording).
+// A new module needs exactly two touches: its own package under
+// internal/modules/<name>/ and one line in internal/modules/registry.go
+// (01 §2.3). Registration happens at startup, before serving, so the registry
+// carries no lock; it must never do I/O.
+//
+// The five registration items (01 §2.1) are declarative: Menu comes from
+// Meta(), the rest from optional provider interfaces. Module.Register is kept
+// for imperative wiring a shell does not need yet.
 package registry
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"strings"
+	"time"
+
+	"saopanel/pkg/tool"
 )
 
 // Meta is the sidebar/menu description of a module.
@@ -18,6 +25,42 @@ type Meta struct {
 	Icon  string
 	Order int
 	Group string
+}
+
+// RouteKind says how a page is rendered (01 §3.2).
+type RouteKind string
+
+const (
+	// RouteBuiltin is a Vue component compiled into the panel.
+	RouteBuiltin RouteKind = "builtin"
+	// RouteYAML is a declarative ui.yaml page.
+	RouteYAML RouteKind = "ui.yaml"
+)
+
+// Route is one page a module contributes.
+type Route struct {
+	Path  string
+	Title string
+	Kind  RouteKind
+}
+
+// Menu is the sidebar entry derived from Meta and the module name.
+type Menu struct {
+	Name  string
+	Title string
+	Icon  string
+	Group string
+	Order int
+	Path  string
+}
+
+// BuildInfo is injected by main so tools can report the running version
+// without modules importing cmd.
+type BuildInfo struct {
+	Version   string
+	Commit    string
+	GoVersion string
+	Started   time.Time
 }
 
 // Module is the contract every panel module implements (01 §2).
@@ -30,36 +73,111 @@ type Module interface {
 	Stop(context.Context) error
 }
 
+// Optional provider interfaces. A module that does not implement one simply
+// contributes nothing of that kind.
+type (
+	RoutesProvider    interface{ Routes() []Route }
+	ToolsProvider     interface{ Tools() []tool.Tool }
+	PermsProvider     interface{ Perms() []string }
+	ResourcesProvider interface{ Resources() tool.Resources }
+)
+
+// Entry is a registered module with everything it declared.
+type Entry struct {
+	Module    Module
+	Meta      Meta
+	Routes    []Route
+	Tools     []tool.Tool
+	Perms     []string
+	Resources tool.Resources
+}
+
 // Registry holds registered modules in declaration order.
 type Registry struct {
-	mods  map[string]Module
+	mods  map[string]*Entry
 	order []string
+	tools map[string]toolRef
+	build BuildInfo
+}
+
+type toolRef struct {
+	module string
+	tool   tool.Tool
 }
 
 // New returns an empty registry.
 func New() *Registry {
-	return &Registry{mods: make(map[string]Module)}
+	return &Registry{
+		mods:  make(map[string]*Entry),
+		tools: make(map[string]toolRef),
+	}
 }
 
-// Register records m. Duplicate names are a programming error, not a runtime
-// condition, so they fail loudly at startup.
+// SetBuildInfo records the running build so tools can report it.
+func (r *Registry) SetBuildInfo(b BuildInfo) { r.build = b }
+
+// BuildInfo returns the injected build metadata.
+func (r *Registry) BuildInfo() BuildInfo { return r.build }
+
+// Register records m and everything it declares. Duplicate module names,
+// malformed names and tools outside the module namespace are startup errors.
 func (r *Registry) Register(m Module) error {
 	name := m.Name()
 	if name == "" {
-		return errors.New("registry: module name is empty")
+		return fmt.Errorf("registry: module name is empty")
+	}
+	if strings.ContainsAny(name, "./ \t") {
+		return fmt.Errorf("registry: invalid module name %q", name)
 	}
 	if _, dup := r.mods[name]; dup {
 		return fmt.Errorf("registry: module %q already registered", name)
 	}
-	r.mods[name] = m
-	r.order = append(r.order, name)
-	return nil
-}
 
-// Get looks a module up by name.
-func (r *Registry) Get(name string) (Module, bool) {
-	m, ok := r.mods[name]
-	return m, ok
+	e := &Entry{Module: m, Meta: m.Meta()}
+
+	// Module-private wiring first: it must not do I/O (red line 6), and some
+	// modules capture the registry here so their Tools() can read BuildInfo.
+	if err := m.Register(r); err != nil {
+		return fmt.Errorf("registry: module %q register: %w", name, err)
+	}
+
+	if p, ok := m.(RoutesProvider); ok {
+		e.Routes = p.Routes()
+	}
+	if p, ok := m.(ToolsProvider); ok {
+		e.Tools = p.Tools()
+	}
+	if p, ok := m.(PermsProvider); ok {
+		e.Perms = p.Perms()
+	}
+	if p, ok := m.(ResourcesProvider); ok {
+		e.Resources = p.Resources()
+	}
+
+	for _, t := range e.Tools {
+		if !strings.HasPrefix(t.Name, name+".") || len(t.Name) == len(name)+1 {
+			return fmt.Errorf("registry: tool %q of module %q must be named %q.<verb>", t.Name, name, name)
+		}
+		if _, dup := r.tools[t.Name]; dup {
+			return fmt.Errorf("registry: tool %q already registered", t.Name)
+		}
+		if t.Call == nil && t.Build == nil {
+			return fmt.Errorf("registry: tool %q has neither Build nor Call", t.Name)
+		}
+	}
+	for _, p := range e.Perms {
+		if !strings.HasPrefix(p, name+":") {
+			return fmt.Errorf("registry: perm %q of module %q must be named %q:<scope>", p, name, name)
+		}
+	}
+
+	// Module-private wiring already ran above.
+	r.mods[name] = e
+	r.order = append(r.order, name)
+	for _, t := range e.Tools {
+		r.tools[t.Name] = toolRef{module: name, tool: t}
+	}
+	return nil
 }
 
 // Len reports how many modules are registered.
@@ -69,5 +187,51 @@ func (r *Registry) Len() int { return len(r.order) }
 func (r *Registry) Names() []string {
 	out := make([]string, len(r.order))
 	copy(out, r.order)
+	return out
+}
+
+// Get looks a module up by name.
+func (r *Registry) Get(name string) (Module, bool) {
+	e, ok := r.mods[name]
+	if !ok {
+		return nil, false
+	}
+	return e.Module, true
+}
+
+// Menus returns sidebar entries in registration order.
+func (r *Registry) Menus() []Menu {
+	out := make([]Menu, 0, len(r.order))
+	for _, name := range r.order {
+		e := r.mods[name]
+		out = append(out, Menu{
+			Name:  name,
+			Title: e.Meta.Title,
+			Icon:  e.Meta.Icon,
+			Group: e.Meta.Group,
+			Order: e.Meta.Order,
+			Path:  "/" + name,
+		})
+	}
+	return out
+}
+
+// FindTool resolves a tool by name and reports which module owns it.
+func (r *Registry) FindTool(name string) (string, tool.Tool, bool) {
+	ref, ok := r.tools[name]
+	if !ok {
+		return "", tool.Tool{}, false
+	}
+	return ref.module, ref.tool, true
+}
+
+// ToolNames returns every registered tool name (declaration order).
+func (r *Registry) ToolNames() []string {
+	out := make([]string, 0, len(r.tools))
+	for _, name := range r.order {
+		for _, t := range r.mods[name].Tools {
+			out = append(out, t.Name)
+		}
+	}
 	return out
 }

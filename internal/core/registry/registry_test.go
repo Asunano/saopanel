@@ -2,10 +2,17 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+
+	"saopanel/pkg/tool"
 )
 
-type fakeModule struct{ name string }
+type fakeModule struct {
+	name  string
+	tools []tool.Tool
+	perms []string
+}
 
 func (f fakeModule) Name() string                { return f.name }
 func (f fakeModule) Meta() Meta                  { return Meta{Title: f.name} }
@@ -13,6 +20,16 @@ func (f fakeModule) Depends() []string           { return nil }
 func (f fakeModule) Register(*Registry) error    { return nil }
 func (f fakeModule) Start(context.Context) error { return nil }
 func (f fakeModule) Stop(context.Context) error  { return nil }
+func (f fakeModule) Tools() []tool.Tool          { return f.tools }
+func (f fakeModule) Perms() []string             { return f.perms }
+
+func readTool(name string) tool.Tool {
+	return tool.Tool{
+		Name: name,
+		Risk: tool.RiskRead,
+		Call: func(context.Context, json.RawMessage) (any, error) { return nil, nil },
+	}
+}
 
 func TestRegisterKeepsOrderAndRejectsDuplicates(t *testing.T) {
 	r := New()
@@ -41,21 +58,54 @@ func TestRegisterKeepsOrderAndRejectsDuplicates(t *testing.T) {
 	}
 }
 
-func TestRegisterRejectsEmptyName(t *testing.T) {
-	if err := New().Register(fakeModule{}); err == nil {
-		t.Fatal("empty module name must fail")
+func TestRegisterRejectsBadNames(t *testing.T) {
+	cases := []string{"", "a/b", "a.b", "a b"}
+	for _, name := range cases {
+		if err := New().Register(fakeModule{name: name}); err == nil {
+			t.Fatalf("name %q must be rejected", name)
+		}
 	}
 }
 
-func TestGet(t *testing.T) {
+func TestToolsMustBeNamespaced(t *testing.T) {
+	r := New()
+	err := r.Register(fakeModule{name: "system", tools: []tool.Tool{readTool("host.info")}})
+	if err == nil {
+		t.Fatal("tool outside module namespace must be rejected")
+	}
+
+	r = New()
+	if err := r.Register(fakeModule{name: "system", tools: []tool.Tool{readTool("system.")}}); err == nil {
+		t.Fatal("tool with empty verb must be rejected")
+	}
+
+	if err := r.Register(fakeModule{name: "system", tools: []tool.Tool{readTool("system.info")}}); err != nil {
+		t.Fatalf("valid tool: %v", err)
+	}
+	if mod, _, ok := r.FindTool("system.info"); !ok || mod != "system" {
+		t.Fatalf("FindTool = %q, %v", mod, ok)
+	}
+}
+
+func TestToolNeedsImplementation(t *testing.T) {
+	if err := New().Register(fakeModule{name: "logs", tools: []tool.Tool{{Name: "logs.tail"}}}); err == nil {
+		t.Fatal("tool without Build/Call must be rejected")
+	}
+}
+
+func TestPermsMustBeNamespaced(t *testing.T) {
+	if err := New().Register(fakeModule{name: "site", perms: []string{"other:read"}}); err == nil {
+		t.Fatal("perm outside module namespace must be rejected")
+	}
+}
+
+func TestMenusDeriveFromMeta(t *testing.T) {
 	r := New()
 	if err := r.Register(fakeModule{name: "monitor"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := r.Get("monitor"); !ok || got.Name() != "monitor" {
-		t.Fatalf("get monitor = %v, %v", got, ok)
-	}
-	if _, ok := r.Get("nope"); ok {
-		t.Fatal("unknown module must not resolve")
+	menus := r.Menus()
+	if len(menus) != 1 || menus[0].Name != "monitor" || menus[0].Path != "/monitor" {
+		t.Fatalf("menus = %+v", menus)
 	}
 }

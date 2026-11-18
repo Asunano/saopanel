@@ -13,7 +13,7 @@ LDFLAGS    := -s -w \
 
 GOTAGS_DEV := dev
 
-.PHONY: all build build-dev test vet fmt tidy clean help
+.PHONY: all build build-dev test vet fmt tidy lint-arch clean help
 
 all: build
 
@@ -51,6 +51,10 @@ fmt:
 ## tidy: sync go.mod / go.sum
 tidy:
 	$(GO) mod tidy
+
+## lint-arch: enforce import boundaries (01 §2.4); must be 0 violations
+lint-arch:
+	$(GO) run ./internal/tools/lintarch
 
 ## clean: remove build output
 clean:

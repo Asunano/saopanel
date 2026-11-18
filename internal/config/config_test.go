@@ -19,7 +19,7 @@ func TestLoadMissingFileIsNotAnError(t *testing.T) {
 func TestLoadParsesKeys(t *testing.T) {
 	path := writeTemp(t, `
 # comment line
-data_dir:"/srv/saopanel"
+data_dir: "/srv/saopanel"
 listen: 0.0.0.0:9000
 log_level: debug
 `)
@@ -45,10 +45,20 @@ func TestLoadRejectsUnknownKey(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsMalformedLine(t *testing.T) {
-	path := writeTemp(t, "this is not a kv pair\n")
+func TestLoadRejectsMalformedYAML(t *testing.T) {
+	path := writeTemp(t, "data_dir: [unclosed\n")
 	if _, err := Load(path); err == nil {
-		t.Fatal("malformed line must fail")
+		t.Fatal("malformed yaml must fail")
+	}
+}
+
+func TestLoadEmptyFile(t *testing.T) {
+	cfg, err := Load(writeTemp(t, "---\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.DataDir != "" {
+		t.Fatalf("expected empty config, got %+v", cfg)
 	}
 }
 

@@ -1,9 +1,9 @@
 // Command saopanel is the control plane: HTTP/SSE API, web UI, AI
 // orchestration, scheduling and audit.
 //
-// M0-1 scope: flags (-version/-data/-config/-listen, plus -dev in dev builds),
-// config precedence, data dir, sqlite store and /api/health. Business routes
-// arrive with the module registry in M0-2 — nothing here may bypass it.
+// M0-2 scope: module registry with 14 shells, /api/invoke with the unified
+// envelope, the three-zone policy package and `saopanel module list`. Nothing
+// here may bypass the registry (red line 4).
 package main
 
 import (
@@ -17,13 +17,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
 	"saopanel/internal/api"
-	"saopanel/internal/core/config"
+	"saopanel/internal/config"
+	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/registry"
 	"saopanel/internal/core/store"
+	"saopanel/internal/modules"
 )
 
 const (
@@ -40,6 +44,18 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "module":
+			return runModuleCmd(args[1:])
+		case "help":
+			usage()
+			return nil
+		default:
+			return fmt.Errorf("unknown command %q (try: saopanel module list)", args[0])
+		}
+	}
+
 	fs := flag.NewFlagSet("saopanel", flag.ContinueOnError)
 	var (
 		showVersion = fs.Bool("version", false, "print version and exit")
@@ -85,6 +101,11 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	reg, err := buildRegistry(time.Now())
+	if err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("create data dir %s: %w", dataDir, err)
 	}
@@ -101,6 +122,7 @@ func run(args []string) error {
 			Commit:  Commit,
 			DataDir: dataDir,
 			DB:      db,
+			Invoker: invoke.NewDispatcher(reg, logger),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -112,7 +134,9 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", listen, err)
 	}
-	logger.Info("saopanel started", "version", Version, "listen", listen, "data", dataDir)
+	logger.Info("saopanel started",
+		"version", Version, "listen", listen, "data", dataDir,
+		"modules", reg.Len(), "tools", len(reg.ToolNames()))
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -131,6 +155,57 @@ func run(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// buildRegistry assembles the module registry. Shared by serve and module list
+// so the CLI can never drift from what the server actually registers.
+func buildRegistry(started time.Time) (*registry.Registry, error) {
+	reg := registry.New()
+	reg.SetBuildInfo(registry.BuildInfo{
+		Version:   Version,
+		Commit:    Commit,
+		GoVersion: runtime.Version(),
+		Started:   started,
+	})
+	if err := modules.Register(reg); err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
+
+func runModuleCmd(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: saopanel module list")
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("usage: saopanel module list")
+	}
+
+	reg, err := buildRegistry(time.Now())
+	if err != nil {
+		return err
+	}
+	// One line per module, no header: the output is consumed by scripts and by
+	// the module-count regression check.
+	for _, m := range reg.Menus() {
+		fmt.Printf("%s\t%s\n", m.Name, m.Title)
+	}
+	return nil
+}
+
+func usage() {
+	fmt.Print(`saopanel — lightweight AI server panel
+
+usage:
+  saopanel [flags]
+  saopanel module list     list registered modules (one per line)
+
+flags:
+  -version            print version and exit
+  -data <dir>         data directory (default /var/lib/saopanel)
+  -config <file>      config file, wins over -data/-listen
+  -listen <addr>      listen address (default 127.0.0.1:8080)
+`)
 }
 
 // forceLoopback keeps dev mode reachable only from this host: a dev build is
