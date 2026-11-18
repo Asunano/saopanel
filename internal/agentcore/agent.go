@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -51,6 +50,12 @@ type Options struct {
 	Heartbeat time.Duration
 	// ProcRoot overrides /proc (tests).
 	ProcRoot string
+	// Tiny enables the low-memory profile (05 §M0-5): smaller GOGC and an
+	// idle-based heap release.
+	Tiny bool
+	// Now and RSS are test seams for the memory guard.
+	Now func() time.Time
+	RSS func() int64
 }
 
 // Agent owns the outbound link. One agent == one node.
@@ -61,6 +66,7 @@ type Agent struct {
 	name string
 	col  *Collector
 	dial DialFunc
+	mem  *memGuard
 
 	sendSeq atomic.Uint64
 }
@@ -93,6 +99,13 @@ func New(o Options) (*Agent, error) {
 	if name == "" {
 		name = "unknown"
 	}
+	mem := newMemGuard(o.Tiny)
+	if o.Now != nil {
+		mem.now = o.Now
+	}
+	if o.RSS != nil {
+		mem.rss = o.RSS
+	}
 	return &Agent{
 		opts: o,
 		log:  o.Logger,
@@ -100,6 +113,7 @@ func New(o Options) (*Agent, error) {
 		name: name,
 		col:  NewCollector(o.ProcRoot),
 		dial: dial,
+		mem:  mem,
 	}, nil
 }
 
@@ -235,11 +249,12 @@ func (a *Agent) session(ctx context.Context) error {
 				enqueue(out, sn)
 
 				// The 8MB budget (05 §M0-5) is a resident-set promise, not a
-				// heap promise: with GOGC=40 alone the heap is allowed to
-				// double between collections and RSS drifts up. One collection
-				// per heartbeat on a ~1MB heap costs microseconds and keeps the
-				// footprint flat for weeks.
-				debug.FreeOSMemory()
+				// heap promise. Enforce the ceiling, not a schedule: only a
+				// process that is actually over 7MB (or Tiny-idle for 10min)
+				// pays for a forced collection.
+				if released, rss := a.mem.afterHeartbeat(); released {
+					a.log.Info("released heap", "rss_kb", rss/1024, "reason", "budget")
+				}
 			}
 		}
 	}()
@@ -282,6 +297,7 @@ func (a *Agent) writePump(conn *websocket.Conn, out <-chan protocol.Frame, done 
 
 // execTool answers one tool call. Only host.info exists in M0-3.
 func (a *Agent) execTool(id string, call *protocol.ToolCall) protocol.Frame {
+	a.mem.touch()
 	switch call.Tool {
 	case "host.info":
 		snap := a.col.Snapshot()

@@ -109,3 +109,31 @@ func TestMenusDeriveFromMeta(t *testing.T) {
 		t.Fatalf("menus = %+v", menus)
 	}
 }
+
+func TestDisableHidesMenuAndUnknownIsAnError(t *testing.T) {
+	r := New()
+	for _, m := range []Module{fakeModule{name: "dashboard"}, fakeModule{name: "site"}, fakeModule{name: "docker"}} {
+		if err := r.Register(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := r.Disable("site"); err != nil {
+		t.Fatal(err)
+	}
+	menus := r.Menus()
+	if len(menus) != 2 {
+		t.Fatalf("menus = %d, want 2", len(menus))
+	}
+	for _, m := range menus {
+		if m.Name == "site" {
+			t.Fatal("disabled module still in the menu")
+		}
+	}
+	if !r.IsDisabled("site") || r.EnabledLen() != 2 || r.Len() != 3 {
+		t.Fatalf("disabled=%v enabled=%d total=%d", r.IsDisabled("site"), r.EnabledLen(), r.Len())
+	}
+	if err := r.Disable("typo"); err == nil {
+		t.Fatal("unknown module name must fail startup")
+	}
+}

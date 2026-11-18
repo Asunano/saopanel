@@ -47,9 +47,10 @@ func TestCollectorSnapshotFromProc(t *testing.T) {
 	if snap.CPU.MHz != 2500 {
 		t.Fatalf("mhz = %v, want average 2500", snap.CPU.MHz)
 	}
-	// busy = total - idle - iowait = 1000 - 850 = 150 → 15%
-	if snap.CPU.UsagePct != 15 {
-		t.Fatalf("usage = %v, want 15 (first sample = since boot)", snap.CPU.UsagePct)
+	// The first read only anchors the window: there is no delta yet, so the
+	// collector must say so instead of inventing a number.
+	if !snap.CPU.WarmingUp || snap.CPU.UsagePct != 0 {
+		t.Fatalf("first sample = %+v, want warming_up with no percentage", snap.CPU)
 	}
 	if snap.Mem.TotalKB != 1000000 || snap.Mem.AvailableKB != 400000 || snap.Mem.UsedKB != 600000 {
 		t.Fatalf("mem = %+v", snap.Mem)
@@ -62,6 +63,81 @@ func TestCollectorSnapshotFromProc(t *testing.T) {
 	}
 	if snap.UptimeSec != 12345 {
 		t.Fatalf("uptime = %d, want 12345", snap.UptimeSec)
+	}
+}
+
+func TestCollectorCPUWindow(t *testing.T) {
+	dir := fixtureProc(t)
+	c := NewCollector(dir)
+	base := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return base }
+
+	if got := c.Snapshot().CPU; !got.WarmingUp {
+		t.Fatalf("first sample must be warming_up, got %+v", got)
+	}
+
+	// 2s later: still inside the 5s window. The anchor must not move.
+	c.now = func() time.Time { return base.Add(2 * time.Second) }
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte("cpu  400 0 250 1350 0 0 0 0 0 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Snapshot().CPU; !got.WarmingUp || got.UsagePct != 0 {
+		t.Fatalf("2s sample must stay warming_up, got %+v", got)
+	}
+
+	// 6s after the anchor: busy 150→650, total 1000→2000.
+	c.now = func() time.Time { return base.Add(6 * time.Second) }
+	got := c.Snapshot().CPU
+	if got.WarmingUp {
+		t.Fatalf("6s sample must be measured, got %+v", got)
+	}
+	// delta busy = 500, delta total = 1000 → 50%.
+	if got.UsagePct != 50 {
+		t.Fatalf("usage = %v, want 50", got.UsagePct)
+	}
+}
+
+func TestMemGuardReleasesOnlyOverBudget(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	var rss int64 = 3 << 20
+	g := newMemGuard(false)
+	g.now = func() time.Time { return now }
+	g.rss = func() int64 { return rss }
+	g.lastActive = now
+
+	if released, _ := g.afterHeartbeat(); released {
+		t.Fatal("under budget: no release expected")
+	}
+
+	rss = 9 << 20
+	if released, _ := g.afterHeartbeat(); !released {
+		t.Fatal("over budget: release expected")
+	}
+
+	// Immediately after a release the guard is silent even if still over.
+	now = now.Add(time.Minute)
+	if released, _ := g.afterHeartbeat(); released {
+		t.Fatal("second release inside the 5min gap")
+	}
+
+	now = now.Add(5 * time.Minute)
+	if released, _ := g.afterHeartbeat(); !released {
+		t.Fatal("after the gap a new release is allowed")
+	}
+
+	// Tiny profile: idle release even under budget, after 10 minutes without
+	// a tool call.
+	rss = 2 << 20
+	tiny := newMemGuard(true)
+	tiny.now = func() time.Time { return now }
+	tiny.rss = func() int64 { return rss }
+	tiny.lastActive = now
+	if released, _ := tiny.afterHeartbeat(); released {
+		t.Fatal("tiny: fresh activity must not trigger a release")
+	}
+	now = now.Add(11 * time.Minute)
+	if released, _ := tiny.afterHeartbeat(); !released {
+		t.Fatal("tiny: idle >10min must release the heap")
 	}
 }
 

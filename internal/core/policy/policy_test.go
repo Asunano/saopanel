@@ -1,9 +1,7 @@
 package policy
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -413,33 +411,27 @@ func TestPolicyMountInfoCache(t *testing.T) {
 	}
 }
 
-// TestPolicySymlinkLeafReadEscape covers the shape /data/leaf -> /etc/shadow:
-// a symlink leaf inside a workspace root whose target is on the non-grantable
-// floor. Reads must be denied even though the allowlisted *name* is inside a
-// granted tree, and the reason must be the floor, not a generic denial.
+// TestPolicySymlinkLeafReadEscape covers the shape <ws>/leaf -> /etc/shadow:
+// a symlink leaf inside a granted tree whose target is on the non-grantable
+// floor. Reads must be denied even though the allowlisted *name* sits inside a
+// granted root, and the reason must be the floor, not a generic denial.
+//
+// The whole test lives in t.TempDir(): no test may create or write /data, /etc
+// or /var on the machine running it (review rule for M0-4).
 func TestPolicySymlinkLeafReadEscape(t *testing.T) {
-	root := "/data"
-	created := false
-	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Mkdir(root, 0o755); err != nil {
-			t.Skipf("/data unavailable: %v", err)
-		}
-		created = true
+	ws, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if created {
-		t.Cleanup(func() { os.Remove(root) })
-	}
-	leaf := filepath.Join(root, "leaf")
-	if _, err := os.Lstat(leaf); err == nil {
-		t.Skipf("%s already exists, refusing to touch it", leaf)
-	}
+	leaf := filepath.Join(ws, "leaf")
 	if err := os.Symlink("/etc/shadow", leaf); err != nil {
-		t.Skipf("cannot create %s: %v", leaf, err)
+		t.Skipf("cannot create symlink: %v", err)
 	}
-	t.Cleanup(func() { os.Remove(leaf) })
 
-	// No extra grant: /data is a builtin workspace root, exactly like a real box.
-	p := New(Options{DataDir: t.TempDir()})
+	p := New(Options{
+		DataDir: t.TempDir(),
+		Extra:   []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
+	})
 
 	d := p.Decide(leaf, ModeRead)
 	if d.Allowed {
@@ -453,5 +445,41 @@ func TestPolicySymlinkLeafReadEscape(t *testing.T) {
 	}
 	if d := p.Decide(leaf, ModeWrite); d.Allowed {
 		t.Fatalf("write through %s must be denied too", leaf)
+	}
+}
+
+// TestPolicyMountInfoUnavailable pins the failure contract: writes fail closed
+// with mountinfo_unavailable, reads keep working on the last good snapshot, and
+// the failure reaches the audit sink exactly once per throttle window.
+func TestPolicyMountInfoUnavailable(t *testing.T) {
+	ws, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(ws, "app.conf")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var alerts int
+	p := New(Options{
+		DataDir:   t.TempDir(),
+		MountInfo: filepath.Join(t.TempDir(), "no-such-mountinfo"),
+		Now:       func() time.Time { return time.Unix(1_700_000_000, 0) },
+		Alert:     func(error) { alerts++ },
+		Extra:     []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
+	})
+
+	if d := p.Decide(file, ModeWrite); d.Allowed || d.Reason != ReasonMountInfoUnavailable {
+		t.Fatalf("write must fail closed: allowed=%v reason=%q", d.Allowed, d.Reason)
+	}
+	if err := p.Allow(file, ModeWrite); err == nil {
+		t.Fatal("Allow(write) must fail when the mount table is unreadable")
+	}
+	if d := p.Decide(file, ModeRead); !d.Allowed {
+		t.Fatalf("read must survive on the stale snapshot: %s", d.Reason)
+	}
+	if alerts != 1 {
+		t.Fatalf("audit alerts = %d, want 1 (throttled)", alerts)
 	}
 }

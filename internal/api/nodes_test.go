@@ -24,7 +24,8 @@ func TestNodesEndpoint(t *testing.T) {
 		{ID: "n1", Name: "web-1", Status: "online", LastSeenSec: 1.5},
 		{ID: "n2", Name: "web-2", Status: "offline", LastSeenSec: 42},
 	}
-	srv := httptest.NewServer(New(Options{Nodes: fakeNodes{list: nodes}}))
+	// DevMode keeps these tests about the nodes endpoint, not about auth.
+	srv := httptest.NewServer(New(Options{Nodes: fakeNodes{list: nodes}, DevMode: true}))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/api/nodes")

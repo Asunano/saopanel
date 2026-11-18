@@ -30,6 +30,9 @@ type Config struct {
 	// Token is the node token, read by the agent. The panel ignores it (it
 	// owns <data_dir>/agent.token instead).
 	Token string `yaml:"token"`
+	// DisabledModules hides modules from the menu and from invoke. Names must
+	// exist: a typo fails startup instead of silently keeping a module on.
+	DisabledModules []string `yaml:"disabled_modules"`
 }
 
 // Load reads path. A missing file is not an error: the panel must start on a
@@ -55,6 +58,9 @@ func Load(path string) (Config, error) {
 	}
 
 	cfg.Token = strings.TrimSpace(cfg.Token)
+	for i, name := range cfg.DisabledModules {
+		cfg.DisabledModules[i] = strings.TrimSpace(name)
+	}
 	cfg.DataDir = strings.TrimSpace(cfg.DataDir)
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
 	cfg.LogLevel = strings.TrimSpace(cfg.LogLevel)

@@ -1,10 +1,9 @@
 // Command saopanel is the control plane: HTTP/SSE API, web UI, AI
 // orchestration, scheduling and audit.
 //
-// M0-3 scope: module registry with 14 shells, /api/invoke with the unified
-// envelope, the three-zone policy package, `saopanel module list`, and the node
-// link (/agent, /api/nodes, host.info). Nothing here may bypass the registry
-// (red line 4).
+// M0-4 scope: the node link from M0-3 plus the web skeleton — embedded SPA,
+// session login, /api/modules and a dashboard driven by /api/nodes. Nothing
+// here may bypass the registry (red line 4).
 package main
 
 import (
@@ -24,12 +23,14 @@ import (
 	"time"
 
 	"saopanel/internal/api"
+	"saopanel/internal/auth"
 	"saopanel/internal/config"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/store"
 	"saopanel/internal/modules"
+	"saopanel/internal/webui"
 )
 
 const (
@@ -107,6 +108,11 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Deployment-level module set. Unknown names fail startup: a typo must not
+	// leave a module running that the operator believes is off.
+	if err := reg.Disable(cfg.DisabledModules...); err != nil {
+		return err
+	}
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("create data dir %s: %w", dataDir, err)
@@ -134,6 +140,32 @@ func run(args []string) error {
 	}
 	defer db.Close()
 
+	authSvc := auth.New(db.SQL())
+	if n, err := authSvc.Sweep(ctx); err != nil {
+		logger.Warn("session sweep failed", "err", err)
+	} else if n > 0 {
+		logger.Info("expired sessions removed", "count", n)
+	}
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if _, err := authSvc.Sweep(ctx); err != nil {
+					logger.Warn("session sweep failed", "err", err)
+				}
+			}
+		}
+	}()
+
+	assets, err := webui.New()
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Handler: api.New(api.Options{
 			Logger:  logger,
@@ -143,7 +175,12 @@ func run(args []string) error {
 			DB:      db,
 			Invoker: invoke.NewDispatcher(reg, logger),
 			Nodes:   hub,
+			Modules: reg,
+			Auth:    authSvc,
+			Limiter: auth.NewLimiter(),
+			DevMode: devFlag != nil && *devFlag,
 			Agent:   http.HandlerFunc(hub.HandleWS),
+			SPA:     assets.Handler(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -157,7 +194,8 @@ func run(args []string) error {
 	}
 	logger.Info("saopanel started",
 		"version", Version, "listen", listen, "data", dataDir,
-		"modules", reg.Len(), "tools", len(reg.ToolNames()),
+		"modules", reg.EnabledLen(), "disabled", len(cfg.DisabledModules),
+		"tools", len(reg.ToolNames()),
 		"heartbeat", hub.Heartbeat(), "offline_after", hub.OfflineAfter())
 
 	serveErr := make(chan error, 1)

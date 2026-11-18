@@ -1,4 +1,4 @@
-/bin/
+bin/
 *.test
 *.out
 
@@ -9,3 +9,6 @@
 
 # local config
 *.local.yaml
+
+# frontend dependencies (dist/ is committed: it is embedded into the binary)
+web/node_modules/

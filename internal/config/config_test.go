@@ -22,6 +22,7 @@ func TestLoadParsesKeys(t *testing.T) {
 data_dir: "/srv/saopanel"
 listen: 0.0.0.0:9000
 log_level: debug
+disabled_modules: ["site", "docker"]
 `)
 	cfg, err := Load(path)
 	if err != nil {
@@ -35,6 +36,9 @@ log_level: debug
 	}
 	if cfg.LogLevel != "debug" {
 		t.Fatalf("log_level = %q", cfg.LogLevel)
+	}
+	if len(cfg.DisabledModules) != 2 || cfg.DisabledModules[0] != "site" {
+		t.Fatalf("disabled_modules = %v", cfg.DisabledModules)
 	}
 }
 

@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"saopanel/internal/core/audit"
 )
 
 // Decision reasons. They are stable strings so tests and audit rows can assert
@@ -34,6 +36,10 @@ const (
 	ReasonReadOnly      = "granular_read_only"
 	ReasonNestedMount   = "nested_mount"
 	ReasonExpiredGrant  = "expired_grant"
+	// ReasonMountInfoUnavailable denies writes when the mount table cannot be
+	// read: without it, a bind mount could hide an unauthorised tree behind an
+	// allowlisted path. Reads degrade to the last good snapshot instead.
+	ReasonMountInfoUnavailable = "mountinfo_unavailable"
 )
 
 // Decision is the outcome of a path check. Path is the normalized path the
@@ -74,6 +80,9 @@ type Options struct {
 	MountInfo string
 	// MountTTL overrides the mount-table cache lifetime; 0 means defaultMountTTL.
 	MountTTL time.Duration
+	// Alert receives mount-table read failures (throttled to one per minute).
+	// nil means the default audit sink (slog with a stable event name).
+	Alert func(error)
 	// Now is overridable for clock-dependent grant expiry tests.
 	Now func() time.Time
 }
@@ -105,9 +114,15 @@ func New(o Options) *Policy {
 	}
 	sortRules(rules)
 
+	alert := o.Alert
+	if alert == nil {
+		alert = func(err error) {
+			audit.Warn(nil, "policy.mountinfo_unavailable", "err", err.Error())
+		}
+	}
 	return &Policy{
 		rules:  rules,
-		mounts: newMountCache(mountInfo, o.MountTTL, now), // missing mountinfo is not fatal
+		mounts: newMountCache(mountInfo, o.MountTTL, now, alert),
 		now:    now,
 	}
 }
@@ -219,7 +234,17 @@ func (p *Policy) Decide(input string, want Mode) Decision {
 
 	// Step 6: a mount nested inside a zone hides a different tree behind an
 	// innocuous path. Refuse it instead of trusting the path.
-	if p.hasNestedMount(r.root, d.Path) {
+	//
+	// The table itself may be unreadable. A write then fails closed — "I do not
+	// know what is mounted here" is not a licence to write. A read keeps the
+	// last good snapshot (pointWithErr already returned it) and the failure has
+	// been reported to the audit sink.
+	mounts, mountErr := p.mounts.pointsWithErr()
+	if mountErr != nil && want == ModeWrite {
+		d.Reason = ReasonMountInfoUnavailable
+		return d
+	}
+	if hasNestedMount(mounts, r.root, d.Path) {
 		d.Reason = ReasonNestedMount
 		return d
 	}
@@ -299,8 +324,8 @@ func (p *Policy) match(target string) (rule, bool) {
 
 // hasNestedMount reports whether a mount point sits strictly below root and at
 // or above path: that is what a bind mount looks like from userspace.
-func (p *Policy) hasNestedMount(root, target string) bool {
-	for _, mp := range p.mounts.points() {
+func hasNestedMount(mounts []string, root, target string) bool {
+	for _, mp := range mounts {
 		if mp == root || mp == "/" {
 			continue
 		}

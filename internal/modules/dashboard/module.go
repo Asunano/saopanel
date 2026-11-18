@@ -36,7 +36,9 @@ func (Module) Stop(context.Context) error  { return nil }
 // Routes declares the page. RouteBuiltin means a Vue component ships with the
 // panel; the component itself arrives in M0-4.
 func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/dashboard", Title: "首页", Kind: registry.RouteBuiltin}}
+	// Component "home" is the one builtin view M0-4 ships; every other module
+	// renders the placeholder until its own milestone lands.
+	return []registry.Route{{Path: "/dashboard", Title: "首页", Kind: registry.RouteBuiltin, Component: "home"}}
 }
 
 // Tools is empty until this module's milestone registers real capabilities.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"saopanel/migrations"
 )
 
 func TestOpenAppliesMigrationsIdempotently(t *testing.T) {
@@ -31,8 +33,12 @@ func TestOpenAppliesMigrationsIdempotently(t *testing.T) {
 	if err := db2.SQL().QueryRow(`SELECT COUNT(1) FROM schema_migrations`).Scan(&n); err != nil {
 		t.Fatalf("count migrations: %v", err)
 	}
-	if n != 1 {
-		t.Fatalf("applied migrations = %d, want 1", n)
+	names, err := migrations.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(names) {
+		t.Fatalf("applied migrations = %d, want %d", n, len(names))
 	}
 }
 

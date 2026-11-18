@@ -7,11 +7,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"saopanel/internal/auth"
 	"saopanel/internal/core/invoke"
 )
 
@@ -35,8 +37,15 @@ type Options struct {
 	DB      Pinger
 	Invoker Invoker
 	Nodes   NodeLister
+	Modules ModuleLister
+	Auth    Auth
+	Limiter *auth.Limiter
+	// DevMode disables authentication. Only a `-tags dev` build can set it.
+	DevMode bool
 	// Agent handles the /agent WebSocket upgrade (the node hub).
-	Agent   http.Handler
+	Agent http.Handler
+	// SPA serves the embedded UI (index.html fallback included).
+	SPA     http.Handler
 	Started time.Time
 }
 
@@ -58,15 +67,45 @@ func New(o Options) http.Handler {
 	r.Use(securityHeaders)
 
 	r.Route("/api", func(r chi.Router) {
+		// Public: liveness and the three auth entry points. Everything else
+		// needs a session.
 		r.Get("/health", o.handleHealth)
-		r.Get("/nodes", o.handleNodes)
-		r.Post("/invoke", o.handleInvoke)
+		r.Get("/auth/session", o.handleSession)
+		r.Post("/auth/setup", o.handleSetup)
+		r.Post("/auth/login", o.handleLogin)
+		r.Post("/auth/logout", o.handleLogout)
+
+		r.Group(func(r chi.Router) {
+			r.Use(o.requireAuth)
+			r.Get("/nodes", o.handleNodes)
+			r.Get("/modules", o.handleModules)
+			r.Post("/invoke", o.handleInvoke)
+		})
+
+		r.NotFound(notFound)
+		r.MethodNotAllowed(methodNotAllowed)
 	})
 
 	// Agents dial out to this endpoint; the token is the only credential.
 	r.Get("/agent", o.handleAgent)
 
-	r.NotFound(notFound)
-	r.MethodNotAllowed(methodNotAllowed)
+	// Everything else is the SPA. A path under /api never falls through to it:
+	// an unknown endpoint must be a JSON 404, not an HTML page.
+	if o.SPA != nil {
+		r.Handle("/*", spaOrJSON(o.SPA))
+	} else {
+		r.NotFound(notFound)
+	}
 	return r
+}
+
+// spaOrJSON sends non-API paths to the SPA and keeps /api honest.
+func spaOrJSON(spa http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/agent" {
+			notFound(w, r)
+			return
+		}
+		spa.ServeHTTP(w, r)
+	})
 }

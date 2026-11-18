@@ -87,13 +87,26 @@ type ToolResult struct {
 // Snapshot is the full host state the agent pushes after a handshake, on every
 // reconnect, and on demand. Everything in it comes from /proc (no fork).
 type Snapshot struct {
-	TakenAt   int64  `json:"taken_at"` // unix seconds
-	Hostname  string `json:"hostname"`
-	UptimeSec int64  `json:"uptime_sec"`
-	CPU       CPU    `json:"cpu"`
-	Mem       Mem    `json:"mem"`
-	Load      Load   `json:"load"`
-	Disk      Disk   `json:"disk,omitempty"`
+	TakenAt   int64    `json:"taken_at"` // unix seconds
+	Hostname  string   `json:"hostname"`
+	UptimeSec int64    `json:"uptime_sec"`
+	CPU       CPU      `json:"cpu"`
+	Mem       Mem      `json:"mem"`
+	Load      Load     `json:"load"`
+	Disk      Disk     `json:"disk,omitempty"`
+	Services  Services `json:"services"`
+}
+
+// Services is the systemd summary the home page card needs. Counting unit
+// files is a readdir, not a fork: `systemctl list-units` would cost more than
+// the whole snapshot.
+type Services struct {
+	// Enabled counts enabled .service units (the symlinks in
+	// /etc/systemd/system and its *.wants directories).
+	Enabled int `json:"enabled"`
+	// Systemd is false in containers and on non-systemd distros, so the UI can
+	// say "not detected" instead of showing a misleading 0.
+	Systemd bool `json:"systemd"`
 }
 
 // CPU is the processor summary from /proc/cpuinfo + /proc/stat.
@@ -102,6 +115,9 @@ type CPU struct {
 	Cores    int     `json:"cores"`
 	MHz      float64 `json:"mhz,omitempty"`
 	UsagePct float64 `json:"usage_pct"` // busy share since the previous sample
+	// WarmingUp is true when the sample window is too short to be meaningful
+	// (<5s between two /proc/stat reads). Clients must render "—", not 0%.
+	WarmingUp bool `json:"warming_up,omitempty"`
 }
 
 // Mem is /proc/meminfo, in kibibytes.

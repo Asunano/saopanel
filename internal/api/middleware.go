@@ -67,15 +67,25 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// securityHeaders applies the baseline from 01 §3.3. CSP will need relaxing
-// once the embedded UI lands (M0-4); keep it strict until then.
+// csp is 01 §3.3's `default-src 'self'` with the two relaxations the UI
+// framework needs and nothing else:
+//   - style-src 'unsafe-inline': Naive UI injects its component CSS at runtime;
+//   - img-src data:: inline SVG favicons and CSS backgrounds.
+//
+// No external origin appears anywhere: no CDN, no font host, no analytics.
+const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+	"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+// securityHeaders applies the baseline from 01 §3.3.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		h.Set("Content-Security-Policy", csp)
 		next.ServeHTTP(w, r)
 	})
 }

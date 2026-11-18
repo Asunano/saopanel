@@ -107,6 +107,11 @@ func (d *Dispatcher) Invoke(ctx context.Context, req Request) (Envelope, int) {
 		return fail(CodeToolNotFound, "unknown tool: "+req.Tool)
 	}
 	env.Meta.Module = module
+	if d.reg.IsDisabled(module) {
+		// A disabled module's tools disappear with it: otherwise the AI could
+		// still drive a feature the operator switched off.
+		return fail(CodePermissionDenied, "module "+module+" is disabled")
+	}
 
 	if t.Validate != nil {
 		if err := t.Validate(req.Args); err != nil {

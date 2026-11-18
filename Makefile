@@ -17,12 +17,25 @@ LDFLAGS    := -s -w \
 
 GOTAGS_DEV := dev
 
-.PHONY: all build build-dev ci verify-clean verify-version test vet fmt tidy lint-arch clean help
+WEB_DIR  := web
+WEB_DIST := $(WEB_DIR)/dist/index.html
+
+.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch clean help
 
 all: build
 
+## web: build the SPA into web/dist (needs pnpm; the output is embedded)
+web:
+	cd $(WEB_DIR) && pnpm install --frozen-lockfile && pnpm build
+
+# The SPA is embedded, so it must exist before the Go build. It is committed,
+# which keeps `make build` working on a machine without Node.
+$(WEB_DIST):
+	@echo ">> [web] dist missing, building it"
+	$(MAKE) web
+
 ## build: release binaries (no -dev flag compiled in)
-build:
+build: $(WEB_DIST)
 	@mkdir -p $(BIN)
 	@echo ">> [release] $(BIN)/saopanel"
 	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(BIN)/saopanel ./cmd/saopanel
@@ -32,12 +45,12 @@ build:
 	@ls -lh $(BIN)/saopanel $(BIN)/saopanel-agent | awk '{printf "   %-28s %s\n", $$9, $$5}'
 
 ## build-dev: same binaries with the `dev` build tag (-dev available)
-build-dev:
+build-dev: $(WEB_DIST)
 	@mkdir -p $(BIN)
 	@echo ">> [dev] $(BIN)/saopanel (-tags $(GOTAGS_DEV))"
 	CGO_ENABLED=0 $(GO) build -tags $(GOTAGS_DEV) -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(BIN)/saopanel ./cmd/saopanel
 	@echo ">> [dev] $(BIN)/saopanel-agent"
-	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(BIN)/saopanel-agent ./cmd/agent
+	CGO_ENABLED=0 $(GO) build -tags $(GOTAGS_DEV) -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(BIN)/saopanel-agent ./cmd/agent
 	@ls -lh $(BIN)/saopanel $(BIN)/saopanel-agent | awk '{printf "   %-28s %s\n", $$9, $$5}'
 
 ## verify-clean: fail when the tree is dirty (CI build precondition)

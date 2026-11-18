@@ -42,16 +42,21 @@ type Route struct {
 	Path  string
 	Title string
 	Kind  RouteKind
+	// Component names the builtin view the SPA should mount (01 §3.2). An
+	// empty value means the generic placeholder, so a new module is usable the
+	// day it is registered without touching the frontend.
+	Component string
 }
 
 // Menu is the sidebar entry derived from Meta and the module name.
 type Menu struct {
-	Name  string
-	Title string
-	Icon  string
-	Group string
-	Order int
-	Path  string
+	Name      string
+	Title     string
+	Icon      string
+	Group     string
+	Order     int
+	Path      string
+	Component string
 }
 
 // BuildInfo is injected by main so tools can report the running version
@@ -106,6 +111,7 @@ type Registry struct {
 	order     []string
 	tools     map[string]toolRef
 	providers []toolProvider
+	disabled  map[string]bool
 	build     BuildInfo
 }
 
@@ -117,8 +123,9 @@ type toolRef struct {
 // New returns an empty registry.
 func New() *Registry {
 	return &Registry{
-		mods:  make(map[string]*Entry),
-		tools: make(map[string]toolRef),
+		mods:     make(map[string]*Entry),
+		tools:    make(map[string]toolRef),
+		disabled: make(map[string]bool),
 	}
 }
 
@@ -219,7 +226,41 @@ func (r *Registry) checkTool(owner string, t tool.Tool) error {
 	return nil
 }
 
-// Len reports how many modules are registered.
+// Disable removes modules from the menu and from resolve. Disabling is a
+// deployment decision (config `disabled_modules`), not a runtime toggle: v1 hot
+// enable/disable lands with M5.
+//
+// Unknown names are an error: a typo in the config must fail at startup instead
+// of silently keeping a module the operator believes is off.
+func (r *Registry) Disable(names ...string) error {
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := r.mods[name]; !ok {
+			return fmt.Errorf("registry: cannot disable unknown module %q", name)
+		}
+		r.disabled[name] = true
+	}
+	return nil
+}
+
+// IsDisabled reports whether a module was disabled by configuration.
+func (r *Registry) IsDisabled(name string) bool { return r.disabled[name] }
+
+// EnabledLen reports how many modules are active (menu-visible).
+func (r *Registry) EnabledLen() int {
+	n := 0
+	for _, name := range r.order {
+		if !r.disabled[name] {
+			n++
+		}
+	}
+	return n
+}
+
+// Len reports how many modules are registered, disabled ones included.
 func (r *Registry) Len() int { return len(r.order) }
 
 // Names returns module names in registration order (defensive copy).
@@ -238,18 +279,28 @@ func (r *Registry) Get(name string) (Module, bool) {
 	return e.Module, true
 }
 
-// Menus returns sidebar entries in registration order.
+// Menus returns the active sidebar entries in registration order. Disabled
+// modules are absent: the SPA builds its navigation from this list and never
+// hard-codes a menu name.
 func (r *Registry) Menus() []Menu {
 	out := make([]Menu, 0, len(r.order))
 	for _, name := range r.order {
+		if r.disabled[name] {
+			continue
+		}
 		e := r.mods[name]
+		component := ""
+		if len(e.Routes) > 0 {
+			component = e.Routes[0].Component
+		}
 		out = append(out, Menu{
-			Name:  name,
-			Title: e.Meta.Title,
-			Icon:  e.Meta.Icon,
-			Group: e.Meta.Group,
-			Order: e.Meta.Order,
-			Path:  "/" + name,
+			Name:      name,
+			Title:     e.Meta.Title,
+			Icon:      e.Meta.Icon,
+			Group:     e.Meta.Group,
+			Order:     e.Meta.Order,
+			Path:      "/" + name,
+			Component: component,
 		})
 	}
 	return out

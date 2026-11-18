@@ -28,6 +28,11 @@ import (
 // defaultProcRoot is where Linux exposes the kernel counters.
 const defaultProcRoot = "/proc"
 
+// cpuWindow is the shortest interval between two /proc/stat reads that yields a
+// usable usage percentage. Shorter windows quantise to whole jiffies and bounce
+// between 0% and 100% on a 1C box, so the collector reports warming_up instead.
+const cpuWindow = 5 * time.Second
+
 // Collector turns /proc into a protocol.Snapshot. It keeps the previous CPU
 // tick sample because /proc/stat only publishes monotonic totals: a usage
 // percentage needs a delta.
@@ -37,10 +42,12 @@ type Collector struct {
 
 	mu     sync.Mutex
 	prev   cpuTicks
+	prevAt time.Time
 	hasPre bool
 
 	staticOnce sync.Once
 	static     cpuStatic
+	svc        servicesCache
 }
 
 type cpuTicks struct{ busy, total uint64 }
@@ -70,6 +77,7 @@ func (c *Collector) Snapshot() protocol.Snapshot {
 	snap.Mem = c.mem()
 	snap.Load = c.load()
 	snap.Disk = diskUsage("/")
+	snap.Services = c.services()
 	return snap
 }
 
@@ -77,27 +85,39 @@ func (c *Collector) cpu() protocol.CPU {
 	st := c.cpuStaticInfo()
 	out := protocol.CPU{Model: st.model, Cores: st.cores, MHz: st.mhz}
 
-	if ticks, ok := c.statTicks(); ok {
-		c.mu.Lock()
-		prev, had := c.prev, c.hasPre
-		c.prev, c.hasPre = ticks, true
-		c.mu.Unlock()
-
-		if !had || ticks.total <= prev.total {
-			// First sample: no delta yet. Report the since-boot average rather
-			// than a fake 0.
-			if ticks.total > 0 {
-				out.UsagePct = round1(100 * float64(ticks.busy) / float64(ticks.total))
-			}
-			return out
-		}
-		dTotal := ticks.total - prev.total
-		dBusy := ticks.busy - prev.busy
-		if dBusy > dTotal {
-			dBusy = dTotal
-		}
-		out.UsagePct = round1(100 * float64(dBusy) / float64(dTotal))
+	ticks, ok := c.statTicks()
+	if !ok {
+		return out
 	}
+
+	now := c.now()
+	c.mu.Lock()
+	prev, had, prevAt := c.prev, c.hasPre, c.prevAt
+	if !had {
+		// Anchor the window; there is no delta to report yet.
+		c.prev, c.prevAt, c.hasPre = ticks, now, true
+		c.mu.Unlock()
+		out.WarmingUp = true
+		return out
+	}
+	if now.Sub(prevAt) < cpuWindow || ticks.total <= prev.total {
+		// Too short to be meaningful (a dashboard refresh right after the
+		// handshake, for example). Do not move the anchor: the next sample
+		// keeps measuring from the previous good one, so the window keeps
+		// growing instead of restarting every second.
+		c.mu.Unlock()
+		out.WarmingUp = true
+		return out
+	}
+	c.prev, c.prevAt = ticks, now
+	c.mu.Unlock()
+
+	dTotal := ticks.total - prev.total
+	dBusy := ticks.busy - prev.busy
+	if dBusy > dTotal {
+		dBusy = dTotal
+	}
+	out.UsagePct = round1(100 * float64(dBusy) / float64(dTotal))
 	return out
 }
 
@@ -236,6 +256,56 @@ func (c *Collector) meminfo() meminfo {
 		}
 	}
 	return out
+}
+
+// servicesCache is refreshed at most once a minute: unit files change when an
+// operator installs something, not every heartbeat.
+type servicesCache struct {
+	at  time.Time
+	val protocol.Services
+}
+
+// services counts enabled systemd units by listing directories. No fork, no
+// systemctl, no D-Bus: the agent must stay useful on a box where the panel is
+// the only thing running.
+func (c *Collector) services() protocol.Services {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := c.now()
+	if !c.svc.at.IsZero() && now.Sub(c.svc.at) < time.Minute {
+		return c.svc.val
+	}
+
+	seen := make(map[string]struct{}, 32)
+	var systemd bool
+	for _, root := range []string{"/run/systemd/system", "/etc/systemd/system"} {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		systemd = true
+		for _, e := range entries {
+			name := e.Name()
+			switch {
+			case strings.HasSuffix(name, ".service"):
+				seen[name] = struct{}{}
+			case e.IsDir() && strings.HasSuffix(name, ".wants"):
+				sub, err := os.ReadDir(filepath.Join(root, name))
+				if err != nil {
+					continue
+				}
+				for _, s := range sub {
+					if strings.HasSuffix(s.Name(), ".service") {
+						seen[s.Name()] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+
+	c.svc = servicesCache{at: now, val: protocol.Services{Enabled: len(seen), Systemd: systemd}}
+	return c.svc.val
 }
 
 func (c *Collector) load() protocol.Load {
