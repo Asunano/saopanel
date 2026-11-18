@@ -1,0 +1,11 @@
+/bin/
+*.test
+*.out
+
+# sqlite runtime files
+*.db
+*.db-wal
+*.db-shm
+
+# local config
+*.local.yaml
