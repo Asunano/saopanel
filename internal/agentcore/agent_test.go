@@ -354,3 +354,75 @@ func readUntil(t *testing.T, conn *websocket.Conn, want string, timeout time.Dur
 		}
 	}
 }
+
+// TestPingKeepsQuietLinkAlive is the regression for the M0-5 soak finding: a
+// node that only receives pings must not hit its 40s read deadline. gorilla
+// handles control frames inside ReadJSON, so without a ping handler that
+// extends the deadline the agent reconnected every ~41s.
+func TestPingKeepsQuietLinkAlive(t *testing.T) {
+	accepted := make(chan *websocket.Conn, 4)
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		accepted <- conn
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	agent, err := New(Options{
+		Server:    "ws" + strings.TrimPrefix(srv.URL, "http"),
+		Token:     "t",
+		DataDir:   t.TempDir(),
+		ProcRoot:  fixtureProc(t),
+		Heartbeat: time.Hour, // no data frames: only pings keep the link alive
+		ReadIdle:  250 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = agent.Run(ctx) }()
+
+	var conn *websocket.Conn
+	select {
+	case conn = <-accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent never dialled")
+	}
+	defer conn.Close()
+	if err := conn.WriteJSON(protocol.Frame{Type: protocol.TypeWelcome, Welcome: &protocol.Welcome{
+		NodeID: "n1", HeartbeatSec: 3600,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		tk := time.NewTicker(50 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tk.C:
+				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	// 4x the read deadline: without deadline renewal the agent would have
+	// timed out and dialled again by now.
+	time.Sleep(time.Second)
+	select {
+	case <-accepted:
+		t.Fatal("agent reconnected: ping did not extend the read deadline")
+	default:
+	}
+}

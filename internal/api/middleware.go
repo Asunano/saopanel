@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -88,4 +89,18 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", csp)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// trackActivity records the last real request. Health probes are excluded on
+// purpose: 01 §1.2 row 9 releases the heap after ten idle minutes, and an
+// uptime checker pinging /api/health every minute is not user activity.
+func trackActivity(last *atomic.Int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/health" {
+				last.Store(time.Now().UnixNano())
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

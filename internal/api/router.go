@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -47,6 +48,11 @@ type Options struct {
 	// SPA serves the embedded UI (index.html fallback included).
 	SPA     http.Handler
 	Started time.Time
+	// Activity, when non-nil, receives the unix-nano time of the last request
+	// that is not a health probe. The Tiny profile uses it for the idle heap
+	// release in 01 §1.2 row 9; liveness probes must not count as activity or
+	// a monitored box would never be idle.
+	Activity *atomic.Int64
 }
 
 // New builds the root handler. M0-3 exposes /api/health, /api/nodes,
@@ -65,6 +71,9 @@ func New(o Options) http.Handler {
 	r.Use(middleware.Recoverer) // per-request recover: one panic never kills the panel
 	r.Use(requestLogger(o.Logger))
 	r.Use(securityHeaders)
+	if o.Activity != nil {
+		r.Use(trackActivity(o.Activity))
+	}
 
 	r.Route("/api", func(r chi.Router) {
 		// Public: liveness and the three auth entry points. Everything else

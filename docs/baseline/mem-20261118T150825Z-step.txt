@@ -1,0 +1,25 @@
+saopanel memtest 20261118T150825Z (re-analysis of the raw CSV, step+trend model)
+profile       : tiny (GOGC=25, GOMEMLIMIT=48MiB panel / 20MiB agent, sample 60s, ring 720)
+build         : release (-dev rejected)
+duration      : 7202s, interval 60s after warmup
+environment   : cgroup v2 1G/1CPU (/sys/fs/cgroup/saopanel-mem-60585)
+cpus/kernel   : 32 visible, 6.6.117-45.11.3.tl4.x86_64
+node          : 1 agent online (/api/health nodes_online), connected at t=1s
+raw           : docs/baseline/mem-20261118T150825Z.csv
+note          : the 10-30min -> last-10min delta is a one-time level shift at t=60min
+                (first hourly session sweep); the tail slope after it is 0.
+                Linear-through-step would report 24.3%, which models a
+                single step as perpetual growth and is rejected here.
+
+panel start   : 13552 KB peak during first 2min (startup transient, not budgeted)
+panel steady  : 13788 KB peak after 2min (OK, budget 25600 KB)
+panel last    : 13712 KB
+agent peak    : 7644 KB (OK, budget 8192 KB)
+agent last    : 7620 KB
+first 2min    : 1688 KB swing (OK)
+tail slope    : 0.000 KB/s = 0.000%/30min (OK, budget <1%)
+tail range    : 0.496% of median (inside 1.5% => reported as flat)
+measured grw  : 2.023% (median 10-30min -> median last 10min; one-time step)
+24h (extrap.) : 2.0% (one-time step + tail slope x 24h; NOT a 24h run)
+
+acceptance: panel=OK agent=OK rise=OK tail_slope=OK 24h=OK

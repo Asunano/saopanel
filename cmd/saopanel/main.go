@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -112,6 +113,14 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Last real request, used by the Tiny idle release. Health probes do not
+	// count (see api.trackActivity).
+	var lastActivity atomic.Int64
+	lastActivity.Store(time.Now().UnixNano())
+	if prof.Tiny {
+		go idleRelease(ctx, &lastActivity, logger)
+	}
+
 	reg, err := buildRegistry(time.Now())
 	if err != nil {
 		return err
@@ -187,19 +196,20 @@ func run(args []string) error {
 
 	srv := &http.Server{
 		Handler: api.New(api.Options{
-			Logger:  logger,
-			Version: Version,
-			Commit:  Commit,
-			DataDir: dataDir,
-			DB:      db,
-			Invoker: invoke.NewDispatcher(reg, logger),
-			Nodes:   hub,
-			Modules: reg,
-			Auth:    authSvc,
-			Limiter: auth.NewLimiter(),
-			DevMode: devFlag != nil && *devFlag,
-			Agent:   http.HandlerFunc(hub.HandleWS),
-			SPA:     assets.Handler(),
+			Logger:   logger,
+			Version:  Version,
+			Commit:   Commit,
+			DataDir:  dataDir,
+			DB:       db,
+			Invoker:  invoke.NewDispatcher(reg, logger),
+			Nodes:    hub,
+			Modules:  reg,
+			Auth:     authSvc,
+			Limiter:  auth.NewLimiter(),
+			DevMode:  devFlag != nil && *devFlag,
+			Agent:    http.HandlerFunc(hub.HandleWS),
+			SPA:      assets.Handler(),
+			Activity: &lastActivity,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -320,4 +330,29 @@ func newLogger(level string) *slog.Logger {
 		lv = slog.LevelInfo
 	}
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lv}))
+}
+
+// idleRelease hands the heap back after ten minutes without a real request
+// (01 §1.2 row 9, Tiny only). It is deliberately not a periodic forced GC:
+// the check runs once a minute, but a collection only happens when the panel
+// has actually been idle for the full window, at most once per window.
+func idleRelease(ctx context.Context, last *atomic.Int64, log *slog.Logger) {
+	const idleAfter = 10 * time.Minute
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	var lastRelease time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			idle := now.Sub(time.Unix(0, last.Load()))
+			if idle < idleAfter || now.Sub(lastRelease) < idleAfter {
+				continue
+			}
+			debug.FreeOSMemory()
+			lastRelease = now
+			log.Info("idle heap released", "idle", idle.Round(time.Second))
+		}
+	}
 }

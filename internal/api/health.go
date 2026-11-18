@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"runtime"
 	"time"
 )
 
@@ -19,6 +20,11 @@ type healthResponse struct {
 	// actually connected" without a login: creating a session would run argon2
 	// and move the RSS it is trying to measure.
 	NodesOnline int `json:"nodes_online"`
+	// Runtime stats make a 24h memory question answerable: RSS alone cannot
+	// distinguish a heap leak from the allocator holding pages.
+	Goroutines  int    `json:"goroutines"`
+	HeapAllocKB uint64 `json:"heap_alloc_kb"`
+	HeapSysKB   uint64 `json:"heap_sys_kb"`
 }
 
 func (o Options) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +36,12 @@ func (o Options) handleHealth(w http.ResponseWriter, r *http.Request) {
 		DB:       "ok",
 		UptimeMS: time.Since(o.Started).Milliseconds(),
 	}
+
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	resp.Goroutines = runtime.NumGoroutine()
+	resp.HeapAllocKB = ms.HeapAlloc >> 10
+	resp.HeapSysKB = ms.HeapSys >> 10
 
 	if o.Nodes != nil {
 		for _, n := range o.Nodes.List() {

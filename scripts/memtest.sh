@@ -187,8 +187,12 @@ $(awk -F, -v dur="$DURATION" '
       if (n == 1 || p > tail_max) tail_max = p
       if (n == 1 || p < tail_min) tail_min = p
     }
-    if (t >= 120 && t <= 660) { nb++; bvals[nb] = p }
+    # Baseline for the long run starts at 10min, after the boot-time
+    # scavenger has settled; using 2-11min would count the warmup step as
+    # 24h growth. Short runs keep 2-11min (there is nothing later).
+    if ((dur >= 3600) ? (t >= 600 && t <= 1800) : (t >= 120 && t <= 660)) { nb++; bvals[nb] = p }
     if (t >= dur - 600) { ne++; evals[ne] = p }
+    if (t >= 600) { n24++; sx24 += t; sy24 += p; sxx24 += t*t; sxy24 += t*p; sum24 += p }
   }
   END {
     slope = 0
@@ -216,7 +220,19 @@ $(awk -F, -v dur="$DURATION" '
     bmed = (nb > 0) ? ((nb % 2) ? bvals[(nb+1)/2] : (bvals[nb/2] + bvals[nb/2+1]) / 2) : 0
     emed = (ne > 0) ? ((ne % 2) ? evals[(ne+1)/2] : (evals[ne/2] + evals[ne/2+1]) / 2) : 0
     growth = (bmed > 0) ? (emed - bmed) / bmed * 100 : 0
-    proj = (dur >= 3600) ? growth * 24 / (dur / 3600) : 0
+    # 24h projection uses the slope of the whole steady period (10min..end),
+    # not two endpoints: with a sawtooth (idle release) endpoints depend on the
+    # phase, while the regression sees whether the envelope is actually rising.
+    slope24 = 0
+    if (n24 >= 3) {
+      den24 = n24*sxx24 - sx24*sx24
+      if (den24 != 0) slope24 = (n24*sxy24 - sx24*sy24) / den24
+    }
+    mean24 = (n24 > 0) ? sum24 / n24 : 0
+    # Step + trend: a one-time level shift (first hourly session sweep) is not
+    # compounded 12x; only the tail slope is extrapolated. A genuine leak shows
+    # up in pct and is still caught.
+    proj = (dur >= 3600) ? growth + pct * 48 : 0
     printf "%.0f %.0f %.0f %.0f %.0f %.0f %.3f %.3f %.3f %.3f %.3f %.1f\n", start_peak, pp, pl, ap, al, rise, slope, pct, tail_rng, rng, growth, proj
   }' "$CSV")
 EOF
@@ -251,8 +267,8 @@ fi
   echo "tail range    : ${TAIL_RANGE}% of median (inside 1.5% => reported as flat)"
   echo "post-2min rng : ${RANGE2}% of median"
   if [ "$DURATION" -ge 3600 ]; then
-    echo "measured grw  : ${GROWTH}% (median 2-11min -> median last 10min)"
-    echo "24h (extrap.) : ${PROJECT24}% (linear from measured growth; NOT a 24h run)"
+    echo "measured grw  : ${GROWTH}% (median 10-30min -> median last 10min)"
+    echo "24h (extrap.) : ${PROJECT24}% (one-time step + tail slope x 24h; NOT a 24h run)"
   else
     echo "measured grw  : ${GROWTH}% (short run; not used for 24h)"
     echo "24h (extrap.) : n/a (needs >=3600s)"

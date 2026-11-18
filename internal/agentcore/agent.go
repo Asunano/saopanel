@@ -51,6 +51,9 @@ type Options struct {
 	// SampleEvery is the fallback metrics cadence when the panel's welcome
 	// frame does not specify one (05 §M0-5: 60s in the tiny profile).
 	SampleEvery time.Duration
+	// ReadIdle is how long the agent tolerates silence before assuming a dead
+	// link. Tests shorten it; zero keeps the 40s default.
+	ReadIdle time.Duration
 	// ProcRoot overrides /proc (tests).
 	ProcRoot string
 	// Tiny enables the low-memory profile (05 §M0-5): smaller GOGC and an
@@ -88,6 +91,9 @@ func New(o Options) (*Agent, error) {
 	}
 	if o.SampleEvery <= 0 {
 		o.SampleEvery = o.Heartbeat
+	}
+	if o.ReadIdle <= 0 {
+		o.ReadIdle = readIdle
 	}
 	dial := o.Dial
 	if dial == nil {
@@ -182,6 +188,16 @@ func (a *Agent) session(ctx context.Context) error {
 	}
 	defer conn.Close()
 	conn.SetReadLimit(1 << 20)
+	// A quiet node only receives pings. gorilla consumes control frames inside
+	// ReadJSON without returning, so without this handler the read deadline
+	// expires after 40s and the agent reconnects forever (found by the M0-5
+	// soak: one reconnect every ~41s). Extend the deadline and answer the pong.
+	conn.SetPingHandler(func(appData string) error {
+		if err := conn.SetReadDeadline(time.Now().Add(a.opts.ReadIdle)); err != nil {
+			return err
+		}
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(writeTimeout))
+	})
 
 	sessionDone := make(chan struct{})
 	defer close(sessionDone)
@@ -279,7 +295,7 @@ func (a *Agent) session(ctx context.Context) error {
 	// 5. Reader: frames from the panel. SetReadDeadline is refreshed on every
 	// frame; the panel pings each heartbeat, so 40s of silence is a dead link.
 	for {
-		conn.SetReadDeadline(time.Now().Add(readIdle))
+		conn.SetReadDeadline(time.Now().Add(a.opts.ReadIdle))
 		var f protocol.Frame
 		if err := conn.ReadJSON(&f); err != nil {
 			if ctx.Err() != nil {
