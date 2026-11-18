@@ -1,0 +1,34 @@
+[Unit]
+Description=saopanel node agent
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/saopanel-agent -config /etc/saopanel/config.yaml
+Environment=SAOPANEL_GOGC=40
+Environment=SAOPANEL_GOMEMLIMIT=32MiB
+Restart=always
+RestartSec=2
+
+# 资源穹顶（06 §3.6 table）
+MemoryHigh=48M
+MemoryMax=96M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# The agent edits site files and starts jobs, so it cannot run with
+# ProtectSystem=strict; "full" still makes /usr and /boot read-only.
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/www -/var/www -/etc/nginx/conf.d
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

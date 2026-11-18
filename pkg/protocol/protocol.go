@@ -59,6 +59,10 @@ type Welcome struct {
 	NodeID       string `json:"node_id"`
 	ServerTime   int64  `json:"server_time"`
 	HeartbeatSec int    `json:"heartbeat_sec"`
+	// SampleSec is the metrics cadence the panel wants (05 §M0-5: 60s in the
+	// tiny profile). Zero means "use the agent default", so an old panel and a
+	// new agent still interoperate.
+	SampleSec int `json:"sample_sec,omitempty"`
 }
 
 // Heartbeat proves liveness. It is deliberately tiny: snapshots are separate

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -30,6 +31,12 @@ func HashPassword(password string) (string, error) {
 		return "", err
 	}
 	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	// Argon2 is memory-hard by design: one verification fills a 32MiB buffer.
+	// Hand that arena back immediately instead of letting it sit in RSS until
+	// the next heap goal — on a 1C1G box it is the single largest transient the
+	// panel ever allocates, and logins are rare. Not a timer, not a heartbeat:
+	// one collection per credential operation.
+	defer debug.FreeOSMemory()
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -60,6 +67,7 @@ func verifyPassword(password, encoded string) (bool, error) {
 		return false, err
 	}
 	got := argon2.IDKey([]byte(password), salt, t, m, p, uint32(len(want)))
+	defer debug.FreeOSMemory()
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 

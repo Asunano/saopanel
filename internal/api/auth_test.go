@@ -50,9 +50,7 @@ func (f *fakeAuth) Logout(context.Context, string) error { return nil }
 
 type fakeModules struct{ menus []registry.Menu }
 
-func (f fakeModules) Menus() []registry.Menu      { return f.menus }
-func (f fakeModules) IsDisabled(name string) bool { return name == "site" }
-func (f fakeModules) Names() []string             { return []string{"dashboard", "site"} }
+func (f fakeModules) AllMenus() []registry.Menu { return f.menus }
 
 func newAuthHandler() http.Handler {
 	return New(Options{
@@ -64,8 +62,9 @@ func newAuthHandler() http.Handler {
 		},
 		Limiter: auth.NewLimiter(),
 		Modules: fakeModules{menus: []registry.Menu{
-			{Name: "dashboard", Title: "首页", Icon: "home", Group: "概览", Order: 10, Path: "/dashboard", Component: "home"},
-			{Name: "system", Title: "系统", Icon: "cpu", Group: "系统", Order: 20, Path: "/system"},
+			{Name: "dashboard", Title: "首页", Icon: "home", Group: "概览", Order: 10, Path: "/dashboard", Component: "home", Enabled: true},
+			{Name: "system", Title: "系统", Icon: "cpu", Group: "系统", Order: 20, Path: "/system", Enabled: true},
+			{Name: "site", Title: "站点", Icon: "globe", Group: "应用", Order: 30, Path: "/site", Enabled: false},
 		}},
 	})
 }
@@ -137,8 +136,11 @@ func TestLoginSetsHttpOnlyCookieAndUnlocksModules(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.Modules) != 2 || body.Modules[0].Component != "home" {
+	if len(body.Modules) != 3 || body.Modules[0].Component != "home" {
 		t.Fatalf("modules = %+v", body.Modules)
+	}
+	if body.Modules[2].Name != "site" || body.Modules[2].Enabled {
+		t.Fatalf("disabled module must still be listed with enabled=false: %+v", body.Modules[2])
 	}
 	if len(body.Disabled) != 1 || body.Disabled[0] != "site" {
 		t.Fatalf("disabled = %v", body.Disabled)

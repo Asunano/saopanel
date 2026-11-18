@@ -1,0 +1,32 @@
+[Unit]
+Description=saopanel node agent (tiny / 1C1G)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/saopanel-agent -config /etc/saopanel/config.yaml -tiny
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=20MiB
+Restart=always
+RestartSec=2
+
+# 资源穹顶（Tiny：面板 48M/96M 的一半，对应 8MB RSS 预算）
+MemoryHigh=32M
+MemoryMax=64M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/www -/var/www -/etc/nginx/conf.d
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

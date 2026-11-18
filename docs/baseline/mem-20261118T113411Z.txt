@@ -1,0 +1,19 @@
+saopanel memtest 20261118T113411Z
+profile       : tiny (GOGC=25, GOMEMLIMIT=48MiB panel / 20MiB agent, sample 60s, ring 720)
+build         : release (-dev rejected)
+duration      : 600s, interval 10s after warmup
+environment   : cgroup v2 1G/1CPU (/sys/fs/cgroup/saopanel-mem-41904)
+cpus/kernel   : 32 visible, 6.6.117-45.11.3.tl4.x86_64
+node          : 1 agent online (/api/health nodes_online), connected at t=1s
+raw           : /workspace/saopanel/docs/baseline/mem-20261118T113411Z.csv
+
+panel start   : 15744 KB peak during first 2min (startup transient, not budgeted)
+panel steady  : 14160 KB peak after 2min (OK, budget 25600 KB)
+panel last    : 14072 KB
+agent peak    : 7732 KB (OK, budget 8192 KB)
+agent last    : 7732 KB
+first 2min    : 2556 KB swing (OK, must rise: process start + migrations + first snapshot)
+tail slope    : 0.000 KB/s = 0.000%/30min (OK, budget <1%)
+tail range    : 0.654% of median (inside 1.5% => reported as flat)
+post-2min rng : 1.052% of median
+24h (extrap.) : 0.0% (linear from the tail; NOT a 24h run)

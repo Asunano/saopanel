@@ -68,8 +68,14 @@ type Options struct {
 	DevToken     string // extra token accepted in dev builds ("dev")
 	Heartbeat    time.Duration
 	OfflineAfter time.Duration
-	Now          func() time.Time
-	Upgrader     *websocket.Upgrader
+	// SampleEvery is dictated to agents in Welcome and is the expected spacing
+	// of their snapshots (05 §M0-5: 60s in the tiny profile).
+	SampleEvery time.Duration
+	// RingPoints caps the per-node in-memory snapshot ring (01 §1.2: 720).
+	// Zero keeps the default; negative disables the ring.
+	RingPoints int
+	Now        func() time.Time
+	Upgrader   *websocket.Upgrader
 }
 
 // Hub owns every connected node.
@@ -79,6 +85,8 @@ type Hub struct {
 	devToken     string
 	heartbeat    time.Duration
 	offlineAfter time.Duration
+	sampleEvery  time.Duration
+	ringPoints   int
 	now          func() time.Time
 	up           websocket.Upgrader
 	seq          atomic.Uint64
@@ -98,6 +106,7 @@ type node struct {
 	lastSeen    time.Time
 	snapshot    protocol.Snapshot
 	hasSnapshot bool
+	ring        *snapshotRing
 	sess        *session
 }
 
@@ -112,6 +121,15 @@ func New(o Options) *Hub {
 	if o.OfflineAfter <= 0 {
 		o.OfflineAfter = defaultOfflineAfter
 	}
+	if o.SampleEvery <= 0 {
+		o.SampleEvery = o.Heartbeat
+	}
+	switch {
+	case o.RingPoints == 0:
+		o.RingPoints = 720
+	case o.RingPoints < 0:
+		o.RingPoints = 0
+	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -121,6 +139,8 @@ func New(o Options) *Hub {
 		devToken:     o.DevToken,
 		heartbeat:    o.Heartbeat,
 		offlineAfter: o.OfflineAfter,
+		sampleEvery:  o.SampleEvery,
+		ringPoints:   o.RingPoints,
 		now:          o.Now,
 		nodes:        make(map[string]*node),
 	}
@@ -198,6 +218,7 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 		NodeID:       n.id,
 		ServerTime:   h.now().Unix(),
 		HeartbeatSec: int(h.heartbeat / time.Second),
+		SampleSec:    int(h.sampleEvery / time.Second),
 	}})
 	go sess.keepalive(h.heartbeat, h.log)
 
@@ -296,6 +317,12 @@ func (h *Hub) store(id string, sess *session, snap protocol.Snapshot) {
 		n.snapshot = snap
 		n.hasSnapshot = true
 		n.lastSeen = now
+		if h.ringPoints > 0 {
+			if n.ring == nil {
+				n.ring = newSnapshotRing(h.ringPoints)
+			}
+			n.ring.add(snap)
+		}
 	}
 	h.mu.Unlock()
 }
@@ -358,6 +385,18 @@ func (h *Hub) List() []NodeView {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// History returns the node's in-memory snapshots, oldest first. It is the
+// data source the monitor module will chart in M1; M0 exposes no endpoint yet,
+// but the bound (720 points) and the copy semantics are already enforced here.
+func (h *Hub) History(id string) []protocol.Snapshot {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if n := h.nodes[id]; n != nil {
+		return n.ring.list()
+	}
+	return nil
 }
 
 // Call sends one tool call to the most recently active online node.

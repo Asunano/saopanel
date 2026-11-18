@@ -48,6 +48,9 @@ type Options struct {
 	Version   string
 	Dial      DialFunc
 	Heartbeat time.Duration
+	// SampleEvery is the fallback metrics cadence when the panel's welcome
+	// frame does not specify one (05 §M0-5: 60s in the tiny profile).
+	SampleEvery time.Duration
 	// ProcRoot overrides /proc (tests).
 	ProcRoot string
 	// Tiny enables the low-memory profile (05 §M0-5): smaller GOGC and an
@@ -82,6 +85,9 @@ func New(o Options) (*Agent, error) {
 	}
 	if o.Heartbeat <= 0 {
 		o.Heartbeat = defaultHeartbeat
+	}
+	if o.SampleEvery <= 0 {
+		o.SampleEvery = o.Heartbeat
 	}
 	dial := o.Dial
 	if dial == nil {
@@ -215,6 +221,13 @@ func (a *Agent) session(ctx context.Context) error {
 	if frame.Welcome.HeartbeatSec > 0 {
 		heartbeat = time.Duration(frame.Welcome.HeartbeatSec) * time.Second
 	}
+	// Metrics cadence is owned by the panel's profile: a tiny panel asks for
+	// one snapshot a minute, a standard one every 10s. Liveness stays on the
+	// heartbeat, so a missed sample never marks the node offline.
+	sampleEvery := a.opts.SampleEvery
+	if frame.Welcome.SampleSec > 0 {
+		sampleEvery = time.Duration(frame.Welcome.SampleSec) * time.Second
+	}
 
 	// 2. Full snapshot right after the handshake. On a reconnect this is what
 	// repairs whatever the panel missed while the link was down.
@@ -223,30 +236,31 @@ func (a *Agent) session(ctx context.Context) error {
 	if err := conn.WriteJSON(protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &snap}); err != nil {
 		return fmt.Errorf("initial snapshot: %w", err)
 	}
-	a.log.Info("link up", "node_id", a.id, "heartbeat", heartbeat, "server", a.opts.Server)
+	a.log.Info("link up", "node_id", a.id, "heartbeat", heartbeat,
+		"sample_every", sampleEvery, "server", a.opts.Server)
 
 	// 3. Writer pump: every write after the handshake goes through one channel,
 	// so heartbeat, snapshot and tool results can never interleave on the wire.
 	out := make(chan protocol.Frame, 8)
 	go a.writePump(conn, out, sessionDone)
 
-	// 4. Heartbeat ticker.
+	// 4. Heartbeat and sampling are separate cadences. Coupling them (M0-3)
+	// meant every liveness ping also paid for a /proc sweep and a full JSON
+	// snapshot; on a 1C1G box that is pure overhead once sampling drops to 60s.
 	go func() {
-		t := time.NewTicker(heartbeat)
-		defer t.Stop()
+		hbT := time.NewTicker(heartbeat)
+		snapT := time.NewTicker(sampleEvery)
+		defer hbT.Stop()
+		defer snapT.Stop()
 		for {
 			select {
 			case <-sessionDone:
 				return
-			case <-t.C:
-				s := a.col.Snapshot()
-				now := time.Now().Unix()
+			case <-hbT.C:
 				hb := protocol.Frame{Type: protocol.TypeHeartbeat, Heartbeat: &protocol.Heartbeat{
-					Seq: a.sendSeq.Add(1), AtSec: now,
+					Seq: a.sendSeq.Add(1), AtSec: time.Now().Unix(),
 				}}
-				sn := protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &s}
 				enqueue(out, hb)
-				enqueue(out, sn)
 
 				// The 8MB budget (05 §M0-5) is a resident-set promise, not a
 				// heap promise. Enforce the ceiling, not a schedule: only a
@@ -255,6 +269,9 @@ func (a *Agent) session(ctx context.Context) error {
 				if released, rss := a.mem.afterHeartbeat(); released {
 					a.log.Info("released heap", "rss_kb", rss/1024, "reason", "budget")
 				}
+			case <-snapT.C:
+				s := a.col.Snapshot()
+				enqueue(out, protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &s})
 			}
 		}
 	}()

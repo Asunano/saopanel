@@ -37,7 +37,10 @@ export const menu = reactive({
 export async function loadModules(force = false): Promise<void> {
   if (menu.loaded && !force) return
   const res = await api.modules()
-  menu.modules = res.modules
+  // The API returns all 14 modules with an explicit flag. Navigation only
+  // shows the ones that are actually on: a switched-off module has no route,
+  // no requests and no menu entry.
+  menu.modules = res.modules.filter((m) => m.enabled)
   menu.groups = res.groups
   menu.disabled = res.disabled
   menu.loaded = true

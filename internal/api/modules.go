@@ -8,9 +8,7 @@ import (
 
 // ModuleLister is the registry surface GET /api/modules needs.
 type ModuleLister interface {
-	Menus() []registry.Menu
-	IsDisabled(name string) bool
-	Names() []string
+	AllMenus() []registry.Menu
 }
 
 // moduleView is one sidebar entry. The SPA renders navigation from this list
@@ -23,6 +21,9 @@ type moduleView struct {
 	Order     int    `json:"order"`
 	Path      string `json:"path"`
 	Component string `json:"component"`
+	// Enabled is false for a module switched off in config. The roster always
+	// has 14 entries; the SPA renders only enabled ones.
+	Enabled bool `json:"enabled"`
 }
 
 type modulesResponse struct {
@@ -40,7 +41,7 @@ func (o Options) handleModules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	menus := o.Modules.Menus()
+	menus := o.Modules.AllMenus()
 	resp := modulesResponse{
 		Modules:  make([]moduleView, 0, len(menus)),
 		Groups:   make([]string, 0, 6),
@@ -56,15 +57,17 @@ func (o Options) handleModules(w http.ResponseWriter, r *http.Request) {
 			Order:     m.Order,
 			Path:      m.Path,
 			Component: m.Component,
+			Enabled:   m.Enabled,
 		})
+		if !m.Enabled {
+			resp.Disabled = append(resp.Disabled, m.Name)
+			continue
+		}
+		// Only enabled modules contribute a group: an empty sidebar section
+		// (all its modules off) would be noise.
 		if !seen[m.Group] {
 			seen[m.Group] = true
 			resp.Groups = append(resp.Groups, m.Group)
-		}
-	}
-	for _, name := range o.Modules.Names() {
-		if o.Modules.IsDisabled(name) {
-			resp.Disabled = append(resp.Disabled, name)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

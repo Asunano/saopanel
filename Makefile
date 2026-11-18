@@ -17,10 +17,15 @@ LDFLAGS    := -s -w \
 
 GOTAGS_DEV := dev
 
+# mem target: 600s = the M0-5 acceptance run; use MEMTEST_DURATION=7200 for the
+# 2h soak that feeds the 24h extrapolation.
+MEMTEST_DURATION ?= 600
+MEMTEST_INTERVAL ?= 10
+
 WEB_DIR  := web
 WEB_DIST := $(WEB_DIR)/dist/index.html
 
-.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch clean help
+.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch mem clean help
 
 all: build
 
@@ -70,6 +75,10 @@ verify-version:
 ## ci: clean tree + tests + arch lint + release build + version assertion
 ci: verify-clean test lint-arch build verify-version
 	@echo "ci: ok"
+
+## mem: 10min RSS curve of a real panel + agent in a 1G/1CPU cgroup (release build)
+mem: build
+	MEMTEST_DURATION=$(MEMTEST_DURATION) MEMTEST_INTERVAL=$(MEMTEST_INTERVAL) ./scripts/memtest.sh
 
 ## test: unit tests
 test:

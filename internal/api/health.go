@@ -15,6 +15,10 @@ type healthResponse struct {
 	DataDir  string `json:"data_dir"`
 	DB       string `json:"db"`
 	UptimeMS int64  `json:"uptime_ms"`
+	// NodesOnline lets an installer (and the mem test) assert "a node is
+	// actually connected" without a login: creating a session would run argon2
+	// and move the RSS it is trying to measure.
+	NodesOnline int `json:"nodes_online"`
 }
 
 func (o Options) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +29,14 @@ func (o Options) handleHealth(w http.ResponseWriter, r *http.Request) {
 		DataDir:  o.DataDir,
 		DB:       "ok",
 		UptimeMS: time.Since(o.Started).Milliseconds(),
+	}
+
+	if o.Nodes != nil {
+		for _, n := range o.Nodes.List() {
+			if n.Status == "online" {
+				resp.NodesOnline++
+			}
+		}
 	}
 
 	if o.DB != nil {

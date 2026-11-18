@@ -23,6 +23,7 @@ export interface ModuleInfo {
   order: number
   path: string
   component: string
+  enabled: boolean
 }
 
 export interface ModulesResponse {

@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"saopanel/internal/config"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
+	"saopanel/internal/core/profile"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/store"
 	"saopanel/internal/modules"
@@ -65,6 +67,7 @@ func run(args []string) error {
 		dataFlag    = fs.String("data", defaultDataDir, "data directory (db, snapshots, logs)")
 		configFlag  = fs.String("config", defaultConfigPath, "config file; wins over -data/-listen")
 		listenFlag  = fs.String("listen", defaultListen, "listen address")
+		tinyFlag    = fs.Bool("tiny", false, "low-memory profile (01 §1.2, 05 §M0-5)")
 	)
 	devFlag := registerDevFlags(fs)
 
@@ -74,6 +77,11 @@ func run(args []string) error {
 	if *showVersion {
 		fmt.Println(versionString())
 		return nil
+	}
+
+	prof := profile.Panel(*tinyFlag)
+	if err := prof.Apply(); err != nil {
+		return fmt.Errorf("memory profile: %w", err)
 	}
 
 	cfg, err := config.Load(*configFlag)
@@ -125,9 +133,11 @@ func run(args []string) error {
 		devToken = "dev"
 	}
 	hub := nodehub.New(nodehub.Options{
-		Logger:   logger,
-		Token:    nodehub.LoadOrCreateToken(dataDir, logger),
-		DevToken: devToken,
+		Logger:      logger,
+		Token:       nodehub.LoadOrCreateToken(dataDir, logger),
+		DevToken:    devToken,
+		SampleEvery: prof.SampleEvery,
+		RingPoints:  prof.RingPoints,
 	})
 	if err := hub.RegisterTools(reg); err != nil {
 		return err
@@ -166,6 +176,15 @@ func run(args []string) error {
 		return err
 	}
 
+	if prof.Tiny {
+		// One-shot handback of the boot garbage (migrations, SQLite arenas,
+		// embedded SPA parse) before the first request, so a `ps` taken right
+		// after startup sees the steady state, not the init peak. Not a timer
+		// and not per-heartbeat: 01 §1.2 explicitly forbids periodic forced
+		// collections.
+		debug.FreeOSMemory()
+	}
+
 	srv := &http.Server{
 		Handler: api.New(api.Options{
 			Logger:  logger,
@@ -196,7 +215,8 @@ func run(args []string) error {
 		"version", Version, "listen", listen, "data", dataDir,
 		"modules", reg.EnabledLen(), "disabled", len(cfg.DisabledModules),
 		"tools", len(reg.ToolNames()),
-		"heartbeat", hub.Heartbeat(), "offline_after", hub.OfflineAfter())
+		"heartbeat", hub.Heartbeat(), "offline_after", hub.OfflineAfter(),
+		"profile", prof.Name, "sample_every", prof.SampleEvery, "ring_points", prof.RingPoints)
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -265,6 +285,7 @@ flags:
   -data <dir>         data directory (default /var/lib/saopanel)
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
+  -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
 `)
 }
 

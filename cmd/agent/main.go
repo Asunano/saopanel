@@ -13,13 +13,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"runtime"
-	"runtime/debug"
 	"strings"
 	"syscall"
 
 	"saopanel/internal/agentcore"
 	"saopanel/internal/config"
+	"saopanel/internal/core/profile"
 )
 
 const (
@@ -30,29 +29,9 @@ const (
 )
 
 func main() {
-	tuneMemory()
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "saopanel-agent: %v\n", err)
 		os.Exit(1)
-	}
-}
-
-// tuneMemory applies the M0-5 baseline without waiting for the systemd unit.
-// The unit will write the same values; keeping them here means a hand-started
-// agent behaves like a service-managed one. Env always wins so an operator can
-// override.
-func tuneMemory() {
-	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(40)
-	}
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(32 << 20)
-	}
-	// One P is enough for an I/O-bound agent, and it removes ~1MB of per-P
-	// runtime state (mcache, GC work buffers) that shows up in RSS on boxes
-	// with many cores. GOMAXPROCS in the environment still wins.
-	if os.Getenv("GOMAXPROCS") == "" {
-		runtime.GOMAXPROCS(1)
 	}
 }
 
@@ -75,6 +54,11 @@ func run(args []string) error {
 	if *showVersion {
 		fmt.Println(versionString())
 		return nil
+	}
+
+	prof := profile.Agent(*tinyFlag)
+	if err := prof.Apply(); err != nil {
+		return fmt.Errorf("memory profile: %w", err)
 	}
 
 	cfg, err := config.Load(*configFlag)
@@ -102,12 +86,13 @@ func run(args []string) error {
 	defer stop()
 
 	agent, err := agentcore.New(agentcore.Options{
-		Server:  *serverFlag,
-		Token:   token,
-		DataDir: dataDir,
-		Logger:  logger,
-		Version: Version,
-		Tiny:    *tinyFlag,
+		Server:      *serverFlag,
+		Token:       token,
+		DataDir:     dataDir,
+		Logger:      logger,
+		Version:     Version,
+		Tiny:        *tinyFlag,
+		SampleEvery: prof.SampleEvery,
 	})
 	if err != nil {
 		return err
@@ -115,7 +100,8 @@ func run(args []string) error {
 
 	logger.Info("saopanel-agent started",
 		"version", Version, "server", *serverFlag, "data", dataDir,
-		"node_id", agent.NodeID(), "tiny", *tinyFlag)
+		"node_id", agent.NodeID(), "tiny", *tinyFlag,
+		"profile", prof.Name, "sample_every", prof.SampleEvery)
 	if err := agent.Run(ctx); err != nil {
 		return err
 	}

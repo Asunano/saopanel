@@ -57,6 +57,10 @@ type Menu struct {
 	Order     int
 	Path      string
 	Component string
+	// Enabled is false for a module that is registered but switched off in
+	// config. Menus() hides those; AllMenus() keeps them so /api/modules can
+	// report the full 14-item roster with an explicit flag (05 §M0-4 ②).
+	Enabled bool
 }
 
 // BuildInfo is injected by main so tools can report the running version
@@ -283,11 +287,23 @@ func (r *Registry) Get(name string) (Module, bool) {
 // modules are absent: the SPA builds its navigation from this list and never
 // hard-codes a menu name.
 func (r *Registry) Menus() []Menu {
+	all := r.AllMenus()
+	out := make([]Menu, 0, len(all))
+	for _, m := range all {
+		if m.Enabled {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// AllMenus returns every registered module in registration order, disabled
+// ones included and marked Enabled=false. The API uses it to show a complete
+// roster: "off" and "not installed" are different states, and the UI must be
+// able to tell them apart.
+func (r *Registry) AllMenus() []Menu {
 	out := make([]Menu, 0, len(r.order))
 	for _, name := range r.order {
-		if r.disabled[name] {
-			continue
-		}
 		e := r.mods[name]
 		component := ""
 		if len(e.Routes) > 0 {
@@ -301,6 +317,7 @@ func (r *Registry) Menus() []Menu {
 			Order:     e.Meta.Order,
 			Path:      "/" + name,
 			Component: component,
+			Enabled:   !r.disabled[name],
 		})
 	}
 	return out

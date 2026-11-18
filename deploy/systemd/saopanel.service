@@ -1,0 +1,38 @@
+[Unit]
+Description=saopanel control plane
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/saopanel -config /etc/saopanel/config.yaml
+# 01 §1.2 / 06 §3.6: GC and heap ceiling. SAOPANEL_* is read by the panel
+# itself (profile.Apply); the unit does not rely on the runtime's env parser so
+# the same values also work when the process is started by hand.
+Environment=SAOPANEL_GOGC=50
+Environment=SAOPANEL_GOMEMLIMIT=64MiB
+Restart=always
+RestartSec=2
+
+# 资源穹顶（06 §3.6, standard profile）
+MemoryHigh=96M
+MemoryMax=160M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# 文件系统保护
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# "-" keeps the unit startable on a box where a managed path does not exist
+# yet; the installer creates them before enabling the service.
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
