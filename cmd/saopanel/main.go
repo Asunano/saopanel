@@ -1,9 +1,10 @@
 // Command saopanel is the control plane: HTTP/SSE API, web UI, AI
 // orchestration, scheduling and audit.
 //
-// M0-2 scope: module registry with 14 shells, /api/invoke with the unified
-// envelope, the three-zone policy package and `saopanel module list`. Nothing
-// here may bypass the registry (red line 4).
+// M0-3 scope: module registry with 14 shells, /api/invoke with the unified
+// envelope, the three-zone policy package, `saopanel module list`, and the node
+// link (/agent, /api/nodes, host.info). Nothing here may bypass the registry
+// (red line 4).
 package main
 
 import (
@@ -25,6 +26,7 @@ import (
 	"saopanel/internal/api"
 	"saopanel/internal/config"
 	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/store"
 	"saopanel/internal/modules"
@@ -109,6 +111,23 @@ func run(args []string) error {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("create data dir %s: %w", dataDir, err)
 	}
+
+	// Node link (01 §4.9). Tools published under the "host" namespace are
+	// executed by the agent on the node, not in the panel process.
+	devToken := ""
+	if devFlag != nil && *devFlag {
+		devToken = "dev"
+	}
+	hub := nodehub.New(nodehub.Options{
+		Logger:   logger,
+		Token:    nodehub.LoadOrCreateToken(dataDir, logger),
+		DevToken: devToken,
+	})
+	if err := hub.RegisterTools(reg); err != nil {
+		return err
+	}
+	go hub.SweepLoop(ctx)
+
 	db, err := store.Open(ctx, filepath.Join(dataDir, "saopanel.db"))
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -123,6 +142,8 @@ func run(args []string) error {
 			DataDir: dataDir,
 			DB:      db,
 			Invoker: invoke.NewDispatcher(reg, logger),
+			Nodes:   hub,
+			Agent:   http.HandlerFunc(hub.HandleWS),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -136,7 +157,8 @@ func run(args []string) error {
 	}
 	logger.Info("saopanel started",
 		"version", Version, "listen", listen, "data", dataDir,
-		"modules", reg.Len(), "tools", len(reg.ToolNames()))
+		"modules", reg.Len(), "tools", len(reg.ToolNames()),
+		"heartbeat", hub.Heartbeat(), "offline_after", hub.OfflineAfter())
 
 	serveErr := make(chan error, 1)
 	go func() {

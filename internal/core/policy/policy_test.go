@@ -1,6 +1,9 @@
 package policy
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,5 +343,115 @@ func TestPolicyDecideDoesNotMutateInput(t *testing.T) {
 	d := f.policy.Decide(raw, ModeRead)
 	if d.Path != filepath.Join(f.ws, "sub", "file.txt") {
 		t.Fatalf("path = %q, want cleaned path", d.Path)
+	}
+}
+
+// TestPolicyMountInfoCache pins the 1s cache of 01 §7.3 with an injected
+// mountinfo file and an injected clock, so the test never touches /proc.
+func TestPolicyMountInfoCache(t *testing.T) {
+	ws, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mnt := filepath.Join(ws, "mnt")
+	if err := os.MkdirAll(mnt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(mnt, "secret")
+
+	info := filepath.Join(t.TempDir(), "mountinfo")
+	writeTable := func(points ...string) {
+		t.Helper()
+		var b strings.Builder
+		b.WriteString("36 35 0:32 / / rw,relatime - ext4 /dev/sda1 rw\n")
+		for i, mp := range points {
+			fmt.Fprintf(&b, "%d 36 0:3%d / %s rw,relatime - ext4 /dev/sdb%d rw\n", 40+i, i, mp, i)
+		}
+		if err := os.WriteFile(info, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTable() // no nested mount yet
+
+	now := time.Unix(1_700_000_000, 0)
+	clock := func() time.Time { return now }
+	p := New(Options{
+		DataDir:   t.TempDir(),
+		MountInfo: info,
+		MountTTL:  time.Second,
+		Now:       clock,
+		Extra:     []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
+	})
+
+	if d := p.Decide(target, ModeRead); !d.Allowed {
+		t.Fatalf("no mount yet, path must be allowed: %s", d.Reason)
+	}
+
+	// A mount appears under the granted root. Within the TTL the cached table
+	// is still served, so the decision does not change — that is the cache.
+	writeTable(mnt)
+	now = now.Add(500 * time.Millisecond)
+	if d := p.Decide(target, ModeRead); !d.Allowed {
+		t.Fatalf("within ttl the cached table must be used, got denied: %s", d.Reason)
+	}
+
+	// Past the TTL the table is re-read and the nested mount is refused.
+	now = now.Add(600 * time.Millisecond)
+	d := p.Decide(target, ModeRead)
+	if d.Allowed || d.Reason != ReasonNestedMount {
+		t.Fatalf("after ttl: allowed=%v reason=%q, want %q", d.Allowed, d.Reason, ReasonNestedMount)
+	}
+
+	// ReloadMounts bypasses the TTL: an unmount is visible immediately, not
+	// one second later.
+	writeTable()
+	if err := p.ReloadMounts(); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if d := p.Decide(target, ModeRead); !d.Allowed {
+		t.Fatalf("after reload the path must be allowed again: %s", d.Reason)
+	}
+}
+
+// TestPolicySymlinkLeafReadEscape covers the shape /data/leaf -> /etc/shadow:
+// a symlink leaf inside a workspace root whose target is on the non-grantable
+// floor. Reads must be denied even though the allowlisted *name* is inside a
+// granted tree, and the reason must be the floor, not a generic denial.
+func TestPolicySymlinkLeafReadEscape(t *testing.T) {
+	root := "/data"
+	created := false
+	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		if err := os.Mkdir(root, 0o755); err != nil {
+			t.Skipf("/data unavailable: %v", err)
+		}
+		created = true
+	}
+	if created {
+		t.Cleanup(func() { os.Remove(root) })
+	}
+	leaf := filepath.Join(root, "leaf")
+	if _, err := os.Lstat(leaf); err == nil {
+		t.Skipf("%s already exists, refusing to touch it", leaf)
+	}
+	if err := os.Symlink("/etc/shadow", leaf); err != nil {
+		t.Skipf("cannot create %s: %v", leaf, err)
+	}
+	t.Cleanup(func() { os.Remove(leaf) })
+
+	// No extra grant: /data is a builtin workspace root, exactly like a real box.
+	p := New(Options{DataDir: t.TempDir()})
+
+	d := p.Decide(leaf, ModeRead)
+	if d.Allowed {
+		t.Fatalf("%s must not be readable: resolved=%s zone=%s", leaf, d.Path, d.Zone)
+	}
+	if d.Reason != ReasonNonGrantable {
+		t.Fatalf("reason = %q, want %q (resolved=%s)", d.Reason, ReasonNonGrantable, d.Path)
+	}
+	if _, err := p.Open(leaf, ModeRead); err == nil {
+		t.Fatalf("Open(%s) must fail, symlink leaf reaches the floor", leaf)
+	}
+	if d := p.Decide(leaf, ModeWrite); d.Allowed {
+		t.Fatalf("write through %s must be denied too", leaf)
 	}
 }

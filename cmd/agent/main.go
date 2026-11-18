@@ -1,9 +1,9 @@
 // Command agent is the node executor: it dials the control plane over WSS,
-// runs tool argv and collects metrics without forking.
+// answers tool calls and collects host metrics by reading /proc.
 //
-// M0-1 scope: flags (-version/-data/-config/-server), config precedence and
-// lifecycle. The handshake, heartbeat and backoff reconnect land in M0-3, so
-// this binary currently idles and logs — it never pretends to be connected.
+// M0-3 scope: handshake with a bearer token, 10s heartbeat, full snapshot after
+// every (re)connect, exponential backoff with jitter, and host.info. The token
+// is never placed in the URL — only in the Authorization header.
 package main
 
 import (
@@ -13,10 +13,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
+	"saopanel/internal/agentcore"
 	"saopanel/internal/config"
 )
 
@@ -27,9 +29,29 @@ const (
 )
 
 func main() {
+	tuneMemory()
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "saopanel-agent: %v\n", err)
 		os.Exit(1)
+	}
+}
+
+// tuneMemory applies the M0-5 baseline without waiting for the systemd unit.
+// The unit will write the same values; keeping them here means a hand-started
+// agent behaves like a service-managed one. Env always wins so an operator can
+// override.
+func tuneMemory() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(40)
+	}
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(32 << 20)
+	}
+	// One P is enough for an I/O-bound agent, and it removes ~1MB of per-P
+	// runtime state (mcache, GC work buffers) that shows up in RSS on boxes
+	// with many cores. GOMAXPROCS in the environment still wins.
+	if os.Getenv("GOMAXPROCS") == "" {
+		runtime.GOMAXPROCS(1)
 	}
 }
 
@@ -38,8 +60,9 @@ func run(args []string) error {
 	var (
 		showVersion = fs.Bool("version", false, "print version and exit")
 		dataFlag    = fs.String("data", defaultDataDir, "data directory")
-		configFlag  = fs.String("config", defaultConfigPath, "config file; wins over -data")
-		serverFlag  = fs.String("server", defaultServer, "control plane agent endpoint")
+		configFlag  = fs.String("config", defaultConfigPath, "config file; wins over flags")
+		serverFlag  = fs.String("server", defaultServer, "control plane agent endpoint (wss://)")
+		tokenFlag   = fs.String("token", "", "node token (sent in the Authorization header)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -62,16 +85,33 @@ func run(args []string) error {
 		logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
 		dataDir = cfg.DataDir
 	}
-	_ = filepath.Clean(dataDir)
+	token := *tokenFlag
+	if cfg.Token != "" && cfg.Token != token {
+		token = cfg.Token
+	}
+	if token == "" {
+		return fmt.Errorf("node token is required (-token or `token:` in %s)", *configFlag)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger.Info("saopanel-agent started",
-		"version", Version, "server", *serverFlag, "data", dataDir,
-		"handshake", "pending M0-3")
+	agent, err := agentcore.New(agentcore.Options{
+		Server:  *serverFlag,
+		Token:   token,
+		DataDir: dataDir,
+		Logger:  logger,
+		Version: Version,
+	})
+	if err != nil {
+		return err
+	}
 
-	<-ctx.Done()
+	logger.Info("saopanel-agent started",
+		"version", Version, "server", *serverFlag, "data", dataDir, "node_id", agent.NodeID())
+	if err := agent.Run(ctx); err != nil {
+		return err
+	}
 	logger.Info("saopanel-agent stopped")
 	return nil
 }

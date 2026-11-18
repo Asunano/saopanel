@@ -1,0 +1,128 @@
+// Package protocol is the only contract shared by the control plane and the
+// agent: handshake frames, heartbeat, tool execution requests and metric
+// payloads.
+//
+// Neither side may import the other's packages — api ↔ agentcore communicate
+// exclusively through these types (`make lint-arch` enforces it from M0-2).
+//
+// Framing: one JSON object per WebSocket text message. Every frame carries a
+// "type"; the payload lives in the matching field. Unknown types are ignored
+// by both sides so a newer peer never breaks an older one.
+package protocol
+
+import "encoding/json"
+
+// Version is the wire protocol version. Bump on any breaking change to the
+// frames in this package; the agent reports it during handshake so the panel
+// can flag stale agents (01 §4.9).
+const Version = 1
+
+// Frame types.
+const (
+	TypeHello      = "hello"       // agent → panel, first frame after dial
+	TypeWelcome    = "welcome"     // panel → agent, handshake accepted
+	TypeHeartbeat  = "heartbeat"   // agent → panel, every HeartbeatSec
+	TypeSnapshot   = "snapshot"    // agent → panel, full host state
+	TypeToolCall   = "tool.call"   // panel → agent
+	TypeToolResult = "tool.result" // agent → panel
+)
+
+// Frame is the envelope of every message on the link.
+type Frame struct {
+	Type       string          `json:"type"`
+	ID         string          `json:"id,omitempty"`
+	Hello      *Hello          `json:"hello,omitempty"`
+	Welcome    *Welcome        `json:"welcome,omitempty"`
+	Heartbeat  *Heartbeat      `json:"heartbeat,omitempty"`
+	Snapshot   *Snapshot       `json:"snapshot,omitempty"`
+	ToolCall   *ToolCall       `json:"tool_call,omitempty"`
+	ToolResult *ToolResult     `json:"tool_result,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	Raw        json.RawMessage `json:"-"`
+}
+
+// Hello is the first frame the agent sends. NodeID is stable across restarts
+// (persisted next to the agent's data) so the panel keeps one row per machine.
+type Hello struct {
+	Protocol     int    `json:"protocol"`
+	NodeID       string `json:"node_id"`
+	Name         string `json:"name"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	AgentVersion string `json:"agent_version"`
+	StartedAt    int64  `json:"started_at"` // unix seconds
+}
+
+// Welcome acknowledges the handshake and dictates the heartbeat cadence, so a
+// deployment can slow agents down without shipping a new binary.
+type Welcome struct {
+	NodeID       string `json:"node_id"`
+	ServerTime   int64  `json:"server_time"`
+	HeartbeatSec int    `json:"heartbeat_sec"`
+}
+
+// Heartbeat proves liveness. It is deliberately tiny: snapshots are separate
+// so a missed metrics read never marks a live node offline.
+type Heartbeat struct {
+	Seq   uint64 `json:"seq"`
+	AtSec int64  `json:"at"`
+}
+
+// ToolCall asks the agent to run one tool. Args is opaque JSON: the agent
+// validates it against the tool it owns.
+type ToolCall struct {
+	Tool string          `json:"tool"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// ToolResult is the answer to a ToolCall. Data is the tool's structured result;
+// Code/Msg mirror the invoke error codes when OK is false.
+type ToolResult struct {
+	OK   bool            `json:"ok"`
+	Data json.RawMessage `json:"data,omitempty"`
+	Code string          `json:"code,omitempty"`
+	Msg  string          `json:"msg,omitempty"`
+}
+
+// Snapshot is the full host state the agent pushes after a handshake, on every
+// reconnect, and on demand. Everything in it comes from /proc (no fork).
+type Snapshot struct {
+	TakenAt   int64  `json:"taken_at"` // unix seconds
+	Hostname  string `json:"hostname"`
+	UptimeSec int64  `json:"uptime_sec"`
+	CPU       CPU    `json:"cpu"`
+	Mem       Mem    `json:"mem"`
+	Load      Load   `json:"load"`
+	Disk      Disk   `json:"disk,omitempty"`
+}
+
+// CPU is the processor summary from /proc/cpuinfo + /proc/stat.
+type CPU struct {
+	Model    string  `json:"model"`
+	Cores    int     `json:"cores"`
+	MHz      float64 `json:"mhz,omitempty"`
+	UsagePct float64 `json:"usage_pct"` // busy share since the previous sample
+}
+
+// Mem is /proc/meminfo, in kibibytes.
+type Mem struct {
+	TotalKB     uint64  `json:"total_kb"`
+	AvailableKB uint64  `json:"available_kb"`
+	UsedKB      uint64  `json:"used_kb"`
+	UsedPct     float64 `json:"used_pct"`
+}
+
+// Load is /proc/loadavg.
+type Load struct {
+	One     float64 `json:"one"`
+	Five    float64 `json:"five"`
+	Fifteen float64 `json:"fifteen"`
+	Procs   int     `json:"procs"` // runnable entities
+}
+
+// Disk is the root filesystem fill level, taken with statfs (no fork, no df).
+type Disk struct {
+	TotalKB uint64  `json:"total_kb"`
+	UsedKB  uint64  `json:"used_kb"`
+	UsedPct float64 `json:"used_pct"`
+}

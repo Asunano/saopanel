@@ -72,6 +72,8 @@ type Options struct {
 	Extra []Grant
 	// MountInfo is overridable for tests; defaults to /proc/self/mountinfo.
 	MountInfo string
+	// MountTTL overrides the mount-table cache lifetime; 0 means defaultMountTTL.
+	MountTTL time.Duration
 	// Now is overridable for clock-dependent grant expiry tests.
 	Now func() time.Time
 }
@@ -79,10 +81,9 @@ type Options struct {
 // Policy is an immutable-at-runtime allowlist plus the mount table snapshot
 // used to detect bind mounts.
 type Policy struct {
-	rules     []rule
-	mounts    []string
-	mountInfo string
-	now       func() time.Time
+	rules  []rule
+	mounts *mountCache
+	now    func() time.Time
 }
 
 // New builds a policy from the built-in zones plus any extra grants.
@@ -104,9 +105,11 @@ func New(o Options) *Policy {
 	}
 	sortRules(rules)
 
-	p := &Policy{rules: rules, mountInfo: mountInfo, now: now}
-	p.mounts, _ = readMountPoints(mountInfo) // missing mountinfo is not fatal
-	return p
+	return &Policy{
+		rules:  rules,
+		mounts: newMountCache(mountInfo, o.MountTTL, now), // missing mountinfo is not fatal
+		now:    now,
+	}
 }
 
 // AddGrant adds a grant at runtime (auto-enroll, user approval, one-shot grant).
@@ -123,12 +126,7 @@ func (p *Policy) AddGrant(g Grant) error {
 // ReloadMounts re-reads the mount table. Needed after a mount changes under a
 // running panel (install scripts, tests).
 func (p *Policy) ReloadMounts() error {
-	mounts, err := readMountPoints(p.mountInfo)
-	if err != nil {
-		return err
-	}
-	p.mounts = mounts
-	return nil
+	return p.mounts.reload()
 }
 
 func grantToRule(g Grant) (rule, error) {
@@ -302,7 +300,7 @@ func (p *Policy) match(target string) (rule, bool) {
 // hasNestedMount reports whether a mount point sits strictly below root and at
 // or above path: that is what a bind mount looks like from userspace.
 func (p *Policy) hasNestedMount(root, target string) bool {
-	for _, mp := range p.mounts {
+	for _, mp := range p.mounts.points() {
 		if mp == root || mp == "/" {
 			continue
 		}

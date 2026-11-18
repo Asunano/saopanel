@@ -4,7 +4,11 @@ APP        := saopanel
 BIN        := bin
 GO         ?= go
 VERSION    ?= 0.1.0-dev
-COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+# Commit is taken from HEAD, and a dirty tree is marked: a binary built from
+# uncommitted code must not claim to be HEAD (05 §M0-3, "先 commit 再 build").
+GIT_HEAD   := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+GIT_DIRTY  := $(shell git status --porcelain 2>/dev/null | head -n1)
+COMMIT     ?= $(GIT_HEAD)$(if $(GIT_DIRTY),-dirty,)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w \
 	-X main.Version=$(VERSION) \
@@ -13,7 +17,7 @@ LDFLAGS    := -s -w \
 
 GOTAGS_DEV := dev
 
-.PHONY: all build build-dev test vet fmt tidy lint-arch clean help
+.PHONY: all build build-dev ci verify-clean verify-version test vet fmt tidy lint-arch clean help
 
 all: build
 
@@ -35,6 +39,24 @@ build-dev:
 	@echo ">> [dev] $(BIN)/saopanel-agent"
 	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags '$(LDFLAGS)' -o $(BIN)/saopanel-agent ./cmd/agent
 	@ls -lh $(BIN)/saopanel $(BIN)/saopanel-agent | awk '{printf "   %-28s %s\n", $$9, $$5}'
+
+## verify-clean: fail when the tree is dirty (CI build precondition)
+verify-clean:
+	@git diff --quiet || { echo "verify-clean: unstaged changes"; git diff --stat; exit 1; }
+	@git diff --cached --quiet || { echo "verify-clean: staged but uncommitted"; git diff --cached --stat; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "verify-clean: untracked files"; git status --porcelain; exit 1; }
+	@echo "verify-clean: tree matches HEAD ($(GIT_HEAD))"
+
+## verify-version: the built panel must report exactly HEAD
+verify-version:
+	@head=$$(git rev-parse --short HEAD); \
+	got=$$(./$(BIN)/saopanel -version | sed -n 's/.*commit \([^,]*\),.*/\1/p'); \
+	if [ "$$got" != "$$head" ]; then echo "verify-version: binary reports $$got, HEAD is $$head"; exit 1; fi; \
+	echo "verify-version: panel commit $$got == HEAD"
+
+## ci: clean tree + tests + arch lint + release build + version assertion
+ci: verify-clean test lint-arch build verify-version
+	@echo "ci: ok"
 
 ## test: unit tests
 test:

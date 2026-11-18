@@ -34,11 +34,15 @@ type Options struct {
 	DataDir string
 	DB      Pinger
 	Invoker Invoker
+	Nodes   NodeLister
+	// Agent handles the /agent WebSocket upgrade (the node hub).
+	Agent   http.Handler
 	Started time.Time
 }
 
-// New builds the root handler. M0-2 exposes /api/health and /api/invoke; module
-// pages are mounted from the registry in M0-4.
+// New builds the root handler. M0-3 exposes /api/health, /api/nodes,
+// /api/invoke and the /agent WebSocket; module pages are mounted from the
+// registry in M0-4.
 func New(o Options) http.Handler {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -55,8 +59,12 @@ func New(o Options) http.Handler {
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", o.handleHealth)
+		r.Get("/nodes", o.handleNodes)
 		r.Post("/invoke", o.handleInvoke)
 	})
+
+	// Agents dial out to this endpoint; the token is the only credential.
+	r.Get("/agent", o.handleAgent)
 
 	r.NotFound(notFound)
 	r.MethodNotAllowed(methodNotAllowed)

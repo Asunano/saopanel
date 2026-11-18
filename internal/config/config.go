@@ -27,6 +27,9 @@ type Config struct {
 	DataDir  string `yaml:"data_dir"`
 	Listen   string `yaml:"listen"`
 	LogLevel string `yaml:"log_level"`
+	// Token is the node token, read by the agent. The panel ignores it (it
+	// owns <data_dir>/agent.token instead).
+	Token string `yaml:"token"`
 }
 
 // Load reads path. A missing file is not an error: the panel must start on a
@@ -51,6 +54,7 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("line-level parse failed: %w", err)
 	}
 
+	cfg.Token = strings.TrimSpace(cfg.Token)
 	cfg.DataDir = strings.TrimSpace(cfg.DataDir)
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
 	cfg.LogLevel = strings.TrimSpace(cfg.LogLevel)

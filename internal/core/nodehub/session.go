@@ -1,0 +1,140 @@
+package nodehub
+
+import (
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"saopanel/pkg/protocol"
+)
+
+// session is one agent connection.
+//
+// gorilla/websocket allows exactly one concurrent writer per connection, so
+// every application frame goes through the out channel and a single pump.
+// Pings and the close frame use WriteControl, which is documented as safe to
+// call concurrently with other methods.
+type session struct {
+	conn *websocket.Conn
+	out  chan protocol.Frame
+	done chan struct{}
+	once sync.Once
+
+	mu      sync.Mutex
+	pending map[string]chan protocol.ToolResult
+}
+
+func newSession(conn *websocket.Conn) *session {
+	return &session{
+		conn:    conn,
+		out:     make(chan protocol.Frame, 16),
+		done:    make(chan struct{}),
+		pending: make(map[string]chan protocol.ToolResult),
+	}
+}
+
+// send queues a frame and reports whether the session is still usable.
+func (s *session) send(f protocol.Frame) bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	select {
+	case s.out <- f:
+		return true
+	case <-s.done:
+		return false
+	default:
+		// The queue is full: the peer is not reading. Dropping is safer than
+		// blocking an HTTP or invoke goroutine on a dead socket.
+		return false
+	}
+}
+
+// pump is the connection's only writer.
+func (s *session) pump(log *slog.Logger) {
+	for {
+		select {
+		case <-s.done:
+			return
+		case f := <-s.out:
+			s.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+			if err := s.conn.WriteJSON(f); err != nil {
+				log.Debug("agent write failed", "err", err)
+				s.close()
+				return
+			}
+		}
+	}
+}
+
+// keepalive pings the agent. The agent refreshes its read deadline on every
+// frame, so a panel that stops pinging eventually looks dead from the node.
+// Pings also keep NAT mappings and idle reverse proxies open.
+func (s *session) keepalive(every time.Duration, log *slog.Logger) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			if err := s.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
+				log.Debug("agent ping failed", "err", err)
+				s.close()
+				return
+			}
+		}
+	}
+}
+
+// close tears the connection down once and fails every in-flight call.
+func (s *session) close() {
+	s.once.Do(func() {
+		close(s.done)
+		_ = s.conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+			time.Now().Add(writeTimeout))
+		s.conn.Close()
+
+		s.mu.Lock()
+		for id, ch := range s.pending {
+			select {
+			case ch <- protocol.ToolResult{OK: false, Code: CodeNodeOffline, Msg: "node link closed"}:
+			default:
+			}
+			delete(s.pending, id)
+		}
+		s.mu.Unlock()
+	})
+}
+
+func (s *session) expect(id string, ch chan protocol.ToolResult) {
+	s.mu.Lock()
+	s.pending[id] = ch
+	s.mu.Unlock()
+}
+
+func (s *session) forget(id string) {
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+}
+
+// resolve delivers a tool result to the waiting caller.
+func (s *session) resolve(id string, res protocol.ToolResult) {
+	s.mu.Lock()
+	ch, ok := s.pending[id]
+	delete(s.pending, id)
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case ch <- res:
+	default:
+	}
+}

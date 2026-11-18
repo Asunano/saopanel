@@ -82,6 +82,14 @@ type (
 	ResourcesProvider interface{ Resources() tool.Resources }
 )
 
+// toolProvider is a non-menu namespace that publishes tools (e.g. "host", the
+// node the panel is managing). It keeps the <namespace>.<verb> invariant
+// without inventing a 15th sidebar module.
+type toolProvider struct {
+	owner string
+	tools []tool.Tool
+}
+
 // Entry is a registered module with everything it declared.
 type Entry struct {
 	Module    Module
@@ -94,10 +102,11 @@ type Entry struct {
 
 // Registry holds registered modules in declaration order.
 type Registry struct {
-	mods  map[string]*Entry
-	order []string
-	tools map[string]toolRef
-	build BuildInfo
+	mods      map[string]*Entry
+	order     []string
+	tools     map[string]toolRef
+	providers []toolProvider
+	build     BuildInfo
 }
 
 type toolRef struct {
@@ -155,14 +164,8 @@ func (r *Registry) Register(m Module) error {
 	}
 
 	for _, t := range e.Tools {
-		if !strings.HasPrefix(t.Name, name+".") || len(t.Name) == len(name)+1 {
-			return fmt.Errorf("registry: tool %q of module %q must be named %q.<verb>", t.Name, name, name)
-		}
-		if _, dup := r.tools[t.Name]; dup {
-			return fmt.Errorf("registry: tool %q already registered", t.Name)
-		}
-		if t.Call == nil && t.Build == nil {
-			return fmt.Errorf("registry: tool %q has neither Build nor Call", t.Name)
+		if err := r.checkTool(name, t); err != nil {
+			return err
 		}
 	}
 	for _, p := range e.Perms {
@@ -176,6 +179,42 @@ func (r *Registry) Register(m Module) error {
 	r.order = append(r.order, name)
 	for _, t := range e.Tools {
 		r.tools[t.Name] = toolRef{module: name, tool: t}
+	}
+	return nil
+}
+
+// RegisterToolProvider publishes tools owned by a namespace that has no menu
+// entry (01 §2.1: tools are always <namespace>.<verb>). Validation is identical
+// to module tools: namespaced, unique, and callable.
+func (r *Registry) RegisterToolProvider(owner string, tools ...tool.Tool) error {
+	if owner == "" {
+		return fmt.Errorf("registry: tool provider name is empty")
+	}
+	if strings.ContainsAny(owner, "./ \t") {
+		return fmt.Errorf("registry: invalid tool provider %q", owner)
+	}
+	for _, t := range tools {
+		if err := r.checkTool(owner, t); err != nil {
+			return err
+		}
+	}
+	r.providers = append(r.providers, toolProvider{owner: owner, tools: tools})
+	for _, t := range tools {
+		r.tools[t.Name] = toolRef{module: owner, tool: t}
+	}
+	return nil
+}
+
+// checkTool enforces the tool contract shared by modules and providers.
+func (r *Registry) checkTool(owner string, t tool.Tool) error {
+	if !strings.HasPrefix(t.Name, owner+".") || len(t.Name) == len(owner)+1 {
+		return fmt.Errorf("registry: tool %q of %q must be named %q.<verb>", t.Name, owner, owner)
+	}
+	if _, dup := r.tools[t.Name]; dup {
+		return fmt.Errorf("registry: tool %q already registered", t.Name)
+	}
+	if t.Call == nil && t.Build == nil {
+		return fmt.Errorf("registry: tool %q has neither Build nor Call", t.Name)
 	}
 	return nil
 }
@@ -225,11 +264,17 @@ func (r *Registry) FindTool(name string) (string, tool.Tool, bool) {
 	return ref.module, ref.tool, true
 }
 
-// ToolNames returns every registered tool name (declaration order).
+// ToolNames returns every registered tool name (declaration order: modules
+// first, then providers).
 func (r *Registry) ToolNames() []string {
 	out := make([]string, 0, len(r.tools))
 	for _, name := range r.order {
 		for _, t := range r.mods[name].Tools {
+			out = append(out, t.Name)
+		}
+	}
+	for _, p := range r.providers {
+		for _, t := range p.tools {
 			out = append(out, t.Name)
 		}
 	}
