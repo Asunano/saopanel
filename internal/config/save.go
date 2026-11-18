@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
-	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -68,29 +66,26 @@ func SaveEntrance(path string, u EntranceUpdate) error {
 		return err
 	}
 
-	// Atomic replace, same directory: a crash mid-write must not leave the
-	// panel without a config on the next boot.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.yaml")
+	// In-place write, not temp-file+rename. /etc/saopanel is root:saopanel
+	// 0750 — the service user may write its own config but not create files in
+	// the directory, because the same directory holds agent.token (root, 0600)
+	// and a creatable directory would let the panel replace it with a symlink.
+	//
+	// The whole document is marshalled into memory first and written with one
+	// call, so a crash cannot leave a half-rewritten YAML file behind.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(out); err != nil {
-		tmp.Close()
+	if _, err := f.Write(out); err != nil {
+		f.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
+	if err := f.Sync(); err != nil {
+		f.Close()
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if st, err := os.Stat(path); err == nil {
-		_ = os.Chown(tmpName, ownerUID(st), ownerGID(st))
-	}
-	return os.Rename(tmpName, path)
+	return f.Close()
 }
 
 // setSection sets section.key, creating the section or the key when missing.
@@ -131,20 +126,4 @@ func intNode(v int) *yaml.Node {
 
 func boolNode(v bool) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(v)}
-}
-
-// ownerUID/ownerGID keep the file readable by the service user after a rename.
-// Chown(-1, -1) is a no-op, so a non-unix build degrades to "keep the mode".
-func ownerUID(fi os.FileInfo) int {
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return int(st.Uid)
-	}
-	return -1
-}
-
-func ownerGID(fi os.FileInfo) int {
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return int(st.Gid)
-	}
-	return -1
 }

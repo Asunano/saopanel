@@ -10,7 +10,7 @@ StartLimitBurst=5
 Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
-ExecStart=/usr/local/bin/saopanel-agent -config /etc/saopanel/agent.yaml -tiny
+ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
 Environment=SAOPANEL_GOGC=25
 Environment=SAOPANEL_GOMEMLIMIT=20MiB
 Restart=always

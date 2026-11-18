@@ -506,6 +506,26 @@ ensure_dirs() {
 	chmod 0750 "$ETC_DIR"
 }
 
+# migrate_agent_files moves the M0-6 layout (/etc/saopanel/agent.*) under
+# $DATA_DIR/agent, which is root-only. Without this an upgrade would leave the
+# root agent reading a unit that points at files that no longer exist.
+migrate_agent_files() {
+	local old new
+	for pair in "agent.yaml:agent.yaml" "agent.token:token"; do
+		old="$ETC_DIR/${pair%%:*}"
+		new="$DATA_DIR/agent/${pair##*:}"
+		[ -f "$old" ] || continue
+		if [ -f "$new" ]; then
+			note "migrate : $new already exists, leaving $old alone"
+			continue
+		fi
+		run mv "$old" "$new"
+		$DRY_RUN || chown root:root "$new"
+		$DRY_RUN || chmod 0600 "$new"
+		note "migrate : ${old} -> ${new}"
+	done
+}
+
 # ---- 7/12 config ----------------------------------------------------------
 # entrance_ensure repairs a config written before the entrance existed (M0-6
 # had only listen:). It fills missing keys and never replaces an existing path:
@@ -562,14 +582,16 @@ security:
 # from the panel's. Sharing config.yaml would let the panel's data_dir override
 # the agent's and drop agent.id into the panel's database directory.
 write_agent_config() {
-	local path="$ETC_DIR/agent.yaml" content
+	local path="$DATA_DIR/agent/agent.yaml" content
 	if [ -f "$path" ]; then
 		note "agent cfg: $path exists, keeping it as-is"
 		return 0
 	fi
 	content="# saopanel node agent configuration.
 # Separate from config.yaml on purpose: the panel owns its data_dir (database),
-# the agent only keeps a node id. The node token lives in agent.token (0600).
+# the agent only keeps a node id. The node token lives next to it in
+# token (0600 root:root). Both sit under $DATA_DIR/agent, which the panel
+# user cannot enter, so a compromised panel cannot rewrite the node identity.
 data_dir: \"$DATA_DIR/agent\"
 server: \"$AGENT_URL\""
 	write_file "$path" 0600 root:root "$content"
@@ -627,7 +649,11 @@ ProtectHome=read-only
 PrivateTmp=true
 # "-" keeps the unit startable when a managed path does not exist yet; the
 # installer creates them before enabling the service.
-ReadWritePaths=-$DATA_DIR -$LOG_DIR -/www -/var/www -/etc/nginx/conf.d
+# The panel rewrites its own config.yaml at runtime (reset entrance, change
+# gate_ttl), so its config directory is writable. The agent's token and config
+# live under $DATA_DIR/agent (root:root 0750), which the panel user cannot
+# enter, so this does not hand the panel root's node credentials.
+ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www -/etc/nginx/conf.d
 NoNewPrivileges=true
 
 [Install]
@@ -657,7 +683,7 @@ StartLimitBurst=5
 Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
-ExecStart=$BIN_DIR/saopanel-agent -config $ETC_DIR/agent.yaml$tiny_flag
+ExecStart=$BIN_DIR/saopanel-agent -config $DATA_DIR/agent/agent.yaml -token-file $DATA_DIR/agent/token$tiny_flag
 Environment=SAOPANEL_GOGC=$gogc
 Environment=SAOPANEL_GOMEMLIMIT=$mem
 Restart=always
@@ -780,13 +806,14 @@ wire_agent() {
 
 	# install(1) copies without echoing: the token never reaches stdout, a log
 	# file or the shell history (06 §3.5).
-	if [ -f "$ETC_DIR/agent.token" ] && cmp -s "$src" "$ETC_DIR/agent.token"; then
+	local dst="$DATA_DIR/agent/token"
+	if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
 		note "token   : unchanged"
 	elif $DRY_RUN; then
-		note "[dry-run] copy the panel-issued token to $ETC_DIR/agent.token (0600 root:root, never printed)"
+		note "[dry-run] copy the panel-issued token to $dst (0600 root:root, never printed)"
 	else
-		install -m 0600 -o root -g root "$src" "$ETC_DIR/agent.token"
-		note "token   : installed at $ETC_DIR/agent.token (0600, value not printed)"
+		install -m 0600 -o root -g root "$src" "$dst"
+		note "token   : installed at $dst (0600, value not printed)"
 	fi
 
 	run systemctl daemon-reload
@@ -876,7 +903,7 @@ $access
 
   other nodes:
       sudo bash $PROG --agent-only --server ws://$ip:$PORT/agent
-      then copy $ETC_DIR/agent.token from this host (0600) — it is the node credential.
+      then copy $DATA_DIR/agent/token from this host (0600) — it is the node credential.
 
   firewall  : allow TCP $PORT yourself if you run one; this script never touches
               iptables/firewalld/ufw.
@@ -918,6 +945,7 @@ install_panel() {
 	step "6/12 user and directories"
 	ensure_user
 	ensure_dirs
+	migrate_agent_files
 
 	step "7/12 config"
 	write_config
@@ -990,13 +1018,13 @@ install_agent_only() {
 		chmod 0750 "$DATA_DIR/agent"
 		chmod 0750 "$ETC_DIR"
 	fi
-	note "token   : expected at $ETC_DIR/agent.token (0600, copied from the panel host)"
+	note "token   : expected at $DATA_DIR/agent/token (0600, copied from the panel host)"
 
 	step "5/6 unit"
 	write_agent_config
 	install_unit "$AGENT_SVC" "$(agent_unit)" || true
-	if [ ! -f "$ETC_DIR/agent.token" ] && ! $DRY_RUN; then
-		warn "no token at $ETC_DIR/agent.token yet: copy it from the panel host, then: systemctl restart $AGENT_SVC"
+	if [ ! -f "$DATA_DIR/agent/token" ] && ! $DRY_RUN; then
+		warn "no token at $DATA_DIR/agent/token yet: copy it from the panel host, then: systemctl restart $AGENT_SVC"
 	fi
 
 	step "6/6 start"
@@ -1043,7 +1071,7 @@ do_uninstall() {
 	else
 		note "kept    : $DATA_DIR (database, certs, snapshots)"
 		note "kept    : $LOG_DIR"
-		note "kept    : $ETC_DIR (config.yaml, agent.token) — reinstall reuses them untouched"
+		note "kept    : $ETC_DIR (config.yaml) and $DATA_DIR/agent (token) — reinstall reuses them"
 	fi
 
 	if $DRY_RUN; then
