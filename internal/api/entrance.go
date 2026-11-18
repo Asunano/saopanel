@@ -6,7 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"html/template"
+	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -145,7 +146,14 @@ type entranceView struct {
 	Version  string
 }
 
-var entranceTmpl = template.Must(template.New("entrance").Parse(`<!doctype html>
+// The entrance page is assembled by hand instead of with html/template.
+//
+// html/template pulls in text/template and the unicode tables: 2.1MB on a
+// binary with a 3MB growth budget. The page has one user-controlled value
+// (the username echoed back after a failed attempt) and it goes through
+// html.EscapeString, so the escaping guarantee is the same one html/template
+// gives — without the parser, the context analyser and their tables.
+const entranceHead = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -181,24 +189,65 @@ button:hover{background:#1d4ed8}
 <body>
 <main class="card">
   <div class="brand"><span class="mark">S</span><span class="name">saopanel</span></div>
-  {{if .Setup}}<p class="sub">首次使用，设置管理员账号</p>{{else}}<p class="sub">登录到服务器管理面板</p>{{end}}
-  {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
-  <form method="post" action="{{.Action}}" autocomplete="on">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="next" value="{{.Next}}">
-    <label><span>用户名</span>
-      <input name="username" value="{{.Username}}" autocomplete="username" required {{if .Setup}}autofocus{{end}}></label>
-    <label><span>密码</span>
-      <input name="password" type="password" autocomplete="{{if .Setup}}new-password{{else}}current-password{{end}}" required {{if not .Setup}}autofocus{{end}}></label>
-    {{if .Setup}}<label><span>确认密码</span>
-      <input name="confirm" type="password" autocomplete="new-password" required></label>{{end}}
-    <button type="submit">{{if .Setup}}创建并进入面板{{else}}登录{{end}}</button>
-  </form>
-  <p class="hint">saopanel {{.Version}} · 登录后即在根路径</p>
-</main>
-</body>
-</html>
-`))
+`
+
+// renderEntrance writes the page. Every interpolated value is escaped: the
+// username is typed by whoever is at the door, and the rest come from config.
+func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status int, v entranceView) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.WriteHeader(status)
+	if r.Method == http.MethodHead {
+		return
+	}
+
+	esc := html.EscapeString
+	var b strings.Builder
+	b.Grow(len(entranceHead) + 1024)
+	b.WriteString(entranceHead)
+
+	if v.Setup {
+		b.WriteString(`<p class="sub">首次使用，设置管理员账号</p>`)
+	} else {
+		b.WriteString(`<p class="sub">登录到服务器管理面板</p>`)
+	}
+	if v.Error != "" {
+		b.WriteString(`<p class="err">` + esc(v.Error) + `</p>`)
+	}
+
+	fmt.Fprintf(&b, `<form method="post" action="%s" autocomplete="on">`, esc(v.Action))
+	fmt.Fprintf(&b, `<input type="hidden" name="csrf" value="%s">`, esc(v.CSRF))
+	fmt.Fprintf(&b, `<input type="hidden" name="next" value="%s">`, esc(v.Next))
+	fmt.Fprintf(&b, `<label><span>用户名</span><input name="username" value="%s" autocomplete="username" required`, esc(v.Username))
+	if v.Setup {
+		b.WriteString(` autofocus`)
+	}
+	b.WriteString(`></label>`)
+
+	autocomplete := "current-password"
+	if v.Setup {
+		autocomplete = "new-password"
+	}
+	fmt.Fprintf(&b, `<label><span>密码</span><input name="password" type="password" autocomplete="%s" required`, autocomplete)
+	if !v.Setup {
+		b.WriteString(` autofocus`)
+	}
+	b.WriteString(`></label>`)
+
+	if v.Setup {
+		b.WriteString(`<label><span>确认密码</span><input name="confirm" type="password" autocomplete="new-password" required></label>`)
+		b.WriteString(`<button type="submit">创建并进入面板</button>`)
+	} else {
+		b.WriteString(`<button type="submit">登录</button>`)
+	}
+	fmt.Fprintf(&b, `</form><p class="hint">saopanel %s · 登录后即在根路径</p></main></body></html>`, esc(v.Version))
+
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		o.Logger.Debug("render entrance page", "err", err)
+	}
+}
 
 // serveEntrance handles both methods on the entrance path. GET shows the login
 // (or first-run) page, POST is its form target: the whole login happens here
@@ -326,20 +375,6 @@ func (o Options) setupRequired(r *http.Request) bool {
 	}
 	has, err := o.Auth.HasUsers(r.Context())
 	return err == nil && !has
-}
-
-func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status int, v entranceView) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	w.WriteHeader(status)
-	if r.Method == http.MethodHead {
-		return
-	}
-	if err := entranceTmpl.Execute(w, v); err != nil {
-		o.Logger.Error("render entrance page", "err", err)
-	}
 }
 
 // issueGate sets the gate cookie for the current path and epoch.
