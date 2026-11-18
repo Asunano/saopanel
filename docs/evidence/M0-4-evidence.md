@@ -112,6 +112,7 @@ agent 只有两个：`gorilla/websocket`、`gopkg.in/yaml.v3`。
 | M0-3 (`af3b97e`, 干净 worktree, 同样 flags) | 10,666,136 | 无 SPA、无 session |
 | M0-4 被测二进制 | 11,169,944 | 含嵌入 SPA、session、14 模块 |
 | **增量** | **503,808 B (0.48 MiB)** | ≤ 3MB |
+| M0-5 完成后（`c46f675`，同样 flags） | 11,174,040 | 相对 M0-3 + 507,904 B，仍 ≤ 3MB |
 
 ## 4. CSP 与 Naive UI 内联样式
 
