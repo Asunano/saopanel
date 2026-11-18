@@ -143,7 +143,10 @@ func (o Options) handleLogout(w http.ResponseWriter, r *http.Request) {
 			o.Logger.Warn("logout failed", "err", err)
 		}
 	}
+	// Logging out closes the door as well as the session: the next visit must
+	// go through the entrance again (06 §3.2.1).
 	clearSessionCookie(w, r)
+	clearGateCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

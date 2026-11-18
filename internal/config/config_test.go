@@ -42,6 +42,65 @@ disabled_modules: ["site", "docker"]
 	}
 }
 
+func TestLoadParsesEntrance(t *testing.T) {
+	path := writeTemp(t, `
+data_dir: /srv/saopanel
+http:
+  port: 28471
+  path: "AbCdEfGhJk"
+security:
+  enabled: false
+  gate_ttl: 7d
+  path_epoch: 4
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.HTTP.Port != 28471 || cfg.HTTP.Path != "AbCdEfGhJk" {
+		t.Fatalf("http = %+v", cfg.HTTP)
+	}
+	if cfg.Security.Enabled == nil || *cfg.Security.Enabled {
+		t.Fatalf("enabled = %v, want explicit false", cfg.Security.Enabled)
+	}
+	if cfg.Security.GateTTL != "7d" || cfg.Security.PathEpoch != 4 {
+		t.Fatalf("security = %+v", cfg.Security)
+	}
+}
+
+func TestLoadRejectsNegativeEpoch(t *testing.T) {
+	path := writeTemp(t, "security:\n  path_epoch: -1\n")
+	if _, err := Load(path); err == nil {
+		t.Fatal("negative path_epoch must fail")
+	}
+}
+
+func TestEntranceEnv(t *testing.T) {
+	path := writeTemp(t, "http:\n  path: \"FromFile\"\n")
+	t.Setenv("SAOPANEL_ENTRANCE_PATH", "FromEnv")
+	t.Setenv("SAOPANEL_ENTRANCE_TTL", "1h")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.HTTP.Path != "FromEnv" || cfg.Security.GateTTL != "1h" {
+		t.Fatalf("env did not win: %+v", cfg)
+	}
+	if cfg.Security.Enabled != nil {
+		t.Fatalf("SAOPANEL_ENTRANCE was not set, enabled must stay nil: %v", cfg.Security.Enabled)
+	}
+
+	t.Setenv("SAOPANEL_ENTRANCE", "off")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Security.Enabled == nil || *cfg.Security.Enabled {
+		t.Fatal("SAOPANEL_ENTRANCE=off did not disable the gate")
+	}
+}
+
 func TestLoadRejectsUnknownKey(t *testing.T) {
 	path := writeTemp(t, "datadir: /tmp\n")
 	if _, err := Load(path); err == nil {

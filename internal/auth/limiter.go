@@ -15,6 +15,12 @@ const (
 	failWindow      = 5 * time.Minute
 	failThreshold   = 5
 	lockoutDuration = 10 * time.Minute
+	// probePerMinute is the budget for unmatched paths. It is far looser than
+	// the login budget on purpose: a normal browser produces a handful of 404s
+	// (favicon, source map, a mistyped bookmark), a scanner produces hundreds.
+	// Same limit for every path, so "404 then 429" tells a probe nothing about
+	// whether it found the entrance.
+	probePerMinute = 120
 )
 
 // Limiter is a small per-IP bucket. It is safe for concurrent use.
@@ -26,6 +32,7 @@ type Limiter struct {
 
 type ipState struct {
 	hits        []time.Time
+	probes      []time.Time
 	fails       []time.Time
 	lockedUntil time.Time
 	lastSeen    time.Time
@@ -69,6 +76,23 @@ func (l *Limiter) Fail(ip string) {
 	}
 }
 
+// Probe records a request for a path that does not exist. It returns false
+// once the per-minute budget is spent; callers then answer 429 instead of 404
+// (06 §3.2.1 "未命中路径 404 + 同样限流").
+func (l *Limiter) Probe(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	now := l.now()
+	s := l.state(ip, now)
+	s.probes = pruneBefore(s.probes, now.Add(-time.Minute))
+	if len(s.probes) >= probePerMinute {
+		return false
+	}
+	s.probes = append(s.probes, now)
+	return true
+}
+
 // Succeed clears the failure history after a correct password.
 func (l *Limiter) Succeed(ip string) {
 	l.mu.Lock()
@@ -77,6 +101,7 @@ func (l *Limiter) Succeed(ip string) {
 	now := l.now()
 	s := l.state(ip, now)
 	s.fails = nil
+	s.probes = nil
 	s.lockedUntil = time.Time{}
 }
 

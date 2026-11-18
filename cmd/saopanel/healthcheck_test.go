@@ -13,8 +13,8 @@ import (
 func TestHealthcheckExitCodes(t *testing.T) {
 	t.Run("healthy", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/api/health" {
-				t.Errorf("path = %q", r.URL.Path)
+			if r.URL.Path != "/healthz" {
+				t.Errorf("path = %q, want /healthz", r.URL.Path)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true,"version":"v0","commit":"abc","db":"ok"}`))

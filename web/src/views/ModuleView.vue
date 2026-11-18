@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { NAlert } from 'naive-ui'
 import { menu } from '../state'
 import HomeView from './HomeView.vue'
+import EntrancePanel from './EntrancePanel.vue'
 import AppIcon from '../components/AppIcon.vue'
 
 // One route resolves every registered module. Which view renders is decided by
@@ -16,6 +17,7 @@ const current = computed(() => menu.modules.find((m) => m.path === route.path))
 
 <template>
   <HomeView v-if="current?.component === 'home'" />
+  <EntrancePanel v-else-if="current?.component === 'entrance'" />
 
   <div v-else-if="current" class="page">
     <section class="card placeholder">

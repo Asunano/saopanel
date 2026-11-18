@@ -45,6 +45,9 @@ type Options struct {
 	DevMode bool
 	// Agent handles the /agent WebSocket upgrade (the node hub).
 	Agent http.Handler
+	// Gate is the one-time entrance (06 §3.2.1). Nil disables it entirely,
+	// which is what the router tests and `-dev` builds want.
+	Gate Entrance
 	// SPA serves the embedded UI (index.html fallback included).
 	SPA     http.Handler
 	Started time.Time
@@ -69,11 +72,19 @@ func New(o Options) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer) // per-request recover: one panic never kills the panel
-	r.Use(requestLogger(o.Logger))
 	r.Use(securityHeaders)
+	// The access log sits outside the gate so a 404 at the door is recorded
+	// (with the entrance segment scrubbed); activity sits inside it so a
+	// scanner hammering "/" cannot keep the Tiny heap from being released.
+	r.Use(requestLogger(o.Logger, o.Gate))
+	r.Use(o.gateMiddleware)
 	if o.Activity != nil {
 		r.Use(trackActivity(o.Activity))
 	}
+
+	// 06 §3.3 step 9 polls /healthz: a liveness probe must not need a gate
+	// cookie, a session, or a login.
+	r.Get("/healthz", o.handleHealth)
 
 	r.Route("/api", func(r chi.Router) {
 		// Public: liveness and the three auth entry points. Everything else
@@ -89,6 +100,12 @@ func New(o Options) http.Handler {
 			r.Get("/nodes", o.handleNodes)
 			r.Get("/modules", o.handleModules)
 			r.Post("/invoke", o.handleInvoke)
+
+			// Entrance settings (06 §3.2.1). The path is read-only here; only
+			// reset changes it, and that is the one call that bumps the epoch.
+			r.Get("/security/entrance", o.handleEntranceGet)
+			r.Put("/security/entrance", o.handleEntrancePut)
+			r.Post("/security/entrance/reset", o.handleEntranceReset)
 		})
 
 		r.NotFound(notFound)

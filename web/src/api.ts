@@ -26,6 +26,16 @@ export interface ModuleInfo {
   enabled: boolean
 }
 
+// EntranceInfo is the one-time gate state (06 §3.2.1). There is no token in it:
+// the cookie is HttpOnly and the API never echoes it.
+export interface EntranceInfo {
+  enabled: boolean
+  path: string
+  path_epoch: number
+  gate_ttl_sec: number
+  gate_ttl: string
+}
+
 export interface ModulesResponse {
   modules: ModuleInfo[]
   groups: string[]
@@ -165,4 +175,12 @@ export const api = {
   modules: () => request<ModulesResponse>('/api/modules'),
   nodes: () => request<NodesResponse>('/api/nodes'),
   health: () => request<Health>('/api/health'),
+  entrance: () => request<EntranceInfo>('/api/security/entrance'),
+  updateEntrance: (patch: { enabled?: boolean; gate_ttl?: string }) =>
+    request<EntranceInfo>('/api/security/entrance', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  resetEntrance: () =>
+    request<EntranceInfo>('/api/security/entrance/reset', { method: 'POST' }),
 }

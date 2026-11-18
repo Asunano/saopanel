@@ -32,6 +32,7 @@ import (
 	"saopanel/internal/core/profile"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/store"
+	"saopanel/internal/gate"
 	"saopanel/internal/modules"
 	"saopanel/internal/webui"
 )
@@ -56,6 +57,10 @@ func run(args []string) error {
 			return runModuleCmd(args[1:])
 		case "healthcheck":
 			return runHealthcheck(args[1:])
+		case "url":
+			return runURL(args[1:])
+		case "entrance":
+			return runEntranceCmd(args[1:])
 		case "serve":
 			// 06 §3.6 writes `saopanel serve --config ...` in the unit; the
 			// flag set below is that same server. Accepting the word keeps the
@@ -76,6 +81,7 @@ func run(args []string) error {
 		configFlag  = fs.String("config", defaultConfigPath, "config file; wins over -data/-listen")
 		listenFlag  = fs.String("listen", defaultListen, "listen address")
 		tinyFlag    = fs.Bool("tiny", false, "low-memory profile (01 §1.2, 05 §M0-5)")
+		pathFlag    = fs.String("path", "", "entrance path for this run (overrides http.path)")
 	)
 	devFlag := registerDevFlags(fs)
 
@@ -115,17 +121,41 @@ func run(args []string) error {
 		}
 		dataDir = cfg.DataDir
 	}
+	// Precedence: -listen flag, then the legacy listen key, then http.port.
+	// http.port exists so install.sh persists a random port without also
+	// persisting a bind address (06 §3.2.1).
 	listen := *listenFlag
-	if cfg.Listen != "" {
+	switch {
+	case cfg.Listen != "":
 		if explicit["listen"] && cfg.Listen != listen {
 			logger.Warn("config overrides -listen", "flag", listen, "config", cfg.Listen)
 		}
 		listen = cfg.Listen
+	case !explicit["listen"] && cfg.HTTP.Port > 0:
+		listen = fmt.Sprintf(":%d", cfg.HTTP.Port)
 	}
 
-	if devFlag != nil && *devFlag {
+	if p := strings.Trim(*pathFlag, "/"); p != "" {
+		cfg.HTTP.Path = p
+	}
+
+	devMode := devFlag != nil && *devFlag
+	if devMode {
 		listen = forceLoopback(listen, logger)
-		logger.Warn("dev mode: authentication disabled", "listen", listen, "scope", "loopback only")
+		logger.Warn("dev mode: authentication and entrance gate disabled", "listen", listen, "scope", "loopback only")
+		off := false
+		cfg.Security.Enabled = &off
+	}
+
+	entrance, err := gate.New(cfg)
+	if errors.Is(err, gate.ErrNoPath) {
+		// No install.sh (manual binary, container without SAOPANEL_ENTRANCE_PATH):
+		// there is nothing to guess, so the gate stays off rather than locking
+		// the operator out of their own panel. The log line is deliberately
+		// explicit: silently running without the gate would be worse.
+		logger.Warn("entrance gate disabled: no http.path configured (install.sh sets one)")
+	} else if err != nil {
+		return fmt.Errorf("entrance: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -227,8 +257,9 @@ func run(args []string) error {
 			Modules:  reg,
 			Auth:     authSvc,
 			Limiter:  auth.NewLimiter(),
-			DevMode:  devFlag != nil && *devFlag,
+			DevMode:  devMode,
 			Agent:    http.HandlerFunc(hub.HandleWS),
+			Gate:     entrance,
 			SPA:      assets.Handler(),
 			Activity: &lastActivity,
 		}),
@@ -242,12 +273,16 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", listen, err)
 	}
+	// The entrance path is never logged: the journal would become the list of
+	// doors the gate exists to hide (06 §3.2.1). `saopanel url` prints it on
+	// demand.
 	logger.Info("saopanel started",
 		"version", Version, "listen", listen, "data", dataDir,
 		"modules", reg.EnabledLen(), "disabled", len(cfg.DisabledModules),
 		"tools", len(reg.ToolNames()),
 		"heartbeat", hub.Heartbeat(), "offline_after", hub.OfflineAfter(),
-		"profile", prof.Name, "sample_every", prof.SampleEvery, "ring_points", prof.RingPoints)
+		"profile", prof.Name, "sample_every", prof.SampleEvery, "ring_points", prof.RingPoints,
+		"gate", entrance.Enabled(), "gate_ttl", entrance.TTL())
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -310,7 +345,9 @@ func usage() {
 usage:
   saopanel [flags]                  start the control plane
   saopanel serve [flags]            same as above (06 §3.6 unit spelling)
-  saopanel healthcheck [flags]      probe /api/health, exit 0 when healthy
+  saopanel healthcheck [flags]      probe /healthz, exit 0 when healthy
+  saopanel url                      print the entrance and panel URLs
+  saopanel entrance ensure          fill missing http.port/http.path in a config
   saopanel module list              list registered modules (one per line)
 
 flags:
@@ -319,9 +356,11 @@ flags:
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
   -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
+  -path <segment>     entrance path for this run (overrides http.path)
 
 environment (wins over the config file, 06 §2):
   SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+  SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
   SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 `)
 }

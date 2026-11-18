@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -51,7 +52,10 @@ func (s *statusRecorder) Flush() {
 	}
 }
 
-func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
+// requestLogger never writes the entrance segment: a log that contains the
+// door is the leak the door exists to prevent (06 §3.2.1). The segment becomes
+// "/***", so a reader still sees that an entrance request happened.
+func requestLogger(logger *slog.Logger, g Entrance) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -59,13 +63,33 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(rec, r)
 			logger.Info("http",
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", scrubEntrance(r.URL.Path, g),
 				"status", rec.status,
 				"bytes", rec.bytes,
 				"dur_ms", time.Since(start).Milliseconds(),
 			)
 		})
 	}
+}
+
+// scrubEntrance replaces the entrance segment with ***. Only a whole segment
+// matches, so an unrelated path that happens to contain the same letters is
+// logged unchanged.
+func scrubEntrance(p string, g Entrance) string {
+	if g == nil {
+		return p
+	}
+	path := g.Path()
+	if path == "" {
+		return p
+	}
+	if p == "/"+path || p == "/"+path+"/" {
+		return "/***"
+	}
+	if strings.HasPrefix(p, "/"+path+"/") {
+		return "/***" + strings.TrimPrefix(p, "/"+path)
+	}
+	return p
 }
 
 // csp is 01 §3.3's `default-src 'self'` with the two relaxations the UI

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NConfigProvider, type GlobalThemeOverrides } from 'naive-ui'
+import { NConfigProvider, NMessageProvider, type GlobalThemeOverrides } from 'naive-ui'
 import { RouterView } from 'vue-router'
 
 // One place decides the accent colour. Without it Naive UI falls back to its
@@ -17,6 +17,10 @@ const themeOverrides: GlobalThemeOverrides = {
 
 <template>
   <NConfigProvider :theme-overrides="themeOverrides">
-    <RouterView />
+    <!-- useMessage() throws without a provider; every settings page that
+         reports success/error needs this one wrapper. -->
+    <NMessageProvider>
+      <RouterView />
+    </NMessageProvider>
   </NConfigProvider>
 </template>

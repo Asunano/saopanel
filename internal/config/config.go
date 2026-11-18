@@ -39,6 +39,28 @@ type Config struct {
 	// DisabledModules hides modules from the menu and from invoke. Names must
 	// exist: a typo fails startup instead of silently keeping a module on.
 	DisabledModules []string `yaml:"disabled_modules"`
+	// HTTP carries the install-time port and the one-time entrance path. They
+	// live here rather than in flags because a reinstall must reuse them: a new
+	// random entrance on every upgrade would invalidate every bookmark and,
+	// worse, would look like the panel moved (06 §3.2.1).
+	HTTP HTTP `yaml:"http"`
+	// Security is the entrance gate's persisted state.
+	Security Security `yaml:"security"`
+}
+
+// HTTP is the persisted listen surface. Port is preferred over the legacy
+// listen string when both are absent from flags; Path is the one-time gate.
+type HTTP struct {
+	Port int    `yaml:"port"`
+	Path string `yaml:"path"`
+}
+
+// Security is the entrance gate (06 §3.2.1). Enabled is a pointer so "absent"
+// and "explicitly false" are distinguishable: the default is on.
+type Security struct {
+	Enabled   *bool  `yaml:"enabled"`
+	GateTTL   string `yaml:"gate_ttl"`
+	PathEpoch int    `yaml:"path_epoch"`
 }
 
 // Load reads path. A missing file is not an error: the panel must start on a
@@ -66,6 +88,21 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 	override("SAOPANEL_DATA", &c.DataDir)
 	override("SAOPANEL_LISTEN", &c.Listen)
 	override("SAOPANEL_LOG_LEVEL", &c.LogLevel)
+	// The container has no install.sh, so the entrance is configured from the
+	// environment there. SAOPANEL_ENTRANCE=off is the container/reverse-proxy
+	// equivalent of install.sh --no-secret.
+	override("SAOPANEL_ENTRANCE_PATH", &c.HTTP.Path)
+	override("SAOPANEL_ENTRANCE_TTL", &c.Security.GateTTL)
+	if v, ok := lookup("SAOPANEL_ENTRANCE"); ok {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "off", "false", "0", "no":
+			off := false
+			c.Security.Enabled = &off
+		case "on", "true", "1", "yes":
+			on := true
+			c.Security.Enabled = &on
+		}
+	}
 }
 
 func loadFile(path string) (Config, error) {
@@ -96,5 +133,10 @@ func loadFile(path string) (Config, error) {
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
 	cfg.LogLevel = strings.TrimSpace(cfg.LogLevel)
 	cfg.Server = strings.TrimSpace(cfg.Server)
+	cfg.HTTP.Path = strings.TrimSpace(cfg.HTTP.Path)
+	cfg.Security.GateTTL = strings.TrimSpace(cfg.Security.GateTTL)
+	if cfg.Security.PathEpoch < 0 {
+		return cfg, fmt.Errorf("security.path_epoch must not be negative")
+	}
 	return cfg, nil
 }

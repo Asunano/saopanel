@@ -38,7 +38,9 @@ MIN_DISK_KB=204800   # 200 MB
 
 # ---- defaults -------------------------------------------------------------
 TINY=false
-PORT=8080
+PORT=""              # empty: pick a random port in 20000-31999 (06 §3.2.1)
+ENTRANCE_PATH=""     # empty: generate ten characters from crypto/rand
+NO_SECRET=false
 DATA_DIR=/var/lib/saopanel
 CHANNEL=stable
 WANT_VERSION=latest
@@ -52,6 +54,11 @@ PURGE=false
 AGENT_SERVER=""
 
 WORK=""
+# CONFIG_CHANGED is set when this run actually rewrote config.yaml (a first
+# install, or entrance_ensure filling in missing keys). A config change needs a
+# restart even when the binary did not change, otherwise --no-secret would
+# report success while the old process keeps gating "/".
+CONFIG_CHANGED=false
 
 # ---- output ---------------------------------------------------------------
 say()  { printf '%s\n' "$*"; }
@@ -84,7 +91,9 @@ saopanel installer
 usage: sudo bash install.sh [options]
 
   --tiny                low-memory profile (GOGC=25, 48MiB cap, 60s samples)
-  --port <n>            listen port (default 8080)
+  --port <n>            listen port (default: random in 20000-31999)
+  --path <segment>      one-time entrance path (default: random ten characters)
+  --no-secret           disable the entrance gate: "/" is reachable directly
   --data <dir>          data directory (default /var/lib/saopanel)
   --channel <c>         stable | beta (default stable)
   --version <v>         release version, default latest
@@ -111,6 +120,9 @@ while [ $# -gt 0 ]; do
 	--tiny) TINY=true ;;
 	--port) need_value "$@"; PORT=$2; shift ;;
 	--port=*) PORT=${1#*=} ;;
+	--path) need_value "$@"; ENTRANCE_PATH=$2; shift ;;
+	--path=*) ENTRANCE_PATH=${1#*=} ;;
+	--no-secret) NO_SECRET=true ;;
 	--data) need_value "$@"; DATA_DIR=$2; shift ;;
 	--data=*) DATA_DIR=${1#*=} ;;
 	--channel) need_value "$@"; CHANNEL=$2; shift ;;
@@ -135,8 +147,19 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-[[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] ||
-	die "invalid --port: $PORT"
+if [ -n "$PORT" ]; then
+	[[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] ||
+		die "invalid --port: $PORT"
+fi
+ENTRANCE_PATH=${ENTRANCE_PATH#/}
+ENTRANCE_PATH=${ENTRANCE_PATH%/}
+if [ -n "$ENTRANCE_PATH" ]; then
+	[[ $ENTRANCE_PATH =~ ^[A-Za-z0-9]{6,32}$ ]] ||
+		die "--path must be 6-32 letters/digits, no slashes: $ENTRANCE_PATH"
+	case "$ENTRANCE_PATH" in
+	*[O0Il1]*) die "--path must not contain O, 0, I, l or 1 (they are easy to mistype)" ;;
+	esac
+fi
 case "$DATA_DIR" in /*) ;; *) die "--data must be an absolute path: $DATA_DIR" ;; esac
 case "$DATA_DIR" in *" "*) die "--data must not contain spaces: $DATA_DIR" ;; esac
 case "$CHANNEL" in stable | beta) ;; *) die "--channel must be stable or beta, got: $CHANNEL" ;; esac
@@ -171,6 +194,78 @@ unit_active() { systemctl is-active --quiet "$1" 2>/dev/null; }
 port_busy() {
 	local p=$1
 	(exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null
+}
+
+# rand_port: a port in the 20000-31999 window, below the kernel's ephemeral
+# range (32768+). /dev/urandom is the shell's crypto/rand.
+rand_port() {
+	local n
+	n=$(od -An -N2 -tu2 /dev/urandom | awk '{print $1}')
+	printf '%s' $((20000 + n % 12000))
+}
+
+# pick_port draws at most three times (06 §3.2.1). The bind is probed with
+# /dev/tcp rather than parsing `ss -lnt`: same kernel answer, no iproute2
+# dependency.
+pick_port() {
+	local i p
+	for i in 1 2 3; do
+		p=$(rand_port)
+		if ! port_busy "$p"; then
+			printf '%s' "$p"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# rand_path: ten characters, crypto/rand, excluding O/0/I/l/1.
+rand_path() {
+	local s=""
+	while [ ${#s} -lt 10 ]; do
+		s+=$(head -c 64 /dev/urandom | LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789')
+	done
+	printf '%s' "${s:0:10}"
+}
+
+# cfg_section FILE SECTION KEY — reads a two-level YAML value. Deliberately
+# tiny: it only ever reads the file this script writes, and a full YAML parser
+# is not something a shell installer should pretend to be.
+cfg_section() {
+	awk -v want_s="$2" -v want_k="$3" '
+		/^[[:space:]]*#/ { next }
+		/^[A-Za-z_][A-Za-z0-9_]*:/ {
+			sec = $1; sub(/:.*/, "", sec); next
+		}
+		sec == want_s {
+			key = $0; sub(/^[[:space:]]+/, "", key); sub(/:.*/, "", key)
+			if (key == want_k) {
+				v = $0; sub(/^[^:]*:[[:space:]]*/, "", v)
+				gsub(/^["[:space:]]+|["[:space:]]+$/, "", v)
+				print v; exit
+			}
+		}
+	' "$1"
+}
+
+# existing_port reads what a previous install persisted: http.port first, then
+# the legacy listen: ":8080" spelling from M0-6.
+existing_port() {
+	local f="$ETC_DIR/config.yaml" p
+	[ -f "$f" ] || return 0
+	p=$(cfg_section "$f" http port)
+	if [ -z "$p" ]; then
+		p=$(awk '/^listen:/ { v=$0; sub(/^[^:]*:[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); print v; exit }' "$f" | sed 's/.*://')
+	fi
+	printf '%s' "$p"
+}
+
+existing_path() {
+	local f="$ETC_DIR/config.yaml"
+	if [ -f "$f" ]; then
+		cfg_section "$f" http path
+	fi
+	return 0
 }
 
 # write_file PATH MODE OWNER CONTENT — atomic, and in dry-run it prints what
@@ -230,7 +325,6 @@ preflight() {
 	fi
 	note "arch    : $ARCH"
 	note "profile : $($TINY && echo tiny || echo standard)"
-	note "port    : $PORT"
 	note "data    : $DATA_DIR"
 
 	local free_kb
@@ -239,7 +333,36 @@ preflight() {
 		die "not enough disk space: ${free_kb:-0} KB free, need $MIN_DISK_KB KB"
 	note "disk    : $((free_kb / 1024)) MB free"
 
-	step "2/12 port $PORT"
+	step "2/12 port and entrance"
+
+	# A reinstall reuses what the previous install persisted; only a first
+	# install (or an explicit flag) draws new values (06 §3.2.1 "持久化").
+	local saved
+	if [ -z "$PORT" ]; then
+		saved=$(existing_port)
+		if [ -n "$saved" ]; then
+			PORT=$saved
+			note "port    : $PORT (kept from config.yaml)"
+		fi
+	fi
+	if [ -z "$PORT" ]; then
+		PORT=$(pick_port) || die "no free port in 20000-31999 after 3 tries; pass --port"
+		note "port    : $PORT (random)"
+	fi
+
+	if [ -n "$ENTRANCE_PATH" ]; then
+		note "entrance: /$ENTRANCE_PATH (from --path)"
+	else
+		ENTRANCE_PATH=$(existing_path)
+		if [ -n "$ENTRANCE_PATH" ]; then
+			note "entrance: /$ENTRANCE_PATH (kept from config.yaml)"
+		else
+			ENTRANCE_PATH=$(rand_path)
+			note "entrance: /$ENTRANCE_PATH (random)"
+		fi
+	fi
+	$NO_SECRET && note "gate    : disabled (--no-secret)"
+
 	if port_busy "$PORT"; then
 		if unit_active "$PANEL_SVC" && "$BIN_DIR/saopanel" healthcheck -addr "127.0.0.1:$PORT" -quiet -timeout 1s 2>/dev/null; then
 			note "port $PORT is held by the running panel: this is an upgrade"
@@ -384,20 +507,55 @@ ensure_dirs() {
 }
 
 # ---- 7/12 config ----------------------------------------------------------
-write_config() {
-	local path="$ETC_DIR/config.yaml" content
-	if [ -f "$path" ]; then
-		note "config  : $path exists, keeping it as-is (passwords and settings survive upgrades)"
+# entrance_ensure repairs a config written before the entrance existed (M0-6
+# had only listen:). It fills missing keys and never replaces an existing path:
+# that is what makes a reinstall keep the same entrance.
+entrance_ensure() {
+	local path=$1 out
+	if $DRY_RUN; then
+		note "[dry-run] would run: saopanel entrance ensure -config $path --path $ENTRANCE_PATH --port $PORT"
 		return 0
 	fi
+	[ -x "$BIN_DIR/saopanel" ] || die "saopanel binary is missing; cannot repair $path"
+	out=$("$BIN_DIR/saopanel" entrance ensure -config "$path" \
+		--path "$ENTRANCE_PATH" --port "$PORT" --enabled "$($NO_SECRET && echo false || echo true)") ||
+		die "cannot update $path (see the error above)"
+	ENTRANCE_PATH=$(printf '%s\n' "$out" | sed -n 's/^path=//p')
+	PORT=$(printf '%s\n' "$out" | sed -n 's/^port=//p')
+	note "entrance: /$ENTRANCE_PATH (config.yaml)"
+}
+
+write_config() {
+	local path="$ETC_DIR/config.yaml" content enabled before="" after=""
+	if [ -f "$path" ]; then
+		before=$(sha256sum "$path" | awk '{print $1}')
+		note "config  : $path exists, keeping it (upgrades never rewrite it)"
+		entrance_ensure "$path"
+		after=$(sha256sum "$path" | awk '{print $1}')
+		if [ "$before" != "$after" ]; then
+			CONFIG_CHANGED=true
+			note "config  : updated (port, entrance or gate settings)"
+		fi
+		return 0
+	fi
+	$NO_SECRET && enabled=false || enabled=true
 	content="# saopanel configuration.
 # Written once by install.sh; upgrades never rewrite it (06 §3.3 step 7).
-# Environment overrides: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL.
+# http.port and http.path are persisted here so a reinstall keeps the same
+# random port and the same entrance (06 §3.2.1). Environment overrides:
+# SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL.
 data_dir: \"$DATA_DIR\"
-listen: \":$PORT\"
-log_level: info"
+log_level: info
+http:
+  port: $PORT
+  path: \"$ENTRANCE_PATH\"
+security:
+  enabled: $enabled
+  gate_ttl: 24h
+  path_epoch: 1"
 	write_file "$path" 0600 "$SVC_USER:$SVC_USER" "$content"
-	note "config  : $path created (0600)"
+	CONFIG_CHANGED=true
+	note "config  : $path created (0600, port $PORT, entrance /$ENTRANCE_PATH)"
 }
 
 # write_agent_config: the agent gets its own file because its data_dir differs
@@ -559,7 +717,7 @@ start_panel() {
 	run systemctl enable --quiet "$PANEL_SVC"
 	run systemctl restart "$PANEL_SVC"
 	if $DRY_RUN; then
-		note "[dry-run] would then poll /api/health for up to 10s"
+		note "[dry-run] would then poll /healthz for up to 10s"
 		return 0
 	fi
 	health_wait
@@ -567,7 +725,7 @@ start_panel() {
 
 # ---- 10/12 rollback -------------------------------------------------------
 rollback() {
-	warn "saopanel did not answer /api/health within 10s"
+	warn "saopanel did not answer /healthz within 10s"
 	if $DRY_RUN; then
 		note "[dry-run] would restore the previous binary/unit and re-check"
 		return 1
@@ -652,24 +810,68 @@ wire_agent() {
 }
 
 # ---- print ----------------------------------------------------------------
+# url_lines prints the two addresses of 06 §3.2.1. The entrance is shown once
+# at install time and written to a 0600 file: it is not repeated in the journal
+# or in any later log line.
+url_lines() {
+	local ip=$1
+	if $NO_SECRET; then
+		printf '  panel     : http://%s:%s/\n' "$ip" "$PORT"
+		printf '  entrance  : disabled (--no-secret)%s\n' ""
+	else
+		printf '  entrance  : http://%s:%s/%s   (first visit only)\n' "$ip" "$PORT" "$ENTRANCE_PATH"
+		printf '  panel     : http://%s:%s/                 (after the gate)\n' "$ip" "$PORT"
+	fi
+}
+
+write_url_file() {
+	local content=$1 file=/root/saopanel-url.txt
+	if $DRY_RUN; then
+		note "[dry-run] would write $file (0600)"
+		return 0
+	fi
+	(
+		umask 077
+		printf '# saopanel — private. The entrance is a door, not a password, but it\n# should still not be pasted into chat or tickets.\n%s\n' "$content" >"$file"
+	)
+	chmod 0600 "$file"
+	note "url file: $file (0600)"
+}
+
 print_next() {
 	step "12/12 next steps"
 
-	local ip=""
+	local ip="" access
 	ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') || true
 	[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
 	[ -n "$ip" ] || ip="<this-box-ip>"
 
+	access=$(url_lines "$ip")
+	write_url_file "$access"
+
+	local first_hint
+	if $NO_SECRET; then
+		first_hint="open the panel above and set the administrator account.
+              The gate is OFF: anyone who can reach this port can create the
+              first account, so do it now, before exposing the port."
+	else
+		first_hint="open the entrance above and set the administrator account.
+              The path is used once: after login every page and API lives at /,
+              and the path disappears from the address bar.
+              It is anti-scanning, not authentication — set a real password.
+              There is no bootstrap password and no token to copy."
+	fi
+
 	cat <<EOF
 
-  panel     : http://$ip:$PORT
-  first run : open it in a browser and set the administrator account.
-              There is no bootstrap password and no token to copy — the first
-              visitor creates the account, so open it before exposing the port.
+$access
+
+  first run : $first_hint
 
   manage    : systemctl status $PANEL_SVC
               journalctl -u $PANEL_SVC -f
   health    : $BIN_DIR/saopanel healthcheck -addr 127.0.0.1:$PORT
+  urls      : $BIN_DIR/saopanel url -config $ETC_DIR/config.yaml
   data      : $DATA_DIR   (kept by --uninstall; only --purge deletes it)
 
   other nodes:
@@ -679,7 +881,8 @@ print_next() {
   firewall  : allow TCP $PORT yourself if you run one; this script never touches
               iptables/firewalld/ufw.
   https     : plain HTTP for now. Put a reverse proxy with TLS in front before
-              exposing this box to the internet (06 §4.4).
+              exposing this box to the internet (06 §4.4). The gate cookie is
+              marked Secure automatically once the request arrives over HTTPS.
 EOF
 }
 
@@ -733,7 +936,7 @@ install_panel() {
 		run systemctl daemon-reload
 		run systemctl enable --quiet "$PANEL_SVC"
 		run systemctl restart "$PANEL_SVC"
-		note "[dry-run] would then poll /api/health for up to 10s and roll back if it stays down"
+		note "[dry-run] would then poll /healthz for up to 10s and roll back if it stays down"
 	else
 		systemctl daemon-reload
 		systemctl enable --quiet "$PANEL_SVC"
@@ -741,7 +944,8 @@ install_panel() {
 		# only a new binary or a rewritten unit earns a restart.
 		local new_ver
 		new_ver=$("$BIN_DIR/saopanel" -version 2>/dev/null || true)
-		if unit_active "$PANEL_SVC" && [ -n "$old_ver" ] && [ "$old_ver" = "$new_ver" ] && ! $unit_changed; then
+		if unit_active "$PANEL_SVC" && [ -n "$old_ver" ] && [ "$old_ver" = "$new_ver" ] &&
+			! $unit_changed && ! $CONFIG_CHANGED; then
 			note "service : already running $new_ver, not restarted"
 		else
 			systemctl reset-failed "$PANEL_SVC" 2>/dev/null || true

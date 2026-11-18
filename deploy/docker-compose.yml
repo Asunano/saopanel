@@ -34,6 +34,12 @@ services:
     environment:
       SAOPANEL_LISTEN: ":8080"
       SAOPANEL_DATA: "/var/lib/saopanel"
+      # Container mode A sits behind a reverse proxy, so the entrance gate is
+      # off by default (equivalent to install.sh --no-secret). To turn it on:
+      #   SAOPANEL_ENTRANCE_PATH=$(head -c48 /dev/urandom | tr -dc 'A-Za-z2-9' | head -c10) \
+      #     docker compose -f deploy/docker-compose.yml up -d
+      SAOPANEL_ENTRANCE_PATH: ${SAOPANEL_ENTRANCE_PATH:-}
+      SAOPANEL_ENTRANCE_TTL: ${SAOPANEL_ENTRANCE_TTL:-24h}
       SAOPANEL_GOGC: "50"
       SAOPANEL_GOMEMLIMIT: "64MiB"
     volumes:

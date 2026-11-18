@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// healthBody is the slice of /api/health this command reads. It is a copy, not
+// healthBody is the slice of /healthz this command reads. It is a copy, not
 // an import: cmd must not depend on internal/api's response struct, and a
 // probe that only needs three fields should not fail when a fourth is added.
 type healthBody struct {
@@ -41,7 +41,7 @@ func runHealthcheck(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
-	url := "http://" + *addr + "/api/health"
+	url := "http://" + *addr + "/healthz"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("health %s: %w", url, err)

@@ -24,7 +24,8 @@ import (
 )
 
 // SessionCookie is the cookie name. Changing it logs everyone out.
-const SessionCookie = "sao_session"
+// The sp_ prefix matches the gate cookie (sp_gate) and 06 §3.2.1's naming.
+const SessionCookie = "sp_session"
 
 // SessionTTL is the rolling session lifetime (01 §3.1).
 const SessionTTL = 7 * 24 * time.Hour
