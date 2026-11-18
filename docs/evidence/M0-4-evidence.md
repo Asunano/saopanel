@@ -114,6 +114,10 @@ agent 只有两个：`gorilla/websocket`、`gopkg.in/yaml.v3`。
 | **增量** | **503,808 B (0.48 MiB)** | ≤ 3MB |
 | M0-5 完成后（`c46f675`，同样 flags） | 11,174,040 | 相对 M0-3 + 507,904 B，仍 ≤ 3MB |
 
+> 本节是 M0-4 当时的记录。M0-6e 已把组件库换成 Arco Design Vue，CSP 的
+> `style-src 'unsafe-inline'` 仍然保留，但理由改为 Vue/Arco 的 style 绑定
+> （见 `docs/evidence/M0-6e.md` §5.6）。
+
 ## 4. CSP 与 Naive UI 内联样式
 
 `curl -sI http://127.0.0.1:18080/`：
