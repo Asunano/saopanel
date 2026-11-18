@@ -1,0 +1,59 @@
+name: saopanel
+# saopanel — container mode A: control plane only (06 §4.2).
+#
+#   docker compose -f deploy/docker-compose.yml up -d
+#
+# This file deliberately does NOT mount docker.sock and is NOT privileged.
+# To manage the host this container runs on, install the agent as a host
+# systemd unit (mode B) and let the container talk to it over the node link:
+#
+#   sudo bash install.sh --agent-only --server ws://<panel-host>:8080/agent
+#
+# Mode C (privileged + docker.sock) is not provided: it hands root to the
+# container and defeats the point of the permission rings.
+
+services:
+  saopanel:
+    image: ghcr.io/asunano/saopanel:${SAOPANEL_TAG:-v0.1.0}
+    # `build` makes `docker compose up -d` work from a source checkout; remove
+    # it on a server that only pulls the image.
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${SAOPANEL_TAG:-v0.1.0}
+        COMMIT: ${COMMIT:-none}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+        # Behind a blocked proxy, build with:
+        #   GOPROXY=https://goproxy.cn,direct docker compose build
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    container_name: saopanel
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SAOPANEL_LISTEN: ":8080"
+      SAOPANEL_DATA: "/var/lib/saopanel"
+      SAOPANEL_GOGC: "50"
+      SAOPANEL_GOMEMLIMIT: "64MiB"
+    volumes:
+      - saopanel-data:/var/lib/saopanel
+    # 128m is the hard stop; the panel idles around 14MB in the tiny profile.
+    mem_limit: 128m
+    # Nothing is written outside the data volume, so the root fs can be read-only.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/saopanel", "healthcheck", "-addr", "127.0.0.1:8080", "-timeout", "3s", "-quiet"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  saopanel-data:

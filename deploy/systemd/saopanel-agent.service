@@ -8,13 +8,15 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/saopanel-agent -config /etc/saopanel/config.yaml
+# Root on purpose: the agent is the only component that edits host files (sites,
+# units, packages) on request from the panel.
+ExecStart=/usr/local/bin/saopanel-agent -config /etc/saopanel/agent.yaml
 Environment=SAOPANEL_GOGC=40
 Environment=SAOPANEL_GOMEMLIMIT=32MiB
 Restart=always
 RestartSec=2
 
-# 资源穹顶（06 §3.6 table）
+# Resource ceiling (06 §3.6). standard: 48M / 96M
 MemoryHigh=48M
 MemoryMax=96M
 CPUQuota=100%

@@ -1,0 +1,25 @@
+# saopanel configuration example.
+#
+# install.sh writes /etc/saopanel/config.yaml the first time and never rewrites
+# it: edit that file, or point -config somewhere else. Permissions must be 0600.
+#
+# Precedence: defaults < flags < this file < environment.
+# Environment: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+#              SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
+#
+# Unknown keys are rejected at startup: a typo fails loudly instead of being
+# silently ignored.
+
+data_dir: /var/lib/saopanel
+listen: ":8080"
+log_level: info
+
+# Modules are compiled in; this list only hides them at deployment time.
+# A name that does not exist fails startup, so a typo cannot leave a module
+# running that you believe is off.
+# disabled_modules:
+#   - logs
+
+# Node token. Leave it empty on the panel: the panel owns <data_dir>/agent.token
+# and prints it nowhere. The agent reads /etc/saopanel/agent.token (0600).
+# token: ""

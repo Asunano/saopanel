@@ -54,11 +54,18 @@ func run(args []string) error {
 		switch args[0] {
 		case "module":
 			return runModuleCmd(args[1:])
+		case "healthcheck":
+			return runHealthcheck(args[1:])
+		case "serve":
+			// 06 §3.6 writes `saopanel serve --config ...` in the unit; the
+			// flag set below is that same server. Accepting the word keeps the
+			// documented unit and the binary in agreement.
+			return run(args[1:])
 		case "help":
 			usage()
 			return nil
 		default:
-			return fmt.Errorf("unknown command %q (try: saopanel module list)", args[0])
+			return fmt.Errorf("unknown command %q (try: saopanel help)", args[0])
 		}
 	}
 
@@ -79,6 +86,11 @@ func run(args []string) error {
 		fmt.Println(versionString())
 		return nil
 	}
+	// Only a value the operator typed can conflict with the config file. The
+	// flag defaults always differ from a config that sets the same key, and
+	// warning about that on every boot trains people to ignore warnings.
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 
 	prof := profile.Panel(*tinyFlag)
 	if err := prof.Apply(); err != nil {
@@ -93,15 +105,21 @@ func run(args []string) error {
 	logger := newLogger(cfg.LogLevel)
 	slog.SetDefault(logger)
 
-	// Precedence: defaults < flags < config file. -config is authoritative.
+	// Precedence: defaults < flags < config file < environment (06 §2).
+	// -config is authoritative when it sets a key, and we only complain when
+	// the flag was actually given, i.e. when two explicit choices disagree.
 	dataDir := *dataFlag
-	if cfg.DataDir != "" && cfg.DataDir != dataDir {
-		logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
+	if cfg.DataDir != "" {
+		if explicit["data"] && cfg.DataDir != dataDir {
+			logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
+		}
 		dataDir = cfg.DataDir
 	}
 	listen := *listenFlag
-	if cfg.Listen != "" && cfg.Listen != listen {
-		logger.Warn("config overrides -listen", "flag", listen, "config", cfg.Listen)
+	if cfg.Listen != "" {
+		if explicit["listen"] && cfg.Listen != listen {
+			logger.Warn("config overrides -listen", "flag", listen, "config", cfg.Listen)
+		}
 		listen = cfg.Listen
 	}
 
@@ -185,14 +203,17 @@ func run(args []string) error {
 		return err
 	}
 
-	if prof.Tiny {
-		// One-shot handback of the boot garbage (migrations, SQLite arenas,
-		// embedded SPA parse) before the first request, so a `ps` taken right
-		// after startup sees the steady state, not the init peak. Not a timer
-		// and not per-heartbeat: 01 §1.2 explicitly forbids periodic forced
-		// collections.
-		debug.FreeOSMemory()
-	}
+	// One-shot handback of the boot garbage (migrations, SQLite arenas, the
+	// embedded SPA) before the first request, so a `ps` taken right after
+	// startup sees the steady state, not the init peak.
+	//
+	// This is NOT tiny-only. Measured on this machine: the boot burst allocates
+	// ~40MB of garbage in either profile; with GOGC=25 the second GC happens to
+	// run at 39MB and reclaims it, with GOGC=50 the heap goal is 48MB so 43MB of
+	// garbage just sits there (heap_alloc 43MB / RSS 53MB). The profile should
+	// choose the steady-state budget, not whether boot garbage gets collected.
+	// Still one-shot: 01 §1.2 row 9 forbids periodic forced collections.
+	debug.FreeOSMemory()
 
 	srv := &http.Server{
 		Handler: api.New(api.Options{
@@ -287,8 +308,10 @@ func usage() {
 	fmt.Print(`saopanel — lightweight AI server panel
 
 usage:
-  saopanel [flags]
-  saopanel module list     list registered modules (one per line)
+  saopanel [flags]                  start the control plane
+  saopanel serve [flags]            same as above (06 §3.6 unit spelling)
+  saopanel healthcheck [flags]      probe /api/health, exit 0 when healthy
+  saopanel module list              list registered modules (one per line)
 
 flags:
   -version            print version and exit
@@ -296,6 +319,10 @@ flags:
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
   -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
+
+environment (wins over the config file, 06 §2):
+  SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+  SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 `)
 }
 

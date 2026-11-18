@@ -12,3 +12,6 @@ bin/
 
 # frontend dependencies (dist/ is committed: it is embedded into the binary)
 web/node_modules/
+
+# release output (make release)
+/dist/

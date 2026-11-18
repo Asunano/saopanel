@@ -1,5 +1,5 @@
 [Unit]
-Description=saopanel control plane (tiny / 1C1G)
+Description=saopanel control plane (tiny)
 Documentation=https://saopanel.com/docs
 After=network-online.target
 Wants=network-online.target
@@ -8,14 +8,21 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-# -tiny selects GOGC=25, 60s sampling, history off (ring 720 stays in memory).
-ExecStart=/usr/local/bin/saopanel -config /etc/saopanel/config.yaml -tiny
+# The control plane is unprivileged on purpose; everything that needs root is
+# done by saopanel-agent.
+User=saopanel
+Group=saopanel
+UMask=0077
+ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
+# (profile.Apply). Keeping them here means a hand-started process behaves the
+# same as the service.
 Environment=SAOPANEL_GOGC=25
 Environment=SAOPANEL_GOMEMLIMIT=48MiB
 Restart=always
 RestartSec=2
 
-# 资源穹顶（06 §3.6, Tiny 档：48M / 96M）
+# Resource ceiling (06 §3.6). tiny: 48M / 96M
 MemoryHigh=48M
 MemoryMax=96M
 CPUQuota=100%
@@ -23,10 +30,12 @@ IOWeight=100
 TasksMax=256
 LimitNOFILE=8192
 
-# 文件系统保护
+# Filesystem protection
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
+# "-" keeps the unit startable when a managed path does not exist yet; the
+# installer creates them before enabling the service.
 ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d
 NoNewPrivileges=true
 

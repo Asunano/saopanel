@@ -24,8 +24,10 @@ MEMTEST_INTERVAL ?= 10
 
 WEB_DIR  := web
 WEB_DIST := $(WEB_DIR)/dist/index.html
+DIST     ?= dist
+UNIT_DIR := deploy/systemd
 
-.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch mem clean help
+.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch mem release units units-check clean help
 
 all: build
 
@@ -72,13 +74,40 @@ verify-version:
 	if [ "$$got" != "$$head" ]; then echo "verify-version: binary reports $$got, HEAD is $$head"; exit 1; fi; \
 	echo "verify-version: panel commit $$got == HEAD"
 
-## ci: clean tree + tests + arch lint + release build + version assertion
-ci: verify-clean test lint-arch build verify-version
+## ci: clean tree + tests + arch lint + unit drift check + build + version
+ci: verify-clean test lint-arch units-check build verify-version
 	@echo "ci: ok"
 
 ## mem: 10min RSS curve of a real panel + agent in a 1G/1CPU cgroup (release build)
 mem: build
 	MEMTEST_DURATION=$(MEMTEST_DURATION) MEMTEST_INTERVAL=$(MEMTEST_INTERVAL) ./scripts/memtest.sh
+
+## release: cross-compiled tar.gz packages + SHA256SUMS (06 §6)
+release: $(WEB_DIST)
+	VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_TIME=$(BUILD_TIME) DIST=$(DIST) ./scripts/release.sh
+
+## units: regenerate deploy/systemd/*.service from install.sh
+units:
+	./scripts/gen-units.sh $(UNIT_DIR)
+
+## units-check: the committed units must match install.sh (drift guard)
+units-check:
+	@tmp=$$(mktemp -d); bad=0; \
+	./scripts/gen-units.sh "$$tmp" >/dev/null; \
+	for f in $(UNIT_DIR)/*.service; do \
+		b=$$(basename "$$f"); \
+		if ! cmp -s "$$f" "$$tmp/$$b"; then \
+			echo "units-check: $$f differs from install.sh"; \
+			diff -u "$$f" "$$tmp/$$b" || true; bad=1; \
+		fi; \
+	done; \
+	for f in "$$tmp"/*.service; do \
+		b=$$(basename "$$f"); \
+		[ -f "$(UNIT_DIR)/$$b" ] || { echo "units-check: $(UNIT_DIR)/$$b is missing"; bad=1; }; \
+	done; \
+	rm -rf "$$tmp"; \
+	if [ "$$bad" -ne 0 ]; then echo "units-check: deploy/systemd is stale, run 'make units'"; exit 1; fi; \
+	echo "units-check: units match install.sh"
 
 ## test: unit tests
 test:

@@ -1,0 +1,13 @@
+# Build context hygiene: the image only needs source, go.mod/go.sum and the
+# committed web/dist (it is embedded). Keeping bin/ out also keeps the image
+# from silently shipping a host-built binary.
+.git
+.github
+bin
+docs
+m04-screens
+*.db
+*.db-wal
+*.db-shm
+web/node_modules
+deploy/install.sh

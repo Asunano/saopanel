@@ -51,6 +51,8 @@ func run(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	if *showVersion {
 		fmt.Println(versionString())
 		return nil
@@ -70,9 +72,18 @@ func run(args []string) error {
 	slog.SetDefault(logger)
 
 	dataDir := *dataFlag
-	if cfg.DataDir != "" && cfg.DataDir != dataDir {
-		logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
+	if cfg.DataDir != "" {
+		if explicit["data"] && cfg.DataDir != dataDir {
+			logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
+		}
 		dataDir = cfg.DataDir
+	}
+	server := *serverFlag
+	if cfg.Server != "" {
+		if explicit["server"] && cfg.Server != server {
+			logger.Warn("config overrides -server", "flag", server, "config", cfg.Server)
+		}
+		server = cfg.Server
 	}
 	token, source, err := resolveToken(tokenFlag, *tokenFile, cfg.Token)
 	if err != nil {
@@ -86,7 +97,7 @@ func run(args []string) error {
 	defer stop()
 
 	agent, err := agentcore.New(agentcore.Options{
-		Server:      *serverFlag,
+		Server:      server,
 		Token:       token,
 		DataDir:     dataDir,
 		Logger:      logger,
@@ -99,7 +110,7 @@ func run(args []string) error {
 	}
 
 	logger.Info("saopanel-agent started",
-		"version", Version, "server", *serverFlag, "data", dataDir,
+		"version", Version, "server", server, "data", dataDir,
 		"node_id", agent.NodeID(), "tiny", *tinyFlag,
 		"profile", prof.Name, "sample_every", prof.SampleEvery)
 	if err := agent.Run(ctx); err != nil {

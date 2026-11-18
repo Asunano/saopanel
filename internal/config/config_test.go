@@ -66,6 +66,38 @@ func TestLoadEmptyFile(t *testing.T) {
 	}
 }
 
+// TestEnvOverridesFile pins the 06 §2 contract that the compose file relies on:
+// the environment wins over the baked-in config file.
+func TestEnvOverridesFile(t *testing.T) {
+	path := writeTemp(t, "data_dir: /srv/a\nlisten: 127.0.0.1:9000\n")
+	t.Setenv("SAOPANEL_DATA", "/srv/b")
+	t.Setenv("SAOPANEL_LISTEN", ":8080")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.DataDir != "/srv/b" || cfg.Listen != ":8080" {
+		t.Fatalf("env did not win: %+v", cfg)
+	}
+	if cfg.LogLevel != "" {
+		t.Fatalf("untouched key changed: %q", cfg.LogLevel)
+	}
+}
+
+// An exported empty variable must not override anything: `SAOPANEL_LISTEN=`
+// would otherwise blank the address and make the panel unreachable.
+func TestEmptyEnvIsIgnored(t *testing.T) {
+	t.Setenv("SAOPANEL_LISTEN", "  ")
+	cfg, err := Load(writeTemp(t, "listen: :8080\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Listen != ":8080" {
+		t.Fatalf("listen = %q, want the file value", cfg.Listen)
+	}
+}
+
 func writeTemp(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
