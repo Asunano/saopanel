@@ -228,22 +228,30 @@ rand_path() {
 	printf '%s' "${s:0:10}"
 }
 
-# cfg_section FILE SECTION KEY — reads a two-level YAML value. Deliberately
-# tiny: it only ever reads the file this script writes, and a full YAML parser
-# is not something a shell installer should pretend to be.
-cfg_section() {
-	awk -v want_s="$2" -v want_k="$3" '
-		/^[[:space:]]*#/ { next }
-		/^[A-Za-z_][A-Za-z0-9_]*:/ {
-			sec = $1; sub(/:.*/, "", sec); next
-		}
-		sec == want_s {
-			key = $0; sub(/^[[:space:]]+/, "", key); sub(/:.*/, "", key)
-			if (key == want_k) {
-				v = $0; sub(/^[^:]*:[[:space:]]*/, "", v)
-				gsub(/^["[:space:]]+|["[:space:]]+$/, "", v)
-				print v; exit
-			}
+# cfg_path FILE a.b.c — reads a dotted YAML value. Deliberately tiny: it only
+# ever reads the file this script writes, and a full YAML parser is not
+# something a shell installer should pretend to be. Indentation defines the
+# nesting, which is exactly how our own config is written.
+cfg_path() {
+	awk -v want="$2" '
+		function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+		{
+			line = $0
+			sub(/#.*/, "", line)
+			if (line ~ /^[[:space:]]*$/) next
+			indent = 0
+			while (substr(line, indent + 1, 1) == " ") indent++
+			body = substr(line, indent + 1)
+			if (body !~ /^[A-Za-z_][A-Za-z0-9_.-]*:/) next
+			key = body; sub(/:.*/, "", key)
+			val = body; sub(/^[^:]*:/, "", val); val = trim(val)
+			gsub(/^"|"$/, "", val)
+			while (n > 0 && stack_indent[n] >= indent) n--
+			path = ""
+			for (i = 1; i <= n; i++) path = path stack_key[i] "."
+			path = path key
+			if (path == want) { print val; exit }
+			if (val == "") { n++; stack_indent[n] = indent; stack_key[n] = key }
 		}
 	' "$1"
 }
@@ -253,19 +261,22 @@ cfg_section() {
 existing_port() {
 	local f="$ETC_DIR/config.yaml" p
 	[ -f "$f" ] || return 0
-	p=$(cfg_section "$f" http port)
+	p=$(cfg_path "$f" http.port)
 	if [ -z "$p" ]; then
 		p=$(awk '/^listen:/ { v=$0; sub(/^[^:]*:[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); print v; exit }' "$f" | sed 's/.*://')
 	fi
 	printf '%s' "$p"
 }
 
+# existing_path reads the documented key first and the M0-6b spelling second,
+# so an upgrade keeps the entrance before `entrance ensure` migrates the file.
 existing_path() {
-	local f="$ETC_DIR/config.yaml"
+	local f="$ETC_DIR/config.yaml" p=""
 	if [ -f "$f" ]; then
-		cfg_section "$f" http path
+		p=$(cfg_path "$f" security.entrance.path)
+		[ -n "$p" ] || p=$(cfg_path "$f" http.path)
 	fi
-	return 0
+	printf '%s' "$p"
 }
 
 # write_file PATH MODE OWNER CONTENT — atomic, and in dry-run it prints what
@@ -500,8 +511,12 @@ ensure_dirs() {
 	chmod 0750 "$DATA_DIR" "$LOG_DIR"
 	# The agent runs as root and keeps its node id here; it must not share the
 	# panel's data dir (a root-owned file in there would block the panel).
+	# 0700 root:root: the panel user must not be able to read the node token.
+	# The sticky bit on the parent stops it from renaming this directory either
+	# (it owns $DATA_DIR, but not this entry).
 	chown root:root "$DATA_DIR/agent"
-	chmod 0750 "$DATA_DIR/agent"
+	chmod 0700 "$DATA_DIR/agent"
+	chmod +t "$DATA_DIR"
 	chown root:"$SVC_USER" "$ETC_DIR"
 	chmod 0750 "$ETC_DIR"
 }
@@ -561,18 +576,19 @@ write_config() {
 	$NO_SECRET && enabled=false || enabled=true
 	content="# saopanel configuration.
 # Written once by install.sh; upgrades never rewrite it (06 §3.3 step 7).
-# http.port and http.path are persisted here so a reinstall keeps the same
-# random port and the same entrance (06 §3.2.1). Environment overrides:
+# http.port and security.entrance.* are persisted here so a reinstall keeps the
+# same random port and the same entrance (06 §3.2.1). Environment overrides:
 # SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL.
 data_dir: \"$DATA_DIR\"
 log_level: info
 http:
   port: $PORT
-  path: \"$ENTRANCE_PATH\"
 security:
-  enabled: $enabled
-  gate_ttl: 24h
-  path_epoch: 1"
+  entrance:
+    enabled: $enabled
+    path: \"$ENTRANCE_PATH\"
+    gate_ttl: 24h
+    path_epoch: 1"
 	write_file "$path" 0600 "$SVC_USER:$SVC_USER" "$content"
 	CONFIG_CHANGED=true
 	note "config  : $path created (0600, port $PORT, entrance /$ENTRANCE_PATH)"
@@ -651,8 +667,10 @@ PrivateTmp=true
 # installer creates them before enabling the service.
 # The panel rewrites its own config.yaml at runtime (reset entrance, change
 # gate_ttl), so its config directory is writable. The agent's token and config
-# live under $DATA_DIR/agent (root:root 0750), which the panel user cannot
+# live under $DATA_DIR/agent (root:root 0700), which the panel user cannot
 # enter, so this does not hand the panel root's node credentials.
+# Never add deploy/ or a *.service here: a panel that can rewrite a unit or the
+# installer becomes root on the next restart (units-check enforces this).
 ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www -/etc/nginx/conf.d
 NoNewPrivileges=true
 
@@ -1015,7 +1033,7 @@ install_agent_only() {
 	run mkdir -p "$DATA_DIR/agent" "$ETC_DIR"
 	if ! $DRY_RUN; then
 		chown root:root "$DATA_DIR/agent"
-		chmod 0750 "$DATA_DIR/agent"
+		chmod 0700 "$DATA_DIR/agent"
 		chmod 0750 "$ETC_DIR"
 	fi
 	note "token   : expected at $DATA_DIR/agent/token (0600, copied from the panel host)"

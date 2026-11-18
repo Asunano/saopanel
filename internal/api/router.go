@@ -85,7 +85,24 @@ func New(o Options) http.Handler {
 	// 06 §3.3 step 9 polls /healthz: a liveness probe must not need a gate
 	// cookie, a session, or a login.
 	r.Get("/healthz", o.handleHealth)
+	mountAPI(r, o)
 
+	// Agents dial out to this endpoint; the token is the only credential.
+	r.Get("/agent", o.handleAgent)
+
+	// Everything else is the SPA. A path under /api never falls through to it:
+	// an unknown endpoint must be a JSON 404, not an HTML page.
+	if o.SPA != nil {
+		r.Handle("/*", spaOrJSON(o.SPA))
+	} else {
+		r.NotFound(notFound)
+	}
+	return r
+}
+
+// mountAPI keeps the route table in one place, separate from the middleware
+// chain: a reader can answer "what does /api expose" without scrolling.
+func mountAPI(r chi.Router, o Options) {
 	r.Route("/api", func(r chi.Router) {
 		// Public: liveness and the three auth entry points. Everything else
 		// needs a session.
@@ -111,18 +128,6 @@ func New(o Options) http.Handler {
 		r.NotFound(notFound)
 		r.MethodNotAllowed(methodNotAllowed)
 	})
-
-	// Agents dial out to this endpoint; the token is the only credential.
-	r.Get("/agent", o.handleAgent)
-
-	// Everything else is the SPA. A path under /api never falls through to it:
-	// an unknown endpoint must be a JSON 404, not an HTML page.
-	if o.SPA != nil {
-		r.Handle("/*", spaOrJSON(o.SPA))
-	} else {
-		r.NotFound(notFound)
-	}
-	return r
 }
 
 // spaOrJSON sends non-API paths to the SPA and keeps /api honest.

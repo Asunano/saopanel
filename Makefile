@@ -93,6 +93,9 @@ units:
 ## units-check: the committed units must match install.sh (drift guard)
 units-check:
 	@tmp=$$(mktemp -d); bad=0; \
+	if grep -HnE '^ReadWritePaths=.*(deploy|\.service)' $(UNIT_DIR)/*.service; then \
+		echo "units-check: units must not grant write access to deploy/ or a .service file"; bad=1; \
+	fi; \
 	./scripts/gen-units.sh "$$tmp" >/dev/null; \
 	for f in $(UNIT_DIR)/*.service; do \
 		b=$$(basename "$$f"); \

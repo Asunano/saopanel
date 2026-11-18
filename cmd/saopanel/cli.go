@@ -1,0 +1,72 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"time"
+
+	"saopanel/internal/core/registry"
+	"saopanel/internal/modules"
+)
+
+// buildRegistry assembles the module registry. Shared by serve and module list
+// so the CLI can never drift from what the server actually registers.
+func buildRegistry(started time.Time) (*registry.Registry, error) {
+	reg := registry.New()
+	reg.SetBuildInfo(registry.BuildInfo{
+		Version:   Version,
+		Commit:    Commit,
+		GoVersion: runtime.Version(),
+		Started:   started,
+	})
+	if err := modules.Register(reg); err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
+
+func runModuleCmd(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: saopanel module list")
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("usage: saopanel module list")
+	}
+
+	reg, err := buildRegistry(time.Now())
+	if err != nil {
+		return err
+	}
+	// One line per module, no header: the output is consumed by scripts and by
+	// the module-count regression check.
+	for _, m := range reg.Menus() {
+		fmt.Printf("%s\t%s\n", m.Name, m.Title)
+	}
+	return nil
+}
+
+func usage() {
+	fmt.Print(`saopanel — lightweight AI server panel
+
+usage:
+  saopanel [flags]                  start the control plane
+  saopanel serve [flags]            same as above (06 §3.6 unit spelling)
+  saopanel healthcheck [flags]      probe /healthz, exit 0 when healthy
+  saopanel url                      print the entrance and panel URLs
+  saopanel entrance ensure          migrate a config to security.entrance.* and fill gaps
+  saopanel module list              list registered modules (one per line)
+
+flags:
+  -version            print version and exit
+  -data <dir>         data directory (default /var/lib/saopanel)
+  -config <file>      config file, wins over -data/-listen
+  -listen <addr>      listen address (default 127.0.0.1:8080)
+  -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
+  -path <segment>     entrance path for this run (overrides security.entrance.path)
+
+environment (wins over the config file, 06 §2):
+  SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+  SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
+  SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
+`)
+}

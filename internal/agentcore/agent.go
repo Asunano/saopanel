@@ -2,17 +2,13 @@ package agentcore
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -168,23 +164,9 @@ func (a *Agent) Run(ctx context.Context) error {
 // session runs one WebSocket connection end to end: handshake, full snapshot,
 // heartbeat and tool calls. It returns when the link breaks or ctx is done.
 func (a *Agent) session(ctx context.Context) error {
-	hdr := http.Header{}
-	// The token must never ride in the URL: it would land in proxy access logs,
-	// in `ps` output of a reverse proxy and in shell history.
-	hdr.Set("Authorization", "Bearer "+a.opts.Token)
-	hdr.Set("User-Agent", "saopanel-agent/"+a.opts.Version)
-
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, resp, err := a.dial(dialCtx, a.opts.Server, hdr)
-	cancel()
-	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
-	}
+	conn, err := a.connect(ctx)
 	if err != nil {
-		if resp != nil {
-			return fmt.Errorf("dial: %w (http %d)", err, resp.StatusCode)
-		}
-		return fmt.Errorf("dial: %w", err)
+		return err
 	}
 	defer conn.Close()
 	conn.SetReadLimit(1 << 20)
@@ -211,38 +193,9 @@ func (a *Agent) session(ctx context.Context) error {
 
 	// 1. Hello, then welcome. Both are written before the pump starts so the
 	// connection has exactly one writer at a time.
-	hello := protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
-		Protocol:     protocol.Version,
-		NodeID:       a.id,
-		Name:         a.name,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		AgentVersion: a.opts.Version,
-		StartedAt:    time.Now().Unix(),
-	}}
-	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if err := conn.WriteJSON(hello); err != nil {
-		return fmt.Errorf("hello: %w", err)
-	}
-
-	conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
-	var frame protocol.Frame
-	if err := conn.ReadJSON(&frame); err != nil {
-		return fmt.Errorf("welcome: %w", err)
-	}
-	if frame.Type != protocol.TypeWelcome || frame.Welcome == nil {
-		return fmt.Errorf("handshake: expected welcome, got %q", frame.Type)
-	}
-	heartbeat := a.opts.Heartbeat
-	if frame.Welcome.HeartbeatSec > 0 {
-		heartbeat = time.Duration(frame.Welcome.HeartbeatSec) * time.Second
-	}
-	// Metrics cadence is owned by the panel's profile: a tiny panel asks for
-	// one snapshot a minute, a standard one every 10s. Liveness stays on the
-	// heartbeat, so a missed sample never marks the node offline.
-	sampleEvery := a.opts.SampleEvery
-	if frame.Welcome.SampleSec > 0 {
-		sampleEvery = time.Duration(frame.Welcome.SampleSec) * time.Second
+	heartbeat, sampleEvery, err := a.handshake(conn)
+	if err != nil {
+		return err
 	}
 
 	// 2. Full snapshot right after the handshake. On a reconnect this is what
@@ -259,41 +212,103 @@ func (a *Agent) session(ctx context.Context) error {
 	// so heartbeat, snapshot and tool results can never interleave on the wire.
 	out := make(chan protocol.Frame, 8)
 	go a.writePump(conn, out, sessionDone)
+	go a.pumps(out, sessionDone, heartbeat, sampleEvery)
+	return a.readLoop(ctx, conn, out)
+}
 
-	// 4. Heartbeat and sampling are separate cadences. Coupling them (M0-3)
-	// meant every liveness ping also paid for a /proc sweep and a full JSON
-	// snapshot; on a 1C1G box that is pure overhead once sampling drops to 60s.
-	go func() {
-		hbT := time.NewTicker(heartbeat)
-		snapT := time.NewTicker(sampleEvery)
-		defer hbT.Stop()
-		defer snapT.Stop()
-		for {
-			select {
-			case <-sessionDone:
-				return
-			case <-hbT.C:
-				hb := protocol.Frame{Type: protocol.TypeHeartbeat, Heartbeat: &protocol.Heartbeat{
-					Seq: a.sendSeq.Add(1), AtSec: time.Now().Unix(),
-				}}
-				enqueue(out, hb)
+// connect dials the panel. The token never rides in the URL: it would land in
+// proxy access logs, in `ps` output of a reverse proxy and in shell history.
+func (a *Agent) connect(ctx context.Context) (*websocket.Conn, error) {
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+a.opts.Token)
+	hdr.Set("User-Agent", "saopanel-agent/"+a.opts.Version)
 
-				// The 8MB budget (05 §M0-5) is a resident-set promise, not a
-				// heap promise. Enforce the ceiling, not a schedule: only a
-				// process that is actually over 7MB (or Tiny-idle for 10min)
-				// pays for a forced collection.
-				if released, rss := a.mem.afterHeartbeat(); released {
-					a.log.Info("released heap", "rss_kb", rss/1024, "reason", "budget")
-				}
-			case <-snapT.C:
-				s := a.col.Snapshot()
-				enqueue(out, protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &s})
-			}
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	conn, resp, err := a.dial(dialCtx, a.opts.Server, hdr)
+	cancel()
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	if err != nil {
+		if resp != nil {
+			return nil, fmt.Errorf("dial: %w (http %d)", err, resp.StatusCode)
 		}
-	}()
+		return nil, fmt.Errorf("dial: %w", err)
+	}
+	return conn, nil
+}
 
-	// 5. Reader: frames from the panel. SetReadDeadline is refreshed on every
-	// frame; the panel pings each heartbeat, so 40s of silence is a dead link.
+// handshake sends Hello and reads Welcome. The panel owns both cadences: a tiny
+// panel asks for one metric sample a minute, while liveness stays on the
+// heartbeat, so a missed sample never marks the node offline.
+func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, error) {
+	hello := protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
+		Protocol:     protocol.Version,
+		NodeID:       a.id,
+		Name:         a.name,
+		OS:           runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		AgentVersion: a.opts.Version,
+		StartedAt:    time.Now().Unix(),
+	}}
+	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if err := conn.WriteJSON(hello); err != nil {
+		return 0, 0, fmt.Errorf("hello: %w", err)
+	}
+
+	conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
+	var frame protocol.Frame
+	if err := conn.ReadJSON(&frame); err != nil {
+		return 0, 0, fmt.Errorf("welcome: %w", err)
+	}
+	if frame.Type != protocol.TypeWelcome || frame.Welcome == nil {
+		return 0, 0, fmt.Errorf("handshake: expected welcome, got %q", frame.Type)
+	}
+
+	heartbeat := a.opts.Heartbeat
+	if frame.Welcome.HeartbeatSec > 0 {
+		heartbeat = time.Duration(frame.Welcome.HeartbeatSec) * time.Second
+	}
+	sampleEvery := a.opts.SampleEvery
+	if frame.Welcome.SampleSec > 0 {
+		sampleEvery = time.Duration(frame.Welcome.SampleSec) * time.Second
+	}
+	return heartbeat, sampleEvery, nil
+}
+
+// pumps drives heartbeat and sampling on separate tickers. Coupling them (M0-3)
+// meant every liveness ping also paid for a /proc sweep and a full JSON
+// snapshot; on a 1C1G box that is pure overhead once sampling drops to 60s.
+func (a *Agent) pumps(out chan<- protocol.Frame, done <-chan struct{}, heartbeat, sampleEvery time.Duration) {
+	hbT := time.NewTicker(heartbeat)
+	snapT := time.NewTicker(sampleEvery)
+	defer hbT.Stop()
+	defer snapT.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-hbT.C:
+			enqueue(out, protocol.Frame{Type: protocol.TypeHeartbeat, Heartbeat: &protocol.Heartbeat{
+				Seq: a.sendSeq.Add(1), AtSec: time.Now().Unix(),
+			}})
+			// The 8MB budget (05 §M0-5) is a resident-set promise, not a heap
+			// promise. Enforce the ceiling, not a schedule: only a process that
+			// is actually over budget (or Tiny-idle for 10min) pays for a
+			// forced collection.
+			if released, rss := a.mem.afterHeartbeat(); released {
+				a.log.Info("released heap", "rss_kb", rss/1024, "reason", "budget")
+			}
+		case <-snapT.C:
+			s := a.col.Snapshot()
+			enqueue(out, protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &s})
+		}
+	}
+}
+
+// readLoop consumes panel frames. SetReadDeadline is refreshed on every frame;
+// the panel pings each heartbeat, so 40s of silence is a dead link.
+func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn, out chan<- protocol.Frame) error {
 	for {
 		conn.SetReadDeadline(time.Now().Add(a.opts.ReadIdle))
 		var f protocol.Frame
@@ -355,35 +370,4 @@ func enqueue(out chan<- protocol.Frame, f protocol.Frame) {
 	case out <- f:
 	default:
 	}
-}
-
-// ensureNodeID loads or creates <dataDir>/agent.id. A read-only data dir is not
-// fatal: the agent still works, it just gets a new identity per start.
-func ensureNodeID(dir string, log *slog.Logger) string {
-	if dir != "" {
-		path := filepath.Join(dir, "agent.id")
-		if raw, err := os.ReadFile(path); err == nil {
-			if id := strings.TrimSpace(string(raw)); id != "" {
-				return id
-			}
-		}
-		if err := os.MkdirAll(dir, 0o700); err == nil {
-			id := randomID()
-			if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err == nil {
-				return id
-			}
-		}
-		if log != nil {
-			log.Warn("cannot persist node id, using a per-process one", "dir", dir)
-		}
-	}
-	return randomID()
-}
-
-func randomID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b[:])
 }

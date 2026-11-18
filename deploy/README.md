@@ -23,11 +23,11 @@ sudo bash install.sh --uninstall --purge  # 连数据一起删
 - 12 步流程见 06 §3.3；失败自动回滚到 `*.prev`，回滚前会 `reset-failed` 清掉 StartLimit。
 - 只装 `saopanel` + `saopanel-agent`，**不装** nginx / PHP / MySQL / Redis / Docker，不动 SSH、防火墙、crontab。
 - 端口与入口：端口随机取 20000–31999（`--port` 优先），入口随机 10 位（`--path` 优先）；
-  两者写进 `config.yaml` 的 `http.port` / `http.path`，重装沿用，不重新随机。
+  两者写进 `config.yaml` 的 `http.port` / `security.entrance.path`，重装沿用，不重新随机。
 - 装完打印两条地址（首次入口与门禁后的根路径），并写 `/root/saopanel-url.txt`（0600）。
   入口**不**进 journal：面板访问日志里它是 `/***`。
 - 首次访问在入口页创建管理员（`/<path>` 上的服务端登录页，不经过 SPA）；脚本不生成、不打印任何口令或 token。
-- 节点 token 从面板数据目录复制到 `/var/lib/saopanel/agent/token`（0600 root:root，父目录 0750 仅 root），
+- 节点 token 从面板数据目录复制到 `/var/lib/saopanel/agent/token`（0600 root:root，父目录 0700 仅 root），
   值不进 stdout 与 journal。agent 的配置在同目录的 `agent.yaml`。
 
 ### 入口门禁（一次性，不是前缀）

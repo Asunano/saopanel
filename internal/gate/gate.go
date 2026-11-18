@@ -74,21 +74,22 @@ type State struct {
 // 1: epoch 0 would make every cookie from a freshly installed panel look like
 // a pre-reset one.
 func New(c config.Config) (*State, error) {
-	ttl, err := ParseTTL(c.Security.GateTTL)
+	entrance := c.Security.Entrance
+	ttl, err := ParseTTL(entrance.GateTTL)
 	if err != nil {
 		return nil, err
 	}
 	enabled := true
-	if c.Security.Enabled != nil {
-		enabled = *c.Security.Enabled
+	if entrance.Enabled != nil {
+		enabled = *entrance.Enabled
 	}
-	epoch := c.Security.PathEpoch
+	epoch := entrance.PathEpoch
 	if epoch < 1 {
 		epoch = 1
 	}
 	s := &State{
 		enabled: enabled,
-		path:    strings.Trim(c.HTTP.Path, "/"),
+		path:    strings.Trim(entrance.Path, "/"),
 		epoch:   epoch,
 		ttl:     ttl,
 		file:    c.Path,
@@ -148,6 +149,10 @@ func (s *State) tokenAt(now time.Time) string {
 
 // Valid reports whether v is an unexpired gate cookie for the current path and
 // epoch. Constant time: a byte-by-byte compare leaks the prefix of a token.
+//
+// The signature is keyed by the entrance path, so a reset changes both the key
+// and the message: a cookie from before the reset cannot even be verified,
+// let alone accepted.
 func (s *State) Valid(v string) bool {
 	if v == "" {
 		return false

@@ -18,20 +18,21 @@ log_level: info
 # interfaces. `listen` still works and wins when both are present.
 http:
   port: 8080
-  # The one-time entrance (06 §3.2.1). Empty means the gate is off: "/" is
-  # reachable directly, which is what a container behind a reverse proxy wants.
-  # install.sh generates ten random characters on a fresh install and reuses
-  # this value on every reinstall.
-  path: ""
 
-# The entrance gate. It is anti-scanning, not authentication: keep the password,
-# the login limiter and 2FA.
-# enabled only takes effect together with http.path: a gate without a door
-# cannot work, so the panel logs a warning and keeps "/" reachable.
+# The entrance gate (06 §3.2.1). It is anti-scanning, not authentication: keep
+# the password, the login limiter and 2FA.
+# `enabled` only takes effect together with a path: a gate without a door cannot
+# work, so the panel logs a warning and keeps "/" reachable.
 security:
-  enabled: false
-  gate_ttl: 24h     # 1h | 24h | 7d | 30d
-  path_epoch: 1     # bumped by "reset entrance"; invalidates every gate cookie
+  entrance:
+    enabled: false
+    # The one-time entrance. Empty means the gate is off: "/" is reachable
+    # directly, which is what a container behind a reverse proxy wants.
+    # install.sh generates ten random characters on a fresh install and reuses
+    # this value on every reinstall.
+    path: ""
+    gate_ttl: 24h   # 1h | 24h | 7d | 30d
+    path_epoch: 1   # bumped by "reset entrance"; invalidates every gate cookie
 
 # Modules are compiled in; this list only hides them at deployment time.
 # A name that does not exist fails startup, so a typo cannot leave a module

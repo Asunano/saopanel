@@ -47,6 +47,35 @@ func TestLoadParsesEntrance(t *testing.T) {
 data_dir: /srv/saopanel
 http:
   port: 28471
+security:
+  entrance:
+    enabled: false
+    path: "AbCdEfGhJk"
+    gate_ttl: 7d
+    path_epoch: 4
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.HTTP.Port != 28471 {
+		t.Fatalf("http = %+v", cfg.HTTP)
+	}
+	e := cfg.Security.Entrance
+	if e.Enabled == nil || *e.Enabled {
+		t.Fatalf("enabled = %v, want explicit false", e.Enabled)
+	}
+	if e.Path != "AbCdEfGhJk" || e.GateTTL != "7d" || e.PathEpoch != 4 {
+		t.Fatalf("entrance = %+v", e)
+	}
+}
+
+// TestLoadLegacyEntranceKeys is the upgrade path: a config written by M0-6b
+// must keep its entrance until the next write migrates it.
+func TestLoadLegacyEntranceKeys(t *testing.T) {
+	path := writeTemp(t, `
+http:
+  port: 28471
   path: "AbCdEfGhJk"
 security:
   enabled: false
@@ -57,26 +86,46 @@ security:
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.HTTP.Port != 28471 || cfg.HTTP.Path != "AbCdEfGhJk" {
-		t.Fatalf("http = %+v", cfg.HTTP)
+	e := cfg.Security.Entrance
+	if e.Path != "AbCdEfGhJk" || e.GateTTL != "7d" || e.PathEpoch != 4 {
+		t.Fatalf("legacy keys not migrated: %+v", e)
 	}
-	if cfg.Security.Enabled == nil || *cfg.Security.Enabled {
-		t.Fatalf("enabled = %v, want explicit false", cfg.Security.Enabled)
+	if e.Enabled == nil || *e.Enabled {
+		t.Fatalf("legacy enabled = %v, want false", e.Enabled)
 	}
-	if cfg.Security.GateTTL != "7d" || cfg.Security.PathEpoch != 4 {
-		t.Fatalf("security = %+v", cfg.Security)
+	if !cfg.HasLegacyEntrance() {
+		t.Fatal("HasLegacyEntrance must report the old spelling")
+	}
+}
+
+// The new key wins over the legacy one when both are present.
+func TestLoadNewEntranceKeyWins(t *testing.T) {
+	path := writeTemp(t, `
+http:
+  path: "LegacyPath"
+security:
+  entrance:
+    path: "NewPathAbc"
+  gate_ttl: 1h
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got := cfg.Security.Entrance.Path; got != "NewPathAbc" {
+		t.Fatalf("path = %q, want the security.entrance value", got)
 	}
 }
 
 func TestLoadRejectsNegativeEpoch(t *testing.T) {
-	path := writeTemp(t, "security:\n  path_epoch: -1\n")
+	path := writeTemp(t, "security:\n  entrance:\n    path_epoch: -1\n")
 	if _, err := Load(path); err == nil {
 		t.Fatal("negative path_epoch must fail")
 	}
 }
 
 func TestEntranceEnv(t *testing.T) {
-	path := writeTemp(t, "http:\n  path: \"FromFile\"\n")
+	path := writeTemp(t, "security:\n  entrance:\n    path: \"FromFile\"\n")
 	t.Setenv("SAOPANEL_ENTRANCE_PATH", "FromEnv")
 	t.Setenv("SAOPANEL_ENTRANCE_TTL", "1h")
 
@@ -84,11 +133,11 @@ func TestEntranceEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.HTTP.Path != "FromEnv" || cfg.Security.GateTTL != "1h" {
-		t.Fatalf("env did not win: %+v", cfg)
+	if cfg.Security.Entrance.Path != "FromEnv" || cfg.Security.Entrance.GateTTL != "1h" {
+		t.Fatalf("env did not win: %+v", cfg.Security.Entrance)
 	}
-	if cfg.Security.Enabled != nil {
-		t.Fatalf("SAOPANEL_ENTRANCE was not set, enabled must stay nil: %v", cfg.Security.Enabled)
+	if cfg.Security.Entrance.Enabled != nil {
+		t.Fatalf("SAOPANEL_ENTRANCE was not set, enabled must stay nil: %v", cfg.Security.Entrance.Enabled)
 	}
 
 	t.Setenv("SAOPANEL_ENTRANCE", "off")
@@ -96,7 +145,7 @@ func TestEntranceEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.Security.Enabled == nil || *cfg.Security.Enabled {
+	if e := cfg.Security.Entrance; e.Enabled == nil || *e.Enabled {
 		t.Fatal("SAOPANEL_ENTRANCE=off did not disable the gate")
 	}
 }

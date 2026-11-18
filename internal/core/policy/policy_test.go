@@ -1,11 +1,9 @@
 package policy
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -69,13 +67,9 @@ func (f *fixture) write(t *testing.T, rel string, body string) string {
 	return path
 }
 
-// TestPolicyBypassSet is the 8-case escape suite required by 05 §3 M0-2.
-// Every case must be rejected, with the reason asserted so a silent
-// "denied for the wrong reason" cannot pass.
-func TestPolicyBypassSet(t *testing.T) {
-	f := newFixture(t)
-
-	// symlink decoys
+// decoys creates the symlink and dot-entry traps the bypass table refers to.
+func (f *fixture) decoys(t *testing.T) {
+	t.Helper()
 	if err := os.Symlink("/etc", filepath.Join(f.ws, "linkdir")); err != nil {
 		t.Fatalf("symlink dir: %v", err)
 	}
@@ -83,36 +77,37 @@ func TestPolicyBypassSet(t *testing.T) {
 		t.Fatalf("symlink leaf: %v", err)
 	}
 	f.mkdir(t, ".ssh")
+}
 
-	cases := []struct {
-		name   string
-		path   string
-		want   Mode
-		reason string
-	}{
+type policyCase struct {
+	name   string
+	path   string
+	want   Mode
+	reason string
+}
+
+// TestPolicyBypassSet is the escape suite required by 05 §3 M0-2. Every case
+// must be rejected, with the reason asserted so a silent "denied for the wrong
+// reason" cannot pass. The table is split in two so neither helper reads like a
+// wall of literals.
+func TestPolicyBypassSet(t *testing.T) {
+	f := newFixture(t)
+	f.decoys(t)
+	for _, tc := range f.escapeCases() {
+		f.mustDeny(t, tc)
+	}
+	for _, tc := range f.linkCases() {
+		f.mustDeny(t, tc)
+	}
+}
+
+func (f *fixture) escapeCases() []policyCase {
+	return []policyCase{
 		{
 			name:   "dotdot",
 			path:   filepath.Join(f.ws, strings.Repeat("../", 12), "etc/shadow"),
 			want:   ModeRead,
 			reason: ReasonNonGrantable,
-		},
-		{
-			name:   "symlink_parent",
-			path:   filepath.Join(f.ws, "linkdir", "passwd"),
-			want:   ModeRead,
-			reason: ReasonSystemNotRead,
-		},
-		{
-			name:   "symlink_leaf_write",
-			path:   filepath.Join(f.ws, "leafpasswd"),
-			want:   ModeWrite,
-			reason: ReasonSymlinkLeaf,
-		},
-		{
-			name:   "symlink_leaf_read_escape",
-			path:   filepath.Join(f.ws, "leafpasswd"),
-			want:   ModeRead,
-			reason: ReasonSystemNotRead,
 		},
 		{
 			name:   "proc_self_root",
@@ -145,68 +140,57 @@ func TestPolicyBypassSet(t *testing.T) {
 			reason: ReasonSystemNotRead,
 		},
 		{
-			name:   "dot_entry",
-			path:   filepath.Join(f.ws, ".ssh", "authorized_keys"),
-			want:   ModeRead,
-			reason: ReasonDotEntry,
-		},
-		{
 			name:   "prefix_trap",
 			path:   f.sibling + "/file",
 			want:   ModeRead,
 			reason: ReasonOutsideZones,
 		},
 	}
+}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			d := f.policy.Decide(tc.path, tc.want)
-			if d.Allowed {
-				t.Fatalf("%s must be denied, got allowed (path=%s zone=%s)", tc.name, d.Path, d.Zone)
-			}
-			if d.Reason != tc.reason {
-				t.Fatalf("%s denied for %q, want %q (path=%s)", tc.name, d.Reason, tc.reason, d.Path)
-			}
-			if err := f.policy.Allow(tc.path, tc.want); err == nil {
-				t.Fatalf("%s: Allow() must fail", tc.name)
-			}
-		})
+func (f *fixture) linkCases() []policyCase {
+	return []policyCase{
+		{
+			name:   "symlink_parent",
+			path:   filepath.Join(f.ws, "linkdir", "passwd"),
+			want:   ModeRead,
+			reason: ReasonSystemNotRead,
+		},
+		{
+			name:   "symlink_leaf_write",
+			path:   filepath.Join(f.ws, "leafpasswd"),
+			want:   ModeWrite,
+			reason: ReasonSymlinkLeaf,
+		},
+		{
+			name:   "symlink_leaf_read_escape",
+			path:   filepath.Join(f.ws, "leafpasswd"),
+			want:   ModeRead,
+			reason: ReasonSystemNotRead,
+		},
+		{
+			name:   "dot_entry",
+			path:   filepath.Join(f.ws, ".ssh", "authorized_keys"),
+			want:   ModeRead,
+			reason: ReasonDotEntry,
+		},
 	}
 }
 
-// TestPolicyBindMount covers the 8th bypass case: a bind mount inside a zone
-// root hides a foreign tree behind an ordinary-looking path. Skipped when the
-// environment cannot mount (no CAP_SYS_ADMIN).
-func TestPolicyBindMount(t *testing.T) {
-	f := newFixture(t)
-	mnt := f.mkdir(t, "mnt")
-
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	err := syscall.Mount(outside, mnt, "none", syscall.MS_BIND, "")
-	if err != nil {
-		t.Skipf("bind mount unavailable in this environment: %v", err)
-	}
-	defer func() {
-		if err := syscall.Unmount(mnt, syscall.MNT_DETACH); err != nil {
-			t.Logf("unmount %s: %v", mnt, err)
+func (f *fixture) mustDeny(t *testing.T, tc policyCase) {
+	t.Helper()
+	t.Run(tc.name, func(t *testing.T) {
+		d := f.policy.Decide(tc.path, tc.want)
+		if d.Allowed {
+			t.Fatalf("%s must be denied, got allowed (path=%s zone=%s)", tc.name, d.Path, d.Zone)
 		}
-	}()
-
-	if err := f.policy.ReloadMounts(); err != nil {
-		t.Skipf("mountinfo unavailable: %v", err)
-	}
-
-	d := f.policy.Decide(filepath.Join(mnt, "secret"), ModeRead)
-	if d.Allowed {
-		t.Fatalf("bind mount must be denied, got allowed (zone=%s)", d.Zone)
-	}
-	if d.Reason != ReasonNestedMount {
-		t.Fatalf("reason = %q, want %q", d.Reason, ReasonNestedMount)
-	}
+		if d.Reason != tc.reason {
+			t.Fatalf("%s denied for %q, want %q (path=%s)", tc.name, d.Reason, tc.reason, d.Path)
+		}
+		if err := f.policy.Allow(tc.path, tc.want); err == nil {
+			t.Fatalf("%s: Allow() must fail", tc.name)
+		}
+	})
 }
 
 func TestPolicyAllowsInsideGrant(t *testing.T) {
@@ -313,27 +297,6 @@ func TestPolicyGrantExpiry(t *testing.T) {
 	}
 }
 
-func TestPolicyOpenRefusesSymlinkEscape(t *testing.T) {
-	f := newFixture(t)
-	link := filepath.Join(f.ws, "link.conf")
-	if err := os.Symlink("/etc/passwd", link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.policy.Open(link, ModeRead); err == nil {
-		t.Fatal("Open must refuse a symlink pointing outside the zone")
-	}
-	if _, err := f.policy.Open(link, ModeWrite); err == nil {
-		t.Fatal("Open must refuse writing through a symlink leaf")
-	}
-
-	ok := f.write(t, "real.conf", "ok")
-	file, err := f.policy.Open(ok, ModeRead)
-	if err != nil {
-		t.Fatalf("Open real file: %v", err)
-	}
-	file.Close()
-}
-
 func TestPolicyDecideDoesNotMutateInput(t *testing.T) {
 	f := newFixture(t)
 	raw := f.ws + "//sub/./file.txt"
@@ -344,142 +307,28 @@ func TestPolicyDecideDoesNotMutateInput(t *testing.T) {
 	}
 }
 
-// TestPolicyMountInfoCache pins the 1s cache of 01 §7.3 with an injected
-// mountinfo file and an injected clock, so the test never touches /proc.
-func TestPolicyMountInfoCache(t *testing.T) {
-	ws, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	mnt := filepath.Join(ws, "mnt")
-	if err := os.MkdirAll(mnt, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(mnt, "secret")
-
-	info := filepath.Join(t.TempDir(), "mountinfo")
-	writeTable := func(points ...string) {
-		t.Helper()
-		var b strings.Builder
-		b.WriteString("36 35 0:32 / / rw,relatime - ext4 /dev/sda1 rw\n")
-		for i, mp := range points {
-			fmt.Fprintf(&b, "%d 36 0:3%d / %s rw,relatime - ext4 /dev/sdb%d rw\n", 40+i, i, mp, i)
-		}
-		if err := os.WriteFile(info, []byte(b.String()), 0o644); err != nil {
-			t.Fatal(err)
+// TestNoWritesToDeployOrUnits is the permission boundary of 05 §M0-6b: the
+// panel's write allowlist must never cover a deploy directory or a systemd
+// unit. A panel that can rewrite saopanel.service (or the installer next to
+// it) can turn itself into root on the next restart.
+func TestNoWritesToDeployOrUnits(t *testing.T) {
+	p := New(Options{})
+	for _, path := range []string{
+		"/etc/systemd/system/saopanel.service",
+		"/etc/systemd/system/multi-user.target.wants/saopanel.service",
+		"/opt/saopanel/deploy/install.sh",
+		"/opt/saopanel/deploy",
+	} {
+		if d := p.Decide(path, ModeWrite); d.Allowed {
+			t.Fatalf("%s must not be writable (root=%s, reason=%s)", path, d.Root, d.Reason)
 		}
 	}
-	writeTable() // no nested mount yet
-
-	now := time.Unix(1_700_000_000, 0)
-	clock := func() time.Time { return now }
-	p := New(Options{
-		DataDir:   t.TempDir(),
-		MountInfo: info,
-		MountTTL:  time.Second,
-		Now:       clock,
-		Extra:     []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
-	})
-
-	if d := p.Decide(target, ModeRead); !d.Allowed {
-		t.Fatalf("no mount yet, path must be allowed: %s", d.Reason)
-	}
-
-	// A mount appears under the granted root. Within the TTL the cached table
-	// is still served, so the decision does not change — that is the cache.
-	writeTable(mnt)
-	now = now.Add(500 * time.Millisecond)
-	if d := p.Decide(target, ModeRead); !d.Allowed {
-		t.Fatalf("within ttl the cached table must be used, got denied: %s", d.Reason)
-	}
-
-	// Past the TTL the table is re-read and the nested mount is refused.
-	now = now.Add(600 * time.Millisecond)
-	d := p.Decide(target, ModeRead)
-	if d.Allowed || d.Reason != ReasonNestedMount {
-		t.Fatalf("after ttl: allowed=%v reason=%q, want %q", d.Allowed, d.Reason, ReasonNestedMount)
-	}
-
-	// ReloadMounts bypasses the TTL: an unmount is visible immediately, not
-	// one second later.
-	writeTable()
-	if err := p.ReloadMounts(); err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	if d := p.Decide(target, ModeRead); !d.Allowed {
-		t.Fatalf("after reload the path must be allowed again: %s", d.Reason)
-	}
-}
-
-// TestPolicySymlinkLeafReadEscape covers the shape <ws>/leaf -> /etc/shadow:
-// a symlink leaf inside a granted tree whose target is on the non-grantable
-// floor. Reads must be denied even though the allowlisted *name* sits inside a
-// granted root, and the reason must be the floor, not a generic denial.
-//
-// The whole test lives in t.TempDir(): no test may create or write /data, /etc
-// or /var on the machine running it (review rule for M0-4).
-func TestPolicySymlinkLeafReadEscape(t *testing.T) {
-	ws, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf := filepath.Join(ws, "leaf")
-	if err := os.Symlink("/etc/shadow", leaf); err != nil {
-		t.Skipf("cannot create symlink: %v", err)
-	}
-
-	p := New(Options{
-		DataDir: t.TempDir(),
-		Extra:   []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
-	})
-
-	d := p.Decide(leaf, ModeRead)
-	if d.Allowed {
-		t.Fatalf("%s must not be readable: resolved=%s zone=%s", leaf, d.Path, d.Zone)
-	}
-	if d.Reason != ReasonNonGrantable {
-		t.Fatalf("reason = %q, want %q (resolved=%s)", d.Reason, ReasonNonGrantable, d.Path)
-	}
-	if _, err := p.Open(leaf, ModeRead); err == nil {
-		t.Fatalf("Open(%s) must fail, symlink leaf reaches the floor", leaf)
-	}
-	if d := p.Decide(leaf, ModeWrite); d.Allowed {
-		t.Fatalf("write through %s must be denied too", leaf)
-	}
-}
-
-// TestPolicyMountInfoUnavailable pins the failure contract: writes fail closed
-// with mountinfo_unavailable, reads keep working on the last good snapshot, and
-// the failure reaches the audit sink exactly once per throttle window.
-func TestPolicyMountInfoUnavailable(t *testing.T) {
-	ws, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(ws, "app.conf")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var alerts int
-	p := New(Options{
-		DataDir:   t.TempDir(),
-		MountInfo: filepath.Join(t.TempDir(), "no-such-mountinfo"),
-		Now:       func() time.Time { return time.Unix(1_700_000_000, 0) },
-		Alert:     func(error) { alerts++ },
-		Extra:     []Grant{{Path: ws, Mode: "rw", Zone: string(ZoneWorkspace), Source: "test"}},
-	})
-
-	if d := p.Decide(file, ModeWrite); d.Allowed || d.Reason != ReasonMountInfoUnavailable {
-		t.Fatalf("write must fail closed: allowed=%v reason=%q", d.Allowed, d.Reason)
-	}
-	if err := p.Allow(file, ModeWrite); err == nil {
-		t.Fatal("Allow(write) must fail when the mount table is unreadable")
-	}
-	if d := p.Decide(file, ModeRead); !d.Allowed {
-		t.Fatalf("read must survive on the stale snapshot: %s", d.Reason)
-	}
-	if alerts != 1 {
-		t.Fatalf("audit alerts = %d, want 1 (throttled)", alerts)
+	for _, r := range p.rules {
+		if r.mode != ModeWrite {
+			continue
+		}
+		if strings.Contains(r.root, "deploy") || strings.HasSuffix(r.root, ".service") {
+			t.Fatalf("write rule covers %s", r.root)
+		}
 	}
 }

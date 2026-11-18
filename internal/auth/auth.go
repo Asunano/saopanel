@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -194,6 +195,25 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 
 // Sweep deletes expired sessions. Run once at startup and hourly; there is no
 // per-session timer, which keeps idle memory flat.
+// SweepLoop deletes expired sessions once an hour until ctx ends.
+func (s *Service) SweepLoop(ctx context.Context, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			n, err := s.Sweep(ctx)
+			if err != nil {
+				log.Warn("session sweep failed", "err", err)
+			} else if n > 0 {
+				log.Info("expired sessions removed", "count", n)
+			}
+		}
+	}
+}
+
 func (s *Service) Sweep(ctx context.Context) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, s.now().Unix())
 	if err != nil {

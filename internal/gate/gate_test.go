@@ -10,7 +10,7 @@ import (
 	"saopanel/internal/config"
 )
 
-func TestNewPathShape(t *testing.T) {
+func TestGateNewPathShape(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
 		p, err := NewPath()
@@ -38,14 +38,14 @@ func TestNewPathShape(t *testing.T) {
 func newTestGate(t *testing.T, path string) *State {
 	t.Helper()
 	on := true
-	s, err := New(config.Config{HTTP: config.HTTP{Path: path}, Security: config.Security{Enabled: &on}})
+	s, err := New(config.Config{Security: config.Security{Entrance: config.Entrance{Path: path, Enabled: &on}}})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	return s
 }
 
-func TestTokenValidAndResetInvalidates(t *testing.T) {
+func TestGateTokenValidAndResetInvalidates(t *testing.T) {
 	s := newTestGate(t, "AbCdEfGhJk")
 	old := s.Token()
 	if !s.Valid(old) {
@@ -72,7 +72,7 @@ func TestTokenValidAndResetInvalidates(t *testing.T) {
 // TestTokenExpires pins the server-side lifetime: a cookie replayed after its
 // TTL must not open the door, whatever the browser was told. Without this the
 // only thing enforcing gate_ttl would be the client.
-func TestTokenExpires(t *testing.T) {
+func TestGateTokenExpires(t *testing.T) {
 	s := newTestGate(t, "AbCdEfGhJk")
 	now := time.Now()
 	s.now = func() time.Time { return now }
@@ -101,7 +101,7 @@ func TestTokenExpires(t *testing.T) {
 // TestTTLChangeOnlyAffectsNewCookies is the documented behaviour of the
 // settings page: shortening gate_ttl must not log out a device that is already
 // inside.
-func TestTTLChangeOnlyAffectsNewCookies(t *testing.T) {
+func TestGateTTLChangeOnlyAffectsNewCookies(t *testing.T) {
 	s := newTestGate(t, "AbCdEfGhJk")
 	now := time.Now()
 	s.now = func() time.Time { return now }
@@ -121,9 +121,29 @@ func TestTTLChangeOnlyAffectsNewCookies(t *testing.T) {
 	}
 }
 
-func TestResetPersistsKeepsComments(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "config.yaml")
+func TestGateResetPersistsKeepsComments(t *testing.T) {
+	file := writeHandwrittenConfig(t)
+	s := gateForFile(t, file)
+
+	path, err := s.Reset()
+	if err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	if path == "OldEntranc" {
+		t.Fatal("reset kept the old path")
+	}
+	assertConfigPreserved(t, file)
+	if !strings.Contains(readFile(t, file), "path: "+path) {
+		t.Fatalf("new path not persisted:\n%s", readFile(t, file))
+	}
+	assertConfigReloads(t, file, path)
+}
+
+// writeHandwrittenConfig is a file the panel did not create: an operator
+// comment, an unrelated key and the M0-6b flat entrance keys.
+func writeHandwrittenConfig(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "config.yaml")
 	body := `# written by hand, keep me
 data_dir: "/var/lib/saopanel"
 http:
@@ -136,49 +156,47 @@ security:
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return file
+}
+
+func gateForFile(t *testing.T, file string) *State {
+	t.Helper()
 	on := true
 	s, err := New(config.Config{
-		Path:     file,
-		HTTP:     config.HTTP{Path: "OldEntranc"},
-		Security: config.Security{Enabled: &on, PathEpoch: 3, GateTTL: "24h"},
+		Path: file,
+		Security: config.Security{Entrance: config.Entrance{
+			Path: "OldEntranc", Enabled: &on, PathEpoch: 3, GateTTL: "24h",
+		}},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	return s
+}
 
-	path, err := s.Reset()
-	if err != nil {
-		t.Fatalf("Reset: %v", err)
+func assertConfigPreserved(t *testing.T, file string) {
+	t.Helper()
+	raw := readFile(t, file)
+	if !strings.Contains(raw, "# written by hand, keep me") {
+		t.Fatalf("comment lost:\n%s", raw)
 	}
-	if path == "OldEntranc" {
-		t.Fatal("reset kept the old path")
+	if !strings.Contains(raw, `data_dir: "/var/lib/saopanel"`) {
+		t.Fatalf("unrelated key lost:\n%s", raw)
 	}
+	if strings.Contains(raw, "path: \"OldEntranc\"") {
+		t.Fatalf("legacy http.path was not removed:\n%s", raw)
+	}
+}
 
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(raw)
-	if !strings.Contains(got, "# written by hand, keep me") {
-		t.Fatalf("comment lost:\n%s", got)
-	}
-	if !strings.Contains(got, `data_dir: "/var/lib/saopanel"`) {
-		t.Fatalf("unrelated key lost:\n%s", got)
-	}
-	if !strings.Contains(got, "path_epoch: 4") {
-		t.Fatalf("epoch not persisted:\n%s", got)
-	}
-	if !strings.Contains(got, `path: "`+path+`"`) {
-		t.Fatalf("new path not persisted:\n%s", got)
-	}
-
-	// A restart must load the persisted values, not the pre-reset ones.
+func assertConfigReloads(t *testing.T, file, path string) {
+	t.Helper()
 	cfg, err := config.Load(file)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.HTTP.Path != path || cfg.Security.PathEpoch != 4 {
-		t.Fatalf("reload = %q/%d, want %q/4", cfg.HTTP.Path, cfg.Security.PathEpoch, path)
+	if cfg.Security.Entrance.Path != path || cfg.Security.Entrance.PathEpoch != 4 {
+		t.Fatalf("reload = %q/%d, want %q/4",
+			cfg.Security.Entrance.Path, cfg.Security.Entrance.PathEpoch, path)
 	}
 	if cfg.HTTP.Port != 28471 {
 		t.Fatalf("port = %d, want 28471", cfg.HTTP.Port)
@@ -186,9 +204,21 @@ security:
 	if cfg.DataDir != "/var/lib/saopanel" {
 		t.Fatalf("data_dir = %q", cfg.DataDir)
 	}
+	if cfg.HasLegacyEntrance() {
+		t.Fatal("legacy keys survived the write")
+	}
 }
 
-func TestEnabledPersisted(t *testing.T) {
+func readFile(t *testing.T, file string) string {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestGateEnabledPersisted(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(file, []byte("http:\n  path: \"AbCdEfGhJk\"\n"), 0o600); err != nil {
@@ -207,17 +237,17 @@ func TestEnabledPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Security.Enabled == nil || *cfg.Security.Enabled {
-		t.Fatalf("enabled not persisted: %v", cfg.Security.Enabled)
+	if cfg.Security.Entrance.Enabled == nil || *cfg.Security.Entrance.Enabled {
+		t.Fatalf("enabled not persisted: %v", cfg.Security.Entrance.Enabled)
 	}
-	if cfg.Security.GateTTL != "1d" {
-		t.Fatalf("gate_ttl = %q, want 1d", cfg.Security.GateTTL)
+	if cfg.Security.Entrance.GateTTL != "1d" {
+		t.Fatalf("gate_ttl = %q, want 1d", cfg.Security.Entrance.GateTTL)
 	}
 }
 
-func TestSetEnabledRefusesEmptyPath(t *testing.T) {
+func TestGateSetEnabledRefusesEmptyPath(t *testing.T) {
 	off := false
-	s, err := New(config.Config{Security: config.Security{Enabled: &off}})
+	s, err := New(config.Config{Security: config.Security{Entrance: config.Entrance{Enabled: &off}}})
 	if err != nil {
 		t.Fatalf("New with gate off should not need a path: %v", err)
 	}
@@ -226,14 +256,14 @@ func TestSetEnabledRefusesEmptyPath(t *testing.T) {
 	}
 }
 
-func TestNewRequiresPathWhenEnabled(t *testing.T) {
+func TestGateNewRequiresPathWhenEnabled(t *testing.T) {
 	on := true
-	if _, err := New(config.Config{Security: config.Security{Enabled: &on}}); err != ErrNoPath {
+	if _, err := New(config.Config{Security: config.Security{Entrance: config.Entrance{Enabled: &on}}}); err != ErrNoPath {
 		t.Fatalf("err = %v, want ErrNoPath", err)
 	}
 }
 
-func TestTTL(t *testing.T) {
+func TestGateTTL(t *testing.T) {
 	for _, tc := range []struct {
 		in   string
 		want time.Duration

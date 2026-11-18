@@ -3,6 +3,7 @@ package nodehub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,6 +48,28 @@ func wsURL(srv *httptest.Server, path string) string {
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + path
 }
 
+// dialNode connects with the node token and performs the hello handshake. It
+// returns the welcome frame so a test can assert the dictated cadence.
+func dialNode(t *testing.T, srv *httptest.Server, id, name string) (*websocket.Conn, protocol.Welcome) {
+	t.Helper()
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL(srv, "/agent"),
+		http.Header{"Authorization": {"Bearer secret"}})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if err := conn.WriteJSON(protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
+		Protocol: protocol.Version, NodeID: id, Name: name,
+		OS: "linux", Arch: "amd64", AgentVersion: "0.1.0-test",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	welcome := readFrame(t, conn)
+	if welcome.Type != protocol.TypeWelcome || welcome.Welcome == nil {
+		t.Fatalf("frame = %+v, want welcome", welcome)
+	}
+	return conn, *welcome.Welcome
+}
+
 // TestHubRejectsBadTokens covers the credential rules: the token is only read
 // from the Authorization header, so a token in the query string is not enough.
 func TestHubRejectsBadTokens(t *testing.T) {
@@ -80,37 +103,18 @@ func TestHubRejectsBadTokens(t *testing.T) {
 	}
 }
 
-// TestHubLifecycle is the M0-3 acceptance in miniature: handshake, online
-// status, host.info round trip through the registry, then offline once
-// last_seen is older than the threshold — without any reconnect.
+// TestHubLifecycle is the first half of the M0-3 acceptance: handshake, online
+// status and the snapshot the dashboard renders.
 func TestHubLifecycle(t *testing.T) {
 	clk := newClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	h, srv := testHub(t, clk)
-	ctx := context.Background()
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL(srv, "/agent"),
-		http.Header{"Authorization": {"Bearer secret"}})
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
+	conn, welcome := dialNode(t, srv, "node-1", "web-1")
 	defer conn.Close()
-
-	if err := conn.WriteJSON(protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
-		Protocol: protocol.Version, NodeID: "node-1", Name: "web-1",
-		OS: "linux", Arch: "amd64", AgentVersion: "0.1.0-test",
-	}}); err != nil {
-		t.Fatal(err)
+	if welcome.NodeID != "node-1" {
+		t.Fatalf("welcome node = %q", welcome.NodeID)
 	}
 
-	welcome := readFrame(t, conn)
-	if welcome.Type != protocol.TypeWelcome || welcome.Welcome == nil {
-		t.Fatalf("frame = %+v, want welcome", welcome)
-	}
-	if welcome.Welcome.HeartbeatSec != 0 { // 200ms heartbeat rounds to 0s, keep the field meaningful
-		t.Logf("heartbeat dictated: %ds", welcome.Welcome.HeartbeatSec)
-	}
-
-	// Snapshot + heartbeat keep the node online.
 	if err := conn.WriteJSON(protocol.Frame{Type: protocol.TypeSnapshot, Snapshot: &protocol.Snapshot{
 		TakenAt: clk.Now().Unix(), Hostname: "web-1", Mem: protocol.Mem{TotalKB: 2048, UsedPct: 50},
 	}}); err != nil {
@@ -128,8 +132,15 @@ func TestHubLifecycle(t *testing.T) {
 	if n.Snapshot == nil || n.Snapshot.Mem.TotalKB != 2048 {
 		t.Fatalf("snapshot not stored: %+v", n.Snapshot)
 	}
+}
 
-	// host.info is published into the registry as a node tool.
+// TestHubToolCallRoundTrip publishes host.info, sends a call and resolves it
+// with a tool result — the path every AI tool invocation takes on a node.
+func TestHubToolCallRoundTrip(t *testing.T) {
+	h, srv := testHub(t, newClock(time.Now()))
+	conn, _ := dialNode(t, srv, "node-1", "web-1")
+	defer conn.Close()
+
 	reg := registry.New()
 	if err := h.RegisterTools(reg); err != nil {
 		t.Fatal(err)
@@ -139,22 +150,20 @@ func TestHubLifecycle(t *testing.T) {
 		t.Fatalf("host.info not registered: ok=%v tool=%+v", ok, tool)
 	}
 
-	type callResult struct {
-		raw json.RawMessage
-		err error
-	}
-	done := make(chan callResult, 1)
+	done := make(chan error, 1)
 	go func() {
-		callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		v, err := tool.Call(callCtx, nil)
+		v, err := tool.Call(ctx, nil)
 		if err != nil {
-			done <- callResult{err: err}
+			done <- err
 			return
 		}
-		info := v.(HostInfo)
-		raw, _ := json.Marshal(info)
-		done <- callResult{raw: raw}
+		if info := v.(HostInfo); info.NodeID != "node-1" || info.Snapshot.Mem.TotalKB != 2048 {
+			done <- fmt.Errorf("host.info = %+v", info)
+			return
+		}
+		done <- nil
 	}()
 
 	call := readFrame(t, conn)
@@ -167,30 +176,29 @@ func TestHubLifecycle(t *testing.T) {
 	}
 
 	select {
-	case res := <-done:
-		if res.err != nil {
-			t.Fatalf("host.info: %v", res.err)
-		}
-		var info HostInfo
-		if err := json.Unmarshal(res.raw, &info); err != nil {
-			t.Fatal(err)
-		}
-		if info.NodeID != "node-1" || info.Snapshot.Mem.TotalKB != 2048 {
-			t.Fatalf("host.info = %+v", info)
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("host.info: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("host.info timed out")
 	}
+}
 
-	// 30s of silence: the socket is still open, the status is not.
+// TestHubGoesOfflineOnSilence is the liveness rule: the socket stays open, the
+// verdict flips to offline, and tool calls are refused with node_offline.
+func TestHubGoesOfflineOnSilence(t *testing.T) {
+	clk := newClock(time.Now())
+	h, srv := testHub(t, clk)
+	conn, _ := dialNode(t, srv, "node-1", "web-1")
+	defer conn.Close()
+
 	clk.Advance(31 * time.Second)
-	list := h.List()
-	if list[0].Status != "offline" {
+	if list := h.List(); list[0].Status != "offline" {
 		t.Fatalf("status = %q after 31s of silence, want offline", list[0].Status)
 	}
-	if _, _, err := h.Call(ctx, "host.info", nil); err == nil {
-		t.Fatal("a stale node must not accept tool calls")
-	} else if le, ok := err.(*LinkError); !ok || le.CodeName != CodeNodeOffline {
+	_, _, err := h.Call(context.Background(), "host.info", nil)
+	if le, ok := err.(*LinkError); !ok || le.CodeName != CodeNodeOffline {
 		t.Fatalf("err = %v, want node_offline", err)
 	}
 }
@@ -201,24 +209,9 @@ func TestHubReplacesStaleSession(t *testing.T) {
 	clk := newClock(time.Now())
 	h, srv := testHub(t, clk)
 
-	dial := func() *websocket.Conn {
-		c, _, err := websocket.DefaultDialer.Dial(wsURL(srv, "/agent"),
-			http.Header{"Authorization": {"Bearer secret"}})
-		if err != nil {
-			t.Fatalf("dial: %v", err)
-		}
-		if err := c.WriteJSON(protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
-			Protocol: protocol.Version, NodeID: "node-1", Name: "web-1",
-		}}); err != nil {
-			t.Fatal(err)
-		}
-		readFrame(t, c)
-		return c
-	}
-
-	first := dial()
+	first, _ := dialNode(t, srv, "node-1", "web-1")
 	defer first.Close()
-	second := dial()
+	second, _ := dialNode(t, srv, "node-1", "web-1")
 	defer second.Close()
 
 	waitFor(t, func() bool { return len(h.List()) == 1 }, "still one node row")

@@ -276,36 +276,49 @@ func (c *Collector) services() protocol.Services {
 	if !c.svc.at.IsZero() && now.Sub(c.svc.at) < time.Minute {
 		return c.svc.val
 	}
+	seen, systemd := countUnits()
+	c.svc = servicesCache{at: now, val: protocol.Services{Enabled: len(seen), Systemd: systemd}}
+	return c.svc.val
+}
 
+// countUnits reads both the runtime and the persistent unit directories and
+// merges their names. A missing directory simply contributes nothing.
+func countUnits() (map[string]struct{}, bool) {
 	seen := make(map[string]struct{}, 32)
-	var systemd bool
+	systemd := false
 	for _, root := range []string{"/run/systemd/system", "/etc/systemd/system"} {
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
 		}
 		systemd = true
-		for _, e := range entries {
-			name := e.Name()
-			switch {
-			case strings.HasSuffix(name, ".service"):
-				seen[name] = struct{}{}
-			case e.IsDir() && strings.HasSuffix(name, ".wants"):
-				sub, err := os.ReadDir(filepath.Join(root, name))
-				if err != nil {
-					continue
-				}
-				for _, s := range sub {
-					if strings.HasSuffix(s.Name(), ".service") {
-						seen[s.Name()] = struct{}{}
-					}
-				}
-			}
+		collectUnits(seen, root, entries)
+	}
+	return seen, systemd
+}
+
+func collectUnits(seen map[string]struct{}, root string, entries []os.DirEntry) {
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case strings.HasSuffix(name, ".service"):
+			seen[name] = struct{}{}
+		case e.IsDir() && strings.HasSuffix(name, ".wants"):
+			collectWants(seen, filepath.Join(root, name))
 		}
 	}
+}
 
-	c.svc = servicesCache{at: now, val: protocol.Services{Enabled: len(seen), Systemd: systemd}}
-	return c.svc.val
+func collectWants(seen map[string]struct{}, dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".service") {
+			seen[e.Name()] = struct{}{}
+		}
+	}
 }
 
 func (c *Collector) load() protocol.Load {

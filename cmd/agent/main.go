@@ -35,64 +35,90 @@ func main() {
 	}
 }
 
+// agentOpts is the command line before the config file gets a say.
+type agentOpts struct {
+	data        string
+	config      string
+	server      string
+	tokenFile   string
+	tiny        bool
+	showVersion bool
+	token       *string
+	explicit    map[string]bool
+}
+
 func run(args []string) error {
-	fs := flag.NewFlagSet("saopanel-agent", flag.ContinueOnError)
-	var (
-		showVersion = fs.Bool("version", false, "print version and exit")
-		dataFlag    = fs.String("data", defaultDataDir, "data directory")
-		configFlag  = fs.String("config", defaultConfigPath, "config file; wins over flags")
-		serverFlag  = fs.String("server", defaultServer, "control plane agent endpoint (wss://)")
-		tokenFile   = fs.String("token-file", defaultTokenPath, "file holding the node token (0600)")
-		tinyFlag    = fs.Bool("tiny", false, "low-memory profile (05 §M0-5)")
-	)
-	// -token is compiled into dev builds only; production reads the file. The
-	// token must never appear in argv: ps shows it to every local user.
-	tokenFlag := registerTokenFlag(fs)
-	if err := fs.Parse(args); err != nil {
+	o, err := parseAgentFlags(args)
+	if err != nil {
 		return err
 	}
-	explicit := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	if *showVersion {
+	if o.showVersion {
 		fmt.Println(versionString())
 		return nil
 	}
 
-	prof := profile.Agent(*tinyFlag)
+	prof := profile.Agent(o.tiny)
 	if err := prof.Apply(); err != nil {
 		return fmt.Errorf("memory profile: %w", err)
 	}
-
-	cfg, err := config.Load(*configFlag)
+	cfg, err := config.Load(o.config)
 	if err != nil {
-		return fmt.Errorf("config %s: %w", *configFlag, err)
+		return fmt.Errorf("config %s: %w", o.config, err)
 	}
-
 	logger := newLogger(cfg.LogLevel)
 	slog.SetDefault(logger)
 
-	dataDir := *dataFlag
-	if cfg.DataDir != "" {
-		if explicit["data"] && cfg.DataDir != dataDir {
-			logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
-		}
-		dataDir = cfg.DataDir
-	}
-	server := *serverFlag
-	if cfg.Server != "" {
-		if explicit["server"] && cfg.Server != server {
-			logger.Warn("config overrides -server", "flag", server, "config", cfg.Server)
-		}
-		server = cfg.Server
-	}
-	token, source, err := resolveToken(tokenFlag, *tokenFile, cfg.Token)
+	dataDir, server := resolveTargets(o, cfg, logger)
+	token, source, err := resolveToken(o.token, o.tokenFile, cfg.Token)
 	if err != nil {
 		return err
 	}
 	if source != "flag" {
 		logger.Debug("node token loaded", "source", source)
 	}
+	return runAgent(o, prof, logger, dataDir, server, token)
+}
 
+func parseAgentFlags(args []string) (agentOpts, error) {
+	fs := flag.NewFlagSet("saopanel-agent", flag.ContinueOnError)
+	var o agentOpts
+	fs.BoolVar(&o.showVersion, "version", false, "print version and exit")
+	fs.StringVar(&o.data, "data", defaultDataDir, "data directory")
+	fs.StringVar(&o.config, "config", defaultConfigPath, "config file; wins over flags")
+	fs.StringVar(&o.server, "server", defaultServer, "control plane agent endpoint (wss://)")
+	fs.StringVar(&o.tokenFile, "token-file", defaultTokenPath, "file holding the node token (0600)")
+	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile (05 §M0-5)")
+	// -token is compiled into dev builds only; production reads the file. The
+	// token must never appear in argv: ps shows it to every local user.
+	o.token = registerTokenFlag(fs)
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	o.explicit = map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { o.explicit[f.Name] = true })
+	return o, nil
+}
+
+// resolveTargets applies the documented precedence (flags < config) and warns
+// only when the operator typed a conflicting flag.
+func resolveTargets(o agentOpts, cfg config.Config, logger *slog.Logger) (string, string) {
+	dataDir, server := o.data, o.server
+	if cfg.DataDir != "" {
+		if o.explicit["data"] && cfg.DataDir != dataDir {
+			logger.Warn("config overrides -data", "flag", dataDir, "config", cfg.DataDir)
+		}
+		dataDir = cfg.DataDir
+	}
+	if cfg.Server != "" {
+		if o.explicit["server"] && cfg.Server != server {
+			logger.Warn("config overrides -server", "flag", server, "config", cfg.Server)
+		}
+		server = cfg.Server
+	}
+	return dataDir, server
+}
+
+func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -102,7 +128,7 @@ func run(args []string) error {
 		DataDir:     dataDir,
 		Logger:      logger,
 		Version:     Version,
-		Tiny:        *tinyFlag,
+		Tiny:        o.tiny,
 		SampleEvery: prof.SampleEvery,
 	})
 	if err != nil {
@@ -111,7 +137,7 @@ func run(args []string) error {
 
 	logger.Info("saopanel-agent started",
 		"version", Version, "server", server, "data", dataDir,
-		"node_id", agent.NodeID(), "tiny", *tinyFlag,
+		"node_id", agent.NodeID(), "tiny", o.tiny,
 		"profile", prof.Name, "sample_every", prof.SampleEvery)
 	if err := agent.Run(ctx); err != nil {
 		return err

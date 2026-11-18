@@ -29,6 +29,10 @@ type EntranceUpdate struct {
 // It edits the YAML node tree instead of re-marshalling Config: a struct round
 // trip would erase every comment and reorder the file, and an operator who
 // hand-tuned config.yaml would find it rewritten after clicking "reset".
+//
+// Every write uses the documented keys (security.entrance.*). The M0-6b flat
+// keys are removed in the same pass, so the file never holds two answers for
+// the same question.
 func SaveEntrance(path string, u EntranceUpdate) error {
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -53,13 +57,14 @@ func SaveEntrance(path string, u EntranceUpdate) error {
 		return fmt.Errorf("%s: top level must be a mapping", path)
 	}
 
-	setSection(root, "http", "path", strNode(u.Path))
+	setNested(root, []string{"security", "entrance", "path"}, strNode(u.Path))
+	setNested(root, []string{"security", "entrance", "path_epoch"}, intNode(u.Epoch))
+	setNested(root, []string{"security", "entrance", "enabled"}, boolNode(u.Enabled))
+	setNested(root, []string{"security", "entrance", "gate_ttl"}, strNode(u.TTL))
 	if u.Port > 0 {
-		setSection(root, "http", "port", intNode(u.Port))
+		setNested(root, []string{"http", "port"}, intNode(u.Port))
 	}
-	setSection(root, "security", "path_epoch", intNode(u.Epoch))
-	setSection(root, "security", "enabled", boolNode(u.Enabled))
-	setSection(root, "security", "gate_ttl", strNode(u.TTL))
+	dropLegacyEntrance(root)
 
 	out, err := yaml.Marshal(&doc)
 	if err != nil {
@@ -68,8 +73,8 @@ func SaveEntrance(path string, u EntranceUpdate) error {
 
 	// In-place write, not temp-file+rename. /etc/saopanel is root:saopanel
 	// 0750 — the service user may write its own config but not create files in
-	// the directory, because the same directory holds agent.token (root, 0600)
-	// and a creatable directory would let the panel replace it with a symlink.
+	// the directory, because the same directory holds agent credentials (root,
+	// 0600) and a creatable directory would let the panel replace them.
 	//
 	// The whole document is marshalled into memory first and written with one
 	// call, so a crash cannot leave a half-rewritten YAML file behind.
@@ -88,23 +93,47 @@ func SaveEntrance(path string, u EntranceUpdate) error {
 	return f.Close()
 }
 
-// setSection sets section.key, creating the section or the key when missing.
-// An existing value node keeps its comments; only Value changes.
-func setSection(root *yaml.Node, section, key string, value *yaml.Node) {
-	sec := mappingValue(root, section)
-	if sec == nil {
-		sec = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		root.Content = append(root.Content, strNode(section), sec)
+// dropLegacyEntrance removes the M0-6b spellings after they have been written
+// in their documented place. Only our own keys are touched; comments on
+// unrelated keys survive because the nodes are removed, not rebuilt.
+func dropLegacyEntrance(root *yaml.Node) {
+	if sec := mappingValue(root, "security"); sec != nil {
+		dropKey(sec, "enabled")
+		dropKey(sec, "gate_ttl")
+		dropKey(sec, "path_epoch")
 	}
-	if sec.Kind != yaml.MappingNode {
+	if http := mappingValue(root, "http"); http != nil {
+		dropKey(http, "path")
+	}
+}
+
+// setNested sets a.b.c=value, creating intermediate mappings. An existing
+// value node keeps its comments; only its tag and value change.
+func setNested(root *yaml.Node, keys []string, value *yaml.Node) {
+	m := root
+	for _, key := range keys[:len(keys)-1] {
+		next := mappingValue(m, key)
+		if next == nil || next.Kind != yaml.MappingNode {
+			next = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			setMapping(m, key, next)
+		}
+		m = next
+	}
+	setMapping(m, keys[len(keys)-1], value)
+}
+
+func setMapping(m *yaml.Node, key string, value *yaml.Node) {
+	if existing := mappingValue(m, key); existing != nil {
+		if existing.Kind == value.Kind {
+			// Keep the node so its comments and quoting style survive; only
+			// the value changes ("path: "abc"" stays quoted).
+			existing.Tag, existing.Value = value.Tag, value.Value
+			return
+		}
+		*existing = *value
 		return
 	}
-	if existing := mappingValue(sec, key); existing != nil {
-		existing.Tag = value.Tag
-		existing.Value = value.Value
-		return
-	}
-	sec.Content = append(sec.Content, strNode(key), value)
+	m.Content = append(m.Content, strNode(key), value)
 }
 
 func mappingValue(m *yaml.Node, key string) *yaml.Node {
@@ -114,6 +143,16 @@ func mappingValue(m *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+func dropKey(m *yaml.Node, key string) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value != key {
+			continue
+		}
+		m.Content = append(m.Content[:i], m.Content[i+2:]...)
+		return
+	}
 }
 
 func strNode(v string) *yaml.Node {

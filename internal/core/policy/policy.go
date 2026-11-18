@@ -172,110 +172,125 @@ func grantToRule(g Grant) (rule, error) {
 	}, nil
 }
 
-// Decide classifies path and reports what the caller may do with it.
+// Decide classifies path and reports what the caller may do with it. The
+// steps run in a fixed order (package doc); each helper returns false to mean
+// "a rule already decided, stop here".
 func (p *Policy) Decide(input string, want Mode) Decision {
 	d := Decision{Input: input, Zone: ZoneUnknown, Reason: ReasonInvalidPath}
 
-	if input == "" || containsNUL(input) {
+	logical, ok := p.resolve(&d, input, want)
+	if !ok {
 		return d
 	}
-	if !filepath.IsAbs(input) {
-		d.Reason = ReasonNotAbsolute
-		return d
-	}
-
-	// Step 1: lexical normalization. This is what stops "../" escapes.
-	clean := filepath.Clean(input)
-
-	// Step 2: resolve parents only. The leaf is deliberately left unresolved:
-	// a symlink leaf is rejected here and O_NOFOLLOW guards the open race.
-	parent := filepath.Dir(clean)
-	resolvedParent, err := filepath.EvalSymlinks(parent)
-	if err != nil {
-		d.Path = clean
-		d.Reason = ReasonUnresolvable
-		return d
-	}
-	d.Path = filepath.Join(resolvedParent, filepath.Base(clean))
-	logical := d.Path // the allowlisted name, before any leaf resolution
-
-	// Step 3: a symlink as the final element never inherits the parent grant.
-	// Writes refuse it outright (O_NOFOLLOW would fail anyway); reads resolve
-	// it first and are re-checked against the target's zone, so a link out of
-	// /data into /etc is still an escape.
-	if fi, err := os.Lstat(d.Path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		if want == ModeWrite {
-			d.Reason = ReasonSymlinkLeaf
-			return d
-		}
-		resolved, err := filepath.EvalSymlinks(d.Path)
-		if err != nil {
-			d.Reason = ReasonSymlinkLeaf
-			return d
-		}
-		d.Path = resolved
-	}
-
-	// Step 4: the non-grantable floor wins over every grant.
+	// The non-grantable floor wins over every grant.
 	if isNonGrantable(d.Path) {
-		d.Zone = ZoneSystem
-		d.Reason = ReasonNonGrantable
+		d.Zone, d.Reason = ZoneSystem, ReasonNonGrantable
 		return d
 	}
-
-	// Step 5: zone lookup, most specific root first.
+	// Zone lookup, most specific root first.
 	r, ok := p.match(d.Path)
 	if !ok {
 		d.Reason = ReasonOutsideZones
 		return d
 	}
-	d.Zone = r.zone
-	d.Root = r.root
+	d.Zone, d.Root = r.zone, r.root
 
-	// Step 6: a mount nested inside a zone hides a different tree behind an
-	// innocuous path. Refuse it instead of trusting the path.
-	//
-	// The table itself may be unreadable. A write then fails closed — "I do not
-	// know what is mounted here" is not a licence to write. A read keeps the
-	// last good snapshot (pointWithErr already returned it) and the failure has
-	// been reported to the audit sink.
-	mounts, mountErr := p.mounts.pointsWithErr()
-	if mountErr != nil && want == ModeWrite {
-		d.Reason = ReasonMountInfoUnavailable
+	if !p.mountAllowed(&d, r, want) {
 		return d
 	}
-	if hasNestedMount(mounts, r.root, d.Path) {
-		d.Reason = ReasonNestedMount
-		return d
-	}
-
-	// Step 7: dot entries do not inherit (grant /home/u ≠ /home/u/.ssh).
+	// Dot entries do not inherit (grant /home/u ≠ /home/u/.ssh).
 	if r.dotBlocked && hasDotComponent(r.root, d.Path) {
 		d.Reason = ReasonDotEntry
 		return d
 	}
-
-	// Step 8: system zone is read-only and only for the read-only group. The
-	// group is matched on the allowlisted name as well as the resolved target,
-	// because distro files like /etc/os-release are symlinks into /usr.
-	if r.zone == ZoneSystem {
-		if !matchReadOnlyGroup(logical) && !matchReadOnlyGroup(d.Path) {
-			d.Reason = ReasonSystemNotRead
-			return d
-		}
-		d.Granted = ModeRead
-	} else {
-		d.Granted = r.mode
+	if !grantMode(&d, r, logical) {
+		return d
 	}
-
 	if want == ModeWrite && d.Granted != ModeWrite {
 		d.Reason = ReasonReadOnly
 		return d
 	}
-
 	d.Allowed = true
 	d.Reason = ReasonOK
 	return d
+}
+
+// resolve does the lexical work: reject NUL and relative paths, clean "..",
+// resolve the parents, then handle a symlink leaf. It returns the allowlisted
+// name (before leaf resolution) so the system read-only group can be matched
+// on both spellings.
+func (p *Policy) resolve(d *Decision, input string, want Mode) (string, bool) {
+	if input == "" || containsNUL(input) {
+		return "", false
+	}
+	if !filepath.IsAbs(input) {
+		d.Reason = ReasonNotAbsolute
+		return "", false
+	}
+	clean := filepath.Clean(input)
+
+	// Resolve parents only. The leaf is deliberately left unresolved: a
+	// symlink leaf is rejected here and O_NOFOLLOW guards the open race.
+	parent := filepath.Dir(clean)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		d.Path = clean
+		d.Reason = ReasonUnresolvable
+		return "", false
+	}
+	d.Path = filepath.Join(resolvedParent, filepath.Base(clean))
+	logical := d.Path
+
+	// A symlink as the final element never inherits the parent grant. Writes
+	// refuse it outright (O_NOFOLLOW would fail anyway); reads resolve it
+	// first so the target's zone is what gets checked.
+	fi, err := os.Lstat(d.Path)
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return logical, true
+	}
+	if want == ModeWrite {
+		d.Reason = ReasonSymlinkLeaf
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(d.Path)
+	if err != nil {
+		d.Reason = ReasonSymlinkLeaf
+		return "", false
+	}
+	d.Path = resolved
+	return logical, true
+}
+
+// mountAllowed refuses a path with a bind mount nested between the rule root
+// and the target. An unreadable table fails writes closed and lets reads use
+// the last good snapshot (pointsWithErr already returned it).
+func (p *Policy) mountAllowed(d *Decision, r rule, want Mode) bool {
+	mounts, err := p.mounts.pointsWithErr()
+	if err != nil && want == ModeWrite {
+		d.Reason = ReasonMountInfoUnavailable
+		return false
+	}
+	if hasNestedMount(mounts, r.root, d.Path) {
+		d.Reason = ReasonNestedMount
+		return false
+	}
+	return true
+}
+
+// grantMode applies the system read-only group. It is matched on the
+// allowlisted name as well as the resolved target, because distro files like
+// /etc/os-release are symlinks into /usr.
+func grantMode(d *Decision, r rule, logical string) bool {
+	if r.zone != ZoneSystem {
+		d.Granted = r.mode
+		return true
+	}
+	if !matchReadOnlyGroup(logical) && !matchReadOnlyGroup(d.Path) {
+		d.Reason = ReasonSystemNotRead
+		return false
+	}
+	d.Granted = ModeRead
+	return true
 }
 
 // Allow is Decide plus error conversion, for callers that only need a verdict.

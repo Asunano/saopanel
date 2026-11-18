@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"saopanel/internal/core/registry"
+	"saopanel/pkg/tool"
 )
 
 // Error codes, verbatim from 01 §4.6. Clients branch on the code, never on the
@@ -91,40 +92,53 @@ func (d *Dispatcher) Invoke(ctx context.Context, req Request) (Envelope, int) {
 	start := time.Now()
 	env := Envelope{Meta: Meta{Tool: req.Tool, RequestID: req.RequestID}}
 
-	fail := func(code, msg string) (Envelope, int) {
-		env.OK = false
-		env.Error = &Error{Code: code, Msg: msg}
-		env.Meta.ElapsedMS = time.Since(start).Milliseconds()
-		return env, StatusFor(code)
-	}
-
-	if strings.TrimSpace(req.Tool) == "" {
-		return fail(CodeArgsInvalid, "tool is required")
-	}
-
-	module, t, ok := d.reg.FindTool(req.Tool)
-	if !ok {
-		return fail(CodeToolNotFound, "unknown tool: "+req.Tool)
+	module, t, code, msg := d.prepare(req)
+	if code != "" {
+		return env.fail(code, msg, start)
 	}
 	env.Meta.Module = module
-	if d.reg.IsDisabled(module) {
-		// A disabled module's tools disappear with it: otherwise the AI could
-		// still drive a feature the operator switched off.
-		return fail(CodePermissionDenied, "module "+module+" is disabled")
-	}
 
+	data, code, msg := d.run(ctx, req, t, module)
+	if code != "" {
+		return env.fail(code, msg, start)
+	}
+	env.OK = true
+	env.Data = data
+	env.Meta.ElapsedMS = time.Since(start).Milliseconds()
+	return env, StatusFor("")
+}
+
+// prepare runs the cheap gates: tool exists, module is enabled, arguments are
+// valid, and the tool actually has a caller. It returns an empty code on
+// success; the caller turns the code into an envelope.
+func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
+	if strings.TrimSpace(req.Tool) == "" {
+		return "", tool.Tool{}, CodeArgsInvalid, "tool is required"
+	}
+	module, t, ok := d.reg.FindTool(req.Tool)
+	if !ok {
+		return "", tool.Tool{}, CodeToolNotFound, "unknown tool: " + req.Tool
+	}
+	// A disabled module's tools disappear with it: otherwise the AI could still
+	// drive a feature the operator switched off.
+	if d.reg.IsDisabled(module) {
+		return module, t, CodePermissionDenied, "module " + module + " is disabled"
+	}
 	if t.Validate != nil {
 		if err := t.Validate(req.Args); err != nil {
-			return fail(CodeArgsInvalid, err.Error())
+			return module, t, CodeArgsInvalid, err.Error()
 		}
 	}
-
-	// Build-only tools execute on the node. Until the agent link exists
-	// (M0-3) they must fail loudly rather than pretend to run on the panel.
+	// Build-only tools execute on the node. Until the agent link exists (M0-3)
+	// they must fail loudly rather than pretend to run on the panel.
 	if t.Call == nil {
-		return fail(CodeNodeOffline, "tool "+req.Tool+" runs on the node; agent link lands in M0-3")
+		return module, t, CodeNodeOffline, "tool " + req.Tool + " runs on the node; agent link lands in M0-3"
 	}
+	return module, t, "", ""
+}
 
+// run applies the timeout and maps a tool error to its envelope code.
+func (d *Dispatcher) run(ctx context.Context, req Request, t tool.Tool, module string) (any, string, string) {
 	timeout := t.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
@@ -143,13 +157,17 @@ func (d *Dispatcher) Invoke(ctx context.Context, req Request) (Envelope, int) {
 			code = CodeTimeout
 		}
 		d.log.Warn("tool failed", "tool", req.Tool, "module", module, "code", code, "err", err)
-		return fail(code, err.Error())
+		return nil, code, err.Error()
 	}
+	return data, "", ""
+}
 
-	env.OK = true
-	env.Data = data
-	env.Meta.ElapsedMS = time.Since(start).Milliseconds()
-	return env, StatusFor("")
+// fail fills the envelope's error half and computes the elapsed time once.
+func (e *Envelope) fail(code, msg string, start time.Time) (Envelope, int) {
+	e.OK = false
+	e.Error = &Error{Code: code, Msg: msg}
+	e.Meta.ElapsedMS = time.Since(start).Milliseconds()
+	return *e, StatusFor(code)
 }
 
 // StatusFor maps an error code to the HTTP status listed in 01 §4.6.

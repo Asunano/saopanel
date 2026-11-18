@@ -39,26 +39,37 @@ type Config struct {
 	// DisabledModules hides modules from the menu and from invoke. Names must
 	// exist: a typo fails startup instead of silently keeping a module on.
 	DisabledModules []string `yaml:"disabled_modules"`
-	// HTTP carries the install-time port and the one-time entrance path. They
-	// live here rather than in flags because a reinstall must reuse them: a new
-	// random entrance on every upgrade would invalidate every bookmark and,
-	// worse, would look like the panel moved (06 §3.2.1).
+	// HTTP carries the install-time port. It lives here rather than in a flag
+	// because a reinstall must reuse it: a new random port on every upgrade
+	// would look like the panel moved (06 §3.2.1).
 	HTTP HTTP `yaml:"http"`
-	// Security is the entrance gate's persisted state.
+	// Security holds the entrance gate (06 §3.2.1).
 	Security Security `yaml:"security"`
 }
 
-// HTTP is the persisted listen surface. Port is preferred over the legacy
-// listen string when both are absent from flags; Path is the one-time gate.
+// HTTP is the persisted listen surface.
 type HTTP struct {
-	Port int    `yaml:"port"`
+	Port int `yaml:"port"`
+	// Path is the M0-6b location of the entrance. It is read-only here: the
+	// loader moves it to security.entrance.path, and the next write drops it.
 	Path string `yaml:"path"`
 }
 
-// Security is the entrance gate (06 §3.2.1). Enabled is a pointer so "absent"
-// and "explicitly false" are distinguishable: the default is on.
+// Security is the entrance gate plus the M0-6b flat keys. The flat keys exist
+// only so an upgrade parses; every read goes through Entrance and every write
+// goes to security.entrance.*.
 type Security struct {
+	Entrance  Entrance `yaml:"entrance"`
+	Enabled   *bool    `yaml:"enabled"`
+	GateTTL   string   `yaml:"gate_ttl"`
+	PathEpoch int      `yaml:"path_epoch"`
+}
+
+// Entrance is the documented shape (06 §3.2.1 后台设置项). Enabled is a
+// pointer so "absent" and "explicitly false" are distinguishable: default on.
+type Entrance struct {
 	Enabled   *bool  `yaml:"enabled"`
+	Path      string `yaml:"path"`
 	GateTTL   string `yaml:"gate_ttl"`
 	PathEpoch int    `yaml:"path_epoch"`
 }
@@ -89,18 +100,19 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 	override("SAOPANEL_LISTEN", &c.Listen)
 	override("SAOPANEL_LOG_LEVEL", &c.LogLevel)
 	// The container has no install.sh, so the entrance is configured from the
-	// environment there. SAOPANEL_ENTRANCE=off is the container/reverse-proxy
-	// equivalent of install.sh --no-secret.
-	override("SAOPANEL_ENTRANCE_PATH", &c.HTTP.Path)
-	override("SAOPANEL_ENTRANCE_TTL", &c.Security.GateTTL)
+	// environment there. SAOPANEL_ENTRANCE_PATH is the documented name
+	// (06 §3.2.1); SAOPANEL_ENTRANCE=off is the reverse-proxy equivalent of
+	// install.sh --no-secret.
+	override("SAOPANEL_ENTRANCE_PATH", &c.Security.Entrance.Path)
+	override("SAOPANEL_ENTRANCE_TTL", &c.Security.Entrance.GateTTL)
 	if v, ok := lookup("SAOPANEL_ENTRANCE"); ok {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "off", "false", "0", "no":
 			off := false
-			c.Security.Enabled = &off
+			c.Security.Entrance.Enabled = &off
 		case "on", "true", "1", "yes":
 			on := true
-			c.Security.Enabled = &on
+			c.Security.Entrance.Enabled = &on
 		}
 	}
 }
@@ -135,8 +147,40 @@ func loadFile(path string) (Config, error) {
 	cfg.Server = strings.TrimSpace(cfg.Server)
 	cfg.HTTP.Path = strings.TrimSpace(cfg.HTTP.Path)
 	cfg.Security.GateTTL = strings.TrimSpace(cfg.Security.GateTTL)
-	if cfg.Security.PathEpoch < 0 {
-		return cfg, fmt.Errorf("security.path_epoch must not be negative")
+	cfg.Security.Entrance.Path = strings.TrimSpace(cfg.Security.Entrance.Path)
+	cfg.Security.Entrance.GateTTL = strings.TrimSpace(cfg.Security.Entrance.GateTTL)
+
+	cfg.migrateEntranceKeys()
+	if cfg.Security.Entrance.PathEpoch < 0 {
+		return cfg, fmt.Errorf("security.entrance.path_epoch must not be negative")
 	}
 	return cfg, nil
+}
+
+// migrateEntranceKeys resolves the M0-6b spellings (http.path,
+// security.gate_ttl, security.enabled, security.path_epoch) into
+// security.entrance.*. The new key always wins; a legacy key is only a
+// fallback, so a half-migrated file never loses the entrance.
+func (c *Config) migrateEntranceKeys() {
+	e := &c.Security.Entrance
+	if e.Path == "" {
+		e.Path = c.HTTP.Path
+	}
+	if e.GateTTL == "" {
+		e.GateTTL = c.Security.GateTTL
+	}
+	if e.Enabled == nil {
+		e.Enabled = c.Security.Enabled
+	}
+	if e.PathEpoch == 0 {
+		e.PathEpoch = c.Security.PathEpoch
+	}
+}
+
+// HasLegacyEntrance reports whether the file still carries any M0-6b key.
+// `entrance ensure` uses it to force one write even when every value already
+// matches, so a reinstall also finishes the migration.
+func (c Config) HasLegacyEntrance() bool {
+	return c.HTTP.Path != "" || c.Security.Enabled != nil ||
+		c.Security.GateTTL != "" || c.Security.PathEpoch != 0
 }

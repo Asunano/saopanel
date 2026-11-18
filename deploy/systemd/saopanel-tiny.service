@@ -38,8 +38,10 @@ PrivateTmp=true
 # installer creates them before enabling the service.
 # The panel rewrites its own config.yaml at runtime (reset entrance, change
 # gate_ttl), so its config directory is writable. The agent's token and config
-# live under /var/lib/saopanel/agent (root:root 0750), which the panel user cannot
+# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
 # enter, so this does not hand the panel root's node credentials.
+# Never add deploy/ or a *.service here: a panel that can rewrite a unit or the
+# installer becomes root on the next restart (units-check enforces this).
 ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www -/etc/nginx/conf.d
 NoNewPrivileges=true
 
