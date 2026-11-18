@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { menu, session } from '../state'
-import AppIcon from './AppIcon.vue'
+import { isDark, toggleTheme } from '../theme'
+import { UiButton, UiIcon, UiMenu, UiMenuItem, UiMenuItemGroup } from './ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -11,6 +12,7 @@ const router = useRouter()
 const drawerOpen = ref(false)
 const version = ref('')
 const loggingOut = ref(false)
+const dark = ref(isDark())
 
 // Sidebar is a projection of /api/modules: order, titles, groups and icons all
 // come from the server registry. The frontend contributes layout only.
@@ -20,20 +22,18 @@ const groups = computed(() =>
     .filter((g) => g.items.length > 0),
 )
 
-const activePath = computed(() => {
-  const p = route.path
-  if (p.startsWith('/')) return p === '/' ? (menu.modules.find((m) => m.component === 'home')?.path ?? '/') : p
-  return p
-})
-
-const title = computed(() => {
-  const current = menu.modules.find((m) => m.path === activePath.value)
-  return current?.title ?? 'saopanel'
-})
+const activePath = computed(() => route.path)
+const groupTitle = computed(
+  () => menu.modules.find((m) => m.path === activePath.value)?.group ?? '',
+)
 
 function go(path: string) {
   drawerOpen.value = false
   router.push(path)
+}
+
+function switchTheme() {
+  dark.value = toggleTheme()
 }
 
 async function logout() {
@@ -56,40 +56,38 @@ onMounted(async () => {
   }
 })
 
-watch(() => route.fullPath, () => {
-  drawerOpen.value = false
-})
+watch(
+  () => route.fullPath,
+  () => {
+    drawerOpen.value = false
+  },
+)
 </script>
 
 <template>
   <div class="shell">
-    <aside class="sidebar" :class="{ open: drawerOpen }">
+    <aside class="sider" :class="{ open: drawerOpen }">
       <div class="brand">
         <span class="brand-mark">S</span>
         <span class="brand-name">saopanel</span>
       </div>
 
-      <nav class="nav">
-        <div v-for="g in groups" :key="g.group" class="nav-group">
-          <div class="nav-group-title">{{ g.group }}</div>
-          <button
-            v-for="item in g.items"
-            :key="item.name"
-            class="nav-item"
-            :class="{ active: item.path === activePath }"
-            type="button"
-            @click="go(item.path)"
-          >
-            <AppIcon :name="item.icon" />
-            <span>{{ item.title }}</span>
-          </button>
-        </div>
-      </nav>
+      <div class="sider-menu">
+        <UiMenu :selected-keys="[activePath]" @menu-item-click="go">
+          <UiMenuItemGroup v-for="g in groups" :key="g.group" :title="g.group">
+            <UiMenuItem v-for="item in g.items" :key="item.path">
+              <template #icon>
+                <UiIcon :name="item.icon" :size="16" />
+              </template>
+              {{ item.title }}
+            </UiMenuItem>
+          </UiMenuItemGroup>
+        </UiMenu>
+      </div>
 
-      <div class="sidebar-foot">
-        <span class="dot" :class="{ on: session.authenticated }" />
-        <span>{{ session.dev ? '开发模式' : session.user?.username || '未登录' }}</span>
-        <button class="link" type="button" :disabled="loggingOut" @click="logout">退出</button>
+      <div class="sider-foot">
+        <span class="who">{{ session.dev ? '开发模式' : (session.user?.username ?? '未登录') }}</span>
+        <UiButton type="text" size="mini" :loading="loggingOut" @click="logout">退出</UiButton>
       </div>
     </aside>
 
@@ -97,12 +95,30 @@ watch(() => route.fullPath, () => {
 
     <main class="main">
       <header class="topbar">
-        <button class="icon-btn only-mobile" type="button" aria-label="菜单" @click="drawerOpen = true">
-          <AppIcon name="apps" :size="20" />
-        </button>
-        <h1>{{ title }}</h1>
-        <span class="spacer" />
-        <span v-if="version" class="version">v{{ version }}</span>
+        <UiButton
+          class="menu-btn"
+          type="text"
+          aria-label="菜单"
+          @click="drawerOpen = true"
+        >
+          <template #icon>
+            <UiIcon name="menu" :size="18" />
+          </template>
+        </UiButton>
+        <span class="hint">{{ groupTitle }}</span>
+        <div class="topbar-end">
+          <span v-if="version">v{{ version }}</span>
+          <UiButton
+            type="text"
+            size="small"
+            :aria-label="dark ? '切换到浅色' : '切换到深色'"
+            @click="switchTheme"
+          >
+            <template #icon>
+              <UiIcon :name="dark ? 'sun' : 'moon'" :size="16" />
+            </template>
+          </UiButton>
+        </div>
       </header>
       <div class="content">
         <RouterView />

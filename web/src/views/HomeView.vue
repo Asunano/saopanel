@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NSpin, NTag } from 'naive-ui'
 import { api, type Health, type NodeView } from '../api'
-import AppIcon from '../components/AppIcon.vue'
+import { DetailPage, UiButton, UiCard, UiEmpty, UiIcon, UiProgress, UiTable, UiTag } from '../components/ui'
 
-// The dashboard is the only builtin view in M0-4. It reads two endpoints and
-// nothing else: /api/nodes for host state, /api/health for the panel version.
-// No module-specific request is made here, which is what keeps a disabled
-// module from being contacted by the home page (05 §M0-4 acceptance).
+// The dashboard is the only builtin view. It reads two endpoints and nothing
+// else: /api/nodes for host state, /api/health for the panel version. No
+// module-specific request is made here, which is what keeps a disabled module
+// from being contacted by the home page (05 §M0-4 acceptance).
 
 const nodes = ref<NodeView[]>([])
 const health = ref<Health | null>(null)
 const loading = ref(true)
 const error = ref('')
+const refreshed = ref('')
 let timer: number | undefined
 
 const primary = computed(() => nodes.value[0])
@@ -23,6 +23,7 @@ async function refresh() {
     nodes.value = n.nodes
     health.value = h
     error.value = ''
+    refreshed.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取失败'
   } finally {
@@ -73,6 +74,32 @@ function ago(sec?: number): string {
   return `${Math.round(sec / 3600)} 小时前`
 }
 
+const tabs = [
+  { key: 'resources', title: '资源' },
+  { key: 'nodes', title: '节点' },
+]
+
+const facts = computed(() => {
+  const node = primary.value
+  return [
+    { label: '节点', value: node ? `${node.name} · ${node.os}/${node.arch}` : '等待节点接入' },
+    { label: '状态', value: node ? (node.status === 'online' ? '在线' : '离线') : '—' },
+    { label: '版本', value: health.value ? `${health.value.version} (${health.value.commit})` : '—' },
+    { label: '数据库', value: health.value?.db ?? '—' },
+    { label: '节点数', value: String(nodes.value.length) },
+    { label: '最后刷新', value: refreshed.value || '—' },
+  ]
+})
+
+const columns = [
+  { title: '节点', dataIndex: 'name', slotName: 'name' },
+  { title: '状态', slotName: 'status', width: 100 },
+  { title: 'CPU', slotName: 'cpu', width: 96 },
+  { title: '内存', slotName: 'mem', width: 96 },
+  { title: '运行', slotName: 'uptime', width: 140 },
+  { title: '心跳', slotName: 'seen', width: 100, align: 'right' },
+]
+
 const cards = computed(() => {
   const s = primary.value?.snapshot
   const cores = s?.cpu.cores && s.cpu.cores > 0 ? s.cpu.cores : 1
@@ -84,7 +111,6 @@ const cards = computed(() => {
       value: s ? num(s.load.one) : '—',
       hint: s ? `5 分钟 ${num(s.load.five)} · 15 分钟 ${num(s.load.fifteen)}` : '等待节点上报',
       bar: s ? Math.min(100, (s.load.one / cores) * 100) : 0,
-      tone: 'blue',
     },
     {
       key: 'mem',
@@ -93,7 +119,6 @@ const cards = computed(() => {
       value: s ? pct(s.mem.used_pct) : '—',
       hint: s ? `${kb(s.mem.used_kb)} / ${kb(s.mem.total_kb)}` : '等待节点上报',
       bar: s ? s.mem.used_pct : 0,
-      tone: 'violet',
     },
     {
       key: 'disk',
@@ -102,7 +127,6 @@ const cards = computed(() => {
       value: s ? pct(s.disk?.used_pct) : '—',
       hint: s ? `${kb(s.disk?.used_kb)} / ${kb(s.disk?.total_kb)}` : '等待节点上报',
       bar: s ? (s.disk?.used_pct ?? 0) : 0,
-      tone: 'teal',
     },
     {
       key: 'services',
@@ -111,72 +135,82 @@ const cards = computed(() => {
       value: s ? String(s.services.enabled) : '—',
       hint: s ? (s.services.systemd ? 'systemd 已启用单元' : '未检测到 systemd') : '等待节点上报',
       bar: 0,
-      tone: 'amber',
     },
   ]
 })
 </script>
 
 <template>
-  <div class="page">
-    <NAlert v-if="error" type="warning" :bordered="false" class="page-alert">
-      无法读取节点数据：{{ error }}
-    </NAlert>
+  <DetailPage
+    title="概览"
+    description="主机状态每 10 秒自动刷新，数据来自已接入的 agent。"
+    :items="facts"
+    :tabs="tabs"
+    :error="error"
+  >
+    <template #extra>
+      <span class="hint">{{ refreshed }}</span>
+      <UiButton @click="refresh">
+        <template #icon>
+          <UiIcon name="refresh" :size="16" />
+        </template>
+        刷新
+      </UiButton>
+    </template>
 
-    <section class="cards">
-      <article v-for="c in cards" :key="c.key" class="card stat" :class="`tone-${c.tone}`">
-        <div class="stat-head">
-          <span class="stat-icon"><AppIcon :name="c.icon" :size="17" /></span>
-          <span class="stat-label">{{ c.label }}</span>
-        </div>
-        <div class="stat-value">{{ c.value }}</div>
-        <div class="stat-hint">{{ c.hint }}</div>
-        <div v-if="c.bar > 0" class="bar"><span :style="{ width: Math.min(100, c.bar) + '%' }" /></div>
-      </article>
-    </section>
-
-    <section class="card">
-      <header class="card-head">
-        <h2>节点</h2>
-        <span class="muted">{{ nodes.length }} 台</span>
-      </header>
-
-      <div v-if="loading" class="empty"><NSpin size="small" /> 加载中…</div>
-
-      <div v-else-if="nodes.length === 0" class="empty-state">
-        <p>还没有节点接入。</p>
-        <p class="muted">在受管机器上启动 agent，它会主动连到面板并出现在这里：</p>
-        <code class="snippet">saopanel-agent --server wss://&lt;面板地址&gt;/agent</code>
+    <template #tab-resources>
+      <div class="stat-grid">
+        <UiCard v-for="c in cards" :key="c.key">
+          <div class="stat-label">
+            <UiIcon :name="c.icon" :size="16" />
+            <span>{{ c.label }}</span>
+          </div>
+          <div class="stat-value">{{ c.value }}</div>
+          <div class="hint">{{ c.hint }}</div>
+          <UiProgress
+            v-if="c.bar > 0"
+            :percent="Math.min(100, c.bar) / 100"
+            :show-text="false"
+            size="small"
+          />
+        </UiCard>
       </div>
+    </template>
 
-      <div v-else class="node-list">
-        <div v-for="n in nodes" :key="n.id" class="node-row">
-          <div class="node-main">
-            <span class="dot" :class="{ on: n.status === 'online' }" />
-            <div>
-              <div class="node-name">{{ n.name }}</div>
-              <div class="muted small">{{ n.os }}/{{ n.arch }} · agent {{ n.agent_version }}</div>
-            </div>
-          </div>
-          <div class="node-metrics">
-            <div><span class="muted">CPU</span> {{ n.snapshot?.cpu.warming_up ? '—' : pct(n.snapshot?.cpu.usage_pct) }}</div>
-            <div><span class="muted">内存</span> {{ pct(n.snapshot?.mem.used_pct) }}</div>
-            <div><span class="muted">运行</span> {{ uptime(n.snapshot?.uptime_sec) }}</div>
-          </div>
-          <div class="node-status">
-            <NTag :type="n.status === 'online' ? 'success' : 'default'" size="small" :bordered="false">
-              {{ n.status === 'online' ? '在线' : '离线' }}
-            </NTag>
-            <span class="muted small">{{ ago(n.last_seen_sec) }}</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <p class="foot muted small">
-      <template v-if="health">
-        {{ health.version }} · {{ health.commit }} · 数据库 {{ health.db }}
-      </template>
-    </p>
-  </div>
+    <template #tab-nodes>
+      <UiTable
+        :columns="columns"
+        :data="nodes"
+        :loading="loading"
+        row-key="id"
+        :pagination="false"
+        :bordered="false"
+        stripe
+      >
+        <template #empty>
+          <UiEmpty description="还没有节点接入">
+            在受管机器上启动 agent，它会主动连到面板并出现在这里：
+            <code class="mono">saopanel-agent --server wss://&lt;面板地址&gt;/agent</code>
+          </UiEmpty>
+        </template>
+        <template #name="{ record }">
+          <div>{{ record.name }}</div>
+          <div class="hint">{{ record.os }}/{{ record.arch }} · agent {{ record.agent_version }}</div>
+        </template>
+        <template #status="{ record }">
+          <UiTag :color="record.status === 'online' ? 'green' : 'gray'" size="small">
+            {{ record.status === 'online' ? '在线' : '离线' }}
+          </UiTag>
+        </template>
+        <template #cpu="{ record }">
+          {{ record.snapshot?.cpu.warming_up ? '—' : pct(record.snapshot?.cpu.usage_pct) }}
+        </template>
+        <template #mem="{ record }">{{ pct(record.snapshot?.mem.used_pct) }}</template>
+        <template #uptime="{ record }">{{ uptime(record.snapshot?.uptime_sec) }}</template>
+        <template #seen="{ record }">
+          <span class="hint">{{ ago(record.last_seen_sec) }}</span>
+        </template>
+      </UiTable>
+    </template>
+  </DetailPage>
 </template>

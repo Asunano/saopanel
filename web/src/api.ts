@@ -24,6 +24,9 @@ export interface ModuleInfo {
   path: string
   component: string
   enabled: boolean
+  // page is the ui.yaml page type (list | form | detail). Builtin views ignore
+  // it; a declarative page is rendered by the matching skeleton.
+  page?: 'list' | 'form' | 'detail'
 }
 
 // EntranceInfo is the one-time gate state (06 §3.2.1). There is no token in it:

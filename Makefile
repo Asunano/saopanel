@@ -27,7 +27,7 @@ WEB_DIST := $(WEB_DIR)/dist/index.html
 DIST     ?= dist
 UNIT_DIR := deploy/systemd
 
-.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch mem release units units-check clean help
+.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch lint-web mem release units units-check clean help
 
 all: build
 
@@ -75,7 +75,7 @@ verify-version:
 	echo "verify-version: panel commit $$got == HEAD"
 
 ## ci: clean tree + tests + arch lint + unit drift check + build + version
-ci: verify-clean test lint-arch units-check build verify-version
+ci: verify-clean test lint-arch lint-web units-check build verify-version
 	@echo "ci: ok"
 
 ## mem: 10min RSS curve of a real panel + agent in a 1G/1CPU cgroup (release build)
@@ -131,6 +131,11 @@ tidy:
 ## lint-arch: enforce import boundaries (01 §2.4); must be 0 violations
 lint-arch:
 	$(GO) run ./internal/tools/lintarch
+
+## lint-web: one component library, one rhythm (05 §M0-6e); needs node
+lint-web:
+	@command -v node >/dev/null || { echo "lint-web: node not found (needed to read web/src)"; exit 1; }
+	node web/scripts/lint-web.mjs
 
 ## clean: remove build output
 clean:

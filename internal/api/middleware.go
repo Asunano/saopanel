@@ -94,7 +94,9 @@ func scrubEntrance(p string, g Entrance) string {
 
 // csp is 01 §3.3's `default-src 'self'` with the two relaxations the UI
 // framework needs and nothing else:
-//   - style-src 'unsafe-inline': Naive UI injects its component CSS at runtime;
+//   - style-src 'unsafe-inline': Vue binds style attributes (progress width,
+//     z-index) and Arco computes a few per instance; the stylesheet itself is
+//     bundled and served from 'self';
 //   - img-src data:: inline SVG favicons and CSS backgrounds.
 //
 // No external origin appears anywhere: no CDN, no font host, no analytics.

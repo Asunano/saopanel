@@ -1,18 +1,41 @@
 # web — saopanel UI
 
-Vue 3 + Vite + TypeScript + Naive UI. The build output (`dist/`) is embedded
-into the Go binary by `web/embed.go`, so a release has no external assets.
+Vue 3 + Vite + TypeScript + Arco Design Vue. The build output (`dist/`) is
+embedded into the Go binary by `web/embed.go`, so a release has no external
+assets.
 
 ## Build
 
 ```bash
 make web          # pnpm install + vite build → web/dist
 make build        # embeds dist into bin/saopanel
+node web/scripts/lint-web.mjs   # component-library and layout rules
 ```
 
 `web/dist` is committed on purpose: `make build` works on a machine without
 Node, and a binary can always be traced back to the exact assets it shipped.
 Rebuild and commit `dist/` whenever `src/` changes.
+
+## The UI layer
+
+Arco's default theme is the design. Nothing in this project recolours it:
+
+- `src/components/ui/` holds the only components that know Arco exists. Each
+  one forwards props, slots and events and adds no style of its own.
+- `src/tokens.ts` owns the spacing and type scale (`SPACE`, `FONT`, `PAGE`).
+  It publishes them as CSS variables, and `lint-web` rejects any other px in a
+  padding/margin/gap/font-size declaration.
+- `ListPage`, `FormPage`, `DetailPage` are the only page skeletons. A view
+  fills slots; it never lays out its own header, toolbar or action bar.
+- `ui.yaml` page types map through `components/ui/templates.ts`
+  (`list | form | detail` → the three skeletons).
+- Dark mode is `<body arco-theme="dark">`, Arco's own switch. There is no
+  palette file and no theme override object in the tree.
+
+`node web/scripts/lint-web.mjs` enforces seven rules (no `naive-ui`, no
+`themeOverrides`, no `.arco-` selectors, no inline styles in views, no
+`!important`, token-only spacing, 400-line/200-line budgets) plus one guard:
+only `components/ui` may import Arco.
 
 ## Rules this app follows
 
@@ -21,11 +44,11 @@ Rebuild and commit `dist/` whenever `src/` changes.
   disappears from the menu without a frontend change.
 - **No external resources.** No CDN, no web fonts, no analytics. The CSP is
   `default-src 'self'`; the only relaxations are `style-src 'unsafe-inline'`
-  (Naive UI injects component CSS at runtime) and `img-src data:`.
-- **One chart-free dashboard.** Load/memory/disk use CSS bars, not a chart
-  library, to stay under the 3MB binary budget.
-- **Mobile first.** The acceptance target is a phone on a 1C1G box: two cards
-  per row at 390px, the sidebar becomes a drawer under 900px.
+  (Vue and Arco bind a few style attributes) and `img-src data:`.
+- **One chart-free dashboard.** Load/memory/disk use Arco's progress bar, not a
+  chart library, to stay inside the binary budget.
+- **Mobile first.** The acceptance target is a phone on a 1C1G box: the sidebar
+  becomes a drawer under 900px, the fact block collapses to one column.
 
 ## Dev server
 

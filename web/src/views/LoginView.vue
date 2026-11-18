@@ -1,24 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NInput } from 'naive-ui'
 import { ApiError, api } from '../api'
 import { loadModules, loadSession } from '../state'
+import { UiAlert, UiButton, UiCard, UiForm, UiFormItem, UiInput, UiInputPassword } from '../components/ui'
 
 const router = useRouter()
 const route = useRoute()
 
-const username = ref('')
-const password = ref('')
+const form = reactive({ username: '', password: '' })
 const error = ref('')
 const busy = ref(false)
 
-async function submit() {
+async function onSubmit() {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    await api.login(username.value.trim(), password.value)
+    await api.login(form.username.trim(), form.password)
     await loadSession()
     await loadModules(true)
     const next = typeof route.query.next === 'string' ? route.query.next : '/'
@@ -35,34 +34,31 @@ async function submit() {
 
 <template>
   <div class="auth">
-    <div class="auth-card">
-      <div class="brand auth-brand">
+    <UiCard class="auth-card">
+      <div class="brand">
         <span class="brand-mark">S</span>
         <span class="brand-name">saopanel</span>
       </div>
       <p class="auth-sub">登录到服务器管理面板</p>
 
-      <NAlert v-if="error" type="error" :bordered="false" class="auth-alert">{{ error }}</NAlert>
+      <div v-if="error" class="form-alert"><UiAlert type="error">{{ error }}</UiAlert></div>
 
-      <form class="auth-form" @submit.prevent="submit">
-        <label class="field">
-          <span>用户名</span>
-          <NInput v-model:value="username" placeholder="admin" autocomplete="username" size="large" />
-        </label>
-        <label class="field">
-          <span>密码</span>
-          <NInput
-            v-model:value="password"
-            type="password"
-            show-password-on="click"
-            placeholder="••••••••"
-            autocomplete="current-password"
+      <UiForm :model="form" layout="vertical" @submit="onSubmit">
+        <UiFormItem field="username" label="用户名">
+          <UiInput v-model="form.username" placeholder="admin" size="large" autocomplete="username" />
+        </UiFormItem>
+        <UiFormItem field="password" label="密码">
+          <UiInputPassword
+            v-model="form.password"
+            placeholder="输入密码"
             size="large"
-            @keyup.enter="submit"
+            autocomplete="current-password"
           />
-        </label>
-        <NButton type="primary" size="large" block :loading="busy" attr-type="submit">登录</NButton>
-      </form>
-    </div>
+        </UiFormItem>
+        <UiButton type="primary" size="large" long html-type="submit" :loading="busy">
+          登录
+        </UiButton>
+      </UiForm>
+    </UiCard>
   </div>
 </template>
