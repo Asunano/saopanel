@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"saopanel/internal/core/audit"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
 )
@@ -39,6 +40,10 @@ func fixture(t *testing.T, threshold int, now func() time.Time) (*Supervisor, *r
 	}
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	// The audit trail goes through the package sink, so point it at the same
+	// buffer the assertions read (M1-C: audit.Event instead of a log argument).
+	audit.SetSink(audit.NewLogSink(log))
+	t.Cleanup(func() { audit.SetSink(nil) })
 	s := New(Options{Logger: log, Registry: reg, Threshold: threshold, Now: now})
 	t.Cleanup(s.Close)
 	return s, reg, flaky, other, &buf

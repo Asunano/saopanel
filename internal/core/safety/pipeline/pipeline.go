@@ -248,12 +248,16 @@ func (p *Pipeline) verify(ctx context.Context, ops []Op, res *Result) error {
 // fail loudly — a clear error beats a silent half-restore.
 func (p *Pipeline) rollback(ctx context.Context, m *snapshot.Manifest, req Request, cause error) error {
 	if err := p.restore(ctx, m); err != nil {
-		audit.Warn(p.log, "safety.rollback_failed", "tool", req.Tool, "actor", req.Actor,
-			"snapshot", m.ID, "cause", cause.Error(), "err", err.Error())
+		audit.Emit(ctx, audit.Event{
+			Event: "safety.rollback_failed", Tool: req.Tool, Actor: req.Actor,
+			Extra: map[string]any{"snapshot_id": m.ID, "cause": cause.Error(), "err": err.Error()},
+		})
 		return err
 	}
-	audit.Warn(p.log, "safety.rollback", "tool", req.Tool, "actor", req.Actor,
-		"snapshot", m.ID, "cause", cause.Error())
+	audit.Emit(ctx, audit.Event{
+		Event: "safety.rollback", Tool: req.Tool, Actor: req.Actor,
+		Extra: map[string]any{"snapshot_id": m.ID, "cause": cause.Error()},
+	})
 	return nil
 }
 
@@ -289,8 +293,12 @@ func (p *Pipeline) record(req Request, m *snapshot.Manifest, res Result) {
 	if len(m.Files) > 0 {
 		beforeSHA = m.Files[0].SHA256
 	}
-	audit.Warn(p.log, "safety.write", "tool", req.Tool, "actor", req.Actor,
-		"path_before", pathBefore, "path_after", pathAfter,
-		"sha256_before", beforeSHA, "sha256", res.SHA256,
-		"approval_id", req.ApprovalID, "snapshot_id", res.SnapshotID, "bytes", res.Bytes)
+	audit.Emit(context.Background(), audit.Event{
+		Event: "safety.write", Tool: req.Tool, Actor: req.Actor,
+		Path: pathAfter, SHA256: res.SHA256, ApprovalID: req.ApprovalID,
+		Extra: map[string]any{
+			"path_before": pathBefore, "path_after": pathAfter,
+			"sha256_before": beforeSHA, "snapshot_id": res.SnapshotID, "bytes": res.Bytes,
+		},
+	})
 }

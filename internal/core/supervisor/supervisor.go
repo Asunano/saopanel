@@ -165,9 +165,13 @@ func (s *Supervisor) record(p rt.Panic) {
 	}
 	s.reg.SetHealth(module, "unhealthy")
 	s.reg.DisableRuntime(module)
-	audit.Warn(s.log, "module.circuit_open",
-		"module", module, "panics", n, "window_sec", int(s.window/time.Second),
-		"last_panic", fmt.Sprint(p.Value))
+	audit.Emit(context.Background(), audit.Event{
+		Event: "module.circuit_open", Module: module,
+		Extra: map[string]any{
+			"panics": n, "window_sec": int(s.window / time.Second),
+			"last_panic": fmt.Sprint(p.Value),
+		},
+	})
 	s.log.Error("module circuit open", "module", module, "panics", n)
 	s.stop(module)
 }

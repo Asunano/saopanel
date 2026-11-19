@@ -13,6 +13,7 @@
 package policy
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -118,7 +119,10 @@ func New(o Options) *Policy {
 	alert := o.Alert
 	if alert == nil {
 		alert = func(err error) {
-			audit.Warn(nil, "policy.mountinfo_unavailable", "err", err.Error())
+			audit.Emit(context.Background(), audit.Event{
+				Event: "policy.mountinfo_unavailable",
+				Extra: map[string]any{"err": err.Error()},
+			})
 		}
 	}
 	return &Policy{

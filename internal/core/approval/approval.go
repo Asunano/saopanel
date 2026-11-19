@@ -150,7 +150,9 @@ func (s *Service) Create(ctx context.Context, req Request) (Approval, error) {
 	if err != nil {
 		return Approval{}, err
 	}
-	audit.Warn(s.log, "approval.created", "approval", a.ID, "tool", a.Tool, "actor", a.Actor)
+	audit.Emit(ctx, audit.Event{
+		Event: "approval.created", ApprovalID: a.ID, Tool: a.Tool, Actor: a.Actor,
+	})
 	return a, nil
 }
 
@@ -187,7 +189,10 @@ func (s *Service) decide(ctx context.Context, id string, to Status, by, reason s
 	if reason != "" {
 		a.Reason = reason
 	}
-	audit.Warn(s.log, "approval.decided", "approval", id, "status", string(to), "by", by)
+	audit.Emit(ctx, audit.Event{
+		Event: "approval.decided", ApprovalID: id, Actor: by,
+		Extra: map[string]any{"status": string(to)},
+	})
 	return a, nil
 }
 
@@ -232,7 +237,7 @@ func (s *Service) Consume(ctx context.Context, nonce, tool, argsHash string) (Ap
 		return Approval{}, &Error{ErrCode: CodeRequired, Msg: "approval nonce was already used"}
 	}
 	a.Status, a.UsedAt = Used, now
-	audit.Warn(s.log, "approval.consumed", "approval", a.ID, "tool", a.Tool)
+	audit.Emit(ctx, audit.Event{Event: "approval.consumed", ApprovalID: a.ID, Tool: a.Tool})
 	return a, nil
 }
 

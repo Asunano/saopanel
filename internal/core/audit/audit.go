@@ -1,21 +1,174 @@
 // Package audit owns the audit trail.
 //
-// M1-B adds the hash-chained SQLite store, tamper evidence and the /audit API.
-// Until then every security-relevant event is emitted through slog with a
-// stable `audit_event` field, so it lands in journald (or the container log)
-// as a greppable record and the call sites do not change when the store lands.
+// Every security-relevant thing that happens becomes an Event with fixed
+// fields, and a Sink decides where events go (08 §6 ⑥). Today the only sink is
+// a structured log line; the hash-chained SQLite table (01 §6) lands in M2
+// behind the same interface, so call sites never change again.
+//
+// Two rules hold for every sink:
+//   - an event is data, not a message: the field names are the contract, so a
+//     consumer can filter on event= without parsing prose;
+//   - a secret never reaches the trail: keys and passwords are redacted here,
+//     once, instead of being remembered at each call site.
 package audit
 
-import "log/slog"
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+)
 
-// Warn records a non-fatal security event. kv is passed through as structured
-// attributes; never put a secret in it.
-func Warn(log *slog.Logger, event string, kv ...any) {
+// Event is one auditable fact. Field names are the stable contract; the JSON
+// spelling is what a Sink serialises.
+//
+// Empty fields are omitted rather than written as "" so a trail entry says only
+// what happened: a read event has no sha256, an AI event has a model.
+type Event struct {
+	TS         time.Time `json:"ts"`
+	Actor      string    `json:"actor,omitempty"`
+	Event      string    `json:"event"`
+	Module     string    `json:"module,omitempty"`
+	Tool       string    `json:"tool,omitempty"`
+	Path       string    `json:"path,omitempty"`
+	SHA256     string    `json:"sha256,omitempty"`
+	ApprovalID string    `json:"approval_id,omitempty"`
+	SessionID  string    `json:"session_id,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	Tokens     int       `json:"tokens,omitempty"`
+	// Extra carries the event-specific leftovers (path_before, bytes, cause…).
+	// Secret-looking keys are redacted before they are written.
+	Extra map[string]any `json:"extra,omitempty"`
+}
+
+// Sink receives events. Implementations must be safe for concurrent use: the
+// panel emits from request handlers, the job runner and background sweepers at
+// the same time.
+type Sink interface {
+	Emit(ctx context.Context, ev Event)
+}
+
+// LogSink writes one structured line per event: `msg=audit` plus the event's
+// fields as attributes. With a JSON log handler the line is a JSON object; with
+// the default text handler it is key=value, which journalctl filters happily.
+type LogSink struct {
+	log *slog.Logger
+}
+
+// NewLogSink wraps a logger. A nil logger means slog.Default().
+func NewLogSink(log *slog.Logger) *LogSink {
 	if log == nil {
 		log = slog.Default()
 	}
-	args := make([]any, 0, len(kv)+2)
-	args = append(args, "audit_event", event)
-	args = append(args, kv...)
-	log.Warn("audit", args...)
+	return &LogSink{log: log}
+}
+
+// Emit writes the event. TS is filled in when the caller left it zero, so a
+// sink never has to trust the producer for ordering.
+func (s *LogSink) Emit(ctx context.Context, ev Event) {
+	if ev.TS.IsZero() {
+		ev.TS = time.Now().UTC()
+	}
+	args := make([]any, 0, 4+2*len(ev.Extra))
+	args = append(args, "audit_ts", ev.TS.Format(time.RFC3339Nano))
+	for _, f := range ev.fields() {
+		if f.value != "" && f.value != 0 {
+			args = append(args, f.name, f.value)
+		}
+	}
+	for k, v := range Redact(ev.Extra) {
+		args = append(args, k, v)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.log.Log(ctx, slog.LevelInfo, "audit", args...)
+}
+
+// field is one non-Extra attribute, kept in declaration order so the line reads
+// like the struct.
+type field struct {
+	name  string
+	value any
+}
+
+func (e Event) fields() []field {
+	return []field{
+		{"actor", e.Actor},
+		// audit_event, not event: every grep written against M1-A evidence
+		// keeps working, and the log key stays distinguishable from a stray
+		// "event" attribute a caller might add.
+		{"audit_event", e.Event},
+		{"module", e.Module},
+		{"tool", e.Tool},
+		{"path", e.Path},
+		{"sha256", e.SHA256},
+		{"approval_id", e.ApprovalID},
+		{"session_id", e.SessionID},
+		{"model", e.Model},
+		{"tokens", e.Tokens},
+	}
+}
+
+// secretNames are the Extra keys whose value never goes to the trail. The list
+// is explicit rather than "contains key", which would also eat token counts.
+var secretNames = map[string]bool{
+	"key": true, "api_key": true, "apikey": true, "key_cipher": true,
+	"secret": true, "password": true, "passwd": true, "credential": true,
+	"credentials": true, "token": true, "nonce": true, "master_key": true,
+}
+
+// Redact replaces every secret-looking Extra value with "***". It returns a new
+// map: the caller's event is not modified.
+func Redact(extra map[string]any) map[string]any {
+	if len(extra) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(extra))
+	for k, v := range extra {
+		if isSecretName(k) {
+			out[k] = "***"
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func isSecretName(k string) bool {
+	k = strings.ToLower(strings.TrimSpace(k))
+	if secretNames[k] {
+		return true
+	}
+	for _, suffix := range []string{"_key", "_secret", "_password", "_token", "_cipher"} {
+		if strings.HasSuffix(k, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	mu   sync.RWMutex
+	sink Sink = NewLogSink(nil)
+)
+
+// SetSink replaces the process-wide sink. It exists for tests and for M2's
+// SQLite sink; the panel calls it once at startup.
+func SetSink(s Sink) {
+	mu.Lock()
+	defer mu.Unlock()
+	if s == nil {
+		s = NewLogSink(nil)
+	}
+	sink = s
+}
+
+// Emit sends one event to the process-wide sink.
+func Emit(ctx context.Context, ev Event) {
+	mu.RLock()
+	s := sink
+	mu.RUnlock()
+	s.Emit(ctx, ev)
 }

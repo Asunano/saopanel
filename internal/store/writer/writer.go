@@ -250,7 +250,10 @@ func (w *Writer) fail(batch []request, err error) {
 		req.done <- err
 	}
 	if w.failSeq >= w.opts.MaxFailures && w.readOnly.CompareAndSwap(false, true) {
-		audit.Warn(w.log, "store.read_only", "failed_batches", w.failSeq, "err", err.Error())
+		audit.Emit(context.Background(), audit.Event{
+			Event: "store.read_only",
+			Extra: map[string]any{"failed_batches": w.failSeq, "err": err.Error()},
+		})
 	}
 }
 
