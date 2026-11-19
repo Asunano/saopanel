@@ -3,9 +3,12 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
+	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
 )
@@ -40,9 +43,8 @@ func writeTool(name string) tool.Tool {
 	return tool.Tool{Name: name, Title: "写", Risk: tool.RiskWrite, Call: call}
 }
 
-// fixture is the three cases the acceptance list names, plus one healthy
-// module that declares roots so the "high risk without roots" rule has a
-// counter-example to compare against.
+// fixture has the acceptance cases: a module that declares rings, one that
+// declares nothing, one switched off and one that tripped the breaker.
 func fixture(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
@@ -50,11 +52,12 @@ func fixture(t *testing.T) *registry.Registry {
 		module{
 			name:  "file",
 			tools: []tool.Tool{readTool("file.read"), writeTool("file.write")},
-			res:   tool.Resources{Roots: []string{"/var/www", "/data"}},
+			res:   tool.Resources{Roots: []string{policy.PlaceholderManaged, policy.PlaceholderWorkspace}},
 		},
 		module{
 			name:  "logs",
 			tools: []tool.Tool{readTool("logs.query")},
+			res:   tool.Resources{Roots: []string{policy.PlaceholderManaged}},
 		},
 		module{
 			name:  "unrooted",
@@ -81,44 +84,114 @@ func fixture(t *testing.T) *registry.Registry {
 	return reg
 }
 
-func TestListVisibility(t *testing.T) {
-	got := Names(List(fixture(t)))
-	want := []string{
-		"file.read",
-		"file.write",
-		"logs.query",
-		"unrooted.read",
+// testPolicy is the real allowlist: the projection must work against policy,
+// not against a mock that could agree with a bug.
+func testPolicy() *policy.Policy { return policy.New(policy.Options{}) }
+
+func list(t *testing.T, reg *registry.Registry, p *policy.Policy) []Tool {
+	t.Helper()
+	got, err := List(reg, p)
+	if err != nil {
+		t.Fatalf("List: %v", err)
 	}
+	return got
+}
+
+func TestListVisibility(t *testing.T) {
+	got := Names(list(t, fixture(t), testPolicy()))
+	want := []string{"file.read", "file.write", "logs.query", "unrooted.read"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("List() = %v, want %v", got, want)
 	}
 }
 
-// TestHighRiskWithoutRootsIsHidden is the rule that keeps an approval card
-// honest: a write tool whose module declares no roots cannot say what it
-// changes, so the model never sees it.
-func TestHighRiskWithoutRootsIsHidden(t *testing.T) {
-	list := List(fixture(t))
-	if _, ok := Find(list, "unrooted.write"); ok {
-		t.Fatal("write tool without declared roots must not be listed")
-	}
-	if _, ok := Find(list, "file.write"); !ok {
-		t.Fatal("write tool with declared roots must be listed")
-	}
-}
+// TestPlaceholdersExpandToLiveRoots: the declaration names a ring, the
+// projection reports where that ring currently is.
+func TestPlaceholdersExpandToLiveRoots(t *testing.T) {
+	p := testPolicy()
+	tools := list(t, fixture(t), p)
 
-// TestDisabledModuleIsHidden: 08 §6 ⑥ — turning a module off must empty its
-// part of the list, not merely deny it later.
-func TestDisabledModuleIsHidden(t *testing.T) {
-	for _, name := range Names(List(fixture(t))) {
-		if name == "off.read" {
-			t.Fatal("disabled module's tool is still listed")
+	write, ok := Find(tools, "file.write")
+	if !ok {
+		t.Fatal("file.write missing")
+	}
+	want := append(p.Roots(policy.ZoneManaged), p.Roots(policy.ZoneWorkspace)...)
+	if !reflect.DeepEqual(write.Resources.Roots, want) {
+		t.Fatalf("roots = %v, want %v", write.Resources.Roots, want)
+	}
+	for _, r := range write.Resources.Roots {
+		if r == policy.PlaceholderManaged || r == policy.PlaceholderWorkspace {
+			t.Fatalf("placeholder %q reached the model unexpanded", r)
 		}
 	}
 }
 
-func TestUnhealthyModuleIsHidden(t *testing.T) {
-	for _, name := range Names(List(fixture(t))) {
+// TestRootsFollowConfig: a grant added at runtime must change the next list,
+// because the model's picture of its reach is rebuilt every turn.
+func TestRootsFollowConfig(t *testing.T) {
+	p := testPolicy()
+	before, _ := Find(list(t, fixture(t), p), "file.write")
+
+	if err := p.AddGrant(policy.Grant{
+		Path: "/opt/extra", Mode: "rw", Zone: string(policy.ZoneManaged), Source: "user",
+	}); err != nil {
+		t.Fatalf("AddGrant: %v", err)
+	}
+	after, _ := Find(list(t, fixture(t), p), "file.write")
+
+	if len(after.Resources.Roots) != len(before.Resources.Roots)+1 {
+		t.Fatalf("roots did not follow the grant: %v -> %v", before.Resources.Roots, after.Resources.Roots)
+	}
+	found := false
+	for _, r := range after.Resources.Roots {
+		if r == "/opt/extra" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("grant /opt/extra missing from %v", after.Resources.Roots)
+	}
+}
+
+// TestUnknownPlaceholderFailsLoud: a typo in a declaration must break the list,
+// not quietly make a capability disappear.
+func TestUnknownPlaceholderFailsLoud(t *testing.T) {
+	reg := registry.New()
+	if err := reg.Register(module{
+		name:  "typo",
+		tools: []tool.Tool{writeTool("typo.write")},
+		res:   tool.Resources{Roots: []string{"$managde"}},
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if _, err := List(reg, testPolicy()); err == nil {
+		t.Fatal("unknown placeholder must be an error")
+	}
+}
+
+// TestRootsWithoutExpanderFailLoud: a declaration and no policy is a wiring
+// bug, not an empty grant.
+func TestRootsWithoutExpanderFailLoud(t *testing.T) {
+	if _, err := List(fixture(t), nil); err == nil {
+		t.Fatal("declared roots without an expander must be an error")
+	}
+}
+
+func TestHighRiskWithoutRootsIsHidden(t *testing.T) {
+	tools := list(t, fixture(t), testPolicy())
+	if _, ok := Find(tools, "unrooted.write"); ok {
+		t.Fatal("write tool without declared roots must not be listed")
+	}
+	if _, ok := Find(tools, "file.write"); !ok {
+		t.Fatal("write tool with declared roots must be listed")
+	}
+}
+
+func TestDisabledAndUnhealthyModulesAreHidden(t *testing.T) {
+	for _, name := range Names(list(t, fixture(t), testPolicy())) {
+		if name == "off.read" {
+			t.Fatal("disabled module's tool is still listed")
+		}
 		if name == "sick.read" {
 			t.Fatal("unhealthy module's tool is still listed")
 		}
@@ -126,17 +199,14 @@ func TestUnhealthyModuleIsHidden(t *testing.T) {
 }
 
 func TestProjectionCarriesResourcesAndRisk(t *testing.T) {
-	list := List(fixture(t))
+	tools := list(t, fixture(t), testPolicy())
 
-	read, ok := Find(list, "file.read")
+	read, ok := Find(tools, "file.read")
 	if !ok {
 		t.Fatal("file.read missing")
 	}
 	if !read.Resources.Readonly {
 		t.Fatal("read tool must be flagged readonly")
-	}
-	if !reflect.DeepEqual(read.Resources.Roots, []string{"/var/www", "/data"}) {
-		t.Fatalf("roots = %v", read.Resources.Roots)
 	}
 	if read.Risk != "read" || read.Desc != "读" {
 		t.Fatalf("risk/desc = %q/%q", read.Risk, read.Desc)
@@ -144,35 +214,59 @@ func TestProjectionCarriesResourcesAndRisk(t *testing.T) {
 	if string(read.Schema) != `{"type":"object"}` {
 		t.Fatalf("schema = %s", read.Schema)
 	}
-
-	write, ok := Find(list, "file.write")
-	if !ok {
-		t.Fatal("file.write missing")
-	}
-	if write.Resources.Readonly {
+	if write, _ := Find(tools, "file.write"); write.Resources.Readonly {
 		t.Fatal("write tool must not be flagged readonly")
 	}
-
 	// A module that declares nothing still shows its read tools; the empty
 	// list must serialise as [] and not null.
-	bare, _ := Find(list, "unrooted.read")
+	bare, _ := Find(tools, "unrooted.read")
 	if bare.Resources.Roots == nil {
 		t.Fatal("roots must be an empty slice so JSON is [] not null")
 	}
 }
 
-// TestListIsOrderedAndStable: the list is prompt input, so two calls must
-// agree (03 §3.1 prompt cache).
+// TestLogsAreReadOnly: the log module declares where it reads and may only
+// read there (08 §6 ②).
+func TestLogsAreReadOnly(t *testing.T) {
+	logs, ok := Find(list(t, fixture(t), testPolicy()), "logs.query")
+	if !ok {
+		t.Fatal("logs.query missing")
+	}
+	if !logs.Resources.Readonly {
+		t.Fatal("logs.query must be readonly")
+	}
+	if len(logs.Resources.Roots) == 0 {
+		t.Fatal("logs.query must declare its sources")
+	}
+}
+
 func TestListIsOrderedAndStable(t *testing.T) {
-	reg := fixture(t)
-	first, second := Names(List(reg)), Names(List(reg))
-	if !reflect.DeepEqual(first, second) {
-		t.Fatalf("order changed between calls: %v vs %v", first, second)
+	reg, p := fixture(t), testPolicy()
+	first, err := List(reg, p)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	second, _ := List(reg, p)
+	if !reflect.DeepEqual(Names(first), Names(second)) {
+		t.Fatalf("order changed between calls: %v vs %v", Names(first), Names(second))
 	}
 }
 
 func TestNilRegistryIsEmpty(t *testing.T) {
-	if got := List(nil); got != nil {
-		t.Fatalf("List(nil) = %v", got)
+	got, err := List(nil, testPolicy())
+	if got != nil || err != nil {
+		t.Fatalf("List(nil) = %v, %v", got, err)
+	}
+}
+
+// errExpander proves the error path carries the module name.
+type errExpander struct{}
+
+func (errExpander) ExpandRoots([]string) ([]string, error) { return nil, errors.New("boom") }
+
+func TestExpanderErrorNamesTheModule(t *testing.T) {
+	_, err := List(fixture(t), errExpander{})
+	if err == nil || !strings.Contains(err.Error(), "file") {
+		t.Fatalf("err = %v, want the module name", err)
 	}
 }

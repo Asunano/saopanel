@@ -52,7 +52,7 @@ func newDispatcher(t *testing.T) *Dispatcher {
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	return NewDispatcher(reg, nil, nil)
+	return NewDispatcher(reg, nil, nil, nil)
 }
 
 func TestInvokeSuccessEnvelope(t *testing.T) {
@@ -101,7 +101,7 @@ func TestInvokeMapsCodedError(t *testing.T) {
 			return nil, codedErr{code: CodePermissionDenied}
 		},
 	}}})
-	env, status := NewDispatcher(reg, nil, allowAll{}).Invoke(context.Background(),
+	env, status := NewDispatcher(reg, nil, allowAll{}, nil).Invoke(context.Background(),
 		Request{Tool: "file.remove", Approval: "n"})
 	if env.OK || status != 403 || env.Error.Code != CodePermissionDenied {
 		t.Fatalf("ok=%v status=%d err=%+v", env.OK, status, env.Error)
@@ -127,19 +127,19 @@ func TestInvokeGatesWriteTools(t *testing.T) {
 		Call: func(context.Context, json.RawMessage) (any, error) { called = true; return "ok", nil },
 	}}})
 
-	env, status := NewDispatcher(reg, nil, nil).Invoke(context.Background(), Request{Tool: "file.write"})
+	env, status := NewDispatcher(reg, nil, nil, nil).Invoke(context.Background(), Request{Tool: "file.write"})
 	if env.OK || status != 403 || env.Error.Code != CodeApprovalRequired || called {
 		t.Fatalf("unapproved: ok=%v status=%d err=%+v called=%v", env.OK, status, env.Error, called)
 	}
 
 	expired := allowAll{err: &approval.Error{ErrCode: approval.CodeExpired, Msg: "approval expired"}}
-	env, status = NewDispatcher(reg, nil, expired).Invoke(context.Background(),
+	env, status = NewDispatcher(reg, nil, expired, nil).Invoke(context.Background(),
 		Request{Tool: "file.write", Approval: "old"})
 	if env.OK || status != 409 || env.Error.Code != CodeApprovalExpired || called {
 		t.Fatalf("expired: ok=%v status=%d err=%+v", env.OK, status, env.Error)
 	}
 
-	env, status = NewDispatcher(reg, nil, allowAll{}).Invoke(context.Background(),
+	env, status = NewDispatcher(reg, nil, allowAll{}, nil).Invoke(context.Background(),
 		Request{Tool: "file.write", Approval: "good"})
 	if !env.OK || status != 200 || !called {
 		t.Fatalf("approved: ok=%v status=%d err=%+v", env.OK, status, env.Error)

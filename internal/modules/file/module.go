@@ -80,9 +80,14 @@ func (m *Module) Tools() []tool.Tool {
 	}
 }
 
-// Resources declares nothing: policy is the authority on paths, and duplicating
-// it here would create a second, weaker allowlist.
-func (m *Module) Resources() tool.Resources { return tool.Resources{} }
+// Resources names the rings this module works in, not paths: "$managed" and
+// "$workspace" expand to whatever policy currently allows (01 §7.3), so an
+// auto-enrolled directory or a user grant reaches the AI's tool list without a
+// code change. Policy stays the authority on whether one specific path is
+// writable; this declaration only says where the tool operates at all.
+func (m *Module) Resources() tool.Resources {
+	return tool.Resources{Roots: []string{policy.PlaceholderManaged, policy.PlaceholderWorkspace}}
+}
 
 // ready reports whether the safety net is wired. A tool called on a
 // `module list` registry gets a clear error instead of a nil dereference.

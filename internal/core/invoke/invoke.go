@@ -82,17 +82,21 @@ type Approver interface {
 
 // Dispatcher routes invoke requests to registered tools.
 type Dispatcher struct {
-	reg  *registry.Registry
-	log  *slog.Logger
-	appr Approver
+	reg   *registry.Registry
+	log   *slog.Logger
+	appr  Approver
+	roots RootExpander
 }
 
-// NewDispatcher wires a registry into the invoke entry point.
-func NewDispatcher(reg *registry.Registry, log *slog.Logger, appr Approver) *Dispatcher {
+// NewDispatcher wires a registry into the invoke entry point. roots enforces
+// each module's declared roots (roots.go); nil is accepted so `module list` and
+// tests can build a dispatcher without a policy, and a tool whose module
+// declares roots then fails closed.
+func NewDispatcher(reg *registry.Registry, log *slog.Logger, appr Approver, roots RootExpander) *Dispatcher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Dispatcher{reg: reg, log: log, appr: appr}
+	return &Dispatcher{reg: reg, log: log, appr: appr, roots: roots}
 }
 
 // Invoke executes one tool call and returns the envelope plus the HTTP status
@@ -142,6 +146,12 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 		if err := t.Validate(req.Args); err != nil {
 			return module, t, CodeArgsInvalid, err.Error()
 		}
+	}
+	// Every path argument must stay inside what the module declared. This runs
+	// before approval: a call the panel would refuse should never reach a
+	// human, or approvals become a reflex (01 §7.4).
+	if code, msg := d.checkToolRoots(module, req.Args); code != "" {
+		return module, t, code, msg
 	}
 	// Build-only tools execute on the node. Until the agent link exists (M0-3)
 	// they must fail loudly rather than pretend to run on the panel.
@@ -215,7 +225,7 @@ func StatusFor(code string) int {
 		return 200
 	case CodeUnauthenticated:
 		return 401
-	case CodePermissionDenied:
+	case CodePermissionDenied, CodeOutsideToolRoots:
 		return 403
 	case CodeToolNotFound:
 		return 404

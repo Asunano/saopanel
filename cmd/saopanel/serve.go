@@ -49,6 +49,9 @@ type app struct {
 	streams *sse.Hub
 	appr    *approval.Service
 	ui      *webui.Assets
+	// pol is the live allowlist: invoke enforces module root declarations
+	// against it, so it must be the same instance the file module uses.
+	pol *policy.Policy
 }
 
 // close releases services in reverse dependency order: jobs first (they write),
@@ -223,7 +226,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	}
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
-	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: sse.NewHub(), appr: c.appr}
+	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: sse.NewHub(), appr: c.appr, pol: c.pol}
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
 	if err := a.startModules(ctx, b); err != nil {
 		a.close()
@@ -345,7 +348,7 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 			Commit:    Commit,
 			DataDir:   b.dataDir,
 			DB:        a.db,
-			Invoker:   invoke.NewDispatcher(a.reg, b.logger, a.appr),
+			Invoker:   invoke.NewDispatcher(a.reg, b.logger, a.appr, a.pol),
 			Approvals: a.appr,
 			Nodes:     a.hub,
 			Modules:   a.reg,

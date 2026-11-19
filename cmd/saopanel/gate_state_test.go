@@ -23,7 +23,7 @@ func TestGateStateIsOneTruth(t *testing.T) {
 	}{
 		{name: "disabled", enabled: &off, path: "k3fn9x2a1b", want: "off"},
 		{name: "on", enabled: &on, path: "k3fn9x2a1b", want: "on path=/*** ttl=86400"},
-		{name: "on without a door", enabled: &on, path: "", want: "on path=(unset) ttl=86400"},
+		{name: "on without a door", enabled: &on, path: "", want: "on path=unset (all 404 except /healthz) ttl=86400"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 
+	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
 )
@@ -131,7 +132,12 @@ func (m *Module) Routes() []registry.Route {
 	return []registry.Route{{Path: "/logs", Title: "日志", Kind: registry.RouteBuiltin, Component: "logs"}}
 }
 
-func (m *Module) Resources() tool.Resources { return tool.Resources{} }
+// Resources declares the log surface as managed-only: the panel reads its own
+// journal and the site log directory, never anything it was not handed. The
+// tools are read-risk, so the projection shows them readonly (08 §6 ②).
+func (m *Module) Resources() tool.Resources {
+	return tool.Resources{Roots: []string{policy.PlaceholderManaged}}
+}
 
 // Tools exposes the read-only log surface.
 func (m *Module) Tools() []tool.Tool {

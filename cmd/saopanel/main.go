@@ -182,7 +182,9 @@ func (b *boot) gateState() string {
 	}
 	ttl := int(b.entrance.TTL().Seconds())
 	if b.entrance.Path() == "" {
-		return fmt.Sprintf("on path=(unset) ttl=%d", ttl)
+		// No door: nothing but /healthz answers. Spelled out, because
+		// "on path=(unset)" reads like the gate is merely unconfigured.
+		return fmt.Sprintf("on path=unset (all 404 except /healthz) ttl=%d", ttl)
 	}
 	return fmt.Sprintf("on path=/*** ttl=%d", ttl)
 }
