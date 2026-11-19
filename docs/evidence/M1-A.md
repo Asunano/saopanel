@@ -11,7 +11,7 @@ systemd 部分在 Debian 12 / systemd 252 容器 `m1a-sys` 内复测）。
 
 | 验收项 | 结果 |
 |---|---|
-| 100MB 备份 + 50 QPS | `p99=558µs`（门槛 200ms）；RSS `26324→27044 KB`，**+0.70MB**（门槛 30MB）；`requests=599 errors=0`；备份 104857600 B 全量落盘 |
+| 100MB 备份 + 50 QPS | **全程重叠**：job `02:09:44.949Z→02:09:52.162Z`，压测 5.003s 内 20 次采样全部 `running`；`p99=847µs`（门槛 200ms）；RSS **+0.27MB**（门槛 30MB）；窗口内落盘 77,147,802 B，收尾 104,856,000 B |
 | `kill -9` 任务进程 | panel/agent 存活；`status=failed exit=137`；`retry` → `queued attempt=2`，同一个 id |
 | 取消 | `process_gone_after=0.15s`（门槛 10s）；`status=canceled message=canceled by user` |
 | 幂等 | 同 key 两提：`created=True/False`、同一个 id、`processes_for_spec=1`、`rows_for_key=1` |
@@ -84,7 +84,7 @@ systemd 部分在 Debian 12 / systemd 252 容器 `m1a-sys` 内复测）。
 | 启动 | `systemd-run --scope --quiet --unit=saopanel-job-<id> --slice=saopanel-jobs -p MemoryMax=256M -p CPUQuota=50% -p IOWeight=50 --nice=10 -p RuntimeMaxSec=7200s -- <bin> job --spec <file>` | `exec` + `Setpgid` |
 | 内存/CPU/IO | cgroup | 无（`RLIMIT_AS` 故意不设：Go 预留地址空间，256MB 上限会让进程启动即死） |
 | CPU 时间 | `RuntimeMaxSec` | `RLIMIT_CPU=7200s`（软 7200 / 硬 7205） |
-| 文件描述符 | cgroup + `RLIMIT_NOFILE` | `RLIMIT_NOFILE=1024` |
+| 文件描述符 | cgroup + `RLIMIT_NOFILE` | `RLIMIT_NOFILE=8192` |
 | nice | `--nice=10` | `setpriority` 逐线程 |
 | 超时兜底 | `RuntimeMaxSec` | 父进程看门狗 `limit+5s` → `Terminate` |
 | 标记 | `isolation=systemd` | `isolation=degraded` |
@@ -100,18 +100,27 @@ systemd 部分在 Debian 12 / systemd 252 容器 `m1a-sys` 内复测）。
 
 ## 3. 验收逐条
 
-### 3.1 100MB 备份 + 50 QPS
+### 3.1 100MB 备份 + 50 QPS（压测必须落在 job 运行期内）
+
+源是 104,856,000 B / 4000 个文件的目录（`/tmp/m1af/src3`），job 启动后 **sleep 1s** 再开始压测，
+压测 5s，期间每 0.25s 采样一次 job 状态：
 
 ```
-job=jcc18ac2648338d41bdd54ba9 kind=backup target=100MB
-requests=599 errors=0 p50=251.336µs p95=398.532µs p99=558.708µs max=842.393µs
-job_status=succeeded exit=0 isolation=degraded bytes=104857600
-rss_base_kb=26324 rss_peak_kb=27044 growth_mb=0.70 samples=29
+job=j268c2debf5a61f8bfda0fab1 pid=15536 status_at_load_setup=running started_at=2026-11-19T02:09:44.949Z
+requests=249 errors=0 p50=377.695µs p95=452.937µs p99=847.459µs max=990.417µs
+load_window_ms=5003 states_during_load=['running'] samples=20
+write_bytes_in_window=77147802 dest_total_at_load_end=92876202
+rss_base_kb=24092 rss_peak_kb=24372 growth_mb=0.27
+job started_at=2026-11-19T02:09:44.949Z finished_at=2026-11-19T02:09:52.162Z status=succeeded dest_bytes=104856000
 ```
 
-命令：`/tmp/m1af/loadgen -url http://127.0.0.1:8111/api/modules -qps 50 -seconds 12`
-（源码在 `docs/evidence/m1a/loadgen.go`，可复跑）；备份源是 104857600 B 的 `blob.bin`，
-RSS 由驱动每 0.5s 读 `/proc/<panel>/status` 取峰值。结论：**p99 558µs « 200ms，RSS +0.70MB « 30MB**。
+- **重叠**：压测从 job 启动后约 1.0s 开始，到约 6.0s 结束；job 到 7.2s 才结束。
+  压测期间 20 次采样**全部是 running**，没有一次落到终态。
+- **窗口内写盘字节**：77,147,802 B（目录里实际落盘的字节差；压测结束时目标共 92,876,202 B，
+  多出来的 15.7MB 是压测开始前那 1s 写的）。`/proc/<pid>/io write_bytes` 在同一窗口是
+  222,887,936 B，约为落盘量的 2.9 倍——那是 overlayfs 上「写 page cache + 回写 + 元数据」
+  重复计账，不能当作业务字节数，所以这里用目标目录的增长量。
+- **结论**：p99 847µs « 200ms，RSS +0.27MB « 30MB，job 与压测真正重叠。
 
 ### 3.2 `kill -9` 任务进程
 
@@ -205,12 +214,12 @@ $ grep -rn "go func(" internal/ | wc -l
 降级（本机，`jobs_isolation=degraded`）：
 
 ```
-job=j4ca55fd5c8559ddccf4606fd status=running isolation=degraded pid=111159
+job=j41ad9205f5ba00e937856353 status=running isolation=degraded pid=15701
 limits: Max cpu time 7200 7205 seconds
-limits: Max open files 1024 1024 files
+limits: Max open files 8192 8192 files
 limits: Max address space unlimited unlimited bytes
 stat_nice = 10
-threads=9  线程 nice: 111159..111167 全部 10
+threads=9  线程 nice: 15701 + 8 个 tid 全部 10
 spec = {"kind":"probe",…,"runtime_max_sec":7200,…,"degraded":true}
 ```
 
@@ -234,6 +243,27 @@ scope_state=inactive  status=canceled
 只改了执行到的那根线程，`/proc/<pid>/stat` 仍报父进程的 0；改成遍历 `/proc/self/task` 后 9/9 线程都是 10，
 `TestApplyLimitsSetsNiceOnEveryThread` 守住这条。
 
+降级模式的第二条边界：**>200MB 的备份直接拒绝**（`ErrBadSpec`，HTTP 422）：
+
+```
+$ curl -XPOST /api/jobs -d '{"kind":"backup","target":"/tmp/big.bin",...}'
+{"error":{"code":"args_invalid","msg":"jobs: invalid spec: /tmp/big.bin is 201 MB; degraded isolation (no systemd) caps a backup at 200 MB"}}
+```
+
+选拒绝而不是 `RLIMIT_AS=256MB`，理由同 §5.3：Go 运行时在启动阶段就预留远大于 256MB 的地址空间，
+设 AS 上限等于让 job 一启动就死；而「跑一个无法限制内存的 2GB 备份」更糟。有 systemd 时
+cgroup 的 `MemoryMax=256M` 兜底，不设这个门槛。测试：`TestDegradedRejectsOversizedBackup`
+（201MB 稀疏文件被拒、且不落行）。
+
+### 4.1 本轮补的四条测试
+
+| 用例 | 断言 |
+|---|---|
+| `TestScanHandlesFiveThousandFiles` | 先 `ApplyLimits`，再同时持 5000 个 fd 并扫描 5000 个文件；旧的 1024 上限直接失败，8192 通过 |
+| `TestConcurrentSameKeyStartsOneProcess` | 10 个 goroutine 同时提交同一个 key：同一个 id、`created=true` 恰好 1 个、1 行、1 个进程 |
+| `TestBackgroundRtPanicTripsBreaker` | 用 `rt.Go` 直接起后台任务 panic 3 次：supervisor 照样计数、熔断、审计 1 条，`rt.Snapshot()` 里 `Panics=3` |
+| `TestDegradedRejectsOversizedBackup` | 201MB → `ErrBadSpec`，消息点明 degraded 上限，且 `jobs` 表 0 行 |
+
 ## 5. 限额与偏差记录
 
 1. **netem 用 80kbit 而不是「严格 10KB/s」**：80kbit/s = 10KB/s，就是题面那个数；
@@ -243,9 +273,10 @@ scope_state=inactive  status=canceled
 2. **10 个标签页跑在同一个 Chromium 的 10 个 context 里**，不再拆两个浏览器：
    每个 context 独立 cookie/连接池，对 panel 来说就是 10 个客户端；
    拆两个浏览器只是为了早前绕过 64kbit 下的握手超时，与结论无关。
-3. **`RLIMIT_AS` 不设**：见 `rlimit_linux.go` 注释——Go 运行时预留的地址空间远大于堆，
-   256MB 的 AS 上限会让 job 启动即死；降级模式的诚实上限是 CPU 时间与 fd 数，
-   内存靠流式实现与父进程看门狗。
+3. **`RLIMIT_AS` 不设，改为拒绝 >200MB 任务**：见 `rlimit_linux.go` 注释——Go 运行时预留的
+   地址空间远大于堆，256MB 的 AS 上限会让 job 启动即死。降级模式的边界因此写成两道：
+   `RLIMIT_CPU` + `RLIMIT_NOFILE=8192` 是硬限，输入 >200MB 的备份在 `Submit` 就拒（422），
+   不让一个无法限制内存的任务跑起来。
 4. **看门狗比限额多 5s**：`RuntimeMaxSec`/`RLIMIT_CPU` 到点时进程可能正在收尾，
    父进程 `limit+5s` 才强杀，避免把「正常超时收尾」记成 `kill -9`。
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/rt"
 )
 
 type fakeModule struct {
@@ -119,5 +120,39 @@ func TestResetReenablesAndStarts(t *testing.T) {
 	}
 	if flaky.starts.Load() != 1 {
 		t.Fatalf("Start calls = %d, want 1", flaky.starts.Load())
+	}
+}
+
+// TestBackgroundRtPanicTripsBreaker covers the attribution path rather than the
+// wrapper: the task is launched with rt.Go directly (the way a module starts a
+// background loop), and the supervisor still counts it because it listens on
+// the panic bus. sup.Go is only a convenient front door, not the mechanism.
+func TestBackgroundRtPanicTripsBreaker(t *testing.T) {
+	s, reg, flaky, _, buf := fixture(t, 3, time.Now)
+
+	for i := 0; i < 3; i++ {
+		<-rt.Go("flaky.worker", func(context.Context) { panic("background boom") })
+	}
+	select {
+	case <-flaky.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("breaker did not stop the module after background panics")
+	}
+	if !s.Unhealthy("flaky") || !reg.IsDisabled("flaky") {
+		t.Fatal("flaky should be unhealthy and disabled")
+	}
+	if n := strings.Count(buf.String(), "module.circuit_open"); n != 1 {
+		t.Fatalf("audit records = %d, want 1", n)
+	}
+	// rt's own counters are the other half of the evidence: the panics were
+	// recovered, not merely observed by the supervisor.
+	var got rt.Stats
+	for _, st := range rt.Snapshot() {
+		if st.Name == "flaky.worker" {
+			got = st
+		}
+	}
+	if got.Panics != 3 {
+		t.Fatalf("rt panics = %d, want 3", got.Panics)
 	}
 }

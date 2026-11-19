@@ -2,8 +2,11 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -212,5 +215,86 @@ func TestSubmitDefaultsNode(t *testing.T) {
 	}
 	if j.ID == "" || len(j.ID) < 8 {
 		t.Fatalf("bad id %q", j.ID)
+	}
+}
+
+// TestConcurrentSameKeyStartsOneProcess fires the same idempotency key from ten
+// goroutines at once. The mutex around "look up + insert" is what makes this
+// pass; without it two rows win the race and two processes start.
+func TestConcurrentSameKeyStartsOneProcess(t *testing.T) {
+	svc, _ := newTestService(t, script(t, "sleep 2"))
+	spec := Spec{Kind: KindProbe, Priority: PriorityManual, IdempotencyKey: "race-key", ProbeSec: 2}
+
+	var wg sync.WaitGroup
+	ids := make([]string, 10)
+	created := make([]bool, 10)
+	errs := make([]error, 10)
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			j, ok, err := svc.Submit(context.Background(), spec)
+			ids[i], created[i], errs[i] = j.ID, ok, err
+		}(i)
+	}
+	wg.Wait()
+
+	for i := range errs {
+		if errs[i] != nil {
+			t.Fatalf("submit %d: %v", i, errs[i])
+		}
+		if ids[i] != ids[0] {
+			t.Fatalf("submit %d returned %s, want %s", i, ids[i], ids[0])
+		}
+	}
+	winners := 0
+	for _, ok := range created {
+		if ok {
+			winners++
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("created=true count = %d, want exactly 1", winners)
+	}
+	if n, err := svc.st.Count(context.Background()); err != nil || n != 1 {
+		t.Fatalf("rows=%d err=%v, want 1", n, err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		svc.mu.Lock()
+		n := len(svc.runs)
+		svc.mu.Unlock()
+		if n == 1 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("no job process was recorded for the winning row")
+}
+
+// TestDegradedRejectsOversizedBackup is the second half of 05 §M1-A: without a
+// cgroup there is no memory ceiling, so a backup over the cap must be refused
+// with a clear message instead of being run unbounded.
+func TestDegradedRejectsOversizedBackup(t *testing.T) {
+	svc, _ := newTestService(t, script(t, "sleep 0.1"))
+	big := filepath.Join(t.TempDir(), "big.bin")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(201 << 20); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	_, _, err = svc.Submit(context.Background(), Spec{Kind: KindBackup, Target: big, Dest: filepath.Join(t.TempDir(), "out")})
+	if !errors.Is(err, ErrBadSpec) {
+		t.Fatalf("err = %v, want ErrBadSpec", err)
+	}
+	if !strings.Contains(err.Error(), "degraded isolation") {
+		t.Fatalf("message should name the degraded cap: %v", err)
+	}
+	if n, _ := svc.st.Count(context.Background()); n != 0 {
+		t.Fatalf("rejected job left %d rows", n)
 	}
 }

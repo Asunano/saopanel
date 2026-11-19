@@ -17,6 +17,10 @@ import (
 // than at 256MB of use. Without cgroups, CPU time and file descriptors are the
 // limits that fail honestly; memory is guarded by the job's own streaming
 // design and by the panel's watchdog.
+// nofileLimit is the job's descriptor ceiling. It matches the panel unit's
+// LimitNOFILE so a job can open as many files as the panel itself.
+const nofileLimit = 8192
+
 func ApplyLimits(runtimeMax time.Duration, nice int) error {
 	if nice != 0 {
 		if err := setNiceAllThreads(nice); err != nil {
@@ -29,7 +33,10 @@ func ApplyLimits(runtimeMax time.Duration, nice int) error {
 			return err
 		}
 	}
-	_ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &syscall.Rlimit{Cur: 1024, Max: 1024})
+	// 8192, not 1024: a scan job legitimately walks trees with many open
+	// descriptors, and the panel's own soft limit is 8192 (deploy/systemd).
+	// A lower cap would make "scan 5000 files" fail before it read anything.
+	_ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &syscall.Rlimit{Cur: nofileLimit, Max: nofileLimit})
 	return nil
 }
 

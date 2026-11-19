@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"saopanel/internal/jobs/process"
 )
 
 func TestBackupCopiesFile(t *testing.T) {
@@ -118,5 +123,46 @@ func TestLogRotationKeepsThreeFiles(t *testing.T) {
 		if info.Size() > 100 {
 			t.Fatalf("%s is %d bytes, over the 100-byte test limit", p, info.Size())
 		}
+	}
+}
+
+// TestScanHandlesFiveThousandFiles pins the descriptor ceiling: the degraded
+// path used to cap RLIMIT_NOFILE at 1024, which is reachable for a real tree.
+// Holding 5000 descriptors open while the scan walks the same tree fails
+// outright under the old limit and passes under the 8192 one.
+func TestScanHandlesFiveThousandFiles(t *testing.T) {
+	if err := process.ApplyLimits(0, 0); err != nil {
+		t.Fatalf("apply limits: %v", err)
+	}
+	root := t.TempDir()
+	open := make([]*os.File, 0, 5000)
+	for i := 0; i < 5000; i++ {
+		p := filepath.Join(root, fmt.Sprintf("f%04d.txt", i))
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatalf("open %d: %v", i, err)
+		}
+		open = append(open, f)
+	}
+	defer func() {
+		for _, f := range open {
+			f.Close()
+		}
+	}()
+
+	var msg string
+	err := scan(context.Background(), root, func(_ int, m string) {
+		if m != "" {
+			msg = m
+		}
+	}, io.Discard)
+	if err != nil {
+		t.Fatalf("scan with 5000 open descriptors: %v", err)
+	}
+	if !strings.Contains(msg, "5000 files") {
+		t.Fatalf("final message = %q, want 5000 files", msg)
 	}
 }

@@ -62,7 +62,7 @@ func TestApplyLimitsCapsFileDescriptors(t *testing.T) {
 	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rl); err != nil {
 		t.Fatalf("getrlimit: %v", err)
 	}
-	if rl.Cur != 1024 {
-		t.Errorf("RLIMIT_NOFILE soft = %d, want 1024", rl.Cur)
+	if rl.Cur != 8192 {
+		t.Errorf("RLIMIT_NOFILE soft = %d, want 8192", rl.Cur)
 	}
 }
