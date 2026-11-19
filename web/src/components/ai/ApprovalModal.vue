@@ -1,0 +1,122 @@
+<script setup lang="ts">
+// UiModal's first call site: the human gate in front of every write the model
+// proposes. It shows the tool, the arguments verbatim, the declared roots and
+// the risk, because "批准" without scope is a reflex, not a decision.
+
+import { computed } from 'vue'
+import { UiButton, UiModal, UiTag } from '../ui'
+
+const props = defineProps<{
+  visible: boolean
+  tool: string
+  args: string
+  roots: string[]
+  risk?: string
+}>()
+
+const emit = defineEmits<{ (e: 'decide', decision: 'approve' | 'deny'): void }>()
+
+const colour = computed(() => {
+  if (props.risk === 'destructive') return 'red'
+  if (props.risk === 'write') return 'orange'
+  return 'gray'
+})
+
+const prettyArgs = computed(() => {
+  try {
+    return JSON.stringify(JSON.parse(props.args), null, 2)
+  } catch {
+    return props.args
+  }
+})
+</script>
+
+<template>
+  <UiModal
+    :visible="visible"
+    title="AI 请求写操作"
+    :mask-closable="false"
+    :closable="false"
+    :footer="false"
+  >
+    <div class="body">
+      <div class="row">
+        <span class="label">工具</span>
+        <code>{{ tool }}</code>
+        <UiTag :color="colour" size="small">{{ risk ?? 'write' }}</UiTag>
+      </div>
+      <div class="row">
+        <span class="label">参数</span>
+        <pre class="args">{{ prettyArgs }}</pre>
+      </div>
+      <div class="row">
+        <span class="label">影响范围</span>
+        <ul v-if="roots.length" class="roots">
+          <li v-for="root in roots" :key="root">{{ root }}</li>
+        </ul>
+        <span v-else class="muted">该模块未声明 roots，调用会被拒绝</span>
+      </div>
+      <p class="hint">批准后立即执行；拒绝会把结果告诉模型，文件不会被修改。</p>
+    </div>
+    <div class="actions">
+      <UiButton @click="emit('decide', 'deny')">拒绝</UiButton>
+      <UiButton type="primary" @click="emit('decide', 'approve')">批准</UiButton>
+    </div>
+  </UiModal>
+</template>
+
+<style scoped>
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-8);
+}
+
+.label {
+  min-width: 60px;
+  font-size: var(--fs-hint);
+  color: var(--color-text-3);
+}
+
+.args {
+  margin: 0;
+  padding: var(--sp-8);
+  border-radius: 4px;
+  background: var(--color-fill-2);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.roots {
+  margin: 0;
+  padding-left: var(--sp-16);
+  font-size: var(--fs-hint);
+  color: var(--color-text-2);
+}
+
+.muted {
+  font-size: var(--fs-hint);
+  color: var(--color-text-3);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-hint);
+  color: var(--color-text-3);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+  margin-top: var(--sp-16);
+}
+</style>

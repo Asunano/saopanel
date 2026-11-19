@@ -23,10 +23,13 @@ export { default as UiPagination } from './UiPagination.vue'
 export { default as UiPopconfirm } from './UiPopconfirm.vue'
 export { default as UiProgress } from './UiProgress.vue'
 export { default as UiSelect } from './UiSelect.vue'
+export { default as UiSkeleton } from './UiSkeleton.vue'
+export { default as UiSpin } from './UiSpin.vue'
 export { default as UiSwitch } from './UiSwitch.vue'
 export { default as UiTable } from './UiTable.vue'
 export { default as UiTabs } from './UiTabs.vue'
 export { default as UiTag } from './UiTag.vue'
+export { default as UiTextarea } from './UiTextarea.vue'
 
 // Page skeletons. A view picks one of these three and fills slots.
 export { default as DetailPage } from './DetailPage.vue'

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { menu } from '../state'
 import HomeView from './HomeView.vue'
 import EntrancePanel from './EntrancePanel.vue'
+import AiView from './ai/index.vue'
 import { PageShell, UiEmpty, UiError, resolveTemplate } from '../components/ui'
 
 // One route resolves every registered module. Which view renders is decided by
@@ -22,6 +23,7 @@ const template = computed(() => resolveTemplate(current.value?.page))
 <template>
   <HomeView v-if="current?.component === 'home'" />
   <EntrancePanel v-else-if="current?.component === 'entrance'" />
+  <AiView v-else-if="current?.component === 'ai'" />
 
   <component
     :is="template"

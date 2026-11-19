@@ -27,9 +27,10 @@ type (
 		Truncated bool   `json:"truncated,omitempty"`
 	}
 	approvalPayload struct {
-		ApprovalID string `json:"approval_id"`
-		Tool       string `json:"tool"`
-		Args       string `json:"args"`
+		ApprovalID string   `json:"approval_id"`
+		Tool       string   `json:"tool"`
+		Args       string   `json:"args"`
+		Roots      []string `json:"roots,omitempty"`
 	}
 	deltaPayload struct {
 		Text string `json:"text"`

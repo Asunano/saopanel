@@ -67,6 +67,7 @@ func (r *Runner) handleCall(ctx context.Context, s *Session, call client.ToolCal
 	})
 	emit(EventApproval, approvalPayload{
 		ApprovalID: a.ID, Tool: call.Name, Args: preview(call.Args, 400),
+		Roots: r.rootsFor(call.Name),
 	})
 	return true, nil
 }
@@ -99,6 +100,16 @@ func (r *Runner) validate(name string, args json.RawMessage) (tool.Tool, error) 
 		}
 	}
 	return t, nil
+}
+
+// rootsFor reports where a tool may act, for the approval card. Best effort:
+// the modal says "影响范围" and an empty list means the module declared none.
+func (r *Runner) rootsFor(name string) []string {
+	owner, _, ok := r.reg.FindTool(name)
+	if !ok {
+		return nil
+	}
+	return r.expandRoots(owner)
 }
 
 // expandRoots resolves a module's declared roots through policy. A failure is a

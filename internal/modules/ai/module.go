@@ -95,7 +95,7 @@ func (*Module) Stop(context.Context) error  { return nil }
 // Routes declares the page. RouteBuiltin means a Vue component ships with the
 // panel; the chat view lands with the frontend package.
 func (*Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/ai", Title: "AI助手", Kind: registry.RouteBuiltin}}
+	return []registry.Route{{Path: "/ai", Title: "AI助手", Kind: registry.RouteBuiltin, Component: "ai"}}
 }
 
 // Tools is empty: the AI does not expose ai.* tools to itself (03 §12.1).
