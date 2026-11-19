@@ -47,7 +47,20 @@ func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(p
 				onProgress(p)
 			}
 		case res := <-w.result:
-			return res, nil
+			// The result and the last progress frames can both be buffered, and
+			// select has no ordering between them. Drain what arrived so a caller
+			// never sees the result of a job whose progress stopped early — the
+			// frames are already here, only the select was unfair.
+			for {
+				select {
+				case p := <-w.progress:
+					if onProgress != nil {
+						onProgress(p)
+					}
+				default:
+					return res, nil
+				}
+			}
 		}
 	}
 }

@@ -88,15 +88,10 @@ func assertJobOutcome(t *testing.T, done <-chan jobOutcome) {
 		if !got.res.OK {
 			t.Fatalf("result = %+v", got.res)
 		}
-		// Progress is advisory: the result can win the race against the last
-		// frame, so require the ones we did see to be in order and to start at 10.
-		if len(got.progress) < 2 || got.progress[0] != 10 {
-			t.Fatalf("progress = %v, want at least 10 and one more", got.progress)
-		}
-		for i := 1; i < len(got.progress); i++ {
-			if got.progress[i] <= got.progress[i-1] {
-				t.Fatalf("progress out of order: %v", got.progress)
-			}
+		// Every frame the agent sent has to reach the caller, in order, even
+		// though the result arrives in the same read burst.
+		if len(got.progress) != 3 || got.progress[0] != 10 || got.progress[2] != 90 {
+			t.Fatalf("progress = %v, want 10,50,90 in order", got.progress)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunJob timed out")
