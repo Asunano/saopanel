@@ -703,15 +703,11 @@ PrivateTmp=true
 # gate_ttl), so its config directory is writable. The agent's token and config
 # live under $DATA_DIR/agent (root:root 0700), which the panel user cannot
 # enter, so this does not hand the panel root's node credentials.
-# The app store writes the units it manages (saopanel-nginx.service) and then
-# runs daemon-reload. Under ProtectSystem=strict that write fails even as root
-# unless the directory is listed here, so /etc/systemd/system is granted as a
-# directory — and this is the one grant that matters: a process that can write a
-# unit can ask systemd to run anything as root. It is required for M2-A (the
-# panel installs its own services) and it is bounded by the fact that only
-# saopanel-*.service is written, never a distro unit and never the panel's own.
-# Never add deploy/ itself here: the installer must stay out of reach.
-ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
+# The panel does not install anything and does not write units: privileged work
+# belongs to the agent (M2-A2), which holds /etc/systemd/system. A process that
+# can write a unit can ask systemd to run anything as root, so this unit must
+# never be granted that directory — or deploy/, or its own unit file.
+ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www -/etc/nginx/conf.d
 NoNewPrivileges=true
 
 [Install]
