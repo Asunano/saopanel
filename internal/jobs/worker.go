@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"saopanel/internal/jobs/appinstall"
 	"sync"
 	"time"
 )
@@ -22,8 +23,14 @@ type ReportFunc func(percent int, message string)
 // execute runs one job kind. It never touches SQLite: the caller owns the
 // progress sink and the log, which keeps this function testable with a temp
 // directory and no database.
-func execute(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
+func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) error {
+	spec := cs.Spec
 	switch spec.Kind {
+	case KindAppInstall:
+		return appinstall.RunForJob(ctx, appinstall.JobRequest{
+			AppID: spec.Target, AppsRoot: spec.AppsRoot, UnitDir: spec.UnitDir,
+			ManifestDir: spec.ManifestDir, DBPath: cs.DBPath,
+		}, rep, logw)
 	case KindBackup:
 		return backup(ctx, spec.Target, spec.Dest, rep, logw)
 	case KindScan:

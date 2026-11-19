@@ -38,6 +38,10 @@ const (
 	KindBackup Kind = "backup"
 	KindScan   Kind = "scan"
 	KindProbe  Kind = "probe"
+	// KindAppInstall installs one application from the store. It runs as a child
+	// like a backup: an install writes files and talks to systemd, and it must
+	// die alone if it is cancelled.
+	KindAppInstall Kind = "app_install"
 )
 
 // Priority orders the queue: a click beats a schedule beats an automatic
@@ -83,6 +87,11 @@ type Spec struct {
 	RuntimeMaxSec  int      `json:"runtime_max_sec,omitempty"`
 	// ProbeSec is only used by KindProbe.
 	ProbeSec int `json:"probe_sec,omitempty"`
+	// The app_install kind needs the panel's paths; they come from the
+	// composition root, never from the request.
+	AppsRoot    string `json:"apps_root,omitempty"`
+	UnitDir     string `json:"unit_dir,omitempty"`
+	ManifestDir string `json:"manifest_dir,omitempty"`
 }
 
 // Job is one row, with the attempt number that produced it.
@@ -121,7 +130,7 @@ var (
 
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
-	if s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe {
+	if s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindAppInstall {
 		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
 	}
 	if s.Node == "" {
@@ -141,6 +150,14 @@ func (s *Spec) Validate() error {
 	if s.Kind == KindBackup {
 		if err := absolute("dest", s.Dest); err != nil {
 			return err
+		}
+	}
+	if s.Kind == KindAppInstall {
+		if s.Target == "" || strings.ContainsAny(s.Target, "/\\") {
+			return fmt.Errorf("%w: app_install target must be an app id", ErrBadSpec)
+		}
+		if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
+			return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)
 		}
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {

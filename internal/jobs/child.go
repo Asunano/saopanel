@@ -67,7 +67,7 @@ func RunChild(ctx context.Context, specPath string) error {
 			`UPDATE jobs SET progress=?, message=? WHERE id=? AND status IN ('starting','running')`,
 			pct, msg, cs.JobID)
 	})
-	err = execute(ctx, cs.Spec, rep.Report, logw)
+	err = execute(ctx, cs, rep.Report, logw)
 	if err != nil {
 		lg.Printf("job %s failed: %v", cs.JobID, err)
 		return err

@@ -86,8 +86,8 @@ func buildModules(b *boot, c *core) (*registry.Registry, aipkg.Deps, *sse.Hub, e
 // the store simply lists nothing.
 func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 	inst, err := appinstall.New(appinstall.Options{
-		AppsRoot: filepath.Join(b.dataDir, "apps"),
-		UnitDir:  "/etc/systemd/system",
+		AppsRoot: appsRoot(b),
+		UnitDir:  unitDir(),
 		Env:      appinstall.NewHost(),
 		Logger:   b.logger,
 	})
@@ -98,8 +98,30 @@ func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 		Installer:   inst,
 		State:       appstate.New(c.db.SQL(), c.w, nil),
 		ManifestDir: manifestDir(b),
+		AppsRoot:    appsRoot(b),
+		UnitDir:     unitDir(),
 		Logger:      b.logger,
 	}, nil
+}
+
+// appsRoot is where versioned app trees live. The default is the documented
+// /var/lib/saopanel/apps (which is dataDir/apps for a default install); the
+// override exists so a test never writes into the host's data directory.
+func appsRoot(b *boot) string {
+	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APPS_ROOT")); v != "" {
+		return v
+	}
+	return filepath.Join(b.dataDir, "apps")
+}
+
+// unitDir is where the panel writes the units it manages. ProtectSystem=strict
+// only permits this path because the shipped unit lists it in ReadWritePaths;
+// the override exists for tests, which must never touch the host's units.
+func unitDir() string {
+	if v := strings.TrimSpace(os.Getenv("SAOPANEL_UNIT_DIR")); v != "" {
+		return v
+	}
+	return "/etc/systemd/system"
 }
 
 // manifestDir is where the packaged manifests live. The environment override

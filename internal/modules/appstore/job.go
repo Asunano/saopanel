@@ -1,0 +1,103 @@
+package appstore
+
+// Install as a job.
+//
+// The panel does not install in its own process: an install writes files and
+// talks to systemd, and it must be cancellable, which means it has to be a
+// child. jobs.Service already gives us the queue, the single instance per
+// idempotency key, the persisted progress and the cancel path — so the module
+// only submits, and reconciles afterwards.
+//
+// Reconciliation is lazy on purpose: List() is the only place that notices a
+// finished job, and it does the cleanup the killed child could not do. No
+// goroutine, no timer, no state that outlives a poll.
+
+import (
+	"context"
+	"time"
+
+	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/appstore/state"
+	"saopanel/internal/jobs"
+)
+
+// jobSpec builds the submission for one app. The idempotency key is what makes
+// "one install per app at a time" true across restarts and double clicks.
+func (m *Module) jobSpec(mf manifest.Manifest) jobs.Spec {
+	return jobs.Spec{
+		Kind:           jobs.KindAppInstall,
+		Target:         mf.ID,
+		Priority:       jobs.PriorityManual,
+		RuntimeMaxSec:  900,
+		IdempotencyKey: "app_install:" + mf.ID,
+		AppsRoot:       m.deps.AppsRoot,
+		UnitDir:        m.deps.UnitDir,
+		ManifestDir:    m.deps.ManifestDir,
+	}
+}
+
+// submitJob asks the queue to install. The second return value is true when an
+// identical install was already queued or running, which is not an error: the
+// UI just shows the job it already has.
+func (m *Module) submitJob(ctx context.Context, mf manifest.Manifest) (jobs.Job, bool, error) {
+	job, existing, err := m.deps.Jobs.Submit(ctx, m.jobSpec(mf))
+	if err != nil {
+		return jobs.Job{}, false, err
+	}
+	if existing {
+		return job, true, nil
+	}
+	rec := state.Record{ID: mf.ID, Version: mf.Version, Build: mf.Build, VersionDir: mf.Dir(),
+		State: state.Installing, Unit: unitOf(mf), Capabilities: mf.Capabilities}
+	if err := m.deps.State.Put(ctx, rec); err != nil {
+		return job, false, err
+	}
+	return job, false, nil
+}
+
+// jobFor returns the newest app_install job for one app, if any.
+func (m *Module) jobFor(ctx context.Context, id string) (jobs.Job, bool) {
+	if m.deps.Jobs == nil {
+		return jobs.Job{}, false
+	}
+	list, err := m.deps.Jobs.List(ctx, 100)
+	if err != nil {
+		return jobs.Job{}, false
+	}
+	var best jobs.Job
+	found := false
+	for _, j := range list {
+		if j.Kind != jobs.KindAppInstall || j.Target != id {
+			continue
+		}
+		if !found || j.CreatedAt.After(best.CreatedAt) {
+			best, found = j, true
+		}
+	}
+	return best, found
+}
+
+// reclaim is the reconciliation: a job that ended without success leaves a
+// half-unpacked directory and a unit in failed state, and the killed child
+// cannot clear either. Whoever polls next does it, exactly once.
+func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
+	if job.Status.Terminal() == false || job.Status == jobs.StatusSucceeded {
+		return
+	}
+	m.deps.Installer.Cleanup(ctx, mf)
+	msg := job.Message
+	if job.Status == jobs.StatusCanceled {
+		msg = "已取消"
+	}
+	_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, msg)
+}
+
+// progressOf renders the job's own progress into the card's field.
+func progressOf(job jobs.Job) *progress {
+	if job.Status.Terminal() {
+		return nil
+	}
+	return &progress{Percent: job.Progress, Step: job.Message, Op: "install"}
+}
+
+var _ = time.Second

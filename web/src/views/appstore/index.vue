@@ -120,6 +120,9 @@ onUnmounted(() => {
       >
         安装
       </UiButton>
+      <template v-else-if="record.state === 'installing'">
+        <UiButton size="small" status="danger" @click="run('cancel', record.id)">取消</UiButton>
+      </template>
       <template v-else>
         <UiButton size="small" :loading="busy === record.id" @click="run('stop', record.id)">停止</UiButton>
         <UiButton size="small" :loading="busy === record.id" @click="run('start', record.id)">启动</UiButton>

@@ -123,8 +123,30 @@ type harness struct {
 	unit string
 }
 
+// hostUnits is the file list of the real unit directory, so a test can prove it
+// did not write there. The unit dir override is what makes that possible; a test
+// that leaked into /etc would be invisible until a machine had stray units.
+func hostUnits(t *testing.T) string {
+	t.Helper()
+	entries, err := os.ReadDir("/etc/systemd/system")
+	if err != nil {
+		return ""
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return strings.Join(names, ",")
+}
+
 func newHarness(t *testing.T, env *fakeEnv) *harness {
 	t.Helper()
+	before := hostUnits(t)
+	t.Cleanup(func() {
+		if after := hostUnits(t); after != before {
+			t.Fatalf("the test changed /etc/systemd/system:\nbefore: %s\nafter:  %s", before, after)
+		}
+	})
 	root := t.TempDir()
 	unit := t.TempDir()
 	inst, err := New(Options{AppsRoot: root, UnitDir: unit, Env: env,

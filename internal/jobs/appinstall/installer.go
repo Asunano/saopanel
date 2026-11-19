@@ -51,6 +51,9 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Err }
 
+// Coded builds a coded error for callers outside this package.
+func Coded(code, msg string, err error) *Error { return coded(code, msg, err) }
+
 func coded(code, msg string, err error) *Error { return &Error{Code: code, Msg: msg, Err: err} }
 
 // Progress receives coarse progress for the UI. It runs on the installer's
@@ -193,6 +196,20 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 	}
 	progress(p, 100, "已启动")
 	return nil
+}
+
+// Cleanup removes a half-finished attempt. It exists because a cancelled job dies
+// by signal and cannot clean up after itself: the parent calls this after the
+// child is gone, so a half-unpacked directory never looks like an install.
+func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
+	dir := i.VersionDir(app.ID, app.Dir())
+	for _, path := range []string{dir, dir + ".tmp", dir + ".tar.gz"} {
+		if err := os.RemoveAll(path); err != nil {
+			i.log.Warn("cleanup after a failed install", "path", path, "err", err)
+		}
+	}
+	_, _ = i.env.Systemctl(ctx, "reset-failed", unitName(app))
+	_, _ = i.env.Systemctl(ctx, "daemon-reload")
 }
 
 // Uninstall stops the unit and deletes only what the manifest lists.

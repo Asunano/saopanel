@@ -54,6 +54,11 @@ func (i *Installer) unitBody(m manifest.Manifest) string {
 }
 
 // writeUnit writes the unit atomically and asks systemd to reload.
+//
+// The panel runs under ProtectSystem=strict, which makes /etc read-only even
+// for root; that is why the shipped unit lists /etc/systemd/system in
+// ReadWritePaths. Without that grant this write fails with EROFS on a real
+// machine, no matter which user the panel runs as.
 func (i *Installer) writeUnit(m manifest.Manifest) error {
 	path := i.UnitPath(unitName(m))
 	tmp := path + ".tmp"
@@ -71,6 +76,12 @@ func (i *Installer) writeUnit(m manifest.Manifest) error {
 
 // startUnit enables and starts the unit, then reports why if it did not come up.
 func (i *Installer) startUnit(ctx context.Context, unit string) error {
+	// A failed attempt leaves the unit in "failed" state, and systemd refuses to
+	// start it again until the state is cleared: without this a retry after a
+	// bad config test would report "Unit is in failed state" forever.
+	if _, err := i.env.Systemctl(ctx, "reset-failed", unit); err != nil {
+		return coded(CodeUnit, "systemctl reset-failed "+unit, err)
+	}
 	if _, err := i.env.Systemctl(ctx, "enable", "--now", unit); err != nil {
 		return coded(CodeUnit, "systemctl enable --now "+unit, err)
 	}

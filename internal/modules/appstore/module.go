@@ -15,6 +15,7 @@ import (
 	"saopanel/internal/appstore/manifest"
 	"saopanel/internal/appstore/state"
 	"saopanel/internal/core/registry"
+	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 	"saopanel/pkg/tool"
 )
@@ -33,7 +34,10 @@ type progress struct {
 type Deps struct {
 	Installer   *appinstall.Installer
 	State       *state.Store
+	Jobs        *jobs.Service
 	ManifestDir string
+	AppsRoot    string
+	UnitDir     string
 	Logger      *slog.Logger
 }
 
@@ -50,6 +54,15 @@ func New(d Deps) *Module {
 		d.Logger = slog.Default()
 	}
 	return &Module{deps: d, busy: map[string]progress{}}
+}
+
+// SetJobs attaches the queue after it exists: the job service is built after the
+// modules (it needs the registry for its own tool), so the store is handed over
+// late rather than the lifecycle being reordered for one module.
+func (m *Module) SetJobs(svc *jobs.Service) {
+	m.mu.Lock()
+	m.deps.Jobs = svc
+	m.mu.Unlock()
 }
 
 func (*Module) Name() string { return Name }
@@ -129,6 +142,17 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 			v.InstalledVer = rec.Version + "-" + rec.Build
 			v.Message = rec.Message
 		}
+		if job, ok := m.jobFor(ctx, mf.ID); ok {
+			if p := progressOf(job); p != nil {
+				v.Progress = p
+			}
+			// A job that ended badly left work behind; clear it now.
+			m.reclaim(ctx, mf, job)
+			if job.Status.Terminal() && job.Status != jobs.StatusSucceeded {
+				v.State = string(state.Stopped)
+				v.Message = job.Message
+			}
+		}
 		m.mu.Lock()
 		if p, ok := m.busy[mf.ID]; ok {
 			cp := p
@@ -171,8 +195,31 @@ func (m *Module) track(id, op string, fn func(p appinstall.Progress) error) erro
 	})
 }
 
-// install runs one install synchronously and records the state transitions.
+// install hands the work to the queue when there is one, and only falls back to
+// running in-process when the panel has no job service (tests, and a store
+// without the runtime). Either way the caller sees one app's state.
 func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
+	if m.deps.Jobs != nil {
+		m.mu.Lock()
+		if _, busy := m.busy[mf.ID]; busy {
+			m.mu.Unlock()
+			return appinstall.Coded(appinstall.CodeBusy, "another operation is running for "+mf.ID, nil)
+		}
+		m.busy[mf.ID] = progress{Op: "install", Percent: 1, Step: "排队"}
+		m.mu.Unlock()
+		_, _, err := m.submitJob(ctx, mf)
+		if err != nil {
+			m.mu.Lock()
+			delete(m.busy, mf.ID)
+			m.mu.Unlock()
+		}
+		return err
+	}
+	return m.installInline(ctx, mf)
+}
+
+// installInline is the no-queue path.
+func (m *Module) installInline(ctx context.Context, mf manifest.Manifest) error {
 	_, exists, err := m.deps.State.Get(ctx, mf.ID)
 	if err != nil {
 		return err

@@ -28,6 +28,7 @@ import (
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
+	appstorepkg "saopanel/internal/modules/appstore"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -227,6 +228,11 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 
 	if err := a.startJobs(ctx, b, c); err != nil {
 		return nil, err
+	}
+	if mod, ok := reg.Get(appstorepkg.Name); ok {
+		if am, ok := mod.(*appstorepkg.Module); ok {
+			am.SetJobs(a.jobs)
+		}
 	}
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
