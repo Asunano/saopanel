@@ -150,7 +150,7 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 	// Every path argument must stay inside what the module declared. This runs
 	// before approval: a call the panel would refuse should never reach a
 	// human, or approvals become a reflex (01 §7.4).
-	if code, msg := d.checkToolRoots(module, req.Args); code != "" {
+	if code, msg := d.checkToolRoots(module, t, req.Args); code != "" {
 		return module, t, code, msg
 	}
 	// Build-only tools execute on the node. Until the agent link exists (M0-3)

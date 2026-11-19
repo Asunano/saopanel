@@ -13,6 +13,7 @@ import (
 func (m *Module) sourcesTool() tool.Tool {
 	return tool.Tool{
 		Name: "logs.sources", Title: "日志源", Risk: tool.RiskRead,
+		Desc:   "列出可查询的日志源（面板、节点、站点）",
 		Schema: mustJSON(`{"type":"object","properties":{}}`),
 		Call: func(context.Context, json.RawMessage) (any, error) {
 			return map[string]any{"sources": m.Sources()}, nil
@@ -23,6 +24,7 @@ func (m *Module) sourcesTool() tool.Tool {
 func (m *Module) queryTool() tool.Tool {
 	return tool.Tool{
 		Name: "logs.query", Title: "查日志", Risk: tool.RiskRead,
+		Desc:   "查询日志源最近 N 行，可用 since 限定时间",
 		Schema: mustJSON(`{"type":"object","required":["source"],"properties":{"source":{"type":"string"},"since":{"type":"string"},"lines":{"type":"integer"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a struct {
@@ -63,6 +65,7 @@ func (m *Module) queryTool() tool.Tool {
 func (m *Module) errorsTool() tool.Tool {
 	return tool.Tool{
 		Name: "logs.errors", Title: "错误聚合", Risk: tool.RiskRead,
+		Desc:   "把错误行按指纹分组并统计次数",
 		Schema: mustJSON(`{"type":"object","required":["source"],"properties":{"source":{"type":"string"},"since":{"type":"string"},"lines":{"type":"integer"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a struct {

@@ -22,7 +22,18 @@ const (
 // at runtime are included: the answer is "what policy allows now", not "what
 // policy shipped with".
 func (p *Policy) Roots(z Zone) []string {
-	if p == nil || z == ZoneUnknown {
+	if p == nil {
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.rootsLocked(z)
+}
+
+// rootsLocked is Roots without the lock: ExpandRoots resolves several
+// placeholders under one RLock instead of taking it per lookup.
+func (p *Policy) rootsLocked(z Zone) []string {
+	if z == ZoneUnknown {
 		return nil
 	}
 	out := make([]string, 0, len(p.rules))
@@ -42,6 +53,8 @@ func (p *Policy) Roots(z Zone) []string {
 // loudly, because dropping it silently would make the tool look unrooted (and
 // therefore invisible) for a reason nobody can see.
 func (p *Policy) ExpandRoots(spec []string) ([]string, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	out := make([]string, 0, len(spec))
 	seen := make(map[string]bool, len(spec))
 	add := func(root string) {
@@ -90,7 +103,7 @@ func (p *Policy) zoneRoots(placeholder string) ([]string, error) {
 		return nil, fmt.Errorf("policy: unknown root placeholder %q (want %s, %s or %s)",
 			placeholder, PlaceholderManaged, PlaceholderWorkspace, PlaceholderSystem)
 	}
-	roots := p.Roots(zone)
+	roots := p.rootsLocked(zone)
 	if len(roots) == 0 {
 		return nil, fmt.Errorf("policy: placeholder %q resolves to no root", placeholder)
 	}

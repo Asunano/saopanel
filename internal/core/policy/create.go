@@ -18,7 +18,9 @@ import (
 // Any other denial reason is returned untouched: this is a narrower resolver,
 // not a weaker policy.
 func (p *Policy) DecideCreate(input string, want Mode) Decision {
-	d := p.Decide(input, want)
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	d := p.decide(input, want)
 	if d.Allowed || d.Reason != ReasonUnresolvable {
 		return d
 	}

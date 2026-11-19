@@ -24,6 +24,11 @@ type Tool struct {
 	Timeout    time.Duration
 	Schema     json.RawMessage
 	Validate   func(json.RawMessage) error
+	// PathParams names the argument keys that hold a filesystem path. invoke
+	// checks these against the owning module's declared roots, so the check
+	// scans declared keys only: a regex, a source id or a since-expression is
+	// not mistaken for a path (01 §7.3).
+	PathParams []string
 	Build      func(json.RawMessage) ([]string, error)
 	Call       func(context.Context, json.RawMessage) (any, error)
 }

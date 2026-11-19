@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"saopanel/internal/core/audit"
@@ -89,9 +90,15 @@ type Options struct {
 	Now func() time.Time
 }
 
-// Policy is an immutable-at-runtime allowlist plus the mount table snapshot
-// used to detect bind mounts.
+// Policy is the allowlist plus the mount table snapshot used to detect bind
+// mounts.
+//
+// rules used to be read without a lock while AddGrant appended to them: a
+// benign-looking race in Go, where the deciding loop can observe a half-built
+// slice header. mu guards rules (and only rules — the mount cache has its own
+// lock), so a grant added at runtime is safe to read on the request path.
 type Policy struct {
+	mu     sync.RWMutex
 	rules  []rule
 	mounts *mountCache
 	now    func() time.Time
@@ -132,55 +139,19 @@ func New(o Options) *Policy {
 	}
 }
 
-// AddGrant adds a grant at runtime (auto-enroll, user approval, one-shot grant).
-func (p *Policy) AddGrant(g Grant) error {
-	r, err := grantToRule(g)
-	if err != nil {
-		return err
-	}
-	p.rules = append(p.rules, r)
-	sortRules(p.rules)
-	return nil
-}
-
-// ReloadMounts re-reads the mount table. Needed after a mount changes under a
-// running panel (install scripts, tests).
-func (p *Policy) ReloadMounts() error {
-	return p.mounts.reload()
-}
-
-func grantToRule(g Grant) (rule, error) {
-	if g.Path == "" {
-		return rule{}, fmt.Errorf("policy: grant path is empty")
-	}
-	if !filepath.IsAbs(g.Path) {
-		return rule{}, fmt.Errorf("policy: grant path %q must be absolute", g.Path)
-	}
-	mode, err := ParseMode(g.Mode)
-	if err != nil {
-		return rule{}, err
-	}
-	zone := Zone(g.Zone)
-	switch zone {
-	case ZoneSystem, ZoneManaged, ZoneWorkspace:
-	default:
-		return rule{}, fmt.Errorf("policy: grant zone %q invalid", g.Zone)
-	}
-	return rule{
-		root:       cleanRoot(g.Path),
-		zone:       zone,
-		mode:       mode,
-		dotBlocked: zone != ZoneSystem,
-		source:     g.Source,
-		ref:        g.Ref,
-		expires:    g.Expires,
-	}, nil
-}
-
 // Decide classifies path and reports what the caller may do with it. The
 // steps run in a fixed order (package doc); each helper returns false to mean
 // "a rule already decided, stop here".
 func (p *Policy) Decide(input string, want Mode) Decision {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.decide(input, want)
+}
+
+// decide is Decide without the lock, so DecideCreate can run the whole check
+// under one RLock instead of nesting read locks (which deadlocks as soon as a
+// writer is queued).
+func (p *Policy) decide(input string, want Mode) Decision {
 	d := Decision{Input: input, Zone: ZoneUnknown, Reason: ReasonInvalidPath}
 
 	logical, ok := p.resolve(&d, input, want)

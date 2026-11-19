@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/policy"
@@ -25,40 +24,10 @@ const (
 	maxWalk       = 50000
 )
 
-type pathArgs struct {
-	Path string `json:"path"`
-}
-
-type readArgs struct {
-	Path     string `json:"path"`
-	MaxBytes int    `json:"max_bytes,omitempty"`
-}
-
-type moveArgs struct {
-	Path string `json:"path"`
-	Dest string `json:"dest"`
-}
-
-type searchArgs struct {
-	Root  string `json:"root"`
-	Query string `json:"query"`
-	Limit int    `json:"limit,omitempty"`
-}
-
-type entry struct {
-	Name    string    `json:"name"`
-	Path    string    `json:"path"`
-	Dir     bool      `json:"dir"`
-	Size    int64     `json:"size"`
-	Mode    string    `json:"mode"`
-	ModTime time.Time `json:"mod_time"`
-}
-
-func mustJSON(raw string) json.RawMessage { return json.RawMessage(raw) }
-
 func (m *Module) listTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.list", Title: "列目录", Risk: tool.RiskRead,
+		Desc: "列出目录下的文件与子目录，含隐藏项", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a pathArgs
@@ -100,6 +69,7 @@ func (m *Module) listTool() tool.Tool {
 func (m *Module) statTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.stat", Title: "文件属性", Risk: tool.RiskRead,
+		Desc: "查看路径的类型、大小、权限与修改时间", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a pathArgs
@@ -131,6 +101,7 @@ func (m *Module) statTool() tool.Tool {
 func (m *Module) readTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.read", Title: "读文件", Risk: tool.RiskRead,
+		Desc: "读取文本内容，可用 max_bytes 限制长度", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"max_bytes":{"type":"integer"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a readArgs
@@ -176,6 +147,7 @@ func (m *Module) readTool() tool.Tool {
 func (m *Module) searchTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.search", Title: "搜索文件名", Risk: tool.RiskRead,
+		Desc: "在 root 下按文件名子串搜索，返回命中路径", PathParams: []string{"root"},
 		Schema: mustJSON(`{"type":"object","required":["root","query"],"properties":{"root":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a searchArgs
@@ -234,6 +206,7 @@ func (m *Module) searchTool() tool.Tool {
 func (m *Module) writeTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.write", Title: "写文件", Risk: tool.RiskWrite, Idempotent: false,
+		Desc: "写入或覆盖文件内容，走快照与审批", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a struct {
@@ -262,6 +235,7 @@ func (m *Module) writeTool() tool.Tool {
 func (m *Module) mkdirTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.mkdir", Title: "建目录", Risk: tool.RiskWrite,
+		Desc: "创建目录，父级不存在时一并创建", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a pathArgs
@@ -284,6 +258,7 @@ func (m *Module) mkdirTool() tool.Tool {
 func (m *Module) renameTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.rename", Title: "重命名", Risk: tool.RiskWrite,
+		Desc: "在同一目录内改名为 dest", PathParams: []string{"path", "dest"},
 		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
 		Validate: twoPaths, Call: m.renameCall("file.rename"),
 	}
@@ -292,6 +267,7 @@ func (m *Module) renameTool() tool.Tool {
 func (m *Module) moveTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.move", Title: "移动", Risk: tool.RiskWrite,
+		Desc: "把 path 移动为 dest（可跨目录）", PathParams: []string{"path", "dest"},
 		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
 		Validate: twoPaths, Call: m.renameCall("file.move"),
 	}
@@ -319,6 +295,7 @@ func (m *Module) renameCall(name string) func(context.Context, json.RawMessage) 
 func (m *Module) copyTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.copy", Title: "复制", Risk: tool.RiskWrite,
+		Desc: "把 path 复制到 dest", PathParams: []string{"path", "dest"},
 		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
 		Validate: twoPaths,
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -332,6 +309,7 @@ func (m *Module) copyTool() tool.Tool {
 func (m *Module) deleteTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.delete", Title: "删除", Risk: tool.RiskWrite,
+		Desc: "删除文件或空目录，走快照与审批", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a pathArgs

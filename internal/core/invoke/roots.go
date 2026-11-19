@@ -6,21 +6,22 @@ package invoke
 // ask for /etc/shadow, policy would deny it, and the model would learn nothing
 // about its own reach.
 //
-// The check is deliberately blunt — every absolute path in the arguments must
-// live under a declared root. Not per-parameter metadata: a per-parameter map
-// is one more thing to forget when a tool is added, and forgetting it fails
-// open.
+// Only the argument keys a tool declares as PathParams are checked. Scanning
+// the whole argument tree looked simpler but is wrong in both directions: a
+// regex such as "/error/" in logs.query would be refused as an escape, while a
+// path hidden under an undeclared key would slip through. A declaration per
+// tool is one line and states the truth.
 
 import (
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"saopanel/internal/core/policy"
+	"saopanel/pkg/tool"
 )
 
-// CodeOutsideToolRoots is returned when an argument points outside every root
-// the owning module declared.
+// CodeOutsideToolRoots is returned when a declared path argument points outside
+// every root the owning module declared.
 const CodeOutsideToolRoots = "outside_tool_roots"
 
 // RootExpander resolves a module's declared roots into absolute paths
@@ -30,27 +31,50 @@ type RootExpander interface {
 }
 
 // checkToolRoots enforces the declaration. A module that declares nothing is
-// skipped: its own tools are then either read-only or invisible to the AI.
-func (d *Dispatcher) checkToolRoots(module string, args json.RawMessage) (string, string) {
-	declared := d.reg.Resources(module).Roots
-	if len(declared) == 0 {
+// skipped: its tools are then either read-only or invisible to the AI.
+func (d *Dispatcher) checkToolRoots(module string, t tool.Tool, args json.RawMessage) (string, string) {
+	if len(t.PathParams) == 0 {
 		return "", ""
 	}
+	declared := d.reg.Resources(module).Roots
+	if len(declared) == 0 {
+		// A tool that names path arguments but whose module declares no roots
+		// cannot be checked at all, so it is refused rather than trusted.
+		return CodeInternal, "tool " + t.Name + " declares path parameters but module " + module + " declares no roots"
+	}
 	if d.roots == nil {
-		// A declaration without a policy is a wiring bug: refusing is the only
-		// honest answer, because allowing would bypass the check entirely.
 		return CodeInternal, "module " + module + " declares roots but no root expander is wired"
 	}
 	roots, err := d.roots.ExpandRoots(declared)
 	if err != nil {
 		return CodeInternal, err.Error()
 	}
-	for _, p := range absolutePaths(args) {
+	for _, p := range pathArgs(t, args) {
 		if !withinAny(p, roots) {
 			return CodeOutsideToolRoots, p + " is outside the roots declared by module " + module
 		}
 	}
 	return "", ""
+}
+
+// pathArgs extracts the declared path arguments, in declaration order.
+func pathArgs(t tool.Tool, args json.RawMessage) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	var all map[string]any
+	if err := json.Unmarshal(args, &all); err != nil {
+		return nil // a body that does not parse is args_invalid, checked earlier
+	}
+	out := make([]string, 0, len(t.PathParams))
+	for _, key := range t.PathParams {
+		s, ok := all[key].(string)
+		if !ok || s == "" {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // withinAny reports whether p lives under one of roots.
@@ -63,40 +87,9 @@ func withinAny(p string, roots []string) bool {
 	return false
 }
 
-// absolutePaths collects every absolute-path string in the argument tree, in a
-// stable order so an error message does not depend on map iteration.
-func absolutePaths(args json.RawMessage) []string {
-	if len(args) == 0 {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(args, &v); err != nil {
-		return nil // a body that does not parse is args_invalid, checked earlier
-	}
-	var out []string
-	collectPaths(v, &out)
+// PathParamsOf lists the declared path keys of a tool, for diagnostics.
+func PathParamsOf(t tool.Tool) []string {
+	out := append([]string{}, t.PathParams...)
 	sort.Strings(out)
 	return out
-}
-
-func collectPaths(v any, out *[]string) {
-	switch x := v.(type) {
-	case string:
-		if strings.HasPrefix(x, "/") {
-			*out = append(*out, x)
-		}
-	case []any:
-		for _, item := range x {
-			collectPaths(item, out)
-		}
-	case map[string]any:
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			collectPaths(x[k], out)
-		}
-	}
 }

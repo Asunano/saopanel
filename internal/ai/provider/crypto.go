@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // masterKeyBytes is AES-256.
@@ -84,9 +85,13 @@ func createMasterKey(path string) ([]byte, error) {
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {
 		return nil, fmt.Errorf("provider: generate master key: %w", err)
 	}
-	// 0600 from the first byte: never write the key with a wider mode and fix
-	// it afterwards.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// The only credential write in the panel, so the guarantees live here:
+	//   - 0600 from the first byte, never a wider mode fixed up afterwards;
+	//   - O_EXCL refuses to overwrite an existing key (replacing it silently
+	//     would make every stored ciphertext unreadable for good);
+	//   - O_NOFOLLOW refuses to follow a symlink planted in ai/ (a link to
+	//     /etc/shadow would otherwise make us write through it).
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("provider: create master key: %w", err)
 	}

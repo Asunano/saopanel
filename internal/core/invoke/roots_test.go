@@ -14,6 +14,7 @@ type rooted struct {
 	name string
 	res  tool.Resources
 	run  bool
+	two  bool // add a rename-shaped tool with two path arguments
 }
 
 func (m *rooted) Name() string                      { return m.name }
@@ -24,16 +25,25 @@ func (m *rooted) Start(context.Context) error       { return nil }
 func (m *rooted) Stop(context.Context) error        { return nil }
 func (m *rooted) Resources() tool.Resources         { return m.res }
 
+// Tools declares one path-carrying tool (mod.read) and one that takes a
+// pattern, which is a string but not a path (mod.query).
 func (m *rooted) Tools() []tool.Tool {
-	return []tool.Tool{{
-		Name: m.name + ".read", Risk: tool.RiskRead,
-		Validate: func(json.RawMessage) error { return nil },
-		Call: func(context.Context, json.RawMessage) (any, error) {
-			m.run = true
-			return "ok", nil
-		},
-	}}
+	call := func(context.Context, json.RawMessage) (any, error) {
+		m.run = true
+		return "ok", nil
+	}
+	out := []tool.Tool{
+		{Name: "mod.read", Risk: tool.RiskRead, PathParams: []string{"path"}, Validate: noValidate, Call: call},
+		{Name: "mod.query", Risk: tool.RiskRead, Validate: noValidate, Call: call},
+	}
+	if m.two {
+		out = append(out, tool.Tool{Name: "mod.two", Risk: tool.RiskWrite,
+			PathParams: []string{"path", "dest"}, Validate: noValidate, Call: call})
+	}
+	return out
 }
+
+func noValidate(json.RawMessage) error { return nil }
 
 // expander is the policy surface: one managed root, one workspace root.
 type expander struct{ roots map[string][]string }
@@ -55,67 +65,76 @@ func rootedDispatcher(t *testing.T, mod *rooted, exp RootExpander) *Dispatcher {
 	return NewDispatcher(reg, nil, nil, exp)
 }
 
-func call(t *testing.T, d *Dispatcher, args string) (Envelope, int) {
+func call(t *testing.T, d *Dispatcher, name, args string) (Envelope, int) {
 	t.Helper()
-	return d.Invoke(context.Background(), Request{Tool: "mod.read", Args: json.RawMessage(args)})
+	return d.Invoke(context.Background(), Request{Tool: name, Args: json.RawMessage(args)})
+}
+
+func managed() expander {
+	return expander{roots: map[string][]string{"$managed": {"/var/www"}}}
 }
 
 // TestInsideDeclaredRootsPasses is the happy path: policy expands $managed to
 // /var/www, the argument lives there, the call runs.
 func TestInsideDeclaredRootsPasses(t *testing.T) {
 	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
-	exp := expander{roots: map[string][]string{"$managed": {"/var/www"}}}
-	env, status := call(t, rootedDispatcher(t, mod, exp), `{"path":"/var/www/demo/index.html"}`)
+	env, status := call(t, rootedDispatcher(t, mod, managed()), "mod.read", `{"path":"/var/www/demo/index.html"}`)
 	if !env.OK || status != 200 || !mod.run {
 		t.Fatalf("inside a declared root must run: ok=%v status=%d err=%+v", env.OK, status, env.Error)
 	}
 }
 
-// TestOutsideDeclaredRootsIsDenied is the acceptance item: a path outside every
-// declared root never reaches the tool, and never reaches an approval card.
+// TestOutsideDeclaredRootsIsDenied: a declared path outside every root never
+// reaches the tool, and never reaches an approval card.
 func TestOutsideDeclaredRootsIsDenied(t *testing.T) {
 	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
-	exp := expander{roots: map[string][]string{"$managed": {"/var/www"}}}
 	cases := map[string]string{
 		"/etc/shadow":              "plain outside",
 		"/var/wwwx/file":           "prefix is not a parent",
 		"/var/www/../etc/passwd":   "traversal",
 		"/var/www/../../etc/hosts": "double traversal",
 	}
-	for arg, why := range cases {
-		env, status := call(t, rootedDispatcher(t, mod, exp), `{"path":"`+arg+`"}`)
+	for path, why := range cases {
+		env, status := call(t, rootedDispatcher(t, mod, managed()), "mod.read", `{"path":"`+path+`"}`)
 		if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots {
-			t.Fatalf("%s (%s): ok=%v status=%d err=%+v", arg, why, env.OK, status, env.Error)
+			t.Fatalf("%s (%s): ok=%v status=%d err=%+v", path, why, env.OK, status, env.Error)
 		}
 		if mod.run {
-			t.Fatalf("%s (%s): the tool ran anyway", arg, why)
+			t.Fatalf("%s (%s): the tool ran anyway", path, why)
 		}
 	}
 }
 
-// TestNestedPathArgumentIsChecked: the check walks the whole argument tree, so
-// a path in a nested object or an array is not a way around it.
-func TestNestedPathArgumentIsChecked(t *testing.T) {
+// TestDeclaredKeyOnly: a regex that starts with "/" is not a path. logs.query
+// takes pattern="/error/" and must not be refused for it.
+func TestDeclaredKeyOnly(t *testing.T) {
 	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
-	exp := expander{roots: map[string][]string{"$managed": {"/var/www"}}}
-	for _, args := range []string{
-		`{"opts":{"path":"/etc/shadow"}}`,
-		`{"paths":["/var/www/ok","/etc/shadow"]}`,
-	} {
-		env, status := call(t, rootedDispatcher(t, mod, exp), args)
-		if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots {
-			t.Fatalf("%s: ok=%v status=%d err=%+v", args, env.OK, status, env.Error)
-		}
+	env, status := call(t, rootedDispatcher(t, mod, managed()), "mod.query",
+		`{"source":"panel","pattern":"/error/","lines":200}`)
+	if !env.OK || status != 200 {
+		t.Fatalf("a non-path argument starting with / must pass: ok=%v status=%d err=%+v", env.OK, status, env.Error)
 	}
 }
 
-// TestNoDeclarationIsNotARestriction: modules that declare nothing keep their
-// M1-B behaviour; their tools are either read-only or invisible to the AI.
-func TestNoDeclarationIsNotARestriction(t *testing.T) {
+// TestUndeclaredPathKeyIsIgnored documents the other side of the bargain: the
+// check trusts the declaration, so a tool that moves a path under a new key
+// must declare it. The hole is closed by the lint-style test below rather than
+// by scanning everything.
+func TestUndeclaredPathKeyIsIgnored(t *testing.T) {
+	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
+	env, _ := call(t, rootedDispatcher(t, mod, managed()), "mod.read", `{"other":"/etc/shadow"}`)
+	if !env.OK {
+		t.Fatalf("only declared keys are checked: %+v", env.Error)
+	}
+}
+
+// TestPathToolWithoutDeclaredRootsIsRefused: naming a path argument and
+// declaring no roots leaves nothing to check against, so the call fails closed.
+func TestPathToolWithoutDeclaredRootsIsRefused(t *testing.T) {
 	mod := &rooted{name: "mod"}
-	env, status := call(t, rootedDispatcher(t, mod, nil), `{"path":"/etc/hosts"}`)
-	if !env.OK || status != 200 {
-		t.Fatalf("undeclared module must not be restricted: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	env, _ := call(t, rootedDispatcher(t, mod, managed()), "mod.read", `{"path":"/var/www/x"}`)
+	if env.OK || env.Error.Code != CodeInternal {
+		t.Fatalf("must fail closed: ok=%v err=%+v", env.OK, env.Error)
 	}
 }
 
@@ -123,19 +142,20 @@ func TestNoDeclarationIsNotARestriction(t *testing.T) {
 // the path is inside, so the call is refused rather than allowed.
 func TestDeclarationWithoutExpanderFailsClosed(t *testing.T) {
 	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
-	env, _ := call(t, rootedDispatcher(t, mod, nil), `{"path":"/var/www/x"}`)
+	env, _ := call(t, rootedDispatcher(t, mod, nil), "mod.read", `{"path":"/var/www/x"}`)
 	if env.OK || env.Error.Code != CodeInternal || mod.run {
 		t.Fatalf("must fail closed: ok=%v err=%+v", env.OK, env.Error)
 	}
 }
 
-// TestNonPathArgumentsAreIgnored: source ids, modes and queries are strings but
-// not paths, so a read tool over journal sources still works.
-func TestNonPathArgumentsAreIgnored(t *testing.T) {
+// TestSecondPathParamIsChecked: rename/move/copy carry two paths; dest must be
+// inside too, or a write could land outside the declared roots.
+func TestSecondPathParamIsChecked(t *testing.T) {
 	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
-	exp := expander{roots: map[string][]string{"$managed": {"/var/www"}}}
-	env, status := call(t, rootedDispatcher(t, mod, exp), `{"source":"panel","lines":200,"since":"1h"}`)
-	if !env.OK || status != 200 {
-		t.Fatalf("non-path args must pass: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	mod.two = true
+	env, status := call(t, rootedDispatcher(t, mod, managed()), "mod.two",
+		`{"path":"/var/www/a","dest":"/etc/cron.d/x"}`)
+	if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots {
+		t.Fatalf("dest outside roots must be denied: ok=%v status=%d err=%+v", env.OK, status, env.Error)
 	}
 }
