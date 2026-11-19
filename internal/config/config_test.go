@@ -206,6 +206,39 @@ func TestEmptyEnvIsIgnored(t *testing.T) {
 	}
 }
 
+// ai.enabled is the optional layer's switch (08 §6 ⑥). Absent means on; the
+// explicit false must reach the module set, because "off" is only real if the
+// module stops registering anything.
+func TestAIEnabledDefaultsOnAndFoldsIntoDisabled(t *testing.T) {
+	cfg, err := Load(writeTemp(t, "data_dir: /srv/saopanel\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.AIEnabled() {
+		t.Fatal("ai must default to enabled")
+	}
+	if got := cfg.DisabledModuleList(); len(got) != 0 {
+		t.Fatalf("disabled = %v, want none", got)
+	}
+
+	off, err := Load(writeTemp(t, "ai:\n  enabled: false\ndisabled_modules: [\"site\"]\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if off.AIEnabled() {
+		t.Fatal("ai.enabled=false must turn the switch off")
+	}
+	got := off.DisabledModuleList()
+	if len(got) != 2 || got[0] != "site" || got[1] != "ai" {
+		t.Fatalf("disabled = %v, want [site ai]", got)
+	}
+	// The list is a copy: appending to it must not corrupt the config.
+	got = append(got, "docker")
+	if len(off.DisabledModules) != 1 {
+		t.Fatalf("DisabledModuleList leaked its backing array: %v", off.DisabledModules)
+	}
+}
+
 func writeTemp(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")

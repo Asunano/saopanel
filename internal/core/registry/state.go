@@ -8,6 +8,8 @@ package registry
 import (
 	"fmt"
 	"strings"
+
+	"saopanel/pkg/tool"
 )
 
 // Disable removes modules from the menu and from resolve. Disabling is a
@@ -82,6 +84,21 @@ func (r *Registry) Health(name string) string {
 		return h
 	}
 	return "ok"
+}
+
+// Resources reports what a module declared it may touch (01 §7.3). A module
+// that declares nothing, or a name that does not exist, reports the zero value:
+// an undeclared resource is not a granted one.
+//
+// This is the read side of the declaration; enforcement still happens in
+// policy at call time.
+func (r *Registry) Resources(name string) tool.Resources {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if e, ok := r.mods[name]; ok {
+		return e.Resources
+	}
+	return tool.Resources{}
 }
 
 // EnabledLen reports how many modules are active (menu-visible).

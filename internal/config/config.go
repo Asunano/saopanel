@@ -39,6 +39,10 @@ type Config struct {
 	// DisabledModules hides modules from the menu and from invoke. Names must
 	// exist: a typo fails startup instead of silently keeping a module on.
 	DisabledModules []string `yaml:"disabled_modules"`
+	// AI is the optional layer (00 §3.1). enabled=false must leave a panel
+	// where every other feature still works, so the switch is folded into the
+	// module set at startup instead of being checked at scattered call sites.
+	AI AI `yaml:"ai"`
 	// HTTP carries the install-time port. It lives here rather than in a flag
 	// because a reinstall must reuse it: a new random port on every upgrade
 	// would look like the panel moved (06 §3.2.1).
@@ -72,6 +76,28 @@ type Entrance struct {
 	Path      string `yaml:"path"`
 	GateTTL   string `yaml:"gate_ttl"`
 	PathEpoch int    `yaml:"path_epoch"`
+}
+
+// AI is the assistant's own switch (08 §6 ⑥). A pointer so "absent" and
+// "explicitly false" stay distinguishable: the default is on, and only an
+// operator who writes `ai: {enabled: false}` turns the module off.
+type AI struct {
+	Enabled *bool `yaml:"enabled"`
+}
+
+// AIEnabled reports the effective switch.
+func (c Config) AIEnabled() bool { return c.AI.Enabled == nil || *c.AI.Enabled }
+
+// DisabledModuleList is the deployment-level off set: `disabled_modules` plus
+// every module a dedicated key switches off (today only ai). It is a copy, so
+// a caller cannot append to the config it was handed.
+func (c Config) DisabledModuleList() []string {
+	out := make([]string, 0, len(c.DisabledModules)+1)
+	out = append(out, c.DisabledModules...)
+	if !c.AIEnabled() {
+		out = append(out, "ai")
+	}
+	return out
 }
 
 // Load reads path. A missing file is not an error: the panel must start on a

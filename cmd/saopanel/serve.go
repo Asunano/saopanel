@@ -132,7 +132,7 @@ func serve(b *boot) error {
 func (b *boot) logStarted(a *app) {
 	b.logger.Info("saopanel started",
 		"version", Version, "listen", b.listen, "data", b.dataDir,
-		"modules", a.reg.EnabledLen(), "disabled", len(b.cfg.DisabledModules),
+		"modules", a.reg.EnabledLen(), "disabled", len(b.cfg.DisabledModuleList()),
 		"tools", len(a.reg.ToolNames()),
 		"heartbeat", a.hub.Heartbeat(), "offline_after", a.hub.OfflineAfter(),
 		"profile", b.prof.Name, "sample_every", b.prof.SampleEvery, "ring_points", b.prof.RingPoints,
@@ -208,9 +208,10 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		c.close()
 		return nil, err
 	}
-	// Deployment-level module set. Unknown names fail startup: a typo must not
-	// leave a module running that the operator believes is off.
-	if err := reg.Disable(b.cfg.DisabledModules...); err != nil {
+	// Deployment-level module set: `disabled_modules` plus the dedicated
+	// switches (today `ai.enabled`). Unknown names fail startup: a typo must
+	// not leave a module running that the operator believes is off.
+	if err := reg.Disable(b.cfg.DisabledModuleList()...); err != nil {
 		c.close()
 		return nil, err
 	}
