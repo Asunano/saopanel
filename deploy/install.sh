@@ -28,6 +28,11 @@ INSTALLER_VERSION="0.1.0"
 BASE_URL="${SAOPANEL_BASE_URL:-https://get.saopanel.com}"
 
 BIN_DIR=/usr/local/bin
+# Packages the panel may install. Root-owned and read-only for everyone else:
+# the agent verifies what it installs against this directory, so a manifest the
+# panel (or the panel's user) could rewrite would be a signature that signs
+# itself.
+APP_MANIFEST_DIR=/usr/share/saopanel/apps
 ETC_DIR=/etc/saopanel
 UNIT_DIR=/etc/systemd/system
 LOG_DIR=/var/log/saopanel
@@ -502,7 +507,7 @@ ensure_user() {
 }
 
 ensure_dirs() {
-	run mkdir -p "$DATA_DIR" "$DATA_DIR/agent" "$LOG_DIR" "$ETC_DIR"
+	run mkdir -p "$DATA_DIR" "$DATA_DIR/agent" "$LOG_DIR" "$ETC_DIR" "$APP_MANIFEST_DIR"
 	if $DRY_RUN; then
 		note "[dry-run] chown $SVC_USER:$SVC_USER $DATA_DIR $LOG_DIR"
 		return 0
@@ -519,6 +524,35 @@ ensure_dirs() {
 	chmod +t "$DATA_DIR"
 	chown root:"$SVC_USER" "$ETC_DIR"
 	chmod 0750 "$ETC_DIR"
+	# Manifests: root:root 0755 directory, 0644 files. The panel reads them to
+	# show the store and never writes one; the agent re-reads the same bytes
+	# before it installs anything.
+	if ! $DRY_RUN; then
+		chown root:root "$APP_MANIFEST_DIR"
+		chmod 0755 "$APP_MANIFEST_DIR"
+	fi
+}
+
+# install_manifests copies the shipped manifests next to the binaries. They come
+# from the release package, not from the panel, and an existing file is replaced
+# only when it differs.
+install_manifests() {
+	local src="${1:-}"
+	local found=0
+	if [ -n "$src" ] && [ -d "$src" ]; then
+		for f in "$src"/*.yaml; do
+			[ -e "$f" ] || continue
+			found=1
+			if file_equals "$APP_MANIFEST_DIR/$(basename "$f")" "$(cat "$f")"; then
+				note "manifest: $(basename "$f") unchanged"
+				continue
+			fi
+			run install -m 0644 -o root -g root "$f" "$APP_MANIFEST_DIR/$(basename "$f")"
+		done
+	fi
+	if [ "$found" -eq 0 ]; then
+		note "manifest: no packages in this release (the store will be empty)"
+	fi
 }
 
 # migrate_agent_files moves the M0-6 layout (/etc/saopanel/agent.*) under
@@ -721,12 +755,17 @@ IOWeight=100
 TasksMax=256
 LimitNOFILE=8192
 
-# The agent edits site files and starts jobs, so it cannot run with
-# ProtectSystem=strict; "full" still makes /usr and /boot read-only.
-ProtectSystem=full
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   /etc/nginx/conf.d    site config includes (only nginx reads them)
+# It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
+ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-$DATA_DIR -/www -/var/www -/etc/nginx/conf.d
+ReadWritePaths=-$DATA_DIR -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
 NoNewPrivileges=true
 
 [Install]
@@ -965,6 +1004,9 @@ install_panel() {
 	if ! $NO_AGENT; then
 		run install -m 0755 "$new_agent" "$BIN_DIR/saopanel-agent"
 	fi
+
+	step "5b/12 app manifests"
+	install_manifests "${PKG_APPS_DIR:-}"
 
 	step "6/12 user and directories"
 	ensure_user

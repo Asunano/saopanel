@@ -42,6 +42,19 @@ type Error struct {
 	Err  error
 }
 
+// CodeOf splits an installer error into the code a client branches on and a
+// message a human can read. Anything that is not an *Error is "internal".
+func CodeOf(err error) (code, msg string) {
+	var e *Error
+	if errors.As(err, &e) {
+		if e.Err != nil {
+			return e.Code, e.Msg + ": " + e.Err.Error()
+		}
+		return e.Code, e.Msg
+	}
+	return "internal", err.Error()
+}
+
 func (e *Error) Error() string {
 	if e.Err != nil {
 		return e.Code + ": " + e.Msg + ": " + e.Err.Error()

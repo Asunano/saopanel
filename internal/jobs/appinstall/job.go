@@ -18,6 +18,7 @@ import (
 // JobRequest is what the child needs, all of it from the composition root.
 type JobRequest struct {
 	AppID       string
+	Kind        string
 	AppsRoot    string
 	UnitDir     string
 	ManifestDir string
@@ -51,7 +52,17 @@ func RunForJob(ctx context.Context, req JobRequest, rep func(pct int, msg string
 	if err := store.Put(ctx, rec); err != nil {
 		return err
 	}
-	err = inst.Install(ctx, app, func(pct int, msg string) { rep(pct, msg) })
+	step := func(pct int, msg string) { rep(pct, msg) }
+	switch req.Kind {
+	case "app_uninstall":
+		err = inst.Uninstall(ctx, app, step)
+	case "app_start":
+		err = inst.Start(ctx, app)
+	case "app_stop":
+		err = inst.Stop(ctx, app)
+	default:
+		err = inst.Install(ctx, app, step)
+	}
 	if err != nil {
 		rec.State, rec.Message = state.Stopped, err.Error()
 		_ = store.Put(ctx, rec)

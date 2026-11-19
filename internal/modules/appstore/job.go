@@ -23,13 +23,17 @@ import (
 
 // jobSpec builds the submission for one app. The idempotency key is what makes
 // "one install per app at a time" true across restarts and double clicks.
-func (m *Module) jobSpec(mf manifest.Manifest) jobs.Spec {
+func (m *Module) jobSpec(mf manifest.Manifest) jobs.Spec { return m.appJob(mf, jobs.KindAppInstall) }
+
+// appJob builds a submission for one verb. The idempotency key is per verb, so a
+// stop cannot be deduplicated against an install.
+func (m *Module) appJob(mf manifest.Manifest, kind jobs.Kind) jobs.Spec {
 	return jobs.Spec{
-		Kind:           jobs.KindAppInstall,
+		Kind:           kind,
 		Target:         mf.ID,
 		Priority:       jobs.PriorityManual,
 		RuntimeMaxSec:  900,
-		IdempotencyKey: "app_install:" + mf.ID,
+		IdempotencyKey: string(kind) + ":" + mf.ID,
 		AppsRoot:       m.deps.AppsRoot,
 		UnitDir:        m.deps.UnitDir,
 		ManifestDir:    m.deps.ManifestDir,
@@ -77,11 +81,17 @@ func (m *Module) jobFor(ctx context.Context, id string) (jobs.Job, bool) {
 	return best, found
 }
 
-// reclaim is the reconciliation: a job that ended without success leaves a
+// reclaim is the reconciliation. A job that ended without success leaves a
 // half-unpacked directory and a unit in failed state, and the killed child
-// cannot clear either. Whoever polls next does it, exactly once.
+// cannot clear either; a job that ended well still has to move the state row
+// (uninstall → gone, start → running, stop → stopped). Whoever polls next does
+// it, once.
 func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
-	if job.Status.Terminal() == false || job.Status == jobs.StatusSucceeded {
+	if !job.Status.Terminal() {
+		return
+	}
+	if job.Status == jobs.StatusSucceeded {
+		m.settle(ctx, mf, job)
 		return
 	}
 	m.deps.Installer.Cleanup(ctx, mf)
@@ -90,6 +100,18 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 		msg = "已取消"
 	}
 	_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, msg)
+}
+
+// settle moves the state row after a successful job.
+func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
+	switch job.Kind {
+	case jobs.KindAppUninstall:
+		_ = m.deps.State.Delete(ctx, mf.ID)
+	case jobs.KindAppStart:
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
+	case jobs.KindAppStop:
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "")
+	}
 }
 
 // progressOf renders the job's own progress into the card's field.

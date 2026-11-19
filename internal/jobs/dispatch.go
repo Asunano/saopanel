@@ -17,17 +17,19 @@ import (
 )
 
 // launch writes the spec, starts the child and hands the wait to a watcher.
-func (s *Service) launch(ctx context.Context, j Job) {
+// startChild writes the spec and starts the local child process. It is the
+// degraded path: only reached when the deployment has no agent at all.
+func (s *Service) startChild(ctx context.Context, j Job) (*os.File, *process.Handle, bool) {
 	dir := filepath.Join(s.data, "jobs", j.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.fail(ctx, j, "prepare job dir: "+err.Error())
-		return
+		return nil, nil, false
 	}
 	logRel := filepath.Join("jobs", j.ID, fmt.Sprintf("attempt-%d.log", j.Attempt))
 	specPath, err := s.writeSpec(dir, j, logRel)
 	if err != nil {
 		s.fail(ctx, j, "write spec: "+err.Error())
-		return
+		return nil, nil, false
 	}
 	if err := s.st.SetLogPath(ctx, j.ID, logRel); err != nil {
 		s.log.Warn("store job log path", "job", j.ID, "err", err)
@@ -36,26 +38,60 @@ func (s *Service) launch(ctx context.Context, j Job) {
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		s.fail(ctx, j, "open runner log: "+err.Error())
-		return
+		return nil, nil, false
 	}
-	defer out.Close()
-
 	// The spec carries isolation=degraded; the argv stays two words plus a
 	// path, so there is nothing to quote and nothing to inject.
-	args := []string{"job", "--spec", specPath}
 	limits := s.limits
 	if j.RuntimeMaxSec > 0 {
 		limits.RuntimeMax = time.Duration(j.RuntimeMaxSec) * time.Second
 	}
+	argv := []string{"job", "--spec", specPath}
+	if err := validChildArgv(s.binary, s.binary, argv); err != nil {
+		out.Close()
+		s.fail(ctx, j, "refusing to start: "+err.Error())
+		return nil, nil, false
+	}
 	h, err := s.runner.Start(ctx, process.Request{
 		Unit: "saopanel-job-" + j.ID, Slice: "saopanel-jobs",
-		Path: s.binary, Args: args, Dir: dir, Env: os.Environ(),
+		Path: s.binary, Args: argv, Dir: dir, Env: os.Environ(),
 		Stdout: out, Stderr: out, Limits: limits,
 	})
 	if err != nil {
+		out.Close()
 		s.fail(ctx, j, "start job: "+err.Error())
+		return nil, nil, false
+	}
+	return out, h, true
+}
+
+// route sends privileged work to the agent. It returns true when the job has
+// been dealt with (started remotely or failed as unavailable).
+func (s *Service) route(ctx context.Context, j Job) bool {
+	if !privileged(j.Kind) {
+		return false
+	}
+	use, unavailable := s.onAgent(j.Kind)
+	switch {
+	case use:
+		s.launchOnAgent(ctx, j)
+	case unavailable:
+		// An agent was expected and none is online. Running the install here
+		// would mean doing privileged work without the permission to do it.
+		s.fail(ctx, j, CodeExecutorUnavailable)
+	}
+	return true
+}
+
+func (s *Service) launch(ctx context.Context, j Job) {
+	if s.route(ctx, j) {
 		return
 	}
+	out, h, ok := s.startChild(ctx, j)
+	if !ok {
+		return
+	}
+	defer out.Close()
 	if err := s.st.MarkRunning(ctx, j.ID, h.Scope, h.Isolation, h.PID); err != nil {
 		s.log.Warn("mark job running", "job", j.ID, "err", err)
 	}
@@ -223,4 +259,35 @@ type childSpec struct {
 	DBPath   string `json:"db_path"`
 	LogPath  string `json:"log_path"`
 	Degraded bool   `json:"degraded"`
+}
+
+// validChildArgv is the last gate before a process is started.
+//
+// The binary is not validated by name: it is a deployment constant
+// ($BIN_DIR/saopanel in production, a fixture script in tests), never something
+// a request can influence. What a request can influence is the spec path, so the
+// shape of the argv is fixed here: exactly "job --spec <absolute …/spec.json>",
+// with no metacharacter anywhere. That means there is nothing to quote, no
+// second command, and no way to point a job at /etc/passwd.
+func validChildArgv(binary, configured string, args []string) error {
+	// The child is the panel binary and nothing else: not a shell, not apt, not
+	// whatever a config file says this week. A test passes a fixture script as
+	// the configured binary, which is the only way that is allowed to differ.
+	if binary != configured {
+		return fmt.Errorf("job binary %q is not the configured %q", binary, configured)
+	}
+	if !filepath.IsAbs(binary) {
+		return fmt.Errorf("job binary %q is not absolute", binary)
+	}
+	if len(args) != 3 || args[0] != "job" || args[1] != "--spec" {
+		return fmt.Errorf("job argv %q is not \"job --spec <path>\"", args)
+	}
+	spec := args[2]
+	if !filepath.IsAbs(spec) || filepath.Base(spec) != "spec.json" {
+		return fmt.Errorf("job spec %q is not an absolute spec.json", spec)
+	}
+	if strings.ContainsAny(spec, " \t\n\"'`$;&|<>()") {
+		return fmt.Errorf("job spec %q contains a metacharacter", spec)
+	}
+	return nil
 }

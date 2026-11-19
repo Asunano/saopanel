@@ -1,0 +1,155 @@
+package jobs
+
+// Where a job runs.
+//
+// Since M2-A2 the panel has no write access to /etc/systemd/system and no
+// business talking to systemd at all: privileged work belongs to the agent. So
+// a job has exactly two homes, and the panel chooses none of them silently:
+//
+//   Agent        the local agent runs it as root over the link (the default)
+//   LocalDegraded the panel runs a child process with rlimits — only when the
+//                 deployment has no agent (--no-agent, a container, a test)
+//
+// When an agent is expected and none is online the answer is
+// executor_unavailable. Falling back to the degraded path would mean installing
+// without the permission to install, and reporting success for work that never
+// happened.
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"saopanel/internal/core/rt"
+	"saopanel/pkg/protocol"
+)
+
+// AgentRunner is the panel → agent direction the job queue needs. nodehub.Hub
+// satisfies it; tests pass a fake.
+type AgentRunner interface {
+	RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress)) (protocol.JobResult, error)
+	Online() bool
+}
+
+// CodeExecutorUnavailable is the job message when no agent can take the work.
+const CodeExecutorUnavailable = "executor_unavailable"
+
+// ErrNoAgent is returned when an agent was required and none is online.
+var ErrNoAgent = errors.New("no agent is online and this deployment requires one")
+
+// SetAgent replaces the agent runner. It is set after the hub exists, which is
+// after the service is built.
+func (s *Service) SetAgent(a AgentRunner, required bool) {
+	s.mu.Lock()
+	s.agent = a
+	s.agentRequired = required
+	s.mu.Unlock()
+}
+
+// privileged reports whether a kind must not run in the panel's own process.
+func privileged(k Kind) bool {
+	switch k {
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+		return true
+	}
+	return false
+}
+
+// onAgent reports whether this job goes to the agent, and why not when it does
+// not.
+func (s *Service) onAgent(k Kind) (use bool, unavailable bool) {
+	s.mu.Lock()
+	agent, required := s.agent, s.agentRequired
+	s.mu.Unlock()
+	if agent == nil {
+		return false, required
+	}
+	if agent.Online() {
+		return true, false
+	}
+	return false, required
+}
+
+// launchOnAgent runs one attempt through the agent: progress frames land in the
+// job row, the result decides the status, and a cancel kills the run on the
+// agent instead of a local process.
+func (s *Service) launchOnAgent(ctx context.Context, j Job) {
+	s.mu.Lock()
+	agent := s.agent
+	s.mu.Unlock()
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	r := &run{cancel: cancel, done: make(chan struct{})}
+	s.mu.Lock()
+	s.runs[j.ID] = r
+	s.mu.Unlock()
+	if err := s.st.MarkRunning(ctx, j.ID, "", "agent", 0); err != nil {
+		s.log.Warn("mark job running", "job", j.ID, "err", err)
+	}
+	if fresh, err := s.st.Get(ctx, j.ID); err == nil && fresh.CancelRequested {
+		cancel()
+	}
+
+	started := s.now()
+	rt.Go("jobs.agent."+j.ID, func(context.Context) {
+		defer func() {
+			s.mu.Lock()
+			close(r.done)
+			delete(s.runs, j.ID)
+			s.mu.Unlock()
+			cancel()
+			s.signal()
+		}()
+
+		res, err := agent.RunJob(runCtx, protocol.JobRun{ID: j.ID, Kind: string(j.Kind), App: j.Target},
+			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) })
+		status, msg := agentVerdict(runCtx, res, err, s.now().Sub(started), s.runtimeLimit(j))
+		fin := context.Background()
+		if e := s.st.Finish(fin, j.ID, status, nil, msg, s.now()); e != nil {
+			s.log.Warn("finish job", "job", j.ID, "status", status, "err", e)
+		}
+	})
+}
+
+// setProgress writes one progress frame into the row, the same way the child
+// does its own: only while the job is still starting or running, so a frame that
+// arrives after the result cannot resurrect a finished job.
+func (s *Service) setProgress(id string, pct int, msg string) {
+	if s.w == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.w.Exec(ctx,
+		`UPDATE jobs SET progress=?, message=? WHERE id=? AND status IN ('starting','running')`,
+		pct, msg, id); err != nil {
+		s.log.Debug("job progress", "job", id, "err", err)
+	}
+}
+
+// agentVerdict maps a run frame onto a job status. The agent's code is kept in
+// the message so the UI can show executor_unavailable instead of "failed".
+func agentVerdict(ctx context.Context, res protocol.JobResult, err error, took, limit time.Duration) (Status, string) {
+	switch {
+	case ctx.Err() != nil:
+		return StatusCanceled, "canceled"
+	case err != nil:
+		if errors.Is(err, ErrNoAgent) {
+			return StatusFailed, CodeExecutorUnavailable
+		}
+		return StatusFailed, err.Error()
+	case limit > 0 && took > limit:
+		return StatusTimeout, "exceeded " + limit.String()
+	case !res.OK:
+		code := res.Code
+		if code == "" {
+			code = "internal"
+		}
+		if code == CodeExecutorUnavailable {
+			return StatusFailed, CodeExecutorUnavailable
+		}
+		return StatusFailed, code + ": " + res.Msg
+	default:
+		return StatusSucceeded, ""
+	}
+}

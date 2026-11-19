@@ -24,6 +24,14 @@ type session struct {
 
 	mu      sync.Mutex
 	pending map[string]chan protocol.ToolResult
+	jobs    map[string]*jobWaiter
+}
+
+// jobWaiter collects the frames of one agent-side job: progress can arrive any
+// number of times, the result exactly once.
+type jobWaiter struct {
+	progress chan protocol.JobProgress
+	result   chan protocol.JobResult
 }
 
 func newSession(conn *websocket.Conn) *session {
@@ -32,6 +40,7 @@ func newSession(conn *websocket.Conn) *session {
 		out:     make(chan protocol.Frame, 16),
 		done:    make(chan struct{}),
 		pending: make(map[string]chan protocol.ToolResult),
+		jobs:    make(map[string]*jobWaiter),
 	}
 }
 
@@ -101,6 +110,13 @@ func (s *session) close() {
 		s.conn.Close()
 
 		s.mu.Lock()
+		for id, w := range s.jobs {
+			select {
+			case w.result <- protocol.JobResult{ID: id, OK: false, Code: CodeNodeOffline, Msg: "node link closed"}:
+			default:
+			}
+			delete(s.jobs, id)
+		}
 		for id, ch := range s.pending {
 			select {
 			case ch <- protocol.ToolResult{OK: false, Code: CodeNodeOffline, Msg: "node link closed"}:
@@ -116,6 +132,52 @@ func (s *session) expect(id string, ch chan protocol.ToolResult) {
 	s.mu.Lock()
 	s.pending[id] = ch
 	s.mu.Unlock()
+}
+
+func (s *session) expectJob(id string) *jobWaiter {
+	w := &jobWaiter{
+		progress: make(chan protocol.JobProgress, 64),
+		result:   make(chan protocol.JobResult, 1),
+	}
+	s.mu.Lock()
+	s.jobs[id] = w
+	s.mu.Unlock()
+	return w
+}
+
+func (s *session) forgetJob(id string) {
+	s.mu.Lock()
+	delete(s.jobs, id)
+	s.mu.Unlock()
+}
+
+// resolveProgress delivers one progress frame; a slow reader loses the frame
+// rather than blocking the connection's read loop.
+func (s *session) resolveProgress(id string, p protocol.JobProgress) {
+	s.mu.Lock()
+	w, ok := s.jobs[id]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case w.progress <- p:
+	default:
+	}
+}
+
+func (s *session) resolveJob(id string, r protocol.JobResult) {
+	s.mu.Lock()
+	w, ok := s.jobs[id]
+	delete(s.jobs, id)
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case w.result <- r:
+	default:
+	}
 }
 
 func (s *session) forget(id string) {

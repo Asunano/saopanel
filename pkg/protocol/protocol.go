@@ -25,20 +25,32 @@ const (
 	TypeSnapshot   = "snapshot"    // agent → panel, full host state
 	TypeToolCall   = "tool.call"   // panel → agent
 	TypeToolResult = "tool.result" // agent → panel
+
+	// Privileged work runs on the agent, never in the panel: the panel has no
+	// write access to /etc/systemd/system (M2-A2). A job is one run request,
+	// zero or more progress frames, and one result.
+	TypeJobRun      = "job.run"      // panel → agent
+	TypeJobProgress = "job.progress" // agent → panel
+	TypeJobResult   = "job.result"   // agent → panel
+	TypeJobCancel   = "job.cancel"   // panel → agent
 )
 
 // Frame is the envelope of every message on the link.
 type Frame struct {
-	Type       string          `json:"type"`
-	ID         string          `json:"id,omitempty"`
-	Hello      *Hello          `json:"hello,omitempty"`
-	Welcome    *Welcome        `json:"welcome,omitempty"`
-	Heartbeat  *Heartbeat      `json:"heartbeat,omitempty"`
-	Snapshot   *Snapshot       `json:"snapshot,omitempty"`
-	ToolCall   *ToolCall       `json:"tool_call,omitempty"`
-	ToolResult *ToolResult     `json:"tool_result,omitempty"`
-	Error      string          `json:"error,omitempty"`
-	Raw        json.RawMessage `json:"-"`
+	Type        string          `json:"type"`
+	ID          string          `json:"id,omitempty"`
+	Hello       *Hello          `json:"hello,omitempty"`
+	Welcome     *Welcome        `json:"welcome,omitempty"`
+	Heartbeat   *Heartbeat      `json:"heartbeat,omitempty"`
+	Snapshot    *Snapshot       `json:"snapshot,omitempty"`
+	ToolCall    *ToolCall       `json:"tool_call,omitempty"`
+	ToolResult  *ToolResult     `json:"tool_result,omitempty"`
+	JobRun      *JobRun         `json:"job_run,omitempty"`
+	JobProgress *JobProgress    `json:"job_progress,omitempty"`
+	JobResult   *JobResult      `json:"job_result,omitempty"`
+	JobCancel   *JobCancel      `json:"job_cancel,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Raw         json.RawMessage `json:"-"`
 }
 
 // Hello is the first frame the agent sends. NodeID is stable across restarts
@@ -145,4 +157,36 @@ type Disk struct {
 	TotalKB uint64  `json:"total_kb"`
 	UsedKB  uint64  `json:"used_kb"`
 	UsedPct float64 `json:"used_pct"`
+}
+
+// JobRun asks the agent to perform one privileged job. It carries an app id and
+// nothing else: the agent reads the manifest from its own root-owned directory
+// and generates the unit from its own template, so a compromised panel cannot
+// ask the agent to install something else or to write a unit it invented.
+type JobRun struct {
+	ID   string `json:"id"`            // job id, echoed on every frame
+	Kind string `json:"kind"`          // app_install | app_uninstall
+	App  string `json:"app,omitempty"` // app id; must exist in the local manifests
+}
+
+// JobProgress is one progress report. It is advisory: the agent's result is the
+// only thing the panel treats as final.
+type JobProgress struct {
+	ID      string `json:"id"`
+	Percent int    `json:"percent"`
+	Message string `json:"message,omitempty"`
+}
+
+// JobResult ends a run. Code mirrors the installer's error codes.
+type JobResult struct {
+	ID   string `json:"id"`
+	OK   bool   `json:"ok"`
+	Code string `json:"code,omitempty"`
+	Msg  string `json:"msg,omitempty"`
+}
+
+// JobCancel asks the agent to stop a run. The agent kills the unpack and clears
+// the directory before it answers, so a cancelled install leaves nothing.
+type JobCancel struct {
+	ID string `json:"id"`
 }

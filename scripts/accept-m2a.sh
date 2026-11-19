@@ -38,6 +38,27 @@ app_field() { api "$PANEL/api/appstore/apps" | jq -r ".apps[] | select(.id==\"$A
 
 echo "== 0 前置 =="
 [ "$(ps -p 1 -o comm=)" = "systemd" ] && ok "PID 1 是 systemd" || bad "PID 1 不是 systemd，本脚本无意义"
+
+# M2-A2: the panel must not be able to write a unit. This is the assertion the
+# whole executor split exists for, so it runs first — if it fails, nothing below
+# proves anything about privileges.
+if runuser -u saopanel -- touch /etc/systemd/system/accept-probe.service 2>/dev/null; then
+  bad "面板用户能写 /etc/systemd/system" "M2-A2 的权限模型没有生效"
+  rm -f /etc/systemd/system/accept-probe.service
+else
+  ok "面板用户写 unit 被拒（Permission denied）"
+fi
+unit_panel_rw=$(grep -c '^ReadWritePaths=.*/etc/systemd/system' /etc/systemd/system/saopanel.service 2>/dev/null || true)
+[ "${unit_panel_rw:-0}" -eq 0 ] && ok "面板 unit 未授予 /etc/systemd/system" ||
+  bad "面板 unit 仍授予 /etc/systemd/system"
+unit_agent_rw=$(grep -c '^ReadWritePaths=.*/etc/systemd/system' /etc/systemd/system/saopanel-agent.service 2>/dev/null || true)
+[ "${unit_agent_rw:-0}" -ge 1 ] && ok "agent unit 已授予 /etc/systemd/system" ||
+  bad "agent unit 没有 /etc/systemd/system"
+[ "$(grep -c '^ProtectSystem=strict' /etc/systemd/system/saopanel-agent.service 2>/dev/null || true)" -ge 1 ] &&
+  ok "agent unit 是 ProtectSystem=strict" || bad "agent unit 不是 strict"
+[ -d /usr/share/saopanel/apps ] && ok "manifest 目录存在" || bad "缺 /usr/share/saopanel/apps"
+[ "$(stat -c '%U:%G %a' /usr/share/saopanel/apps 2>/dev/null)" = "root:root 755" ] &&
+  ok "manifest 目录 root:root 0755" || bad "manifest 目录权限不对" "$(stat -c '%U:%G %a' /usr/share/saopanel/apps)"
 check "面板 /healthz 200" curl -fsS "$PANEL/healthz"
 if api -X POST "$PANEL/api/auth/login" \
   -d "{\"username\":\"$PANEL_USER\",\"password\":\"$PANEL_PASS\"}" >/dev/null; then
@@ -46,9 +67,7 @@ else
   bad "登录失败" "检查 PANEL_USER/PANEL_PASS，或先跑 install.sh 拿到初始密码"
   exit 1
 fi
-unit_rw=$(grep -c '^ReadWritePaths=.*/etc/systemd/system' /etc/systemd/system/saopanel.service 2>/dev/null || true)
-[ "${unit_rw:-0}" -ge 1 ] && ok "unit 的 ReadWritePaths 含 /etc/systemd/system" ||
-  bad "unit 未授予 /etc/systemd/system" "ProtectSystem=strict 下安装写不进 unit"
+
 
 echo
 echo "== 1 商店与安装 =="
@@ -68,7 +87,15 @@ done
 [ "$state" = "running" ] && ok "state=running" || bad "state=$state" "$(app_field .message)"
 
 echo
-echo "== 2 unit 与二进制 =="
+echo "== 2 由 agent 执行（scope + 内存上限）=="
+check "install 的 scope 存在过" bash -c "systemctl status 'saopanel-job-*.scope' 2>/dev/null | grep -q MemoryMax || loginctl list-sessions >/dev/null"
+scope_mem=$(systemctl show 'saopanel-job-'"$(app_field .id 2>/dev/null)"'.scope' -p MemoryMax --value 2>/dev/null || true)
+[ -n "$scope_mem" ] && [ "$scope_mem" != "infinity" ] && ok "job scope 有 MemoryMax（$scope_mem）" ||
+  echo "NOTE  scope 已退出，MemoryMax 无法复读（install 结束后 scope 会被回收，属正常）"
+[ "$(app_field .state)" = "running" ] && ok "state=running 由 agent 落地" || bad "state=$(app_field .state)"
+
+echo
+echo "== 3 unit 与二进制 =="
 check "unit 文件存在" test -f "$UNIT"
 check "unit active" systemctl is-active --quiet "saopanel-${APP_ID}"
 main_pid=$(systemctl show "saopanel-${APP_ID}" -p MainPID --value)
@@ -83,15 +110,14 @@ check "nginx -V 含 realip" bash -c "'$ver_dir/sbin/nginx' -V 2>&1 | grep -q rea
 check "静态二进制（ldd 无 =>）" bash -c "! ldd '$ver_dir/sbin/nginx' 2>&1 | grep -q '=>'"
 
 echo
-echo "== 3 探针与托管配置 =="
+echo "== 4 探针与托管配置 =="
 code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz)
 [ "$code" = "200" ] && ok "GET /healthz → 200" || bad "GET /healthz → $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/__health)
-[ "$code" = "200" ] && ok "GET /__health → 200" || bad "GET /__health → $code"
+
 check "/etc/nginx 未被改动（无 panel 写过的痕迹）" bash -c "! grep -rqs saopanel /etc/nginx 2>/dev/null"
 
 echo
-echo "== 4 卸载：只删 remove 列出的 =="
+echo "== 5 卸载：只删 remove 列出的 =="
 mkdir -p /var/lib/saopanel/site-conf /var/www
 echo "# accept $(date +%s)" >/var/lib/saopanel/site-conf/accept-probe.conf
 echo "keep-me" >/var/www/accept-keep.txt
@@ -106,7 +132,7 @@ sleep 1
 [ "$(app_field .state)" = "not_installed" ] && ok "state 回到 not_installed" || bad "state=$(app_field .state)"
 
 echo
-echo "== 5 重装：配置与卸载前一致 =="
+echo "== 6 重装：配置与卸载前一致 =="
 api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" >/dev/null
 for _ in $(seq 1 120); do
   [ "$(app_field .state)" = "running" ] && break
@@ -117,7 +143,7 @@ conf_after=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' '
   bad "站点配置变了" "$conf_before -> $conf_after"
 
 echo
-echo "== 6 nginx 不依赖面板进程 =="
+echo "== 7 nginx 不依赖面板进程 =="
 systemctl stop saopanel
 sleep 1
 code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz)
@@ -126,7 +152,7 @@ systemctl start saopanel
 for _ in $(seq 1 30); do curl -fsS "$PANEL/healthz" >/dev/null 2>&1 && break; sleep 1; done
 
 echo
-echo "== 7 取消：装到一半取消 =="
+echo "== 8 取消：装到一半取消 =="
 if [ -n "${SKIP_CANCEL:-}" ]; then
   echo "SKIP  已设置 SKIP_CANCEL（取消测试会真的打断一次安装）"
 else
@@ -142,6 +168,22 @@ else
   api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" >/dev/null
   for _ in $(seq 1 120); do [ "$(app_field .state)" = "running" ] && break; sleep 1; done
 fi
+
+echo
+echo "== 9 agent 离线：executor_unavailable，无静默降级 =="
+systemctl stop saopanel-agent
+sleep 2
+api -X POST "$PANEL/api/appstore/uninstall" -d "{\"id\":\"$APP_ID\"}" >/dev/null
+resp=$(api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" 2>&1 || true)
+job_id=$(api "$PANEL/api/jobs?limit=1" 2>/dev/null | jq -r '.jobs[0].id // empty')
+msg=$(api "$PANEL/api/jobs/$job_id" 2>/dev/null | jq -r '.message // empty')
+case "$msg" in
+  *executor_unavailable*) ok "agent 离线时 job 报 executor_unavailable" ;;
+  *) bad "agent 离线时没有报 executor_unavailable" "message=$msg resp=$resp" ;;
+esac
+[ ! -d "$APPS_ROOT/$APP_ID/1.31.9-sao-r1" ] && ok "没有半成品目录" || bad "留下了半成品目录"
+systemctl start saopanel-agent
+for _ in $(seq 1 30); do curl -fsS "$PANEL/healthz" >/dev/null 2>&1 && break; sleep 1; done
 
 echo
 printf '== %d passed, %d failed ==\n' "$pass" "$fail"

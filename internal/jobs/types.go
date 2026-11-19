@@ -42,6 +42,10 @@ const (
 	// like a backup: an install writes files and talks to systemd, and it must
 	// die alone if it is cancelled.
 	KindAppInstall Kind = "app_install"
+	// The other three verbs touch systemd too, so they take the same path.
+	KindAppUninstall Kind = "app_uninstall"
+	KindAppStart     Kind = "app_start"
+	KindAppStop      Kind = "app_stop"
 )
 
 // Priority orders the queue: a click beats a schedule beats an automatic
@@ -130,7 +134,8 @@ var (
 
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
-	if s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindAppInstall {
+	app := s.Kind == KindAppInstall || s.Kind == KindAppUninstall || s.Kind == KindAppStart || s.Kind == KindAppStop
+	if !app && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe {
 		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
 	}
 	if s.Node == "" {
@@ -152,9 +157,9 @@ func (s *Spec) Validate() error {
 			return err
 		}
 	}
-	if s.Kind == KindAppInstall {
+	if app {
 		if s.Target == "" || strings.ContainsAny(s.Target, "/\\") {
-			return fmt.Errorf("%w: app_install target must be an app id", ErrBadSpec)
+			return fmt.Errorf("%w: an app job target must be an app id", ErrBadSpec)
 		}
 		if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
 			return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)

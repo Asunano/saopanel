@@ -45,6 +45,8 @@ type Options struct {
 
 type run struct {
 	handle *process.Handle
+	// cancel stops a run that is on the agent instead of in a local process.
+	cancel context.CancelFunc
 	once   sync.Once
 	done   chan struct{}
 }
@@ -64,6 +66,14 @@ type Service struct {
 	heavy   map[Kind]bool
 
 	subMu sync.Mutex // serialises idempotency check + insert
+
+	// agent is nil when the deployment has no agent at all; agentRequired is
+	// true when one is expected, in which case an offline agent is a failure and
+	// never a reason to run the work here.
+	agent         AgentRunner
+	agentRequired bool
+	// w is the single writer, used to land progress frames from the agent.
+	w *writer.Writer
 
 	mu     sync.Mutex
 	runs   map[string]*run
@@ -102,10 +112,11 @@ func New(o Options) (*Service, error) {
 		data:    o.DataDir,
 		binary:  o.Binary,
 		dbPath:  o.DBPath,
+		w:       o.Writer,
 		now:     o.Now,
 		limits:  o.Limits,
-		perKind: map[Kind]int{KindBackup: 1, KindScan: 1, KindProbe: 4},
-		heavy:   map[Kind]bool{KindBackup: true, KindScan: true},
+		perKind: map[Kind]int{KindBackup: 1, KindScan: 1, KindProbe: 4, KindAppInstall: 1},
+		heavy:   map[Kind]bool{KindBackup: true, KindScan: true, KindAppInstall: true},
 		runs:    make(map[string]*run),
 		wake:    make(chan struct{}, 1),
 	}, nil
@@ -306,6 +317,12 @@ func (s *Service) terminate(id string) {
 		return
 	}
 	r.once.Do(func() {
+		// An agent run has no local handle: cancelling its context makes the
+		// agent stop and clean up, which is the same outcome as a kill here.
+		if r.cancel != nil {
+			r.cancel()
+			return
+		}
 		rt.Go("jobs.terminate."+id, func(context.Context) { r.handle.Terminate(cancelGrace) })
 	})
 }

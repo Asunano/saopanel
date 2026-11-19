@@ -1,0 +1,217 @@
+package agentcore
+
+// Privileged app work: the agent is the only half that may write a unit or talk
+// to systemd (the panel's unit has neither permission since M2-A2). The panel
+// sends an app id; everything else — the manifest, the sha256, the unit body —
+// comes from this machine.
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/core/rt"
+	"saopanel/internal/envpaths"
+	"saopanel/internal/jobs/appinstall"
+	"saopanel/pkg/protocol"
+)
+
+// jobRegistry tracks the jobs this agent is running, so a cancel frame can stop
+// one and a dropped link can stop all of them.
+type jobRegistry struct {
+	mu   sync.Mutex
+	runs map[string]context.CancelFunc
+}
+
+func newJobRegistry() *jobRegistry { return &jobRegistry{runs: map[string]context.CancelFunc{}} }
+
+func (r *jobRegistry) add(id string, cancel context.CancelFunc) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, busy := r.runs[id]; busy {
+		return false
+	}
+	r.runs[id] = cancel
+	return true
+}
+
+func (r *jobRegistry) done(id string) {
+	r.mu.Lock()
+	delete(r.runs, id)
+	r.mu.Unlock()
+}
+
+func (r *jobRegistry) cancel(id string) bool {
+	r.mu.Lock()
+	cancel, ok := r.runs[id]
+	r.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return ok
+}
+
+func (r *jobRegistry) cancelAll() {
+	r.mu.Lock()
+	victims := make([]context.CancelFunc, 0, len(r.runs))
+	for _, c := range r.runs {
+		victims = append(victims, c)
+	}
+	r.mu.Unlock()
+	for _, c := range victims {
+		c()
+	}
+}
+
+// handleJobRun starts one job and answers with progress and a result. It never
+// blocks the read loop: an install takes minutes, the link must stay alive.
+func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run protocol.JobRun) {
+	if run.ID == "" {
+		return
+	}
+	if err := validJobKind(run.Kind); err != nil {
+		enqueue(out, jobResultFrame(run.ID, "", err))
+		return
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	if !a.jobs.add(run.ID, cancel) {
+		cancel()
+		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy, fmt.Errorf("job %s is already running", run.ID)))
+		return
+	}
+	rt.Go("agent.job."+run.ID, func(context.Context) {
+		defer a.jobs.done(run.ID)
+		defer cancel()
+		res := a.runAppJob(jobCtx, out, run)
+		enqueue(out, protocol.Frame{Type: protocol.TypeJobResult, ID: run.ID, JobResult: &res})
+	})
+}
+
+// runAppJob is the whole body of one privileged run.
+func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run protocol.JobRun) protocol.JobResult {
+	app, err := a.findApp(run.App)
+	if err != nil {
+		return protocol.JobResult{ID: run.ID, Code: CodeUnknownApp, Msg: err.Error()}
+	}
+	inst, err := a.installer(run.ID)
+	if err != nil {
+		return protocol.JobResult{ID: run.ID, Code: appinstall.CodeUnit, Msg: err.Error()}
+	}
+	rep := func(pct int, msg string) {
+		enqueue(out, protocol.Frame{Type: protocol.TypeJobProgress,
+			JobProgress: &protocol.JobProgress{ID: run.ID, Percent: pct, Message: msg}})
+	}
+	switch JobKind(run.Kind) {
+	case KindAppInstall:
+		err = inst.Install(ctx, app, rep)
+	case KindAppUninstall:
+		err = inst.Uninstall(ctx, app, rep)
+	case KindAppStart:
+		err = inst.Start(ctx, app)
+	case KindAppStop:
+		err = inst.Stop(ctx, app)
+	}
+	if err != nil {
+		// A cancelled run dies mid-unpack: nothing else will clear the directory,
+		// because the panel has no business deleting under the agent's tree.
+		if ctx.Err() != nil {
+			inst.Cleanup(context.Background(), app)
+		}
+		code, msg := appinstall.CodeOf(err)
+		return protocol.JobResult{ID: run.ID, Code: code, Msg: msg}
+	}
+	return protocol.JobResult{ID: run.ID, OK: true}
+}
+
+// findApp reads the root-owned manifest directory. An app the agent has no
+// manifest for cannot be installed, whatever the panel says.
+func (a *Agent) findApp(id string) (manifest.Manifest, error) {
+	if id == "" || strings.ContainsAny(id, "/\\. ") {
+		return manifest.Manifest{}, fmt.Errorf("bad app id %q", id)
+	}
+	list, err := manifest.LoadDir(a.appPaths.ManifestDir)
+	if err != nil {
+		return manifest.Manifest{}, err
+	}
+	for _, m := range list {
+		if m.ID == id {
+			return m, nil
+		}
+	}
+	return manifest.Manifest{}, fmt.Errorf("no manifest for %q", id)
+}
+
+// installer builds the installer with the paths the deployed unit grants.
+func (a *Agent) installer(jobID string) (*appinstall.Installer, error) {
+	return appinstall.New(appinstall.Options{
+		AppsRoot: a.appPaths.AppsRoot,
+		UnitDir:  a.appPaths.UnitDir,
+		Env:      appinstall.NewHost(),
+		Logger:   a.log.With("job", jobID),
+	})
+}
+
+func jobResultFrame(id, code string, err error) protocol.Frame {
+	return protocol.Frame{Type: protocol.TypeJobResult, ID: id,
+		JobResult: &protocol.JobResult{ID: id, Code: code, Msg: err.Error()}}
+}
+
+// KindAppInstall / KindAppUninstall are the wire kinds. They are strings here
+// because agentcore may not import the jobs package (the panel owns the queue).
+type JobKind string
+
+const (
+	KindAppInstall   JobKind = "app_install"
+	KindAppUninstall JobKind = "app_uninstall"
+	KindAppStart     JobKind = "app_start"
+	KindAppStop      JobKind = "app_stop"
+)
+
+// CodeUnknownApp is returned when the id is not in the local manifests.
+const CodeUnknownApp = "unknown_app"
+
+func validJobKind(k string) error {
+	switch JobKind(k) {
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+		return nil
+	}
+	return fmt.Errorf("unknown job kind %q", k)
+}
+
+// AppPaths is the public shape of the three directories the app jobs use.
+type AppPaths struct {
+	ManifestDir string
+	AppsRoot    string
+	UnitDir     string
+}
+
+// appPaths are where the agent looks for manifests, app trees and units.
+type appPaths struct {
+	ManifestDir string
+	AppsRoot    string
+	UnitDir     string
+}
+
+// pathsFromOptions resolves the three directories, letting a test override each.
+func pathsFromOptions(o Options) appPaths {
+	p := appPaths{
+		ManifestDir: envpaths.AppManifestDir(),
+		AppsRoot:    envpaths.AppsRoot(filepath.Dir(o.DataDir)),
+		UnitDir:     envpaths.UnitDir(),
+	}
+	if o.AppPaths != nil {
+		if o.AppPaths.ManifestDir != "" {
+			p.ManifestDir = o.AppPaths.ManifestDir
+		}
+		if o.AppPaths.AppsRoot != "" {
+			p.AppsRoot = o.AppPaths.AppsRoot
+		}
+		if o.AppPaths.UnitDir != "" {
+			p.UnitDir = o.AppPaths.UnitDir
+		}
+	}
+	return p
+}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 
+	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 )
 
@@ -93,15 +94,9 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, op string) {
 	case "uninstall":
 		err = m.uninstall(ctx, mf)
 	case "start":
-		err = m.deps.Installer.Start(ctx, mf)
-		if err == nil {
-			_ = m.deps.State.SetState(ctx, mf.ID, "running", "")
-		}
+		err = m.lifecycle(ctx, mf, jobs.KindAppStart)
 	case "stop":
-		err = m.deps.Installer.Stop(ctx, mf)
-		if err == nil {
-			_ = m.deps.State.SetState(ctx, mf.ID, "stopped", "")
-		}
+		err = m.lifecycle(ctx, mf, jobs.KindAppStop)
 	}
 	if err != nil {
 		writeInstallerError(w, err)

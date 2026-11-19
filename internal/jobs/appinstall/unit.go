@@ -60,6 +60,13 @@ func (i *Installer) unitBody(m manifest.Manifest) string {
 // ReadWritePaths. Without that grant this write fails with EROFS on a real
 // machine, no matter which user the panel runs as.
 func (i *Installer) writeUnit(m manifest.Manifest) error {
+	// The unit name comes from the manifest, and the manifest is root-owned — but
+	// the prefix is enforced here as well, because this is the function that can
+	// overwrite a unit: refusing anything but saopanel-* means a bad manifest can
+	// never replace nginx.service, ssh.service or the panel's own unit.
+	if err := validUnitName(unitName(m)); err != nil {
+		return err
+	}
 	path := i.UnitPath(unitName(m))
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(i.unitBody(m)), 0o644); err != nil {
@@ -88,6 +95,20 @@ func (i *Installer) startUnit(ctx context.Context, unit string) error {
 	out, err := i.env.Systemctl(ctx, "is-active", unit)
 	if err != nil || strings.TrimSpace(out) != "active" {
 		return coded(CodeUnit, fmt.Sprintf("unit %s is %q", unit, strings.TrimSpace(out)), err)
+	}
+	return nil
+}
+
+// validUnitName rejects anything the panel would not own. Only saopanel-* is
+// allowed: a distro unit or the panel's own unit must never be reachable through
+// an app manifest.
+func validUnitName(unit string) error {
+	if !strings.HasPrefix(unit, "saopanel-") {
+		return coded(CodeUnit, "unit "+unit+" is not a saopanel unit", nil)
+	}
+	rest := strings.TrimPrefix(unit, "saopanel-")
+	if rest == "" || strings.ContainsAny(rest, "/\\. ") {
+		return coded(CodeUnit, "unit "+unit+" is not a plain saopanel unit name", nil)
 	}
 	return nil
 }

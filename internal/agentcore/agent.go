@@ -59,6 +59,8 @@ type Options struct {
 	// Now and RSS are test seams for the memory guard.
 	Now func() time.Time
 	RSS func() int64
+	// AppPaths overrides the manifest/apps/unit directories (tests).
+	AppPaths *AppPaths
 }
 
 // Agent owns the outbound link. One agent == one node.
@@ -70,6 +72,11 @@ type Agent struct {
 	col  *Collector
 	dial DialFunc
 	mem  *memGuard
+
+	// jobs are the privileged app runs in flight; appPaths is where this agent
+	// looks for manifests, app trees and units.
+	jobs     *jobRegistry
+	appPaths appPaths
 
 	sendSeq atomic.Uint64
 }
@@ -116,13 +123,15 @@ func New(o Options) (*Agent, error) {
 		mem.rss = o.RSS
 	}
 	return &Agent{
-		opts: o,
-		log:  o.Logger,
-		id:   ensureNodeID(o.DataDir, o.Logger),
-		name: name,
-		col:  NewCollector(o.ProcRoot),
-		dial: dial,
-		mem:  mem,
+		opts:     o,
+		log:      o.Logger,
+		id:       ensureNodeID(o.DataDir, o.Logger),
+		name:     name,
+		col:      NewCollector(o.ProcRoot),
+		dial:     dial,
+		mem:      mem,
+		jobs:     newJobRegistry(),
+		appPaths: pathsFromOptions(o),
 	}, nil
 }
 
@@ -319,8 +328,21 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn, out chan<- p
 			}
 			return fmt.Errorf("read: %w", err)
 		}
-		if f.Type == protocol.TypeToolCall && f.ToolCall != nil {
-			enqueue(out, a.execTool(f.ID, f.ToolCall))
+		switch f.Type {
+		case protocol.TypeToolCall:
+			if f.ToolCall != nil {
+				enqueue(out, a.execTool(f.ID, f.ToolCall))
+			}
+		case protocol.TypeJobRun:
+			if f.JobRun != nil {
+				// Asynchronous: an install takes minutes and the link must keep
+				// answering heartbeats while it runs.
+				a.handleJobRun(ctx, out, *f.JobRun)
+			}
+		case protocol.TypeJobCancel:
+			if f.JobCancel != nil {
+				a.jobs.cancel(f.JobCancel.ID)
+			}
 		}
 	}
 }

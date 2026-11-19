@@ -1,0 +1,60 @@
+package nodehub
+
+// Job is the privileged direction: the panel asks the local agent to run one
+// install/uninstall. The panel never does this work itself — since M2-A2 it has
+// no write access to /etc/systemd/system at all.
+
+import (
+	"context"
+	"errors"
+
+	"saopanel/pkg/protocol"
+)
+
+// CodeNodeOffline is reused as the executor-unavailable code: from the panel's
+// point of view "no agent" and "agent gone" are the same failure, and neither
+// may be answered by quietly installing locally.
+const CodeExecutorUnavailable = "executor_unavailable"
+
+// ErrNoAgent is returned when no node is online.
+var ErrNoAgent = errors.New("no agent is online")
+
+// RunJob sends one job to the freshest online node and streams progress to
+// onProgress until the result arrives. Cancelling ctx aborts the wait and tells
+// the agent to stop.
+func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress)) (protocol.JobResult, error) {
+	id, sess, why := h.pick()
+	if sess == nil {
+		_ = id
+		return protocol.JobResult{ID: run.ID, Code: CodeExecutorUnavailable, Msg: why}, ErrNoAgent
+	}
+	w := sess.expectJob(run.ID)
+	defer sess.forgetJob(run.ID)
+
+	if !sess.send(protocol.Frame{Type: protocol.TypeJobRun, ID: run.ID, JobRun: &run}) {
+		return protocol.JobResult{ID: run.ID, Code: CodeExecutorUnavailable, Msg: "agent link is closed"}, ErrNoAgent
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			// Tell the agent to stop; its own cleanup removes the half-finished tree.
+			sess.send(protocol.Frame{Type: protocol.TypeJobCancel, ID: run.ID,
+				JobCancel: &protocol.JobCancel{ID: run.ID}})
+			return protocol.JobResult{ID: run.ID, Code: "canceled", Msg: ctx.Err().Error()}, ctx.Err()
+		case p := <-w.progress:
+			if onProgress != nil {
+				onProgress(p)
+			}
+		case res := <-w.result:
+			return res, nil
+		}
+	}
+}
+
+// Online reports whether any agent is connected, which is the only thing that
+// decides between the agent executor and a degraded local one.
+func (h *Hub) Online() bool {
+	_, sess, _ := h.pick()
+	return sess != nil
+}

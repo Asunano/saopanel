@@ -24,12 +24,17 @@ IOWeight=100
 TasksMax=256
 LimitNOFILE=8192
 
-# The agent edits site files and starts jobs, so it cannot run with
-# ProtectSystem=strict; "full" still makes /usr and /boot read-only.
-ProtectSystem=full
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   /etc/nginx/conf.d    site config includes (only nginx reads them)
+# It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
+ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/var/lib/saopanel -/www -/var/www -/etc/nginx/conf.d
+ReadWritePaths=-/var/lib/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
 NoNewPrivileges=true
 
 [Install]

@@ -195,67 +195,46 @@ func (m *Module) track(id, op string, fn func(p appinstall.Progress) error) erro
 	})
 }
 
-// install hands the work to the queue when there is one, and only falls back to
-// running in-process when the panel has no job service (tests, and a store
-// without the runtime). Either way the caller sees one app's state.
+// install only ever submits. The panel has no permission to install anything
+// (no write access to /etc/systemd/system, no systemctl), so when there is no
+// queue to submit to the honest answer is executor_unavailable — not a local
+// attempt that would fail halfway through.
 func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
-	if m.deps.Jobs != nil {
-		m.mu.Lock()
-		if _, busy := m.busy[mf.ID]; busy {
-			m.mu.Unlock()
-			return appinstall.Coded(appinstall.CodeBusy, "another operation is running for "+mf.ID, nil)
-		}
-		m.busy[mf.ID] = progress{Op: "install", Percent: 1, Step: "排队"}
+	if m.deps.Jobs == nil {
+		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+	}
+	m.mu.Lock()
+	if _, busy := m.busy[mf.ID]; busy {
 		m.mu.Unlock()
-		_, _, err := m.submitJob(ctx, mf)
-		if err != nil {
-			m.mu.Lock()
-			delete(m.busy, mf.ID)
-			m.mu.Unlock()
-		}
-		return err
+		return appinstall.Coded(appinstall.CodeBusy, "another operation is running for "+mf.ID, nil)
 	}
-	return m.installInline(ctx, mf)
+	m.busy[mf.ID] = progress{Op: "install", Percent: 1, Step: "排队"}
+	m.mu.Unlock()
+	_, _, err := m.submitJob(ctx, mf)
+	if err != nil {
+		m.mu.Lock()
+		delete(m.busy, mf.ID)
+		m.mu.Unlock()
+	}
+	return err
 }
 
-// installInline is the no-queue path.
-func (m *Module) installInline(ctx context.Context, mf manifest.Manifest) error {
-	_, exists, err := m.deps.State.Get(ctx, mf.ID)
-	if err != nil {
-		return err
-	}
-	rec := state.Record{ID: mf.ID, Version: mf.Version, Build: mf.Build,
-		VersionDir: mf.Dir(), State: state.Installing, Unit: unitOf(mf), Capabilities: mf.Capabilities}
-	if exists {
-		rec.State = state.Installing
-	}
-	if err := m.deps.State.Put(ctx, rec); err != nil {
-		return err
-	}
-	err = m.track(mf.ID, "install", func(p appinstall.Progress) error {
-		return m.deps.Installer.Install(ctx, mf, p)
-	})
-	if err != nil {
-		rec.State, rec.Message = state.Stopped, err.Error()
-		_ = m.deps.State.Put(ctx, rec)
-		return err
-	}
-	rec.State, rec.Message = state.Running, ""
-	return m.deps.State.Put(ctx, rec)
-}
-
-// uninstall removes the app and its row.
+// uninstall removes the app and its row. Like install it is a job: the panel
+// cannot stop a unit or delete under /var/lib/saopanel/apps on its own.
 func (m *Module) uninstall(ctx context.Context, mf manifest.Manifest) error {
+	if m.deps.Jobs == nil {
+		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+	}
 	if err := m.deps.State.SetState(ctx, mf.ID, state.Removing, ""); err != nil {
 		return err
 	}
-	if err := m.track(mf.ID, "uninstall", func(p appinstall.Progress) error {
-		return m.deps.Installer.Uninstall(ctx, mf, p)
-	}); err != nil {
+	job, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, jobs.KindAppUninstall))
+	if err != nil {
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, err.Error())
 		return err
 	}
-	return m.deps.State.Delete(ctx, mf.ID)
+	_ = job
+	return nil
 }
 
 func unitOf(m manifest.Manifest) string {
@@ -263,6 +242,15 @@ func unitOf(m manifest.Manifest) string {
 		return m.Services[0].Unit
 	}
 	return "saopanel-" + m.ID
+}
+
+// lifecycle submits a start or a stop through the queue.
+func (m *Module) lifecycle(ctx context.Context, mf manifest.Manifest, kind jobs.Kind) error {
+	if m.deps.Jobs == nil {
+		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+	}
+	_, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, kind))
+	return err
 }
 
 // stateOf reports the stored state, or not_installed.
