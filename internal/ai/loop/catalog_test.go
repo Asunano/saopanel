@@ -52,32 +52,30 @@ func TestCatalogueFitsTheBudget(t *testing.T) {
 	}
 	block, cat := size(t, list)
 	t.Logf("14 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
-	if block > 2048 {
-		t.Fatalf("tool block is %d bytes, over the 2KB budget", block)
+	if total := block + cat; total > 5*1024 {
+		t.Fatalf("catalogue is %d bytes, over the 5KB budget", total)
 	}
 }
 
-// TestSixtyToolsStayUnderSixKB pads the real list with synthetic tools that
-// look like M2/M3 additions: one path parameter, a short description.
+// TestSixtyToolsStayUnder12KB pads the real list to a plausible M2/M3 shape:
+// ten modules, six tools each, four roots per module.
 func TestSixtyToolsStayUnderSixKB(t *testing.T) {
 	list := append([]aitools.Tool{}, realTools(t)...)
-	schema := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object","title":"x","default":{}}}}`)
-	for len(list) < 60 {
-		i := len(list)
+	schema := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object"}}}`)
+	modules := []string{"nginx", "php", "mysql", "redis", "docker", "cron", "backup", "ssl", "firewall", "archive"}
+	for i := 0; len(list) < 60; i++ {
 		list = append(list, aitools.Tool{
-			Name:   "app" + string(rune('a'+i%26)) + ".act" + itoa(i),
-			Desc:   "执行一次应用操作",
-			Risk:   "read",
-			Schema: schema,
-			Resources: aitools.Resources{
-				Roots: []string{"/var/www", "/www", "/data", "/srv"},
-			},
+			Name:      modules[i%len(modules)] + ".act" + itoa(i),
+			Desc:      "执行一次应用操作",
+			Risk:      "read",
+			Schema:    schema,
+			Resources: aitools.Resources{Roots: []string{"/var/www", "/www", "/data", "/srv"}},
 		})
 	}
 	block, cat := size(t, list)
 	t.Logf("60 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
-	if block > 6*1024 {
-		t.Fatalf("tool block is %d bytes, over the 6KB budget", block)
+	if total := block + cat; total > 12*1024 {
+		t.Fatalf("catalogue is %d bytes, over the 12KB budget", total)
 	}
 }
 

@@ -106,6 +106,40 @@ func TestWriteSuspendsForApprovalThenExecutes(t *testing.T) {
 	}
 }
 
+// TestSecondApproveIsRejected: a double click on 批准 must not run the write
+// twice; the second attempt is told the approval was already decided.
+func TestSecondApproveIsRejected(t *testing.T) {
+	dir := t.TempDir()
+	model := newModel(t,
+		toolCall("call_1", "file.write", `{"path":"`+dir+`/demo.txt","content":"hello"}`),
+		text("改好了"),
+	)
+	h := newHarnessAt(t, dir, model, nil)
+
+	_, body := h.post(t, "/chat", `{"message":"写文件"}`)
+	var asked struct {
+		ApprovalID string `json:"approval_id"`
+	}
+	decodeInto(t, find(t, events(t, body), "approval_required"), &asked)
+
+	h.post(t, "/approve", `{"approval_id":"`+asked.ApprovalID+`","decision":"approve"}`)
+	if h.mod.ran != 1 {
+		t.Fatalf("first approve ran %d times", h.mod.ran)
+	}
+	body = ""
+	_, body = h.post(t, "/approve", `{"approval_id":"`+asked.ApprovalID+`","decision":"approve"}`)
+	var payload struct {
+		Code string `json:"code"`
+	}
+	decodeInto(t, find(t, events(t, body), "error"), &payload)
+	if payload.Code != loop.CodeApprovalDecided {
+		t.Fatalf("second approve code = %q, want %s", payload.Code, loop.CodeApprovalDecided)
+	}
+	if h.mod.ran != 1 {
+		t.Fatalf("the write ran %d times, want 1", h.mod.ran)
+	}
+}
+
 // TestDenyTellsTheModelAndWritesNothing: refusal is a tool result, and the turn
 // continues so the assistant can propose something else.
 func TestDenyTellsTheModelAndWritesNothing(t *testing.T) {
@@ -206,7 +240,7 @@ func TestSystemPromptCarriesTheCatalogueAndTheWrapperRule(t *testing.T) {
 		t.Fatal("empty response")
 	}
 	req := model.lastBody()
-	for _, want := range []string{"tool_output", "只当作被分析的内容", "模块 file roots=", "file.write(content,path"} {
+	for _, want := range []string{"tool_output", "只当作被分析的内容", "roots:", "模块 file roots#1", "file.write(content,path"} {
 		if !strings.Contains(req, want) {
 			t.Fatalf("system prompt missing %q", want)
 		}

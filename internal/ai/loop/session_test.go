@@ -70,3 +70,28 @@ func TestSweepDropsOnlyExpired(t *testing.T) {
 		t.Fatalf("Len = %d, want 1", st.Len())
 	}
 }
+
+// TestCapEvictsOldest: a new turn never fails on bookkeeping. At the cap the
+// store sweeps expired entries, then drops the least recently used session.
+func TestCapEvictsOldest(t *testing.T) {
+	now := time.Unix(3000, 0)
+	st := NewStore(time.Hour)
+	st.now = func() time.Time { return now }
+	for i := 0; i < MaxSessions; i++ {
+		st.Put(st.Create("s" + itoa(i)))
+		now = now.Add(time.Second)
+	}
+	if st.Len() != MaxSessions {
+		t.Fatalf("Len = %d, want %d", st.Len(), MaxSessions)
+	}
+	st.Create("newest")
+	if st.Len() > MaxSessions {
+		t.Fatalf("Len = %d after the cap, want <= %d", st.Len(), MaxSessions)
+	}
+	if _, ok := st.Get("s0"); ok {
+		t.Fatal("the oldest session survived eviction")
+	}
+	if _, ok := st.Get("newest"); !ok {
+		t.Fatal("the new session was evicted")
+	}
+}

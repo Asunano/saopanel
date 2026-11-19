@@ -48,6 +48,11 @@ type Session struct {
 	CreatedAt time.Time
 }
 
+// MaxSessions bounds the map. A panel with one operator rarely has more than a
+// couple of tabs open; a thousand half-finished conversations would be a leak
+// with a friendly name.
+const MaxSessions = 100
+
 // Store is a TTL map. It is safe for concurrent use: two browser tabs can drive
 // two sessions, and the sweep and the request path touch the same map.
 type Store struct {
@@ -80,10 +85,14 @@ func (s *Store) Get(id string) (*Session, bool) {
 	return sess, true
 }
 
-// Create registers a new session.
+// Create registers a new session. At the cap it first drops expired entries,
+// then the least recently used one: no background goroutine, and a new turn
+// never fails because of bookkeeping.
 func (s *Store) Create(id string) *Session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.sweepLocked()
+	s.evictLocked()
 	now := s.now()
 	sess := &Session{ID: id, CreatedAt: now, Updated: now, Deadline: now.Add(DefaultTTL)}
 	s.items[id] = sess
@@ -126,10 +135,8 @@ func (s *Store) Len() int {
 	return n
 }
 
-// Sweep drops expired sessions and returns how many went.
-func (s *Store) Sweep() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// sweepLocked drops expired sessions; the caller holds the lock.
+func (s *Store) sweepLocked() int {
 	n := 0
 	for id, sess := range s.items {
 		if s.expiredLocked(sess) {
@@ -138,6 +145,30 @@ func (s *Store) Sweep() int {
 		}
 	}
 	return n
+}
+
+// evictLocked removes the least recently used session while over the cap.
+func (s *Store) evictLocked() {
+	for len(s.items) >= MaxSessions {
+		oldest, found := "", true
+		var at time.Time
+		for id, sess := range s.items {
+			if found || sess.Updated.Before(at) {
+				oldest, at, found = id, sess.Updated, false
+			}
+		}
+		if oldest == "" {
+			return
+		}
+		delete(s.items, oldest)
+	}
+}
+
+// Sweep drops expired sessions and returns how many went.
+func (s *Store) Sweep() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sweepLocked()
 }
 
 func (s *Store) expiredLocked(sess *Session) bool {

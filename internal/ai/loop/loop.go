@@ -43,6 +43,7 @@ const (
 	CodeSessionLimit     = "session_tool_limit"
 	CodeTurnTimeout      = "turn_timeout"
 	CodeApprovalNotFound = "approval_not_found"
+	CodeApprovalDecided  = "approval_already_decided"
 	CodeNotWired         = "orchestrator_not_wired"
 )
 
@@ -92,6 +93,7 @@ type Approvals interface {
 	Create(ctx context.Context, req approval.Request) (approval.Approval, error)
 	Approve(ctx context.Context, id, by string) (approval.Approval, error)
 	Reject(ctx context.Context, id, by, reason string) (approval.Approval, error)
+	Get(ctx context.Context, id string) (approval.Approval, error)
 }
 
 // Options wires a Runner.

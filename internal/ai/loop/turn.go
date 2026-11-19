@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"saopanel/internal/ai/client"
+	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/core/invoke"
 )
@@ -44,10 +45,12 @@ func (r *Runner) Turn(ctx context.Context, sessionID string, in TurnInput, emit 
 func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit Emitter) (TurnResult, error) {
 	s, ok := r.store.FindByApproval(approvalID)
 	if !ok {
-		// Nothing to resume: the stream still has to say why, because the
-		// browser chose this request to open it.
-		err := coded(CodeApprovalNotFound, "no session is waiting on %s", approvalID)
-		emit(EventError, errorPayload{Code: CodeApprovalNotFound, Msg: err.Msg})
+		// Nothing to resume. Distinguish "already answered" from "never
+		// existed": the first is a double click, the second a stale id, and the
+		// UI says different things for each. Either way nothing executes twice:
+		// the decision is only reachable through the session's pending call.
+		err := r.decidedOrMissing(ctx, approvalID)
+		emit(EventError, errorPayload{Code: err.Code, Msg: err.Msg})
 		emit(EventDone, donePayload{FinishReason: "error"})
 		return TurnResult{}, err
 	}
@@ -76,6 +79,15 @@ func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit E
 	s.Deadline = r.now().Add(r.limits.Turn)
 	r.store.Put(s)
 	return r.run(ctx, s, emit)
+}
+
+// decidedOrMissing turns a missing session into the right coded error.
+func (r *Runner) decidedOrMissing(ctx context.Context, approvalID string) *CodedError {
+	a, err := r.approvals.Get(ctx, approvalID)
+	if err == nil && a.Status != approval.Pending {
+		return coded(CodeApprovalDecided, "approval %s was already %s", approvalID, a.Status)
+	}
+	return coded(CodeApprovalNotFound, "no session is waiting on %s", approvalID)
 }
 
 // run is the loop itself: stream, execute or suspend, repeat.

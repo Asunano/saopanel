@@ -124,25 +124,68 @@ func (r *Runner) messages(s *Session, block string) []client.Message {
 	return append(out, body...)
 }
 
-// trimContext drops the oldest non-system messages until the character budget
-// fits (24k tokens approximated at 4 chars each).
+// trimContext drops the oldest *groups* until the character budget fits (24k
+// tokens approximated at 4 chars each).
+//
+// A group is one message, or an assistant message with tool calls plus the tool
+// results that answer it. Dropping half a group would leave a tool result whose
+// call is gone — a request a strict provider rejects, and a context that makes
+// no sense to a lenient one. The system prompt and the newest group are never
+// dropped: without the newest question there is nothing to answer.
 func trimContext(msgs []client.Message, max int) []client.Message {
 	if max <= 0 {
 		return msgs
 	}
+	groups := groupMessages(msgs)
 	total := 0
-	for _, m := range msgs {
-		total += len(m.Content)
+	for _, g := range groups {
+		total += groupSize(g)
 	}
-	if total <= max {
-		return msgs
+	for total > max && len(groups) > 1 {
+		// Drop the oldest droppable group: never a system message, never the
+		// newest group.
+		idx := -1
+		for i := 0; i < len(groups)-1; i++ {
+			if groups[i][0].Role != "system" {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		total -= groupSize(groups[idx])
+		groups = append(groups[:idx], groups[idx+1:]...)
 	}
-	out := append([]client.Message{}, msgs...)
-	for total > max && len(out) > 0 {
-		total -= len(out[0].Content)
-		out = out[1:]
+	out := make([]client.Message, 0, len(msgs))
+	for _, g := range groups {
+		out = append(out, g...)
 	}
 	return out
+}
+
+// groupMessages splits a conversation into assistant+tool groups.
+func groupMessages(msgs []client.Message) [][]client.Message {
+	out := make([][]client.Message, 0, len(msgs))
+	for i := 0; i < len(msgs); i++ {
+		group := []client.Message{msgs[i]}
+		if msgs[i].Role == "assistant" && len(msgs[i].ToolCalls) > 0 {
+			for i+1 < len(msgs) && msgs[i+1].Role == "tool" {
+				i++
+				group = append(group, msgs[i])
+			}
+		}
+		out = append(out, group)
+	}
+	return out
+}
+
+func groupSize(g []client.Message) int {
+	n := 0
+	for _, m := range g {
+		n += len(m.Content)
+	}
+	return n
 }
 
 // auditSession records the end of a turn.
