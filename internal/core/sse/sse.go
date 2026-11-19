@@ -166,7 +166,7 @@ func Serve(w http.ResponseWriter, r *http.Request, hub *Hub, node string, p Poli
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
-	h.Set("Cache-Control", "no-cache")
+	h.Set("Cache-Control", "no-store")
 	h.Set("Connection", "keep-alive")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
@@ -175,16 +175,24 @@ func Serve(w http.ResponseWriter, r *http.Request, hub *Hub, node string, p Poli
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	q := newQueue(p)
-	rt.Go("sse.produce."+p.Name, func(context.Context) { produce(ctx, func(ev Event) { q.push(ev) }) })
+	// done closes when the producer returns, which is how a finite stream (one
+	// chat turn) ends: the queue is drained and the response is closed, so a
+	// client reading to EOF sees the last frame instead of waiting for the
+	// heartbeat forever.
+	done := make(chan struct{})
+	rt.Go("sse.produce."+p.Name, func(context.Context) {
+		defer close(done)
+		produce(ctx, func(ev Event) { q.push(ev) })
+	})
 
-	err = writeLoop(ctx, w, q, hub.heartbeat)
+	err = writeLoop(ctx, w, q, hub.heartbeat, done)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Debug("sse stream ended", "stream", p.Name, "node", node, "err", err)
 	}
 	return err
 }
 
-func writeLoop(ctx context.Context, w http.ResponseWriter, q *queue, heartbeat time.Duration) error {
+func writeLoop(ctx context.Context, w http.ResponseWriter, q *queue, heartbeat time.Duration, done <-chan struct{}) error {
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
 	rc := http.NewResponseController(w)
@@ -196,6 +204,8 @@ func writeLoop(ctx context.Context, w http.ResponseWriter, q *queue, heartbeat t
 			return ctx.Err()
 		case <-q.full:
 			return ErrOverflow
+		case <-done:
+			return drain(w, rc, q, &id)
 		case <-ticker.C:
 			if err := write(w, rc, []byte(": ping\n\n")); err != nil {
 				return err
@@ -212,6 +222,29 @@ func writeLoop(ctx context.Context, w http.ResponseWriter, q *queue, heartbeat t
 			if err := write(w, rc, frame); err != nil {
 				return err
 			}
+		}
+	}
+}
+
+// drain writes whatever the producer queued before it returned, then stops.
+// A chat turn that ends with done must actually reach the client.
+func drain(w http.ResponseWriter, rc *http.ResponseController, q *queue, id *int64) error {
+	for {
+		select {
+		case ev := <-q.ch:
+			*id++
+			if ev.ID == 0 {
+				ev.ID = *id
+			}
+			frame, err := encode(ev)
+			if err != nil {
+				return err
+			}
+			if err := write(w, rc, frame); err != nil {
+				return err
+			}
+		default:
+			return nil
 		}
 	}
 }

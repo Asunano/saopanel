@@ -14,9 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"saopanel/internal/api/sse"
 	"saopanel/internal/auth"
 	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/sse"
 )
 
 // Pinger is the minimal store surface /api/health needs.

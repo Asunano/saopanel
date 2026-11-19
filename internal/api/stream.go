@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"saopanel/internal/api/sse"
 	"saopanel/internal/core/nodehub"
+	"saopanel/internal/core/sse"
 )
 
 // handleStreamMetrics is the dashboard's live feed. One event per second, one

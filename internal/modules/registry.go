@@ -20,11 +20,13 @@ import (
 	"saopanel/internal/modules/terminal"
 )
 
-// Deps carries the safety wiring a few modules need. Zero values are valid for
-// `saopanel module list`, which never calls a tool.
+// Deps carries the wiring a few modules need. Zero values are valid for
+// `saopanel module list`, which never calls a tool: the AI module then answers
+// provider_not_configured instead of starting a stream.
 type Deps struct {
 	File file.Deps
 	Logs logs.Deps
+	AI   ai.Deps
 }
 
 // Register wires all 14 modules into r, in menu order.
@@ -46,7 +48,7 @@ func Register(r *registry.Registry, d Deps) error {
 		&terminal.Module{},
 		&security.Module{},
 		&system.Module{},
-		&ai.Module{},
+		ai.New(d.AI),
 		&settings.Module{},
 	} {
 		if err := r.Register(m); err != nil {

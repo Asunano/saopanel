@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"saopanel/internal/api"
-	"saopanel/internal/api/sse"
 	"saopanel/internal/auth"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/invoke"
@@ -26,10 +24,10 @@ import (
 	"saopanel/internal/core/rt"
 	"saopanel/internal/core/safety/pipeline"
 	"saopanel/internal/core/safety/snapshot"
+	"saopanel/internal/core/sse"
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
-	"saopanel/internal/jobs/process"
 	"saopanel/internal/modules"
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
@@ -203,9 +201,17 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One hub for every SSE client, created before the modules that use it.
+	streams := sse.NewHub()
+	aiDeps, err := aiDepsFor(b, c, streams)
+	if err != nil {
+		c.close()
+		return nil, err
+	}
 	reg, err := buildRegistry(time.Now(), modules.Deps{
 		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs: logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
+		AI:   aiDeps,
 	})
 	if err != nil {
 		c.close()
@@ -226,7 +232,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	}
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
-	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: sse.NewHub(), appr: c.appr, pol: c.pol}
+	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol}
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
 	if err := a.startModules(ctx, b); err != nil {
 		a.close()
@@ -235,16 +241,9 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	rt.Go("approval.sweep", func(context.Context) { sweepApprovals(ctx, c.appr, b.logger) })
 	rt.Go("snapshot.purge", func(context.Context) { purgeSnapshots(ctx, c.snaps, b.logger) })
 
-	svc, err := jobs.New(jobs.Options{
-		DB: c.db.SQL(), Writer: c.w, Runner: process.New(process.Options{Logger: b.logger}),
-		Logger: b.logger, DataDir: b.dataDir, DBPath: filepath.Join(b.dataDir, "saopanel.db"),
-	})
-	if err != nil {
-		a.close()
+	if err := a.startJobs(ctx, b, c); err != nil {
 		return nil, err
 	}
-	a.jobs = svc
-	svc.Start(ctx)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -256,43 +255,6 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		return nil, err
 	}
 	return a, nil
-}
-
-// sweepApprovals expires pending rows every minute. The five-minute window is
-// enforced by Consume too; the sweep keeps the table honest for the UI.
-func sweepApprovals(ctx context.Context, appr *approval.Service, log *slog.Logger) {
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			if n, err := appr.Sweep(ctx); err != nil {
-				log.Warn("approval sweep", "err", err)
-			} else if n > 0 {
-				log.Info("approvals expired", "count", n)
-			}
-		}
-	}
-}
-
-// purgeSnapshots drops snapshot directories older than seven days.
-func purgeSnapshots(ctx context.Context, snaps *snapshot.Store, log *slog.Logger) {
-	tick := time.NewTicker(6 * time.Hour)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			if n, err := snaps.Purge(); err != nil {
-				log.Warn("snapshot purge", "removed", n, "err", err)
-			} else if n > 0 {
-				log.Info("snapshots purged", "removed", n)
-			}
-		}
-	}
 }
 
 func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {

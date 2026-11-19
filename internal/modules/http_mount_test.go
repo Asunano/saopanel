@@ -31,8 +31,8 @@ func TestModuleHTTPEndpointsAreMounted(t *testing.T) {
 	if err := modules.Register(reg, deps); err != nil {
 		t.Fatalf("register modules: %v", err)
 	}
-	if got := len(reg.HTTPHandlers()); got != 2 {
-		t.Fatalf("HTTPHandlers = %d entries, want 2 (file, logs)", got)
+	if got := len(reg.HTTPHandlers()); got != 3 {
+		t.Fatalf("HTTPHandlers = %d entries, want 3 (file, logs, ai)", got)
 	}
 
 	h := api.New(api.Options{
@@ -48,6 +48,9 @@ func TestModuleHTTPEndpointsAreMounted(t *testing.T) {
 		{http.MethodGet, "/api/file/download?path=/tmp/x.txt"},
 		{http.MethodGet, "/api/logs/sources"},
 		{http.MethodGet, "/api/logs/tail"},
+		// The AI module's chat endpoint must be mounted too; without a provider
+		// it answers 503 provider_not_configured, which is not a 404.
+		{http.MethodPost, "/api/ai/chat"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
