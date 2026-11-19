@@ -136,7 +136,7 @@ func (b *boot) logStarted(a *app) {
 		"tools", len(a.reg.ToolNames()),
 		"heartbeat", a.hub.Heartbeat(), "offline_after", a.hub.OfflineAfter(),
 		"profile", b.prof.Name, "sample_every", b.prof.SampleEvery, "ring_points", b.prof.RingPoints,
-		"gate", b.entrance.Enabled(), "gate_ttl", b.entrance.TTL(),
+		"gate", b.gateState(),
 		"jobs_isolation", a.jobs.Isolation())
 }
 

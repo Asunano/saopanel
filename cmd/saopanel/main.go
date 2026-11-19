@@ -159,13 +159,32 @@ func resolve(opts cliOptions) (*boot, error) {
 		cfg.Security.Entrance.Enabled = &off
 	}
 
+	// A missing entrance path is not fatal: a manual or container start keeps
+	// the gate on with no door rather than locking the operator out of the
+	// config file. It is reported by the single startup line (gateState), not
+	// by a second log site — "gate disabled" next to "gate=true" for the same
+	// process is a lie either way.
 	rt.entrance, err = gate.New(cfg)
-	if errors.Is(err, gate.ErrNoPath) {
-		rt.logger.Warn("entrance gate disabled: no security.entrance.path configured (install.sh sets one)")
-	} else if err != nil {
+	if err != nil && !errors.Is(err, gate.ErrNoPath) {
 		return nil, fmt.Errorf("entrance: %w", err)
 	}
 	return rt, nil
+}
+
+// gateState renders the entrance as one field: on with the TTL, or off.
+//
+// The path itself never reaches the journal (06 §3.2.1), so a configured one
+// prints as /*** and an unset one as (unset) — the second is a gate that is on
+// but has no door, which is why only /healthz answers.
+func (b *boot) gateState() string {
+	if b.entrance == nil || !b.entrance.Enabled() {
+		return "off"
+	}
+	ttl := int(b.entrance.TTL().Seconds())
+	if b.entrance.Path() == "" {
+		return fmt.Sprintf("on path=(unset) ttl=%d", ttl)
+	}
+	return fmt.Sprintf("on path=/*** ttl=%d", ttl)
 }
 
 func resolveDataDir(opts cliOptions, cfg config.Config, logger *slog.Logger) string {
