@@ -85,7 +85,17 @@ func (h *Host) Fetch(ctx context.Context, url, dst string, limit int64) (int64, 
 // RunAs runs a command as another user with no supplementary groups. priv is
 // prepended with setpriv's argv, which is why no shell is involved anywhere.
 func (h *Host) RunAs(ctx context.Context, user, path string, args ...string) (string, error) {
-	argv := append([]string{"--reuid=" + user, "--regid=" + user, "--init-groups", path}, args...)
+	// nginx -t opens its listening sockets, so a config test as an unprivileged
+	// account fails with "bind() to 0.0.0.0:80 failed (13: Permission denied)"
+	// unless the one capability the unit grants is present here too. Ambient +
+	// inheritable + bounding, because that is what actually survives execve.
+	argv := append([]string{
+		"--reuid=" + user, "--regid=" + user, "--init-groups",
+		"--inh-caps", "+net_bind_service",
+		"--ambient-caps", "+net_bind_service",
+		"--bounding-set", "+net_bind_service",
+		path,
+	}, args...)
 	return h.Run(ctx, "/usr/bin/setpriv", argv...)
 }
 

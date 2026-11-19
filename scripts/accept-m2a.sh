@@ -19,6 +19,7 @@ field() { curl -sS -b "$JAR" "$BASE/api/appstore/apps" | jget 'd["apps"][0].get(
 jobfield() { curl -sS -b "$JAR" "$BASE/api/jobs/$1" | jget "d.get('$2','')" 2>/dev/null; }
 waitup() { local i=0; while [ $i -lt 60 ]; do curl -sS -b "$JAR" "$BASE/api/nodes" 2>/dev/null | grep -q '"status":"online"' && return 0; i=$((i+1)); sleep 1; done; return 1; }
 wait_state() { local want=$1 i=0; while [ $i -lt 180 ]; do [ "$(state)" = "$want" ] && return 0; i=$((i+1)); sleep 1; done; return 1; }
+wait_job() { local id=$1 i=0 st; while [ $i -lt 240 ]; do st=$(jobfield "$id" status); case "$st" in succeeded|failed|canceled|timeout) echo "job=$st"; return 0;; esac; i=$((i+1)); sleep 1; done; echo "job=still-running"; return 1; }
 
 echo "### 0. prerequisites"
 systemctl is-active saopanel saopanel-agent
@@ -64,13 +65,14 @@ echo "job=$JID"
     systemctl show 'saopanel-job-*.scope' -p MemoryMax -p MemoryHigh --no-pager 2>/dev/null | grep -v '^$' >>/tmp/scope.txt
     sleep 0.2
   done ) &
-i=0
-while [ $i -lt 180 ]; do
-  s=$(state)
-  case "$s" in running|stopped) echo "state=$s after ${i}s"; break;; esac
-  [ $((i % 10)) -eq 0 ] && echo "t=${i}s state=$s progress=$(jobfield "$JID" progress)"
-  i=$((i+1)); sleep 1
-done
+( while :; do
+    jstatus=$(jobfield "$JID" status)
+    case "$jstatus" in succeeded|failed|canceled|timeout) break;; esac
+    echo "t: job=$jstatus progress=$(jobfield "$JID" progress)" >>/tmp/jobpoll.txt
+    sleep 2
+  done ) &
+wait_job "$JID"
+echo "state=$(state)"
 rm -f /tmp/watch.scope
 echo "--- scope samples:"; sort -u /tmp/scope.txt 2>/dev/null | head -6
 echo "--- job:"; curl -sS -b "$JAR" "$BASE/api/jobs/$JID"; echo

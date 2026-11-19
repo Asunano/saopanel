@@ -105,6 +105,12 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 // settle moves the state row after a successful job.
 func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
 	switch job.Kind {
+	case jobs.KindAppInstall:
+		// The agent runs the install in its own process and never touches the
+		// panel's state table, so the row has to be closed here: without this the
+		// card stayed on "installing" (or on whatever the last operation left)
+		// even though the unit was up and healthy.
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
 	case jobs.KindAppUninstall:
 		_ = m.deps.State.Delete(ctx, mf.ID)
 	case jobs.KindAppStart:

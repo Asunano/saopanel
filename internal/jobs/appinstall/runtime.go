@@ -22,7 +22,10 @@ import (
 // makeRuntimeDirs creates run/ and tmp/<kind> under the version directory and
 // hands them to the service account.
 func (i *Installer) makeRuntimeDirs(app manifest.Manifest, dir string) error {
-	dirs := []string{filepath.Join(dir, "run")}
+	// The parent directories are handed over too, not only the leaves: nginx
+	// re-creates a temp path it cannot see, so a root-owned tmp/ makes it fail
+	// with EACCES even though the leaf exists.
+	dirs := []string{filepath.Join(dir, "run"), filepath.Join(dir, "tmp")}
 	for _, k := range []string{"client_body", "proxy", "fastcgi", "uwsgi", "scgi"} {
 		dirs = append(dirs, filepath.Join(dir, "tmp", k))
 	}
