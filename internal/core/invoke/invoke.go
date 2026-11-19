@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"saopanel/internal/core/approval"
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
 )
@@ -69,21 +70,29 @@ type Meta struct {
 type Request struct {
 	Tool      string          `json:"tool"`
 	Args      json.RawMessage `json:"args,omitempty"`
+	Approval  string          `json:"approval,omitempty"`
+	Actor     string          `json:"-"`
 	RequestID string          `json:"-"`
+}
+
+// Approver is the approval gate. Consume validates the nonce and burns it.
+type Approver interface {
+	Consume(ctx context.Context, nonce, tool, argsHash string) (approval.Approval, error)
 }
 
 // Dispatcher routes invoke requests to registered tools.
 type Dispatcher struct {
-	reg *registry.Registry
-	log *slog.Logger
+	reg  *registry.Registry
+	log  *slog.Logger
+	appr Approver
 }
 
 // NewDispatcher wires a registry into the invoke entry point.
-func NewDispatcher(reg *registry.Registry, log *slog.Logger) *Dispatcher {
+func NewDispatcher(reg *registry.Registry, log *slog.Logger, appr Approver) *Dispatcher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Dispatcher{reg: reg, log: log}
+	return &Dispatcher{reg: reg, log: log, appr: appr}
 }
 
 // Invoke executes one tool call and returns the envelope plus the HTTP status
@@ -97,6 +106,11 @@ func (d *Dispatcher) Invoke(ctx context.Context, req Request) (Envelope, int) {
 		return env.fail(code, msg, start)
 	}
 	env.Meta.Module = module
+
+	ctx, code, msg = d.gate(ctx, req, t)
+	if code != "" {
+		return env.fail(code, msg, start)
+	}
 
 	data, code, msg := d.run(ctx, req, t, module)
 	if code != "" {
@@ -135,6 +149,30 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 		return module, t, CodeNodeOffline, "tool " + req.Tool + " runs on the node; agent link lands in M0-3"
 	}
 	return module, t, "", ""
+}
+
+// gate enforces the approval requirement for write-risk tools. The nonce is
+// bound to the tool and a hash of the arguments, so an approval for one payload
+// cannot be replayed for another.
+func (d *Dispatcher) gate(ctx context.Context, req Request, t tool.Tool) (context.Context, string, string) {
+	ctx = approval.WithActor(ctx, req.Actor)
+	if !t.Risk.NeedsApproval() {
+		return ctx, "", ""
+	}
+	if d.appr == nil {
+		return ctx, CodeApprovalRequired, "this call needs an approval, but approvals are not wired"
+	}
+	ctx = approval.WithActor(ctx, req.Actor)
+	a, err := d.appr.Consume(ctx, req.Approval, req.Tool, approval.HashArgs(req.Tool, req.Args))
+	if err != nil {
+		code := CodeApprovalRequired
+		var coded interface{ Code() string }
+		if errors.As(err, &coded) {
+			code = coded.Code()
+		}
+		return ctx, code, err.Error()
+	}
+	return approval.WithID(ctx, a.ID), "", ""
 }
 
 // run applies the timeout and maps a tool error to its envelope code.
@@ -184,7 +222,9 @@ func StatusFor(code string) int {
 	case CodeArgsInvalid:
 		return 422
 	case CodeApprovalRequired:
-		return 202
+		// 403: an unapproved write is a rejection, not "accepted and waiting".
+		// A created approval is its own resource and answers 201.
+		return 403
 	case CodeApprovalExpired, CodeAppNotCompatible, CodeJobConflict:
 		return 409
 	case CodeNodeOffline:

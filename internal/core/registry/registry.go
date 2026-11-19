@@ -13,6 +13,7 @@ package registry
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -95,6 +96,10 @@ type (
 	ToolsProvider     interface{ Tools() []tool.Tool }
 	PermsProvider     interface{ Perms() []string }
 	ResourcesProvider interface{ Resources() tool.Resources }
+	// HTTPProvider lets a module serve streaming endpoints that cannot fit
+	// invoke's JSON envelope (1GB uploads, downloads). The registry only
+	// stores and mounts it; api never imports a module.
+	HTTPProvider interface{ HTTP() http.Handler }
 )
 
 // toolProvider is a non-menu namespace that publishes tools (e.g. "host", the
@@ -113,6 +118,10 @@ type Entry struct {
 	Tools     []tool.Tool
 	Perms     []string
 	Resources tool.Resources
+	// HTTP is the module's streaming endpoint handler (upload/download). It is
+	// mounted under /api/<module>/ and never carries business logic that could
+	// have been a tool.
+	HTTP http.Handler
 }
 
 // Registry holds registered modules in declaration order.
@@ -187,6 +196,9 @@ func (r *Registry) Register(m Module) error {
 	if p, ok := m.(ResourcesProvider); ok {
 		e.Resources = p.Resources()
 	}
+	if p, ok := m.(HTTPProvider); ok {
+		e.HTTP = p.HTTP()
+	}
 
 	for _, t := range e.Tools {
 		if err := r.checkTool(name, t); err != nil {
@@ -242,6 +254,22 @@ func (r *Registry) checkTool(owner string, t tool.Tool) error {
 		return fmt.Errorf("registry: tool %q has neither Build nor Call", t.Name)
 	}
 	return nil
+}
+
+// HTTPHandlers returns the mounted handler for every enabled module that has
+// one. A disabled module's handler answers 404, matching its tools' fate.
+func (r *Registry) HTTPHandlers() map[string]http.Handler {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[string]http.Handler, len(r.order))
+	for _, name := range r.order {
+		e := r.mods[name]
+		if e.HTTP == nil || r.disabled[name] || r.runtime[name] {
+			continue
+		}
+		out[name] = e.HTTP
+	}
+	return out
 }
 
 // Len reports how many modules are registered, disabled ones included.

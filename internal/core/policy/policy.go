@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"saopanel/internal/core/audit"
@@ -182,37 +183,44 @@ func (p *Policy) Decide(input string, want Mode) Decision {
 	if !ok {
 		return d
 	}
+	p.classify(&d, logical, want)
+	return d
+}
+
+// classify applies the remaining gates to an already resolved path. It is a
+// separate step so DecideCreate can reuse it for a target whose parents do not
+// exist yet.
+func (p *Policy) classify(d *Decision, logical string, want Mode) {
 	// The non-grantable floor wins over every grant.
 	if isNonGrantable(d.Path) {
 		d.Zone, d.Reason = ZoneSystem, ReasonNonGrantable
-		return d
+		return
 	}
 	// Zone lookup, most specific root first.
 	r, ok := p.match(d.Path)
 	if !ok {
 		d.Reason = ReasonOutsideZones
-		return d
+		return
 	}
 	d.Zone, d.Root = r.zone, r.root
 
-	if !p.mountAllowed(&d, r, want) {
-		return d
+	if !p.mountAllowed(d, r, want) {
+		return
 	}
 	// Dot entries do not inherit (grant /home/u ≠ /home/u/.ssh).
 	if r.dotBlocked && hasDotComponent(r.root, d.Path) {
 		d.Reason = ReasonDotEntry
-		return d
+		return
 	}
-	if !grantMode(&d, r, logical) {
-		return d
+	if !grantMode(d, r, logical) {
+		return
 	}
 	if want == ModeWrite && d.Granted != ModeWrite {
 		d.Reason = ReasonReadOnly
-		return d
+		return
 	}
 	d.Allowed = true
 	d.Reason = ReasonOK
-	return d
 }
 
 // resolve does the lexical work: reject NUL and relative paths, clean "..",
@@ -225,6 +233,15 @@ func (p *Policy) resolve(d *Decision, input string, want Mode) (string, bool) {
 	}
 	if !filepath.IsAbs(input) {
 		d.Reason = ReasonNotAbsolute
+		return "", false
+	}
+	// A ".." component is a traversal attempt in its own right, even when
+	// Clean would land the path inside a zone: the caller asked for a
+	// different file than the one it named. Reject the lexical name instead
+	// of silently resolving it (01 §6.2 path hygiene).
+	if hasDotDot(input) {
+		d.Path = input
+		d.Reason = ReasonInvalidPath
 		return "", false
 	}
 	clean := filepath.Clean(input)
@@ -356,6 +373,21 @@ func containsNUL(s string) bool {
 		if s[i] == 0 {
 			return true
 		}
+	}
+	return false
+}
+
+// hasDotDot reports whether any path component is "..".
+func hasDotDot(p string) bool {
+	for p != "" {
+		part, rest, _ := strings.Cut(p, "/")
+		if part == ".." {
+			return true
+		}
+		if rest == "" {
+			break
+		}
+		p = rest
 	}
 	return false
 }

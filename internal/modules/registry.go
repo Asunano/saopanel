@@ -20,12 +20,19 @@ import (
 	"saopanel/internal/modules/terminal"
 )
 
+// Deps carries the safety wiring a few modules need. Zero values are valid for
+// `saopanel module list`, which never calls a tool.
+type Deps struct {
+	File file.Deps
+	Logs logs.Deps
+}
+
 // Register wires all 14 modules into r, in menu order.
 //
 // This is the only shared file a new module touches (01 §2.3): one import plus
 // one line. Lint-arch forbids modules importing each other, but this file is
 // the registry's composition root and exempt by design.
-func Register(r *registry.Registry) error {
+func Register(r *registry.Registry, d Deps) error {
 	for _, m := range []registry.Module{
 		&dashboard.Module{},
 		&monitor.Module{},
@@ -33,8 +40,8 @@ func Register(r *registry.Registry) error {
 		&appstore.Module{},
 		&database.Module{},
 		&docker.Module{},
-		&file.Module{},
-		&logs.Module{},
+		file.New(d.File),
+		logs.New(d.Logs),
 		&cron.Module{},
 		&terminal.Module{},
 		&security.Module{},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -17,14 +18,21 @@ import (
 	"saopanel/internal/api"
 	"saopanel/internal/api/sse"
 	"saopanel/internal/auth"
+	"saopanel/internal/core/approval"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
+	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
+	"saopanel/internal/core/safety/pipeline"
+	"saopanel/internal/core/safety/snapshot"
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/process"
+	"saopanel/internal/modules"
+	filepkg "saopanel/internal/modules/file"
+	logspkg "saopanel/internal/modules/logs"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -39,6 +47,7 @@ type app struct {
 	jobs    *jobs.Service
 	sup     *supervisor.Supervisor
 	streams *sse.Hub
+	appr    *approval.Service
 	ui      *webui.Assets
 }
 
@@ -131,46 +140,99 @@ func (b *boot) logStarted(a *app) {
 		"jobs_isolation", a.jobs.Isolation())
 }
 
+// core is the storage + safety half of the panel, built before the modules so
+// a module can never hold a nil pipeline.
+type core struct {
+	db    *store.DB
+	w     *writer.Writer
+	pol   *policy.Policy
+	snaps *snapshot.Store
+	appr  *approval.Service
+	pipe  *pipeline.Pipeline
+}
+
+func (c *core) close() {
+	if c.w != nil {
+		c.w.Close()
+	}
+	if c.db != nil {
+		c.db.Close()
+	}
+}
+
+func openCore(ctx context.Context, b *boot) (*core, error) {
+	if err := os.MkdirAll(b.dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data dir %s: %w", b.dataDir, err)
+	}
+	db, err := store.Open(ctx, filepath.Join(b.dataDir, "saopanel.db"))
+	if err != nil {
+		return nil, fmt.Errorf("open store: %w", err)
+	}
+	c := &core{db: db}
+	w, err := writer.Open(db.SQL(), writer.Options{Logger: b.logger})
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	c.w = w
+	w.Start(ctx)
+
+	c.pol = policy.New(policy.Options{DataDir: b.dataDir})
+	c.snaps = snapshot.New(filepath.Join(b.dataDir, "snapshots"), snapshot.Options{})
+	appr, err := approval.New(approval.Options{DB: db.SQL(), Writer: w, Logger: b.logger})
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	c.appr = appr
+	pipe, err := pipeline.New(pipeline.Options{Policy: c.pol, Snapshots: c.snaps, Logger: b.logger})
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	c.pipe = pipe
+	return c, nil
+}
+
 // newApp wires the long-lived services in dependency order.
 func newApp(ctx context.Context, b *boot) (*app, error) {
-	reg, err := buildRegistry(time.Now())
+	c, err := openCore(ctx, b)
 	if err != nil {
+		return nil, err
+	}
+	reg, err := buildRegistry(time.Now(), modules.Deps{
+		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
+		Logs: logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
+	})
+	if err != nil {
+		c.close()
 		return nil, err
 	}
 	// Deployment-level module set. Unknown names fail startup: a typo must not
 	// leave a module running that the operator believes is off.
 	if err := reg.Disable(b.cfg.DisabledModules...); err != nil {
+		c.close()
 		return nil, err
-	}
-	if err := os.MkdirAll(b.dataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create data dir %s: %w", b.dataDir, err)
 	}
 
 	hub, err := newHub(b, reg)
 	if err != nil {
+		c.close()
 		return nil, err
 	}
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
-	db, err := store.Open(ctx, filepath.Join(b.dataDir, "saopanel.db"))
-	if err != nil {
-		return nil, fmt.Errorf("open store: %w", err)
-	}
-	w, err := writer.Open(db.SQL(), writer.Options{Logger: b.logger})
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	w.Start(ctx)
-
-	a := &app{reg: reg, hub: hub, db: db, writer: w, streams: sse.NewHub()}
+	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: sse.NewHub(), appr: c.appr}
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
 	if err := a.startModules(ctx, b); err != nil {
 		a.close()
 		return nil, err
 	}
+	rt.Go("approval.sweep", func(context.Context) { sweepApprovals(ctx, c.appr, b.logger) })
+	rt.Go("snapshot.purge", func(context.Context) { purgeSnapshots(ctx, c.snaps, b.logger) })
+
 	svc, err := jobs.New(jobs.Options{
-		DB: db.SQL(), Writer: w, Runner: process.New(process.Options{Logger: b.logger}),
+		DB: c.db.SQL(), Writer: c.w, Runner: process.New(process.Options{Logger: b.logger}),
 		Logger: b.logger, DataDir: b.dataDir, DBPath: filepath.Join(b.dataDir, "saopanel.db"),
 	})
 	if err != nil {
@@ -180,7 +242,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	a.jobs = svc
 	svc.Start(ctx)
 
-	if err := a.wireAuth(ctx, b, db); err != nil {
+	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -190,6 +252,43 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+// sweepApprovals expires pending rows every minute. The five-minute window is
+// enforced by Consume too; the sweep keeps the table honest for the UI.
+func sweepApprovals(ctx context.Context, appr *approval.Service, log *slog.Logger) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if n, err := appr.Sweep(ctx); err != nil {
+				log.Warn("approval sweep", "err", err)
+			} else if n > 0 {
+				log.Info("approvals expired", "count", n)
+			}
+		}
+	}
+}
+
+// purgeSnapshots drops snapshot directories older than seven days.
+func purgeSnapshots(ctx context.Context, snaps *snapshot.Store, log *slog.Logger) {
+	tick := time.NewTicker(6 * time.Hour)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if n, err := snaps.Purge(); err != nil {
+				log.Warn("snapshot purge", "removed", n, "err", err)
+			} else if n > 0 {
+				log.Info("snapshots purged", "removed", n)
+			}
+		}
+	}
 }
 
 func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {
@@ -240,23 +339,24 @@ func (a *app) startModules(ctx context.Context, b *boot) error {
 func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *http.Server {
 	return &http.Server{
 		Handler: api.New(api.Options{
-			Logger:   b.logger,
-			Version:  Version,
-			Commit:   Commit,
-			DataDir:  b.dataDir,
-			DB:       a.db,
-			Invoker:  invoke.NewDispatcher(a.reg, b.logger),
-			Nodes:    a.hub,
-			Modules:  a.reg,
-			Auth:     a.auth,
-			Limiter:  auth.NewLimiter(),
-			DevMode:  b.devMode,
-			Agent:    http.HandlerFunc(a.hub.HandleWS),
-			Gate:     b.entrance,
-			Jobs:     a.jobs,
-			Streams:  a.streams,
-			SPA:      a.ui.Handler(),
-			Activity: activity,
+			Logger:    b.logger,
+			Version:   Version,
+			Commit:    Commit,
+			DataDir:   b.dataDir,
+			DB:        a.db,
+			Invoker:   invoke.NewDispatcher(a.reg, b.logger, a.appr),
+			Approvals: a.appr,
+			Nodes:     a.hub,
+			Modules:   a.reg,
+			Auth:      a.auth,
+			Limiter:   auth.NewLimiter(),
+			DevMode:   b.devMode,
+			Agent:     http.HandlerFunc(a.hub.HandleWS),
+			Gate:      b.entrance,
+			Jobs:      a.jobs,
+			Streams:   a.streams,
+			SPA:       a.ui.Handler(),
+			Activity:  activity,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

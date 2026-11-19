@@ -11,7 +11,7 @@ import (
 
 // buildRegistry assembles the module registry. Shared by serve and module list
 // so the CLI can never drift from what the server actually registers.
-func buildRegistry(started time.Time) (*registry.Registry, error) {
+func buildRegistry(started time.Time, deps modules.Deps) (*registry.Registry, error) {
 	reg := registry.New()
 	reg.SetBuildInfo(registry.BuildInfo{
 		Version:   Version,
@@ -19,7 +19,7 @@ func buildRegistry(started time.Time) (*registry.Registry, error) {
 		GoVersion: runtime.Version(),
 		Started:   started,
 	})
-	if err := modules.Register(reg); err != nil {
+	if err := modules.Register(reg, deps); err != nil {
 		return nil, err
 	}
 	return reg, nil
@@ -33,7 +33,7 @@ func runModuleCmd(args []string) error {
 		return fmt.Errorf("usage: saopanel module list")
 	}
 
-	reg, err := buildRegistry(time.Now())
+	reg, err := buildRegistry(time.Now(), modules.Deps{})
 	if err != nil {
 		return err
 	}

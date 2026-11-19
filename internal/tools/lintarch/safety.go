@@ -1,0 +1,258 @@
+package main
+
+// Rules 12 and 13: the single write door and the single exec door.
+
+import (
+	"go/ast"
+	"go/token"
+	"strings"
+)
+
+// checkWrites applies rule 12: os.WriteFile and os.Remove exist only in
+// safety/pipeline. Modules that want to write call the pipeline; that is what
+// makes snapshot/verify/audit impossible to skip by accident.
+func checkWrites(fset *token.FileSet, rel string, f *ast.File) []violation {
+	if strings.HasSuffix(rel, "_test.go") || writeExempt(rel) {
+		return nil
+	}
+	var out []violation
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "os" {
+			return true
+		}
+		if sel.Sel.Name != "WriteFile" && sel.Sel.Name != "Remove" {
+			return true
+		}
+		out = append(out, violation{
+			file: rel, line: fset.Position(call.Pos()).Line,
+			what:   "os." + sel.Sel.Name + " outside safety/pipeline",
+			reason: "all mutations go through pipeline.Run so they are snapshotted and audited (rule 12)",
+		})
+		return true
+	})
+	return out
+}
+
+// writeExempt lists the infrastructure that writes its own files, not user
+// files: the agent credential, the node token, job specs and rotated job logs.
+// Business modules never appear here.
+func writeExempt(rel string) bool {
+	for _, p := range []string{
+		"internal/core/safety/pipeline/",
+		"internal/agentcore/",
+		"internal/core/nodehub/",
+		"internal/jobs/",
+	} {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkExec applies rule 13: exec.Command outside internal/jobs and
+// internal/modules/logs; in logs the program must be the literal journalctl,
+// never a shell and never a variable.
+func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
+	if strings.HasSuffix(rel, "_test.go") || !strings.HasPrefix(rel, "internal/") {
+		return nil
+	}
+	if strings.HasPrefix(rel, "internal/jobs/") {
+		return nil
+	}
+	isLogs := strings.HasPrefix(rel, "internal/modules/logs/")
+	var out []violation
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "exec" || (sel.Sel.Name != "Command" && sel.Sel.Name != "CommandContext") {
+			return true
+		}
+		if !isLogs {
+			out = append(out, violation{
+				file: rel, line: fset.Position(call.Pos()).Line,
+				what:   "exec outside jobs/logs",
+				reason: "only the job runner and the journal reader may start a process (rule 13)",
+			})
+			return true
+		}
+		// logs: the program literal must be journalctl.
+		idx := 0
+		if sel.Sel.Name == "CommandContext" {
+			idx = 1
+		}
+		if len(call.Args) <= idx {
+			return true
+		}
+		lit, ok := call.Args[idx].(*ast.BasicLit)
+		if !ok || lit.Value != `"journalctl"` {
+			out = append(out, violation{
+				file: rel, line: fset.Position(call.Pos()).Line,
+				what:   "journal program is not the literal journalctl",
+				reason: "logs may only run journalctl with a fixed argv (rule 13)",
+			})
+		}
+		return true
+	})
+	return out
+}
+
+func typeName(e ast.Expr) string {
+	switch t := e.(type) {
+	case *ast.StarExpr:
+		return typeName(t.X)
+	case *ast.Ident:
+		return t.Name
+	default:
+		return "func"
+	}
+}
+
+// blockDepth is the deepest chain of control blocks inside a function body.
+// A plain statement list is 0; `if { for { ... } }` is 2.
+func blockDepth(b *ast.BlockStmt) int {
+	return stmtListDepth(b.List)
+}
+
+func stmtListDepth(list []ast.Stmt) int {
+	max := 0
+	for _, st := range list {
+		if d := stmtDepth(st); d > max {
+			max = d
+		}
+	}
+	return max
+}
+
+func stmtDepth(st ast.Stmt) int {
+	switch s := st.(type) {
+	case *ast.IfStmt:
+		return 1 + maxInt(stmtListDepth(s.Body.List), elseDepth(s.Else))
+	case *ast.ForStmt:
+		return 1 + stmtListDepth(s.Body.List)
+	case *ast.RangeStmt:
+		return 1 + stmtListDepth(s.Body.List)
+	case *ast.SwitchStmt:
+		return 1 + clauseDepth(s.Body)
+	case *ast.TypeSwitchStmt:
+		return 1 + clauseDepth(s.Body)
+	case *ast.SelectStmt:
+		return 1 + clauseDepth(s.Body)
+	case *ast.BlockStmt:
+		return 1 + stmtListDepth(s.List)
+	case *ast.LabeledStmt:
+		return stmtDepth(s.Stmt)
+	default:
+		return 0
+	}
+}
+
+func elseDepth(st ast.Stmt) int {
+	if st == nil {
+		return 0
+	}
+	return stmtDepth(st)
+}
+
+func clauseDepth(b *ast.BlockStmt) int {
+	max := 0
+	for _, st := range b.List {
+		clause, ok := st.(*ast.CaseClause)
+		if !ok {
+			if d := stmtDepth(st); d > max {
+				max = d
+			}
+			continue
+		}
+		if d := stmtListDepth(clause.Body); d > max {
+			max = d
+		}
+	}
+	return max
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// moduleName returns the module id when dir is internal/modules/<id>.
+func moduleName(dir string) (string, bool) {
+	const prefix = "internal/modules/"
+	if !strings.HasPrefix(dir, prefix) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(dir, prefix)
+	if rest == "" || rest == dir {
+		return "", false
+	}
+	if strings.Contains(rest, "/") {
+		return strings.SplitN(rest, "/", 2)[0], true
+	}
+	return rest, true
+}
+
+func violates(dir, self string, isModule bool, target string) string {
+	under := func(prefix string) bool {
+		return dir == prefix || strings.HasPrefix(dir, prefix+"/")
+	}
+	imports := func(prefix string) bool {
+		return target == prefix || strings.HasPrefix(target, prefix+"/")
+	}
+
+	// Rule 1: modules never import each other.
+	if isModule && imports("internal/modules") {
+		other, otherIsModule := moduleName(target)
+		if otherIsModule && other != self {
+			return "modules must not import each other (rule 1)"
+		}
+	}
+
+	// Rule 2: transport never imports modules.
+	if under("internal/api") && imports("internal/modules") {
+		return "api must not import internal/modules; go through the registry (rule 2)"
+	}
+
+	// Rule 3: config is runtime environment, not a business contract.
+	if under("internal/config") && (imports("internal/api") || imports("internal/modules")) {
+		return "config must not import api/modules (rule 3)"
+	}
+
+	// Rule 4: core sinks, it never reaches up.
+	if under("internal/core") && (imports("internal/api") || imports("internal/modules")) {
+		return "core must not import api/modules (rule 4)"
+	}
+
+	// Rule 5 + 6: api and agentcore only share pkg/protocol.
+	if under("internal/agentcore") && (imports("internal/api") || imports("internal/modules")) {
+		return "agentcore must not import api/modules; use pkg/protocol (rule 5)"
+	}
+	if under("internal/api") && imports("internal/agentcore") {
+		return "api must not import agentcore; use pkg/protocol (rule 6)"
+	}
+
+	// Rule 7: a module never reaches into transport.
+	if isModule && (imports("internal/api") || imports("internal/agentcore")) {
+		return "modules must not import api/agentcore (rule 7)"
+	}
+
+	return ""
+}

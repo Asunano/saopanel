@@ -1,47 +1,162 @@
-// Package logs is the 日志 module (M0-2 shell).
+// Package logs is the 日志 module: registered sources, an incremental tail over
+// SSE, a bounded query, and error aggregation.
 //
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// Two source kinds exist:
+//
+//	file     — the panel's own files, site logs; read with a bounded tail
+//	journal  — systemd units; queried with a fixed argv journalctl call
+//
+// There is no shell and no "read the whole file": every path here reads at most
+// a few hundred lines from the end, which is what keeps a 10MB log from
+// becoming a 10MB heap allocation (05 §M1-B).
 package logs
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
 
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
 )
 
-// Name is the module id. Tool names must be prefixed with it.
+// Name is the module id.
 const Name = "logs"
 
+// Source kinds.
+const (
+	KindFile    = "file"
+	KindJournal = "journal"
+)
+
+// Source is one registered log.
+type Source struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	Path  string `json:"path,omitempty"`
+	Unit  string `json:"unit,omitempty"`
+}
+
+// Deps wires the module.
+type Deps struct {
+	Sources []Source
+	Logger  *slog.Logger
+}
+
 // Module implements registry.Module.
-type Module struct{}
+type Module struct {
+	log     *slog.Logger
+	mu      sync.RWMutex
+	sources map[string]Source
+	order   []string
+}
 
-func (Module) Name() string { return Name }
+// New builds the module with its registered sources.
+func New(d Deps) *Module {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	m := &Module{log: d.Logger, sources: make(map[string]Source)}
+	for _, s := range d.Sources {
+		_ = m.AddSource(s)
+	}
+	return m
+}
 
-// Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
+// AddSource registers one log source. The id is its stable handle in URLs.
+func (m *Module) AddSource(s Source) error {
+	switch s.Kind {
+	case KindFile:
+		if s.Path == "" || !filepath.IsAbs(s.Path) {
+			return fmt.Errorf("logs: source %q needs an absolute path", s.ID)
+		}
+	case KindJournal:
+		if s.Unit == "" {
+			return fmt.Errorf("logs: source %q needs a unit", s.ID)
+		}
+	default:
+		return fmt.Errorf("logs: source %q has unknown kind %q", s.ID, s.Kind)
+	}
+	if s.ID == "" || strings.ContainsAny(s.ID, "/ ") {
+		return fmt.Errorf("logs: invalid source id %q", s.ID)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, dup := m.sources[s.ID]; !dup {
+		m.order = append(m.order, s.ID)
+	}
+	m.sources[s.ID] = s
+	return nil
+}
+
+func (m *Module) source(id string) (Source, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s, ok := m.sources[id]
+	return s, ok
+}
+
+// Sources lists the registered sources in registration order.
+func (m *Module) Sources() []Source {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Source, 0, len(m.order))
+	for _, id := range m.order {
+		out = append(out, m.sources[id])
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (m *Module) Name() string { return Name }
+
+func (m *Module) Meta() registry.Meta {
 	return registry.Meta{Title: "日志", Icon: "file-text", Order: 70, Group: "运维"}
 }
 
-func (Module) Depends() []string { return nil }
+func (m *Module) Depends() []string { return nil }
 
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
+func (m *Module) Register(*registry.Registry) error { return nil }
 
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
+func (m *Module) Start(context.Context) error { return nil }
+func (m *Module) Stop(context.Context) error  { return nil }
 
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/logs", Title: "日志", Kind: registry.RouteBuiltin}}
+func (m *Module) Routes() []registry.Route {
+	return []registry.Route{{Path: "/logs", Title: "日志", Kind: registry.RouteBuiltin, Component: "logs"}}
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+func (m *Module) Resources() tool.Resources { return tool.Resources{} }
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+// Tools exposes the read-only log surface.
+func (m *Module) Tools() []tool.Tool {
+	return []tool.Tool{m.sourcesTool(), m.queryTool(), m.errorsTool()}
+}
+
+// DefaultSources is what a stock panel registers: its own journal, the agent,
+// and the site log directory when it exists.
+func DefaultSources(dataDir string) []Source {
+	out := []Source{
+		{ID: "panel", Title: "面板", Kind: KindJournal, Unit: "saopanel"},
+		{ID: "agent", Title: "节点 agent", Kind: KindJournal, Unit: "saopanel-agent"},
+	}
+	for _, dir := range []string{filepath.Join(dataDir, "logs"), filepath.Join(dataDir, "site-conf", "logs")} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
+				continue
+			}
+			id := strings.TrimSuffix(e.Name(), ".log")
+			out = append(out, Source{ID: id, Title: e.Name(), Kind: KindFile, Path: filepath.Join(dir, e.Name())})
+		}
+	}
+	return out
+}

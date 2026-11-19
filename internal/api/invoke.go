@@ -40,6 +40,9 @@ func (o Options) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.RequestID = middleware.GetReqID(r.Context())
+	if user, ok := UserFrom(r.Context()); ok {
+		req.Actor = user.Username
+	}
 	env, status := o.Invoker.Invoke(r.Context(), req)
 	writeJSON(w, status, env)
 }

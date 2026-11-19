@@ -278,6 +278,38 @@ func TestPolicyRequiresAbsolutePath(t *testing.T) {
 	}
 }
 
+// A ".." component is rejected on the lexical name, before Clean can fold it
+// into a different (possibly allowlisted) path. Regression for the acceptance
+// run where /var/www/m1b/../etc/evil.txt Cleaned into /var/www/etc/evil.txt
+// and was written inside the zone.
+func TestPolicyRejectsDotDotComponent(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		path string
+		want Mode
+	}{
+		{f.ws + "/../etc/evil.txt", ModeWrite},
+		{f.ws + "/sub/../../elsewhere/x.txt", ModeWrite},
+		{f.ws + "/../" + filepath.Base(f.dataDir) + "/x", ModeRead},
+		{f.ws + "/link/../read.txt", ModeRead},
+	}
+	for _, c := range cases {
+		for _, decide := range []func(string, Mode) Decision{
+			f.policy.Decide, f.policy.DecideCreate,
+		} {
+			d := decide(c.path, c.want)
+			if d.Allowed || d.Reason != ReasonInvalidPath {
+				t.Errorf("%s (%s): allowed=%v reason=%s, want invalid_path",
+					c.path, c.want, d.Allowed, d.Reason)
+			}
+		}
+	}
+	// A clean path without ".." still resolves normally.
+	if d := f.policy.Decide(f.ws+"/ok.txt", ModeWrite); !d.Allowed {
+		t.Errorf("clean sibling path must stay allowed: reason=%s", d.Reason)
+	}
+}
+
 func TestPolicyGrantExpiry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.txt")

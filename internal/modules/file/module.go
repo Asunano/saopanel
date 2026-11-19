@@ -1,47 +1,103 @@
-// Package file is the 文件 module (M0-2 shell).
+// Package file is the 文件 module: browse/read/search plus the write tools.
 //
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// Reads go through policy.Open (O_NOFOLLOW, three-zone allowlist). Writes never
+// touch the filesystem here: they build a pipeline.Request and the safety
+// pipeline does precheck → snapshot → execute → verify → audit. That split is
+// what makes the same rollback and audit apply to M2/M3/M4 later.
 package file
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
 
+	"saopanel/internal/core/approval"
+	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/safety/pipeline"
 	"saopanel/pkg/tool"
 )
 
 // Name is the module id. Tool names must be prefixed with it.
 const Name = "file"
 
-// Module implements registry.Module.
-type Module struct{}
+// Deps is what the module needs from the composition root. A nil Pipeline is
+// allowed only for `saopanel module list`, which never calls a tool.
+type Deps struct {
+	Policy    *policy.Policy
+	Pipeline  *pipeline.Pipeline
+	Approvals Approver
+	DataDir   string
+	Logger    *slog.Logger
+}
 
-func (Module) Name() string { return Name }
+// Approver is the approval gate; the module only calls Consume.
+type Approver interface {
+	Consume(ctx context.Context, nonce, tool, argsHash string) (approval.Approval, error)
+}
+
+// Module implements registry.Module.
+type Module struct {
+	deps Deps
+}
+
+// New builds the module.
+func New(d Deps) *Module {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	return &Module{deps: d}
+}
+
+func (m *Module) Name() string { return Name }
 
 // Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
+func (m *Module) Meta() registry.Meta {
 	return registry.Meta{Title: "文件", Icon: "folder", Order: 60, Group: "运维"}
 }
 
-func (Module) Depends() []string { return nil }
+func (m *Module) Depends() []string { return nil }
 
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
+// Register is the module-private hook; dependencies arrive through New.
+func (m *Module) Register(*registry.Registry) error { return nil }
 
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
+func (m *Module) Start(context.Context) error { return nil }
+func (m *Module) Stop(context.Context) error  { return nil }
 
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/file", Title: "文件", Kind: registry.RouteBuiltin}}
+// Routes declares the page.
+func (m *Module) Routes() []registry.Route {
+	return []registry.Route{{Path: "/file", Title: "文件", Kind: registry.RouteBuiltin, Component: "file"}}
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+// HTTP serves the two streaming endpoints that must not pass through invoke.
+func (m *Module) HTTP() http.Handler { return m.routes() }
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+// Tools is the module's capability surface (05 red line 10).
+func (m *Module) Tools() []tool.Tool {
+	return []tool.Tool{
+		m.listTool(), m.statTool(), m.readTool(), m.searchTool(),
+		m.writeTool(), m.mkdirTool(), m.renameTool(), m.deleteTool(), m.copyTool(), m.moveTool(),
+	}
+}
+
+// Resources declares nothing: policy is the authority on paths, and duplicating
+// it here would create a second, weaker allowlist.
+func (m *Module) Resources() tool.Resources { return tool.Resources{} }
+
+// ready reports whether the safety net is wired. A tool called on a
+// `module list` registry gets a clear error instead of a nil dereference.
+func (m *Module) ready() error {
+	if m.deps.Pipeline == nil || m.deps.Policy == nil {
+		return &toolError{code: "internal", msg: "file module is not wired to the safety pipeline"}
+	}
+	return nil
+}
+
+type toolError struct {
+	code string
+	msg  string
+}
+
+func (e *toolError) Error() string { return e.msg }
+
+func (e *toolError) Code() string { return e.code }

@@ -1,0 +1,392 @@
+package file
+
+// Tool implementations. Everything that writes goes through m.apply, which is
+// the pipeline call; nothing here opens a file for writing.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"saopanel/internal/core/approval"
+	"saopanel/internal/core/policy"
+	"saopanel/internal/core/safety/pipeline"
+	"saopanel/pkg/tool"
+)
+
+const (
+	maxReadBytes  = 1 << 20 // invoke bodies stay small; big files use download
+	maxSearchHits = 200
+	maxWalk       = 50000
+)
+
+type pathArgs struct {
+	Path string `json:"path"`
+}
+
+type readArgs struct {
+	Path     string `json:"path"`
+	MaxBytes int    `json:"max_bytes,omitempty"`
+}
+
+type moveArgs struct {
+	Path string `json:"path"`
+	Dest string `json:"dest"`
+}
+
+type searchArgs struct {
+	Root  string `json:"root"`
+	Query string `json:"query"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+type entry struct {
+	Name    string    `json:"name"`
+	Path    string    `json:"path"`
+	Dir     bool      `json:"dir"`
+	Size    int64     `json:"size"`
+	Mode    string    `json:"mode"`
+	ModTime time.Time `json:"mod_time"`
+}
+
+func mustJSON(raw string) json.RawMessage { return json.RawMessage(raw) }
+
+func (m *Module) listTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.list", Title: "列目录", Risk: tool.RiskRead,
+		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a pathArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			return nil
+		},
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a pathArgs
+			_ = json.Unmarshal(raw, &a)
+			real, err := m.resolve(a.Path, policy.ModeRead)
+			if err != nil {
+				return nil, err
+			}
+			des, err := os.ReadDir(real)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]entry, 0, len(des))
+			for _, de := range des {
+				info, err := de.Info()
+				if err != nil {
+					continue
+				}
+				out = append(out, entry{
+					Name: de.Name(), Path: filepath.Join(real, de.Name()), Dir: de.IsDir(),
+					Size: info.Size(), Mode: info.Mode().String(), ModTime: info.ModTime(),
+				})
+			}
+			return map[string]any{"path": real, "entries": out}, nil
+		},
+	}
+}
+
+func (m *Module) statTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.stat", Title: "文件属性", Risk: tool.RiskRead,
+		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a pathArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			return nil
+		},
+		Call: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var a pathArgs
+			_ = json.Unmarshal(raw, &a)
+			real, err := m.resolve(a.Path, policy.ModeRead)
+			if err != nil {
+				return nil, err
+			}
+			info, err := os.Lstat(real)
+			if err != nil {
+				return nil, err
+			}
+			return entry{Name: info.Name(), Path: real, Dir: info.IsDir(), Size: info.Size(),
+				Mode: info.Mode().String(), ModTime: info.ModTime()}, nil
+		},
+	}
+}
+
+func (m *Module) readTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.read", Title: "读文件", Risk: tool.RiskRead,
+		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"max_bytes":{"type":"integer"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a readArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			if a.MaxBytes < 0 || a.MaxBytes > maxReadBytes {
+				return fmt.Errorf("max_bytes must be between 0 and %d", maxReadBytes)
+			}
+			return nil
+		},
+		Call: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var a readArgs
+			_ = json.Unmarshal(raw, &a)
+			limit := a.MaxBytes
+			if limit <= 0 {
+				limit = maxReadBytes
+			}
+			f, err := m.deps.Policy.Open(a.Path, policy.ModeRead)
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			buf, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+			if err != nil {
+				return nil, err
+			}
+			if len(buf) > 0 && strings.ContainsRune(string(buf[:min(512, len(buf))]), 0) {
+				return nil, &toolError{code: "args_invalid", msg: "file looks binary; use the download endpoint"}
+			}
+			truncated := len(buf) > limit
+			if truncated {
+				buf = buf[:limit]
+			}
+			return map[string]any{"path": a.Path, "content": string(buf), "truncated": truncated}, nil
+		},
+	}
+}
+
+func (m *Module) searchTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.search", Title: "搜索文件名", Risk: tool.RiskRead,
+		Schema: mustJSON(`{"type":"object","required":["root","query"],"properties":{"root":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a searchArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Root == "" || a.Query == "" {
+				return fmt.Errorf("root and query are required")
+			}
+			return nil
+		},
+		Call: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var a searchArgs
+			_ = json.Unmarshal(raw, &a)
+			real, err := m.resolve(a.Root, policy.ModeRead)
+			if err != nil {
+				return nil, err
+			}
+			limit := a.Limit
+			if limit <= 0 || limit > maxSearchHits {
+				limit = maxSearchHits
+			}
+			needle := strings.ToLower(a.Query)
+			var hits []entry
+			visited := 0
+			err = filepath.WalkDir(real, func(p string, d os.DirEntry, err error) error {
+				if err != nil {
+					return nil // unreadable subtree: skip, do not fail the search
+				}
+				visited++
+				if visited > maxWalk || len(hits) >= limit {
+					return filepath.SkipAll
+				}
+				if p != real && strings.HasPrefix(d.Name(), ".") {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if strings.Contains(strings.ToLower(d.Name()), needle) {
+					info, _ := d.Info()
+					hits = append(hits, entry{Name: d.Name(), Path: p, Dir: d.IsDir(), Size: info.Size()})
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"root": real, "hits": hits, "truncated": len(hits) >= limit}, nil
+		},
+	}
+}
+
+// ---- writes ----
+
+func (m *Module) writeTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.write", Title: "写文件", Risk: tool.RiskWrite, Idempotent: false,
+		Schema: mustJSON(`{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a struct {
+				Path    string `json:"path"`
+				Content string `json:"content"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			return nil
+		},
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				Path    string `json:"path"`
+				Content string `json:"content"`
+			}
+			_ = json.Unmarshal(raw, &a)
+			return m.apply(ctx, "file.write", pipeline.Op{Kind: pipeline.OpWrite, Path: a.Path, Data: []byte(a.Content)})
+		},
+	}
+}
+
+func (m *Module) mkdirTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.mkdir", Title: "建目录", Risk: tool.RiskWrite,
+		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a pathArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			return nil
+		},
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a pathArgs
+			_ = json.Unmarshal(raw, &a)
+			return m.apply(ctx, "file.mkdir", pipeline.Op{Kind: pipeline.OpMkdir, Path: a.Path, Mode: 0o755})
+		},
+	}
+}
+
+func (m *Module) renameTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.rename", Title: "重命名", Risk: tool.RiskWrite,
+		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
+		Validate: twoPaths, Call: m.renameCall("file.rename"),
+	}
+}
+
+func (m *Module) moveTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.move", Title: "移动", Risk: tool.RiskWrite,
+		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
+		Validate: twoPaths, Call: m.renameCall("file.move"),
+	}
+}
+
+func twoPaths(raw json.RawMessage) error {
+	var a moveArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return err
+	}
+	if a.Path == "" || a.Dest == "" {
+		return fmt.Errorf("path and dest are required")
+	}
+	return nil
+}
+
+func (m *Module) renameCall(name string) func(context.Context, json.RawMessage) (any, error) {
+	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+		var a moveArgs
+		_ = json.Unmarshal(raw, &a)
+		return m.apply(ctx, name, pipeline.Op{Kind: pipeline.OpRename, Path: a.Path, Dest: a.Dest})
+	}
+}
+
+func (m *Module) copyTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.copy", Title: "复制", Risk: tool.RiskWrite,
+		Schema:   mustJSON(`{"type":"object","required":["path","dest"],"properties":{"path":{"type":"string"},"dest":{"type":"string"}}}`),
+		Validate: twoPaths,
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a moveArgs
+			_ = json.Unmarshal(raw, &a)
+			return m.apply(ctx, "file.copy", pipeline.Op{Kind: pipeline.OpCopy, Path: a.Path, Dest: a.Dest})
+		},
+	}
+}
+
+func (m *Module) deleteTool() tool.Tool {
+	return tool.Tool{
+		Name: "file.delete", Title: "删除", Risk: tool.RiskWrite,
+		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a pathArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Path == "" {
+				return fmt.Errorf("path is required")
+			}
+			return nil
+		},
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a pathArgs
+			_ = json.Unmarshal(raw, &a)
+			return m.apply(ctx, "file.delete", pipeline.Op{Kind: pipeline.OpRemove, Path: a.Path})
+		},
+	}
+}
+
+// apply is the single write door: every mutation tool funnels through it.
+func (m *Module) apply(ctx context.Context, name string, ops ...pipeline.Op) (any, error) {
+	if err := m.ready(); err != nil {
+		return nil, err
+	}
+	res, err := m.deps.Pipeline.Run(ctx, pipeline.Request{
+		Tool: name, Actor: actorFrom(ctx), ApprovalID: approval.IDFrom(ctx), Ops: ops,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"snapshot_id": res.SnapshotID, "sha256": res.SHA256, "bytes": res.Bytes}, nil
+}
+
+// resolve turns a user path into the canonical one policy approved.
+func (m *Module) resolve(path string, mode policy.Mode) (string, error) {
+	d := m.deps.Policy.Decide(path, mode)
+	if !d.Allowed {
+		return "", &policy.DeniedError{Path: d.Path, Reason: d.Reason, Zone: d.Zone}
+	}
+	return d.Path, nil
+}
+
+// actorFrom is the audit actor. Until sessions carry a user into tools it is
+// the panel itself; the field is already in the audit row so nothing changes
+// when it becomes the logged-in name.
+func actorFrom(ctx context.Context) string {
+	if a := approval.ActorFrom(ctx); a != "" {
+		return a
+	}
+	return "panel"
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

@@ -53,6 +53,8 @@ type Options struct {
 	Jobs JobService
 	// Streams bounds the SSE connections (01 §1.7).
 	Streams *sse.Hub
+	// Approvals is the human gate for write tools; nil answers 503.
+	Approvals ApprovalService
 	// SPA serves the embedded UI (index.html fallback included).
 	SPA     http.Handler
 	Started time.Time
@@ -122,6 +124,8 @@ func mountAPI(r chi.Router, o Options) {
 			r.Get("/nodes", o.handleNodes)
 			r.Get("/modules", o.handleModules)
 			r.Post("/invoke", o.handleInvoke)
+			mountApprovals(r, o)
+			mountModuleHandlers(r, o)
 			mountJobs(r, o)
 			r.Get("/stream/metrics", o.handleStreamMetrics)
 
@@ -135,6 +139,25 @@ func mountAPI(r chi.Router, o Options) {
 		r.NotFound(notFound)
 		r.MethodNotAllowed(methodNotAllowed)
 	})
+}
+
+// mountModuleHandlers mounts each module's streaming handler under
+// /api/<module>/. The router never imports a module: the registry hands over
+// plain http.Handlers, and a disabled module contributes none.
+func mountModuleHandlers(r chi.Router, o Options) {
+	hp, ok := o.Modules.(interface {
+		HTTPHandlers() map[string]http.Handler
+	})
+	if !ok {
+		return
+	}
+	for name, h := range hp.HTTPHandlers() {
+		// chi Mount only rewrites the path for chi sub-routers. A module's
+		// plain http.ServeMux would still see "/api/file/upload" and answer
+		// 404 on its own patterns ("POST /upload"), so strip the mount prefix
+		// before handing the request over.
+		r.Mount("/"+name, http.StripPrefix("/api/"+name, h))
+	}
 }
 
 // spaOrJSON sends non-API paths to the SPA and keeps /api honest.
