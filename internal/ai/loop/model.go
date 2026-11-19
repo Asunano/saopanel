@@ -18,6 +18,10 @@ type (
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		Args string `json:"args"`
+		// Risk is the tool's risk class, so the card can colour itself without
+		// a second lookup in the browser. Unknown tools report read, which is
+		// the least alarming label for a call that will not run.
+		Risk string `json:"risk"`
 	}
 	toolResultPayload struct {
 		ID        string `json:"id"`

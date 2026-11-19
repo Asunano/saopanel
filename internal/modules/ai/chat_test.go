@@ -61,6 +61,13 @@ func TestWriteSuspendsForApprovalThenExecutes(t *testing.T) {
 	if !strings.Contains(call.Data, "file.write") {
 		t.Fatalf("tool_call = %s", call.Data)
 	}
+	var callPayload struct {
+		Risk string `json:"risk"`
+	}
+	decodeInto(t, call, &callPayload)
+	if callPayload.Risk != "write" {
+		t.Fatalf("tool_call risk = %q, want write (a grey badge on a write misleads)", callPayload.Risk)
+	}
 	var asked struct {
 		ApprovalID string `json:"approval_id"`
 		Tool       string `json:"tool"`
@@ -82,8 +89,15 @@ func TestWriteSuspendsForApprovalThenExecutes(t *testing.T) {
 	}
 
 	// The human says yes: the continuation stream runs the call and finishes.
-	_, body = h.post(t, "/approve", `{"approval_id":"`+asked.ApprovalID+`","decision":"approve"}`)
-	evs = events(t, body)
+	assertApprovedRun(t, h, model, asked.ApprovalID)
+}
+
+// assertApprovedRun is the second half of the write test, kept separate so each
+// function stays inside the 60-line budget.
+func assertApprovedRun(t *testing.T, h *harness, model *fakeModel, approvalID string) {
+	t.Helper()
+	_, body := h.post(t, "/approve", `{"approval_id":"`+approvalID+`","decision":"approve"}`)
+	evs := events(t, body)
 	if h.mod.ran != 1 {
 		t.Fatalf("write ran %d times after approval, want 1", h.mod.ran)
 	}

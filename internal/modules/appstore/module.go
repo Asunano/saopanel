@@ -1,47 +1,234 @@
-// Package appstore is the 应用商店 module (M0-2 shell).
+// Package appstore is the 应用商店 module (M2-A: local manifests, one app).
 //
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// It lists what the panel ships with, installs a tarball through the installer,
+// and reports state. It never runs a package manager and never touches a distro
+// config: the artefact is self-contained and the unit is the panel's own.
 package appstore
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
 
+	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/appstore/state"
 	"saopanel/internal/core/registry"
+	"saopanel/internal/jobs/appinstall"
 	"saopanel/pkg/tool"
 )
 
-// Name is the module id. Tool names must be prefixed with it.
+// Name is the module id.
 const Name = "appstore"
 
+// progress is one app's in-flight operation, for the card that is waiting.
+type progress struct {
+	Percent int    `json:"percent"`
+	Step    string `json:"step"`
+	Op      string `json:"op"`
+}
+
+// Deps is what the module needs from the composition root.
+type Deps struct {
+	Installer   *appinstall.Installer
+	State       *state.Store
+	ManifestDir string
+	Logger      *slog.Logger
+}
+
 // Module implements registry.Module.
-type Module struct{}
-
-func (Module) Name() string { return Name }
-
-// Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
-	return registry.Meta{Title: "应用商店", Icon: "apps", Order: 90, Group: "站点"}
+type Module struct {
+	deps Deps
+	mu   sync.Mutex
+	busy map[string]progress
 }
 
-func (Module) Depends() []string { return nil }
-
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
-
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
-
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/appstore", Title: "应用商店", Kind: registry.RouteBuiltin}}
+// New builds the module.
+func New(d Deps) *Module {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	return &Module{deps: d, busy: map[string]progress{}}
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+func (*Module) Name() string { return Name }
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+func (*Module) Meta() registry.Meta {
+	return registry.Meta{Title: "应用商店", Icon: "apps", Order: 20, Group: "站点"}
+}
+
+func (*Module) Depends() []string { return nil }
+
+func (*Module) Register(*registry.Registry) error { return nil }
+func (*Module) Start(context.Context) error       { return nil }
+func (*Module) Stop(context.Context) error        { return nil }
+
+func (*Module) Routes() []registry.Route {
+	return []registry.Route{{Path: "/appstore", Title: "应用商店", Kind: registry.RouteBuiltin, Component: "appstore"}}
+}
+
+// Resources declares nothing: the installer writes under the panel's own apps
+// directory and the unit directory, which policy already treats as managed.
+func (*Module) Resources() tool.Resources { return tool.Resources{} }
+
+// HTTP serves the store endpoints the SPA polls.
+func (m *Module) HTTP() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /apps", m.handleList)
+	mux.HandleFunc("POST /install", m.handleInstall)
+	mux.HandleFunc("POST /uninstall", m.handleUninstall)
+	mux.HandleFunc("POST /start", m.handleStart)
+	mux.HandleFunc("POST /stop", m.handleStop)
+	return mux
+}
+
+// Manifests reads the built-in package directory.
+func (m *Module) Manifests() ([]manifest.Manifest, error) {
+	return manifest.LoadDir(m.deps.ManifestDir)
+}
+
+// View is one card: the manifest plus what is installed and what is happening.
+type View struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Version      string    `json:"version"`
+	Build        string    `json:"build"`
+	Summary      string    `json:"summary"`
+	Capabilities []string  `json:"capabilities"`
+	Ports        []int     `json:"ports"`
+	State        string    `json:"state"`
+	InstalledVer string    `json:"installed_version,omitempty"`
+	Message      string    `json:"message,omitempty"`
+	Progress     *progress `json:"progress,omitempty"`
+}
+
+// List joins manifests with installed state.
+func (m *Module) List(ctx context.Context) ([]View, error) {
+	manifests, err := m.Manifests()
+	if err != nil {
+		return nil, err
+	}
+	installed, err := m.deps.State.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]state.Record{}
+	for _, r := range installed {
+		byID[r.ID] = r
+	}
+	out := make([]View, 0, len(manifests))
+	for _, mf := range manifests {
+		v := View{ID: mf.ID, Name: mf.Name, Version: mf.Version, Build: mf.Build,
+			Summary: mf.Summary, Capabilities: mf.Capabilities, State: string(state.NotInstalled)}
+		if len(mf.Services) > 0 {
+			v.Ports = mf.Services[0].Ports
+		}
+		if rec, ok := byID[mf.ID]; ok {
+			v.State = string(rec.State)
+			v.InstalledVer = rec.Version + "-" + rec.Build
+			v.Message = rec.Message
+		}
+		m.mu.Lock()
+		if p, ok := m.busy[mf.ID]; ok {
+			cp := p
+			v.Progress = &cp
+		}
+		m.mu.Unlock()
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// find returns the manifest for one id.
+func (m *Module) find(id string) (manifest.Manifest, bool, error) {
+	list, err := m.Manifests()
+	if err != nil {
+		return manifest.Manifest{}, false, err
+	}
+	for _, mf := range list {
+		if mf.ID == id {
+			return mf, true, nil
+		}
+	}
+	return manifest.Manifest{}, false, nil
+}
+
+// track records progress for the poller and clears it when the op ends.
+func (m *Module) track(id, op string, fn func(p appinstall.Progress) error) error {
+	m.mu.Lock()
+	m.busy[id] = progress{Op: op, Percent: 1, Step: "开始"}
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.busy, id)
+		m.mu.Unlock()
+	}()
+	return fn(func(pct int, step string) {
+		m.mu.Lock()
+		m.busy[id] = progress{Op: op, Percent: pct, Step: step}
+		m.mu.Unlock()
+	})
+}
+
+// install runs one install synchronously and records the state transitions.
+func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
+	_, exists, err := m.deps.State.Get(ctx, mf.ID)
+	if err != nil {
+		return err
+	}
+	rec := state.Record{ID: mf.ID, Version: mf.Version, Build: mf.Build,
+		VersionDir: mf.Dir(), State: state.Installing, Unit: unitOf(mf), Capabilities: mf.Capabilities}
+	if exists {
+		rec.State = state.Installing
+	}
+	if err := m.deps.State.Put(ctx, rec); err != nil {
+		return err
+	}
+	err = m.track(mf.ID, "install", func(p appinstall.Progress) error {
+		return m.deps.Installer.Install(ctx, mf, p)
+	})
+	if err != nil {
+		rec.State, rec.Message = state.Stopped, err.Error()
+		_ = m.deps.State.Put(ctx, rec)
+		return err
+	}
+	rec.State, rec.Message = state.Running, ""
+	return m.deps.State.Put(ctx, rec)
+}
+
+// uninstall removes the app and its row.
+func (m *Module) uninstall(ctx context.Context, mf manifest.Manifest) error {
+	if err := m.deps.State.SetState(ctx, mf.ID, state.Removing, ""); err != nil {
+		return err
+	}
+	if err := m.track(mf.ID, "uninstall", func(p appinstall.Progress) error {
+		return m.deps.Installer.Uninstall(ctx, mf, p)
+	}); err != nil {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, err.Error())
+		return err
+	}
+	return m.deps.State.Delete(ctx, mf.ID)
+}
+
+func unitOf(m manifest.Manifest) string {
+	if len(m.Services) > 0 {
+		return m.Services[0].Unit
+	}
+	return "saopanel-" + m.ID
+}
+
+// stateOf reports the stored state, or not_installed.
+func (m *Module) stateOf(ctx context.Context, id string) (state.Record, bool) {
+	rec, ok, err := m.deps.State.Get(ctx, id)
+	if err != nil {
+		return state.Record{ID: id, State: state.NotInstalled}, false
+	}
+	if !ok {
+		return state.Record{ID: id, State: state.NotInstalled}, false
+	}
+	return rec, true
+}
+
+// startedAt is used by tests to keep the import list honest.
+var _ = time.Now

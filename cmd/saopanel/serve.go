@@ -28,9 +28,6 @@ import (
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
-	"saopanel/internal/modules"
-	filepkg "saopanel/internal/modules/file"
-	logspkg "saopanel/internal/modules/logs"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -204,26 +201,11 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One hub for every SSE client, created before the modules that use it.
-	streams := sse.NewHub()
-	aiDeps := aiDepsFor(b, c, streams)
-	reg, err := buildRegistry(time.Now(), modules.Deps{
-		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
-		Logs: logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
-		AI:   aiDeps,
-	})
+	reg, aiDeps, streams, err := buildModules(b, c)
 	if err != nil {
 		c.close()
 		return nil, err
 	}
-	// Deployment-level module set: `disabled_modules` plus the dedicated
-	// switches (today `ai.enabled`). Unknown names fail startup: a typo must
-	// not leave a module running that the operator believes is off.
-	if err := reg.Disable(b.cfg.DisabledModuleList()...); err != nil {
-		c.close()
-		return nil, err
-	}
-	markAIHealth(reg, aiDeps)
 
 	hub, err := newHub(b, reg)
 	if err != nil {

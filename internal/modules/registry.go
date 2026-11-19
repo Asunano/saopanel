@@ -5,7 +5,7 @@ import (
 
 	"saopanel/internal/core/registry"
 	"saopanel/internal/modules/ai"
-	"saopanel/internal/modules/appstore"
+	appstorepkg "saopanel/internal/modules/appstore"
 	"saopanel/internal/modules/cron"
 	"saopanel/internal/modules/dashboard"
 	"saopanel/internal/modules/database"
@@ -27,6 +27,8 @@ type Deps struct {
 	File file.Deps
 	Logs logs.Deps
 	AI   ai.Deps
+	// Appstore carries the installer; nil means the module lists manifests only.
+	Appstore appstorepkg.Deps
 }
 
 // Register wires all 14 modules into r, in menu order.
@@ -39,7 +41,7 @@ func Register(r *registry.Registry, d Deps) error {
 		&dashboard.Module{},
 		&monitor.Module{},
 		&site.Module{},
-		&appstore.Module{},
+		appstorepkg.New(d.Appstore),
 		&database.Module{},
 		&docker.Module{},
 		file.New(d.File),

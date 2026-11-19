@@ -1,0 +1,135 @@
+package appinstall
+
+// Everything the installer touches outside its own directory. One interface,
+// so the acceptance run can exercise the whole sequence without systemd, and so
+// the production implementation is the only place that knows about systemctl.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Env is the host: download, run one binary, talk to systemd, probe a port.
+type Env interface {
+	// Fetch downloads url into dst, refusing to write more than limit bytes.
+	Fetch(ctx context.Context, url, dst string, limit int64) (int64, error)
+	// Run executes an absolute binary with a fixed argv and returns combined
+	// output. Never a shell: the argv is built here, not by a caller.
+	Run(ctx context.Context, path string, args ...string) (string, error)
+	// Systemctl runs systemctl with a fixed argv.
+	Systemctl(ctx context.Context, args ...string) (string, error)
+	// Probe asks a URL for a status code.
+	Probe(ctx context.Context, url string) (int, error)
+	// Arch is the host architecture, normalised to the artefact spelling.
+	Arch() string
+}
+
+// Host is the real Env.
+type Host struct {
+	// Client is reused: a download per call would leak idle connections.
+	Client *http.Client
+	// Cmd overrides exec for tests; nil means exec.CommandContext.
+	Cmd func(ctx context.Context, name string, args ...string) *exec.Cmd
+}
+
+// NewHost builds the production Env.
+func NewHost() *Host {
+	return &Host{Client: &http.Client{Timeout: 10 * time.Minute}}
+}
+
+func (h *Host) client() *http.Client {
+	if h.Client != nil {
+		return h.Client
+	}
+	return http.DefaultClient
+}
+
+// Fetch streams one artefact to dst, refusing to write more than limit bytes,
+// and returns the size written.
+func (h *Host) Fetch(ctx context.Context, url, dst string, limit int64) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := h.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	// One byte over the manifest's size is enough to know the artefact is not
+	// what the manifest describes; downloading a terabyte would not help.
+	return io.Copy(f, io.LimitReader(resp.Body, limit+1))
+}
+
+// Run executes a fixed argv. There is no shell anywhere in this path.
+func (h *Host) Run(ctx context.Context, path string, args ...string) (string, error) {
+	return h.run(ctx, path, args...)
+}
+
+// Systemctl executes systemctl with a fixed argv.
+func (h *Host) Systemctl(ctx context.Context, args ...string) (string, error) {
+	return h.run(ctx, "systemctl", args...)
+}
+
+func (h *Host) run(ctx context.Context, name string, args ...string) (string, error) {
+	var cmd *exec.Cmd
+	if h.Cmd != nil {
+		cmd = h.Cmd(ctx, name, args...)
+	} else {
+		cmd = exec.CommandContext(ctx, name, args...)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+// Probe reports the status code of one URL.
+func (h *Host) Probe(ctx context.Context, url string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := h.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode, nil
+}
+
+// Arch reports the host architecture in artefact spelling.
+func (h *Host) Arch() string { return runtime.GOARCH }
+
+// HashFile is sha256 in the spelling manifests use.
+func HashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}

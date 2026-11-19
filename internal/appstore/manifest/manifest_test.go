@@ -1,0 +1,144 @@
+package manifest
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+const sample = `id: nginx
+name: Nginx
+version: 1.31.9
+build: sao-r1
+runtime: systemd
+install:
+  type: tarball
+  url: https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+  mirrors:
+    - https://dl.example.com/apps/nginx/1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+    - https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+  sha256: "a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad"
+  size: 1388470
+capabilities: [http_ssl, http_v2]
+services:
+  - unit: saopanel-nginx
+    ports: [80, 443]
+uninstall:
+  remove:
+    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - /etc/systemd/system/saopanel-nginx.service
+  keep:
+    - /var/saopanel/site-conf
+`
+
+func load(t *testing.T, body string) Manifest {
+	t.Helper()
+	dir := t.TempDir()
+	path := dir + "/nginx.yaml"
+	if err := writeFile(path, body); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	m, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return m
+}
+
+func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o644) }
+
+// TestLoadKeepsEveryField the installer reads.
+func TestLoadKeepsEveryField(t *testing.T) {
+	m := load(t, sample)
+	if m.ID != "nginx" || m.Version != "1.31.9" || m.Build != "sao-r1" {
+		t.Fatalf("identity = %+v", m)
+	}
+	if m.Install.Size != 1388470 || len(m.Install.SHA256) != 64 {
+		t.Fatalf("install = %+v", m.Install)
+	}
+	if m.Dir() != "1.31.9-sao-r1" {
+		t.Fatalf("Dir = %q", m.Dir())
+	}
+	if got := m.Services[0].Unit; got != "saopanel-nginx" {
+		t.Fatalf("unit = %q", got)
+	}
+	if len(m.Uninstall.Keep) != 1 {
+		t.Fatalf("keep = %v", m.Uninstall.Keep)
+	}
+}
+
+// TestSourcesOrderAndDedupe: GitHub first, then the mirrors, and a mirror that
+// repeats the canonical URL is not visited twice.
+func TestSourcesOrderAndDedupe(t *testing.T) {
+	m := load(t, sample)
+	got := m.Sources("amd64")
+	if len(got) != 2 {
+		t.Fatalf("sources = %v", got)
+	}
+	if !strings.HasPrefix(got[0], "https://github.com/") {
+		t.Fatalf("first source = %q", got[0])
+	}
+	if !strings.HasPrefix(got[1], "https://dl.example.com/") {
+		t.Fatalf("second source = %q", got[1])
+	}
+	if !strings.HasSuffix(got[0], "/nginx-1.31.9-sao-r1-linux-amd64.tar.gz") {
+		t.Fatalf("artefact name = %q", got[0])
+	}
+}
+
+// TestCompatibleRejectsAnotherArch: a manifest that names amd64 must not be
+// installed on arm64, even if the bytes would run under emulation.
+func TestCompatibleRejectsAnotherArch(t *testing.T) {
+	m := load(t, sample)
+	if err := m.Compatible("x86_64"); err != nil {
+		t.Fatalf("amd64 host: %v", err)
+	}
+	if err := m.Compatible("aarch64"); err == nil {
+		t.Fatal("arm64 host accepted an amd64 artefact")
+	}
+}
+
+// TestValidateRejectsUnfinishedReleases: every placeholder and every impossible
+// value the installer would otherwise have to guess about.
+func TestValidateRejectsUnfinishedReleases(t *testing.T) {
+	cases := map[string]string{
+		"placeholder url": strings.Replace(sample,
+			"https://github.com/o/r/releases", "https://github.com/<org>/<repo>/releases", 1),
+		"bad build":     strings.Replace(sample, "sao-r1", "r1", 1),
+		"unit not ours": strings.Replace(sample, "unit: saopanel-nginx", "unit: nginx", 1),
+		"no size":       strings.Replace(sample, "size: 1388470", "size: 0", 1),
+		"short sha":     strings.Replace(sample, "a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad", "abc", 1),
+		"template left": strings.Replace(sample, "sha256: \"a11c", "sha256: \"<a11c", 1),
+		"remove root":   strings.Replace(sample, "/var/lib/saopanel/apps/nginx/1.31.9-sao-r1", "/", 1),
+	}
+	for name, body := range cases {
+		dir := t.TempDir()
+		path := dir + "/nginx.yaml"
+		if err := writeFile(path, body); err != nil {
+			t.Fatalf("%s: write: %v", name, err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}
+
+// TestLoadRejectsUnknownField: a typo in a release is a broken release.
+func TestLoadRejectsUnknownField(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/nginx.yaml"
+	if err := writeFile(path, sample+"\nunknown_key: 1\n"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("unknown field accepted")
+	}
+}
+
+// TestLoadDirMissingIsEmpty: a panel with no packages still starts.
+func TestLoadDirMissingIsEmpty(t *testing.T) {
+	got, err := LoadDir(t.TempDir() + "/absent")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("LoadDir = %v, %v", got, err)
+	}
+}

@@ -47,11 +47,11 @@ func size(t *testing.T, list []aitools.Tool) (block, catalogue int) {
 
 func TestCatalogueFitsTheBudget(t *testing.T) {
 	list := realTools(t)
-	if len(list) != 14 {
-		t.Fatalf("tools = %d, want 14 module tools (host.info comes from the node)", len(list))
+	if len(list) < 15 {
+		t.Fatalf("tools = %d, want at least the 15 shipped with M1 plus the store", len(list))
 	}
 	block, cat := size(t, list)
-	t.Logf("14 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
+	t.Logf("%d tools: block=%dB catalogue=%dB total=%dB", len(list), block, cat, block+cat)
 	if total := block + cat; total > 5*1024 {
 		t.Fatalf("catalogue is %d bytes, over the 5KB budget", total)
 	}

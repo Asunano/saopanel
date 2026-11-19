@@ -32,7 +32,9 @@ func (r *Runner) handleCall(ctx context.Context, s *Session, call client.ToolCal
 	if s.CallsTotal > r.limits.PerSession {
 		return false, coded(CodeSessionLimit, "at most %d tool calls per session", r.limits.PerSession)
 	}
-	emit(EventToolCall, toolCallPayload{ID: call.ID, Name: call.Name, Args: preview(call.Args, 400)})
+	emit(EventToolCall, toolCallPayload{
+		ID: call.ID, Name: call.Name, Args: preview(call.Args, 400), Risk: r.riskOf(call.Name),
+	})
 	audit.Emit(ctx, audit.Event{Event: "ai.tool_call", Module: "ai", SessionID: s.ID,
 		Tool: call.Name, Extra: map[string]any{
 			"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
@@ -100,6 +102,17 @@ func (r *Runner) validate(name string, args json.RawMessage) (tool.Tool, error) 
 		}
 	}
 	return t, nil
+}
+
+// riskOf reports a tool's risk class for the card. An unknown tool is "read":
+// it will be refused anyway, and a red badge on a call that never runs would
+// teach the operator to ignore red badges.
+func (r *Runner) riskOf(name string) string {
+	_, t, ok := r.reg.FindTool(name)
+	if !ok {
+		return "read"
+	}
+	return t.Risk.String()
 }
 
 // rootsFor reports where a tool may act, for the approval card. Best effort:

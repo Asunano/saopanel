@@ -8,19 +8,27 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
+	appstate "saopanel/internal/appstore/state"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/safety/snapshot"
 	"saopanel/internal/core/sse"
 	"saopanel/internal/jobs"
+	"saopanel/internal/jobs/appinstall"
 	"saopanel/internal/jobs/process"
+	"saopanel/internal/modules"
 	aipkg "saopanel/internal/modules/ai"
+	appstorepkg "saopanel/internal/modules/appstore"
+	filepkg "saopanel/internal/modules/file"
+	logspkg "saopanel/internal/modules/logs"
 )
 
 // startJobs builds the job service and starts its runner.
@@ -36,6 +44,71 @@ func (a *app) startJobs(ctx context.Context, b *boot, c *core) error {
 	a.jobs = svc
 	svc.Start(ctx)
 	return nil
+}
+
+// moduleDeps is the wiring table: every module's dependencies in one place, so
+// newApp stays lifecycle and someone adding a module touches one function.
+func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
+	appDeps, err := appstoreDeps(b, c)
+	if err != nil {
+		return modules.Deps{}, err
+	}
+	return modules.Deps{
+		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
+		Logs:     logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
+		AI:       aiDeps,
+		Appstore: appDeps,
+	}, nil
+}
+
+// buildModules creates the SSE hub, wires every module and applies the
+// deployment-level off switches.
+func buildModules(b *boot, c *core) (*registry.Registry, aipkg.Deps, *sse.Hub, error) {
+	streams := sse.NewHub()
+	aiDeps := aiDepsFor(b, c, streams)
+	deps, err := moduleDeps(b, c, aiDeps)
+	if err != nil {
+		return nil, aiDeps, streams, err
+	}
+	reg, err := buildRegistry(time.Now(), deps)
+	if err != nil {
+		return nil, aiDeps, streams, err
+	}
+	if err := reg.Disable(b.cfg.DisabledModuleList()...); err != nil {
+		return nil, aiDeps, streams, err
+	}
+	markAIHealth(reg, aiDeps)
+	return reg, aiDeps, streams, nil
+}
+
+// appstoreDeps wires the installer: local manifests, the panel's own apps
+// directory and the unit directory. A missing manifest directory is not fatal —
+// the store simply lists nothing.
+func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
+	inst, err := appinstall.New(appinstall.Options{
+		AppsRoot: filepath.Join(b.dataDir, "apps"),
+		UnitDir:  "/etc/systemd/system",
+		Env:      appinstall.NewHost(),
+		Logger:   b.logger,
+	})
+	if err != nil {
+		return appstorepkg.Deps{}, err
+	}
+	return appstorepkg.Deps{
+		Installer:   inst,
+		State:       appstate.New(c.db.SQL(), c.w, nil),
+		ManifestDir: manifestDir(b),
+		Logger:      b.logger,
+	}, nil
+}
+
+// manifestDir is where the packaged manifests live. The environment override
+// exists for a panel started from a checkout, not for production.
+func manifestDir(b *boot) string {
+	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APP_DIR")); v != "" {
+		return v
+	}
+	return "/usr/share/saopanel/apps"
 }
 
 // wireAI attaches the orchestrator to the module once the registry exists. A
