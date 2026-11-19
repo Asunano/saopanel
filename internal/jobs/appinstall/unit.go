@@ -31,6 +31,15 @@ func ports(m manifest.Manifest) []int {
 
 // unitBody renders a minimal, hardened unit. ExecStart points at the current
 // symlink, so an upgrade switches the binary without rewriting the unit.
+//
+// Type=simple and no PIDFile: the managed config runs nginx in the foreground
+// (daemon off), so systemd's main process *is* nginx. The old Type=forking +
+// PIDFile pairing had two literals — one in this template, one in the config —
+// that must agree; they did not, and the unit hung for 90s on "Can't open PID
+// file" on a real machine.
+//
+// User=saopanel with only CAP_NET_BIND_SERVICE: nginx never runs as root, and
+// the one privilege it needs (binding 80) is granted as a capability instead.
 func (i *Installer) unitBody(m manifest.Manifest) string {
 	prefix := i.Current(m.ID)
 	var b strings.Builder
@@ -40,8 +49,11 @@ func (i *Installer) unitBody(m manifest.Manifest) string {
 	b.WriteString("After=network-online.target\n")
 	b.WriteString("Wants=network-online.target\n\n")
 	b.WriteString("[Service]\n")
-	b.WriteString("Type=forking\n")
-	b.WriteString("PIDFile=/run/" + unitName(m) + ".pid\n")
+	b.WriteString("Type=simple\n")
+	b.WriteString("User=" + i.serviceUser + "\n")
+	b.WriteString("Group=" + i.serviceUser + "\n")
+	b.WriteString("AmbientCapabilities=CAP_NET_BIND_SERVICE\n")
+	b.WriteString("CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n")
 	b.WriteString("ExecStartPre=" + prefix + "/sbin/nginx -t -c " + prefix + "/conf/nginx.conf -p " + prefix + "\n")
 	b.WriteString("ExecStart=" + prefix + "/sbin/nginx -c " + prefix + "/conf/nginx.conf -p " + prefix + "\n")
 	b.WriteString("ExecReload=/bin/kill -HUP $MAINPID\n")
@@ -86,8 +98,15 @@ func (i *Installer) startUnit(ctx context.Context, unit string) error {
 	// A failed attempt leaves the unit in "failed" state, and systemd refuses to
 	// start it again until the state is cleared: without this a retry after a
 	// bad config test would report "Unit is in failed state" forever.
-	if _, err := i.env.Systemctl(ctx, "reset-failed", unit); err != nil {
-		return coded(CodeUnit, "systemctl reset-failed "+unit, err)
+	//
+	// Not fatal on its own: systemd 259 answers "Unit ... not loaded" for a unit
+	// that has never run, which is exactly the state of a first install. Turning
+	// that into unit_failed would fail every first install on newer systemd.
+	if out, err := i.env.Systemctl(ctx, "reset-failed", unit); err != nil {
+		if !isNotLoaded(out) && !isNotLoaded(err.Error()) {
+			return coded(CodeUnit, "systemctl reset-failed "+unit, err)
+		}
+		i.log.Debug("reset-failed on a unit that never ran", "unit", unit)
 	}
 	if _, err := i.env.Systemctl(ctx, "enable", "--now", unit); err != nil {
 		return coded(CodeUnit, "systemctl enable --now "+unit, err)
@@ -111,4 +130,11 @@ func validUnitName(unit string) error {
 		return coded(CodeUnit, "unit "+unit+" is not a plain saopanel unit name", nil)
 	}
 	return nil
+}
+
+// isNotLoaded matches the two spellings systemd uses for "there is no failed
+// state to clear": the unit was never loaded, or it does not exist yet.
+func isNotLoaded(s string) bool {
+	return strings.Contains(s, "not loaded") || strings.Contains(s, "does not exist") ||
+		strings.Contains(s, "No such file or directory")
 }

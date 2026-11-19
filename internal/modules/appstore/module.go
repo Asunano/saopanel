@@ -93,6 +93,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /uninstall", m.handleUninstall)
 	mux.HandleFunc("POST /start", m.handleStart)
 	mux.HandleFunc("POST /stop", m.handleStop)
+	mux.HandleFunc("POST /cancel", m.handleCancel)
 	return mux
 }
 

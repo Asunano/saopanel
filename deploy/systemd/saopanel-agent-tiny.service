@@ -30,11 +30,12 @@ LimitNOFILE=8192
 # explicitly here instead of widening the whole of /etc:
 #   /etc/systemd/system  the units the app store manages
 #   /etc/nginx/conf.d    site config includes (only nginx reads them)
+#   /var/log/saopanel             the managed nginx error log (conf points at it)
 # It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/var/lib/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
 NoNewPrivileges=true
 
 [Install]

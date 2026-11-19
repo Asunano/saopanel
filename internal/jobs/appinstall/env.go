@@ -25,6 +25,9 @@ type Env interface {
 	// Run executes an absolute binary with a fixed argv and returns combined
 	// output. Never a shell: the argv is built here, not by a caller.
 	Run(ctx context.Context, path string, args ...string) (string, error)
+	// RunAs is Run with the privileges dropped to user first. It exists so the
+	// config test happens as the account the unit will run as, not as root.
+	RunAs(ctx context.Context, user, path string, args ...string) (string, error)
 	// Systemctl runs systemctl with a fixed argv.
 	Systemctl(ctx context.Context, args ...string) (string, error)
 	// Probe asks a URL for a status code.
@@ -79,6 +82,13 @@ func (h *Host) Fetch(ctx context.Context, url, dst string, limit int64) (int64, 
 }
 
 // Run executes a fixed argv. There is no shell anywhere in this path.
+// RunAs runs a command as another user with no supplementary groups. priv is
+// prepended with setpriv's argv, which is why no shell is involved anywhere.
+func (h *Host) RunAs(ctx context.Context, user, path string, args ...string) (string, error) {
+	argv := append([]string{"--reuid=" + user, "--regid=" + user, "--init-groups", path}, args...)
+	return h.Run(ctx, "/usr/bin/setpriv", argv...)
+}
+
 func (h *Host) Run(ctx context.Context, path string, args ...string) (string, error) {
 	return h.run(ctx, path, args...)
 }

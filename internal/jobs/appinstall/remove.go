@@ -1,0 +1,144 @@
+package appinstall
+
+// Taking an app away: stop the unit, delete exactly what the manifest lists, and
+// clear up after a cancelled install.
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"saopanel/internal/appstore/manifest"
+)
+
+// Uninstall stops the unit and deletes only what the manifest lists.
+func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Progress) error {
+	unlock, err := i.lock(app.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	progress(p, 20, "停止服务")
+	if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
+		// A unit that is not running is not a reason to refuse the uninstall.
+		i.log.Warn("disable unit", "unit", unitName(app), "err", err)
+	}
+	for _, path := range app.Uninstall.Remove {
+		progress(p, 60, "删除 "+path)
+		if err := os.RemoveAll(path); err != nil {
+			return coded("remove_failed", "remove "+path, err)
+		}
+	}
+	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	progress(p, 100, "已卸载")
+	return nil
+}
+
+// Upgrade installs the new version beside the old one, tests it, switches the
+// current symlink, restarts and probes; on any failure it switches back.
+func (i *Installer) Upgrade(ctx context.Context, app manifest.Manifest, p Progress) error {
+	previous, hadPrevious := i.currentTarget(app.ID)
+	if err := i.Install(ctx, app, p); err != nil {
+		return err
+	}
+	if hadPrevious && previous != "" {
+		// Restart rather than reload: a reload forks the old binary, so the
+		// running process would keep serving the version being replaced.
+		progress(p, 98, "切换到新版本")
+		if err := i.startUnit(ctx, unitName(app)); err != nil {
+			i.rollback(ctx, app, previous)
+			return err
+		}
+		if err := i.probe(ctx, ports(app)); err != nil {
+			i.rollback(ctx, app, previous)
+			return err
+		}
+	}
+	return nil
+}
+
+// Start and Stop operate the unit without touching files.
+func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
+	if _, err := os.Stat(filepath.Join(i.Current(app.ID), "sbin/nginx")); err != nil {
+		return coded(CodeNotInstalled, app.ID+" is not installed", err)
+	}
+	_, err := i.env.Systemctl(ctx, "start", unitName(app))
+	return err
+}
+
+// Stop stops the unit.
+func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
+	_, err := i.env.Systemctl(ctx, "stop", unitName(app))
+	return err
+}
+
+// Running reports whether systemd says the unit is active.
+func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
+	out, err := i.env.Systemctl(ctx, "is-active", unitName(app))
+	state := strings.TrimSpace(out)
+	if err != nil && state == "" {
+		return false, err
+	}
+	return state == "active", nil
+}
+
+// rollback restores the symlink and restarts.
+func (i *Installer) rollback(ctx context.Context, app manifest.Manifest, previous string) {
+	i.log.Warn("upgrade failed, rolling back", "app", app.ID, "to", previous)
+	if err := i.pointCurrent(app.ID, previous); err != nil {
+		i.log.Error("rollback symlink", "err", err)
+	}
+	if _, err := i.env.Systemctl(ctx, "restart", unitName(app)); err != nil {
+		i.log.Error("rollback restart", "err", err)
+	}
+}
+
+// cleanupFailed removes what this attempt created and resets the unit.
+func (i *Installer) cleanupFailed(ctx context.Context, unit, dir string) {
+	os.RemoveAll(dir)
+	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
+	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+}
+
+func (i *Installer) currentTarget(id string) (string, bool) {
+	target, err := os.Readlink(i.Current(id))
+	if err != nil {
+		return "", false
+	}
+	return target, true
+}
+
+func (i *Installer) pointCurrent(id, dir string) error {
+	link := i.Current(id)
+	tmp := link + ".new"
+	_ = os.Remove(tmp)
+	if err := os.Symlink(dir, tmp); err != nil {
+		return coded("symlink_failed", "point current at "+dir, err)
+	}
+	return os.Rename(tmp, link)
+}
+
+func progress(p Progress, pct int, step string) {
+	if p != nil {
+		p(pct, step)
+	}
+}
+
+// testConfig runs the freshly unpacked binary against the managed config,
+// before systemd ever sees it.
+func (i *Installer) testConfig(ctx context.Context, dir string) error {
+	bin := filepath.Join(dir, "sbin/nginx")
+	conf := filepath.Join(dir, "conf/nginx.conf")
+	// Same account the unit runs as, so a config that is only valid for root
+	// (an unreadable include, a directory only root may write) fails here rather
+	// than at the first restart at 3am. setpriv is part of util-linux, present on
+	// every Debian/Ubuntu base.
+	out, err := i.env.RunAs(ctx, i.serviceUser, bin, "-t", "-c", conf, "-p", dir)
+	if err != nil {
+		return coded(CodeConfigTest, "nginx -t refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
+	}
+	return nil
+}

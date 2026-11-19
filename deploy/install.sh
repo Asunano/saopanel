@@ -757,11 +757,12 @@ LimitNOFILE=8192
 # explicitly here instead of widening the whole of /etc:
 #   /etc/systemd/system  the units the app store manages
 #   /etc/nginx/conf.d    site config includes (only nginx reads them)
+#   $LOG_DIR             the managed nginx error log (conf points at it)
 # It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-$DATA_DIR -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
+ReadWritePaths=-$DATA_DIR -$LOG_DIR -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
 NoNewPrivileges=true
 
 [Install]
@@ -1002,7 +1003,9 @@ install_panel() {
 	fi
 
 	step "5b/12 app manifests"
-	install_manifests "${PKG_APPS_DIR:-}"
+	# The package ships its manifests under share/apps; an operator can point at
+	# a different directory when installing from a checkout.
+	install_manifests "${PKG_APPS_DIR:-$WORK/pkg/share/apps}"
 
 	step "6/12 user and directories"
 	ensure_user

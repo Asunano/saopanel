@@ -132,48 +132,6 @@ func (s *Service) Start(ctx context.Context) {
 	rt.Go("jobs.dispatch", func(context.Context) { s.loop(ctx) })
 }
 
-// Submit validates, deduplicates and queues a job. created is false when an
-// explicit idempotency key matched a job from the last 24 hours.
-func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
-	if err := spec.Validate(); err != nil {
-		return Job{}, false, err
-	}
-	if err := s.checkDegraded(spec); err != nil {
-		return Job{}, false, err
-	}
-	key := spec.IdempotencyKey
-	if key == "" && spec.Priority <= PrioritySchedule {
-		key = autoKey(spec, s.now())
-	}
-
-	s.subMu.Lock()
-	defer s.subMu.Unlock()
-
-	if key != "" {
-		if old, ok, err := s.st.FindIdem(ctx, key, s.now().Add(-24*time.Hour)); err != nil {
-			return Job{}, false, err
-		} else if ok {
-			return old, false, nil
-		}
-	}
-
-	now := s.now().UTC()
-	j := Job{
-		ID: NewID(), Kind: spec.Kind, Target: spec.Target, Dest: spec.Dest,
-		Node: spec.Node, Status: StatusQueued, Priority: spec.Priority,
-		IdempotencyKey: key, Attempt: 1, CreatedAt: now,
-		RuntimeMaxSec: spec.RuntimeMaxSec, ProbeSec: spec.ProbeSec,
-	}
-	if err := s.st.Insert(ctx, j); err != nil {
-		return Job{}, false, err
-	}
-	s.signal()
-	return j, true, nil
-}
-
-// checkDegraded refuses a backup whose input exceeds the degraded cap. With
-// systemd the cgroup enforces 256MB regardless of input size; without it the
-// copy runs in a plain process, and a 2GB backup could take the box down.
 func (s *Service) checkDegraded(spec Spec) error {
 	if s.runner.Systemd() || spec.Kind != KindBackup {
 		return nil

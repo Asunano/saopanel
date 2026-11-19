@@ -17,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +55,13 @@ func (f *fakeEnv) Run(_ context.Context, path string, args ...string) (string, e
 		return "", err
 	}
 	return "", nil
+}
+
+// RunAs records who the command was asked to run as, so a test can assert the
+// config test happens as the service account and not as root.
+func (f *fakeEnv) RunAs(_ context.Context, user, path string, args ...string) (string, error) {
+	f.calls = append(f.calls, "runas "+user+" "+path)
+	return f.Run(context.Background(), path, args...)
 }
 
 func (f *fakeEnv) Systemctl(_ context.Context, args ...string) (string, error) {
@@ -149,7 +157,13 @@ func newHarness(t *testing.T, env *fakeEnv) *harness {
 	})
 	root := t.TempDir()
 	unit := t.TempDir()
-	inst, err := New(Options{AppsRoot: root, UnitDir: unit, Env: env,
+	// The service account has to exist: the installer chowns the runtime dirs to
+	// it, and a wrong account is a broken unit rather than a warning.
+	me, err := user.Current()
+	if err != nil {
+		t.Fatalf("current user: %v", err)
+	}
+	inst, err := New(Options{AppsRoot: root, UnitDir: unit, Env: env, ServiceUser: me.Username,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatalf("New: %v", err)

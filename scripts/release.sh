@@ -44,7 +44,7 @@ goarch_of() {
 for arch in $ARCHES; do
 	goarch=$(goarch_of "$arch")
 	stage="$WORK/$arch"
-	mkdir -p "$stage/systemd"
+	mkdir -p "$stage/systemd" "$stage/share/apps"
 
 	echo ">> [$arch] build"
 	# CGO off + trimpath: static, reproducible-ish, runs on any glibc/musl box.
@@ -57,6 +57,20 @@ for arch in $ARCHES; do
 		-ldflags "-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.BuildTime=$BUILD_TIME" \
 		-o "$stage/saopanel-agent" ./cmd/agent
 
+	# App manifests come from the saopanel-apps release, not from this repo: the
+	# panel reads them and never writes them, so they have to arrive with the
+	# package and land in /usr/share/saopanel/apps (root:root 0644).
+	# APPS_MANIFEST_DIR points at a checked-out apps tree (or its dist/apps).
+	app_manifests=$(ls "${APPS_MANIFEST_DIR:-../saopanel-apps/dist/apps}"/*.yaml 2>/dev/null || true)
+	if [ -n "$app_manifests" ]; then
+		for f in $app_manifests; do
+			install -m 0644 "$f" "$stage/share/apps/$(basename "$f")"
+			echo "   manifest: $(basename "$f")"
+		done
+	else
+		echo "   manifest: none (set APPS_MANIFEST_DIR; the store will be empty)"
+	fi
+
 	install -m 0755 deploy/install.sh "$stage/install.sh"
 	install -m 0644 deploy/config.example.yaml "$stage/config.example.yaml"
 	install -m 0644 deploy/systemd/*.service "$stage/systemd/"
@@ -66,7 +80,7 @@ for arch in $ARCHES; do
 	# 5th argument for other arches (Go ignores it there, but keep it explicit).
 	name="saopanel_${VERSION}_linux_${arch}.tar.gz"
 	tar -C "$stage" -czf "$DIST/$name" --owner=0 --group=0 --numeric-owner \
-		saopanel saopanel-agent install.sh config.example.yaml VERSION systemd
+		saopanel saopanel-agent install.sh config.example.yaml VERSION systemd share
 	echo "   $DIST/$name"
 done
 
