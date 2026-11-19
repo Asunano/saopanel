@@ -166,7 +166,13 @@ func SetSink(s Sink) {
 }
 
 // Emit sends one event to the process-wide sink.
+//
+// Redaction happens here, at the single door every producer goes through, not
+// inside one sink: a future SQLite sink, a test recorder and the log sink must
+// all receive the same redacted event, or the trail has a hole that depends on
+// which sink is installed.
 func Emit(ctx context.Context, ev Event) {
+	ev.Extra = Redact(ev.Extra)
 	mu.RLock()
 	s := sink
 	mu.RUnlock()

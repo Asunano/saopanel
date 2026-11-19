@@ -51,6 +51,10 @@ func writeExempt(rel string) bool {
 		"internal/agentcore/",
 		"internal/core/nodehub/",
 		"internal/jobs/",
+		// The provider's master key is a credential file like the agent token,
+		// not a user file: it never passes through the pipeline because no
+		// approval or snapshot may govern it (08 §6 ①).
+		"internal/ai/provider/",
 	} {
 		if strings.HasPrefix(rel, p) {
 			return true
