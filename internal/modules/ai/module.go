@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"saopanel/internal/ai/client"
+	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
@@ -35,6 +36,22 @@ type Deps struct {
 	Client *client.Client
 	// Retry delays the single retry on timeout/unreachable.
 	Retry time.Duration
+	// Unavailable is set when the layer is enabled but could not be prepared
+	// (a master key that cannot be opened). The panel still starts: a broken
+	// assistant must not take the whole panel down with it (08 §6 ⑥), so the
+	// module stays in the menu, reports unhealthy, and answers 503 here.
+	Unavailable error
+	// Loop is the orchestration the chat endpoint drives. A nil Loop means the
+	// streaming-only behaviour from the previous package (tests use both).
+	Loop Loop
+}
+
+// Loop is the orchestration surface the module needs. internal/ai/loop
+// implements it; keeping it an interface means the HTTP layer never grows a
+// prompt or a tool-call branch.
+type Loop interface {
+	Turn(ctx context.Context, sessionID string, in ailp.TurnInput, emit ailp.Emitter) (ailp.TurnResult, error)
+	Resume(ctx context.Context, approvalID, decision string, emit ailp.Emitter) (ailp.TurnResult, error)
 }
 
 // providerChoice is the part of a Provider a turn needs.
@@ -92,8 +109,14 @@ func (*Module) Resources() tool.Resources { return tool.Resources{} }
 func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /chat", m.handleChat)
+	mux.HandleFunc("POST /approve", m.handleApprove)
 	return mux
 }
+
+// UseLoop attaches the orchestrator. It is called once at startup, after the
+// registry exists: the loop needs the registry, and the registry needs the
+// module, so one of them has to be wired second.
+func (m *Module) UseLoop(l Loop) { m.deps.Loop = l }
 
 func (m *Module) client() *client.Client {
 	if m.deps.Client != nil {

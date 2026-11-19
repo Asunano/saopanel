@@ -6,10 +6,15 @@ package provider
 // write stays in one function with one set of guarantees.
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"saopanel/internal/core/store"
+	"saopanel/internal/store/writer"
 )
 
 // TestMasterKeyIsNotOverwritten: a second key must never replace a live one.
@@ -91,5 +96,37 @@ func TestCredentialWriteLivesInOneFile(t *testing.T) {
 	}
 	if total != 1 {
 		t.Fatalf("found %d credential writes, want exactly 1 (createMasterKey)", total)
+	}
+}
+
+// TestMissingKeyWithStoredCiphertextFails: a restored database whose key file
+// is gone must not quietly mint a new key — that would orphan every stored
+// credential. The panel reports the assistant unavailable instead.
+func TestMissingKeyWithStoredCiphertextFails(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.svc.Save(context.Background(), sample()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := os.Remove(filepath.Join(h.dataDir, "ai", "master.key")); err != nil {
+		t.Fatalf("remove key: %v", err)
+	}
+	ResetKeyCache()
+	db, err := store.Open(context.Background(), h.dbPath)
+	if err != nil {
+		t.Fatalf("reopen db: %v", err)
+	}
+	defer db.Close()
+	w, err := writer.Open(db.SQL(), writer.Options{})
+	if err != nil {
+		t.Fatalf("writer: %v", err)
+	}
+	defer w.Close()
+
+	_, err = New(Options{DB: db.SQL(), Writer: w, DataDir: h.dataDir})
+	if !errors.Is(err, ErrKeyMissing) {
+		t.Fatalf("err = %v, want ErrKeyMissing", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(h.dataDir, "ai", "master.key")); !os.IsNotExist(statErr) {
+		t.Fatal("a new key was written even though ciphertexts exist")
 	}
 }

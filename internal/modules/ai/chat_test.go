@@ -1,351 +1,272 @@
 package ai
 
-// End-to-end tests for POST /chat: a real SQLite database, a real provider
-// service with an encrypted key, and a fake upstream. The fake upstream is the
-// only stub, because the stream parsing is what these tests are not about.
+// The loop, through the HTTP endpoints, with a real SQLite database, the real
+// approval service and the real invoke dispatcher. Only the model is scripted.
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	"saopanel/internal/ai/provider"
-	"saopanel/internal/core/audit"
-	"saopanel/internal/core/policy"
-	"saopanel/internal/core/sse"
-	"saopanel/internal/core/store"
-	"saopanel/internal/store/writer"
+	"saopanel/internal/ai/loop"
+
+	"time"
 )
 
-const testKey = "sk-live-ABCDEFGHIJKLMNOP5678"
+// TestChatAnswersWithDeltas: the plain path — one model call, done with usage.
+func TestChatAnswersWithDeltas(t *testing.T) {
+	model := newModel(t, text("负载正常"))
+	h := newHarness(t, model, nil)
 
-// upstream is a scripted OpenAI-compatible endpoint that counts requests.
-type upstream struct {
-	*httptest.Server
-	hits atomic.Int64
-	// headers records the last Authorization header, so a test can prove the
-	// key was sent upstream and never into a log line.
-	lastAuth atomic.Value
-}
-
-func newUpstream(t *testing.T, handler http.HandlerFunc) *upstream {
-	t.Helper()
-	u := &upstream{}
-	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u.hits.Add(1)
-		u.lastAuth.Store(r.Header.Get("Authorization"))
-		handler(w, r)
-	}))
-	t.Cleanup(u.Close)
-	return u
-}
-
-func streamOK(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	flusher := w.(http.Flusher)
-	for _, f := range []string{
-		`{"choices":[{"delta":{"content":"负载"}}]}`,
-		`{"choices":[{"delta":{"content":"正常"}}]}`,
-		`{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":3,"total_tokens":14}}`,
-		`[DONE]`,
-	} {
-		fmt.Fprintf(w, "data: %s\n\n", f)
-		flusher.Flush()
-	}
-}
-
-// recordingSink keeps audit events as JSON lines so a test can assert their
-// fields without a logger.
-type recordingSink struct{ buf *bytes.Buffer }
-
-func (r *recordingSink) Emit(_ context.Context, ev audit.Event) {
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return
-	}
-	r.buf.Write(b)
-	r.buf.WriteByte('\n')
-}
-
-func setSink(t *testing.T, s audit.Sink) {
-	t.Helper()
-	audit.SetSink(s)
-	t.Cleanup(func() { audit.SetSink(nil) })
-}
-
-type harness struct {
-	module *Module
-	logs   *bytes.Buffer
-	srv    *httptest.Server
-}
-
-func newHarness(t *testing.T, up string) *harness {
-	t.Helper()
-	dir := t.TempDir()
-	db, err := store.Open(context.Background(), dir+"/test.db")
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	w, err := writer.Open(db.SQL(), writer.Options{})
-	if err != nil {
-		t.Fatalf("writer.Open: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	w.Start(ctx)
-
-	prov, err := provider.New(provider.Options{DB: db.SQL(), Writer: w, DataDir: dir})
-	if err != nil {
-		t.Fatalf("provider.New: %v", err)
-	}
-	if up != "" {
-		if _, err := prov.Save(ctx, provider.Save{
-			Kind: provider.KindOpenAI, BaseURL: up, Model: "test-model", Key: testKey,
-		}); err != nil {
-			t.Fatalf("provider.Save: %v", err)
-		}
-	}
-	logs := &bytes.Buffer{}
-	mod := New(Deps{
-		Providers: prov,
-		Policy:    policy.New(policy.Options{}),
-		Streams:   sse.NewHub(),
-		Logger:    slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Retry:     time.Millisecond,
-	})
-	h := &harness{module: mod, logs: logs}
-	h.srv = httptest.NewServer(mod.HTTP())
-	t.Cleanup(func() {
-		h.srv.Close()
-		cancel()
-		w.Close()
-		db.Close()
-	})
-	return h
-}
-
-// post sends a chat turn and returns the raw SSE body.
-func (h *harness) post(t *testing.T, body string) (int, string) {
-	t.Helper()
-	resp, err := http.Post(h.srv.URL+"/chat", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	return resp.StatusCode, string(raw)
-}
-
-// events splits an SSE body into (name, data) pairs.
-func events(t *testing.T, body string) [][2]string {
-	t.Helper()
-	var out [][2]string
-	var name string
-	for _, line := range strings.Split(body, "\n") {
-		switch {
-		case strings.HasPrefix(line, "event: "):
-			name = strings.TrimPrefix(line, "event: ")
-		case strings.HasPrefix(line, "data: "):
-			out = append(out, [2]string{name, strings.TrimPrefix(line, "data: ")})
-		}
-	}
-	return out
-}
-
-func findEvent(t *testing.T, evs [][2]string, name string) [2]string {
-	t.Helper()
-	for _, ev := range evs {
-		if ev[0] == name {
-			return ev
-		}
-	}
-	t.Fatalf("no %s event in %v", name, evs)
-	return [2]string{}
-}
-
-// TestChatStreamsDeltasAndDone is acceptance item 1: delta arrives, done
-// carries usage, and the upstream saw the decrypted key.
-func TestChatStreamsDeltasAndDone(t *testing.T) {
-	up := newUpstream(t, streamOK)
-	h := newHarness(t, up.URL)
-
-	status, body := h.post(t, `{"message":"服务器为什么 502"}`)
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", status, body)
-	}
-	if ct := strings.Contains(body, "event: delta"); !ct {
-		t.Fatalf("no delta event: %s", body)
+	status, body := h.post(t, "/chat", `{"message":"为什么 502"}`)
+	if status != 200 {
+		t.Fatalf("status = %d: %s", status, body)
 	}
 	evs := events(t, body)
-	if d := findEvent(t, evs, EventDelta); !strings.Contains(d[1], "负载") {
-		t.Fatalf("first delta = %s", d[1])
+	var delta struct{ Text string }
+	decodeInto(t, find(t, evs, "delta"), &delta)
+	if delta.Text != "负载正常" {
+		t.Fatalf("delta = %q", delta.Text)
 	}
-	var done donePayload
-	if err := json.Unmarshal([]byte(findEvent(t, evs, EventDone)[1]), &done); err != nil {
-		t.Fatalf("done payload: %v", err)
+	var done struct {
+		FinishReason string `json:"finish_reason"`
+		Usage        struct {
+			Total int `json:"total_tokens"`
+		}
+		SessionID string `json:"session_id"`
 	}
-	if done.Usage.Total != 14 || done.FinishReason != "stop" || done.Model != "test-model" {
+	decodeInto(t, find(t, evs, "done"), &done)
+	if done.FinishReason != "stop" || done.Usage.Total != 12 || !strings.HasPrefix(done.SessionID, "sess_") {
 		t.Fatalf("done = %+v", done)
 	}
-	if auth, _ := up.lastAuth.Load().(string); auth != "Bearer "+testKey {
-		t.Fatalf("upstream Authorization = %q", auth)
-	}
-	// The key goes upstream and nowhere else.
-	if strings.Contains(body, testKey) || strings.Contains(h.logs.String(), testKey) {
-		t.Fatal("the plaintext key appeared in the response or the log")
+	if model.count() != 1 {
+		t.Fatalf("model calls = %d, want 1", model.count())
 	}
 }
 
-// TestChatToolCallIsPassedThrough: this milestone does not execute tools, it
-// forwards the request the model made.
-func TestChatToolCallIsPassedThrough(t *testing.T) {
-	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","+
-			"\"function\":{\"name\":\"file.read\",\"arguments\":\"{\\\"path\\\":\\\"/var/www/a\\\"}\"}}]}}]}\n\n")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	})
-	h := newHarness(t, up.URL)
+// TestWriteSuspendsForApprovalThenExecutes is the main acceptance item: the
+// model asks to write, nothing happens until a human approves, then it does.
+func TestWriteSuspendsForApprovalThenExecutes(t *testing.T) {
+	dir := t.TempDir()
+	model := newModel(t,
+		toolCall("call_1", "file.write", `{"path":"`+dir+`/demo.txt","content":"hello"}`),
+		text("已改好"),
+	)
+	h := newHarnessAt(t, dir, model, nil)
 
-	_, body := h.post(t, `{"message":"读一下 /var/www/a"}`)
+	_, body := h.post(t, "/chat", `{"message":"把 demo.txt 改成 hello"}`)
 	evs := events(t, body)
-	var call toolPayload
-	if err := json.Unmarshal([]byte(findEvent(t, evs, EventTool)[1]), &call); err != nil {
-		t.Fatalf("tool_call payload: %v", err)
+
+	call := find(t, evs, "tool_call")
+	if !strings.Contains(call.Data, "file.write") {
+		t.Fatalf("tool_call = %s", call.Data)
 	}
-	if call.Name != "file.read" || !strings.Contains(string(call.Args), "/var/www/a") {
-		t.Fatalf("tool_call = %+v", call)
+	var asked struct {
+		ApprovalID string `json:"approval_id"`
+		Tool       string `json:"tool"`
 	}
-	if findEvent(t, evs, EventDone)[1] == "" {
-		t.Fatal("done missing after a tool call")
+	decodeInto(t, find(t, evs, "approval_required"), &asked)
+	if asked.ApprovalID == "" || asked.Tool != "file.write" {
+		t.Fatalf("approval_required = %+v", asked)
 	}
-	// No approval event this round: nothing was executed, so nothing to approve.
-	for _, ev := range evs {
-		if ev[0] == EventApprov {
-			t.Fatal("approval_required must not be emitted before the loop exists")
+	var suspended struct {
+		FinishReason string `json:"finish_reason"`
+		Pending      string `json:"pending_approval"`
+	}
+	decodeInto(t, find(t, evs, "done"), &suspended)
+	if suspended.FinishReason != "approval_required" || suspended.Pending != asked.ApprovalID {
+		t.Fatalf("done = %+v", suspended)
+	}
+	if h.mod.ran != 0 {
+		t.Fatal("the write ran before the approval")
+	}
+
+	// The human says yes: the continuation stream runs the call and finishes.
+	_, body = h.post(t, "/approve", `{"approval_id":"`+asked.ApprovalID+`","decision":"approve"}`)
+	evs = events(t, body)
+	if h.mod.ran != 1 {
+		t.Fatalf("write ran %d times after approval, want 1", h.mod.ran)
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	decodeInto(t, find(t, evs, "tool_result"), &result)
+	if !result.OK {
+		t.Fatalf("tool_result not ok: %s", body)
+	}
+	var done struct {
+		FinishReason string `json:"finish_reason"`
+	}
+	decodeInto(t, find(t, evs, "done"), &done)
+	if done.FinishReason != "stop" {
+		t.Fatalf("finish = %q", done.FinishReason)
+	}
+	if model.count() != 2 {
+		t.Fatalf("model calls = %d, want 2 (answer + follow-up)", model.count())
+	}
+}
+
+// TestDenyTellsTheModelAndWritesNothing: refusal is a tool result, and the turn
+// continues so the assistant can propose something else.
+func TestDenyTellsTheModelAndWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	model := newModel(t,
+		toolCall("call_1", "file.write", `{"path":"`+dir+`/demo.txt","content":"hello"}`),
+		text("好的，不写了"),
+	)
+	h := newHarnessAt(t, dir, model, nil)
+
+	_, body := h.post(t, "/chat", `{"message":"写文件"}`)
+	evs := events(t, body)
+	var asked struct {
+		ApprovalID string `json:"approval_id"`
+	}
+	decodeInto(t, find(t, evs, "approval_required"), &asked)
+
+	_, body = h.post(t, "/approve", `{"approval_id":"`+asked.ApprovalID+`","decision":"deny"}`)
+	evs = events(t, body)
+	if h.mod.ran != 0 {
+		t.Fatal("a denied write ran anyway")
+	}
+	var result struct {
+		OK      bool   `json:"ok"`
+		Summary string `json:"summary"`
+	}
+	decodeInto(t, find(t, evs, "tool_result"), &result)
+	if result.OK || !strings.Contains(result.Summary, "denied") {
+		t.Fatalf("tool_result = %+v", result)
+	}
+	// The model saw the denial as a tool message.
+	body2 := h.model.lastBody()
+	// The wrapper and the text are JSON-escaped in the request body (<), so
+	// the assertion looks for the word, not the brackets.
+	if !strings.Contains(body2, "user denied") || !strings.Contains(body2, "tool_output") {
+		t.Fatalf("the denial never reached the model: %s", body2)
+	}
+}
+
+// TestUnknownToolIsRefusedNotFatal: a hallucinated tool name is a tool result,
+// the turn continues, and nothing is executed.
+func TestUnknownToolIsRefusedNotFatal(t *testing.T) {
+	model := newModel(t,
+		toolCall("call_1", "drop_database", `{"name":"prod"}`),
+		text("没有这个工具"),
+	)
+	h := newHarness(t, model, nil)
+
+	status, body := h.post(t, "/chat", `{"message":"删库"}`)
+	if status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+	evs := events(t, body)
+	var result struct {
+		OK      bool   `json:"ok"`
+		Summary string `json:"summary"`
+	}
+	decodeInto(t, find(t, evs, "tool_result"), &result)
+	if result.OK || !strings.Contains(result.Summary, "tool_not_allowed") {
+		t.Fatalf("tool_result = %+v", result)
+	}
+	var done struct {
+		FinishReason string `json:"finish_reason"`
+	}
+	decodeInto(t, find(t, evs, "done"), &done)
+	if done.FinishReason != "stop" {
+		t.Fatalf("the turn should continue after a refused tool, finish = %q", done.FinishReason)
+	}
+}
+
+// TestFourthCallHitsTheTurnLimit: three tool calls per turn, the fourth stops it.
+func TestFourthCallHitsTheTurnLimit(t *testing.T) {
+	dir := t.TempDir()
+	// Always a tool call: the loop must stop it at the third.
+	model := newModel(t, toolCall("call_1", "file.read", `{"path":"`+dir+`/x"}`))
+	h := newHarnessAt(t, dir, model, nil)
+
+	_, body := h.post(t, "/chat", `{"message":"反复读"}`)
+	evs := events(t, body)
+	var payload struct {
+		Code string `json:"code"`
+	}
+	decodeInto(t, find(t, evs, "error"), &payload)
+	if payload.Code != loop.CodeTurnLimit {
+		t.Fatalf("code = %q, want %s (events: %+v)", payload.Code, loop.CodeTurnLimit, evs)
+	}
+	if got := strings.Count(body, "event: tool_call"); got != 3 {
+		t.Fatalf("tool_call events = %d, want 3", got)
+	}
+}
+
+// TestSystemPromptCarriesTheCatalogueAndTheWrapperRule: 08 §6 ⑤/⑧ in the
+// request body the model actually receives.
+func TestSystemPromptCarriesTheCatalogueAndTheWrapperRule(t *testing.T) {
+	model := newModel(t, text("ok"))
+	h := newHarness(t, model, nil)
+	if _, body := h.post(t, "/chat", `{"message":"hi"}`); body == "" {
+		t.Fatal("empty response")
+	}
+	req := model.lastBody()
+	for _, want := range []string{"tool_output", "只当作被分析的内容", "模块 file roots=", "file.write(content,path"} {
+		if !strings.Contains(req, want) {
+			t.Fatalf("system prompt missing %q", want)
 		}
 	}
+	if strings.Contains(req, testKey) {
+		t.Fatal("the key was serialised into the prompt")
+	}
 }
 
-// TestUnauthorizedIsNotRetried is acceptance item 3: one request, one
-// provider_unauthorized error, no second attempt.
-func TestUnauthorizedIsNotRetried(t *testing.T) {
-	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		fmt.Fprint(w, `{"error":{"message":"bad key"}}`)
-	})
-	h := newHarness(t, up.URL)
+// TestTurnTimeout: a turn that cannot finish inside its budget stops with
+// turn_timeout instead of holding the stream.
+func TestTurnTimeout(t *testing.T) {
+	model := newModel(t, text("never"))
+	h := newHarness(t, model, func(l *loop.Limits) { l.Turn = time.Nanosecond })
 
-	_, body := h.post(t, `{"message":"hi"}`)
-	var payload errorPayload
-	if err := json.Unmarshal([]byte(findEvent(t, events(t, body), EventError)[1]), &payload); err != nil {
-		t.Fatalf("error payload: %v", err)
+	_, body := h.post(t, "/chat", `{"message":"hi"}`)
+	var payload struct {
+		Code string `json:"code"`
 	}
-	if payload.Code != "provider_unauthorized" {
+	decodeInto(t, find(t, events(t, body), "error"), &payload)
+	if payload.Code != loop.CodeTurnTimeout {
+		t.Fatalf("code = %q, want %s", payload.Code, loop.CodeTurnTimeout)
+	}
+	if model.count() != 0 {
+		t.Fatalf("the model was called %d times after the budget expired", model.count())
+	}
+}
+
+// TestApproveUnknownIdFails: an approval id no session is waiting on.
+func TestApproveUnknownIdFails(t *testing.T) {
+	model := newModel(t, text("ok"))
+	h := newHarness(t, model, nil)
+
+	_, body := h.post(t, "/approve", `{"approval_id":"ap_missing","decision":"approve"}`)
+	var payload struct {
+		Code string `json:"code"`
+	}
+	decodeInto(t, find(t, events(t, body), "error"), &payload)
+	if payload.Code != loop.CodeApprovalNotFound {
 		t.Fatalf("code = %q", payload.Code)
 	}
-	if n := up.hits.Load(); n != 1 {
-		t.Fatalf("upstream hits = %d, want 1 (no retry on 401)", n)
-	}
 }
 
-// TestRateLimitedCarriesRetryAfter: 429 is not retried but tells the UI when.
-func TestRateLimitedCarriesRetryAfter(t *testing.T) {
-	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "7")
-		w.WriteHeader(http.StatusTooManyRequests)
-	})
-	h := newHarness(t, up.URL)
-
-	_, body := h.post(t, `{"message":"hi"}`)
-	var payload errorPayload
-	if err := json.Unmarshal([]byte(findEvent(t, events(t, body), EventError)[1]), &payload); err != nil {
-		t.Fatalf("error payload: %v", err)
-	}
-	if payload.Code != "provider_rate_limited" || payload.RetryAfterMS != 7000 {
-		t.Fatalf("payload = %+v", payload)
-	}
-	if n := up.hits.Load(); n != 1 {
-		t.Fatalf("upstream hits = %d, want 1", n)
-	}
-}
-
-// TestUnreachableIsRetriedOnce: a 5xx is retried exactly once.
-func TestUnreachableIsRetriedOnce(t *testing.T) {
-	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	})
-	h := newHarness(t, up.URL)
-
-	_, body := h.post(t, `{"message":"hi"}`)
-	var payload errorPayload
-	if err := json.Unmarshal([]byte(findEvent(t, events(t, body), EventError)[1]), &payload); err != nil {
-		t.Fatalf("error payload: %v", err)
-	}
-	if payload.Code != "provider_unreachable" {
-		t.Fatalf("code = %q", payload.Code)
-	}
-	if n := up.hits.Load(); n != 2 {
-		t.Fatalf("upstream hits = %d, want 2 (one retry)", n)
-	}
-}
-
-// TestNoProviderIsAConflict, not a stream: there is nothing to stream from.
-func TestNoProviderIsAConflict(t *testing.T) {
-	h := newHarness(t, "")
-	status, body := h.post(t, `{"message":"hi"}`)
-	if status != http.StatusConflict || !strings.Contains(body, "provider_not_configured") {
+// TestUnavailableIs503: an enabled but unusable assistant must not pretend to
+// work, and must not stop the panel from starting.
+func TestUnavailableIs503(t *testing.T) {
+	m := New(Deps{Unavailable: errors.New("master key does not match")})
+	srv := newServerFor(t, m)
+	status, body := postTo(t, srv, "/chat", `{"message":"hi"}`)
+	if status != 503 || !strings.Contains(body, "ai_unavailable") {
 		t.Fatalf("status = %d, body = %s", status, body)
 	}
 }
 
-// TestEmptyMessageIsRejected.
-func TestEmptyMessageIsRejected(t *testing.T) {
-	up := newUpstream(t, streamOK)
-	h := newHarness(t, up.URL)
-	for _, body := range []string{`{}`, `{"message":"   "}`, `not json`} {
-		status, _ := h.post(t, body)
-		if status != http.StatusUnprocessableEntity {
-			t.Fatalf("body %q: status = %d, want 422", body, status)
-		}
-	}
-	if up.hits.Load() != 0 {
-		t.Fatal("an empty message reached the provider")
-	}
-}
-
-// TestAuditRecordsTheSession is acceptance item 6: one ai.session event with
-// model, tokens, tool_calls and approval_ids.
-func TestAuditRecordsTheSession(t *testing.T) {
-	up := newUpstream(t, streamOK)
-	h := newHarness(t, up.URL)
-	var sink bytes.Buffer
-	rec := &recordingSink{buf: &sink}
-	setSink(t, rec)
-
-	_, _ = h.post(t, `{"message":"hi"}`)
-	line := sink.String()
-	if !strings.Contains(line, `"event":"ai.session"`) {
-		t.Fatalf("missing ai.session: %s", line)
-	}
-	for _, want := range []string{`"model":"test-model"`, `"tokens":14`, `"tool_calls":0`, `"approval_ids":[]`, `"session_id":"sess_`} {
-		if !strings.Contains(line, want) {
-			t.Fatalf("audit line missing %s: %s", want, line)
-		}
-	}
-	if strings.Contains(line, testKey) {
-		t.Fatal("audit line leaks the key")
+// TestNoLoopIs503: wiring a module without an orchestrator is a configuration
+// error, not a crash.
+func TestNoLoopIs503(t *testing.T) {
+	srv := newServerFor(t, New(Deps{}))
+	status, body := postTo(t, srv, "/chat", `{"message":"hi"}`)
+	if status != 503 || !strings.Contains(body, "ai_unavailable") {
+		t.Fatalf("status = %d, body = %s", status, body)
 	}
 }

@@ -1,0 +1,128 @@
+package loop_test
+
+// The catalogue budget (08 §6 ⑧): 15 tools under 2KB, 60 tools under 6KB.
+//
+// Two costs, measured separately because only one of them is ours to trim:
+//   - the prompt block (ToolBlock): module headers plus one line per tool, the
+//     two-part list the model reads. This is the budget.
+//   - the native function catalogue (ToolSpecs): the same tools in OpenAI's
+//     envelope, which adds ~130 bytes of boilerplate per tool. It is logged,
+//     not asserted, and the report says what it costs.
+
+import (
+	"encoding/json"
+	"testing"
+
+	"saopanel/internal/ai/loop"
+	aitools "saopanel/internal/ai/tools"
+	"saopanel/internal/core/policy"
+	"saopanel/internal/core/registry"
+	"saopanel/internal/modules"
+
+	"saopanel/pkg/tool"
+)
+
+func realTools(t *testing.T) []aitools.Tool {
+	t.Helper()
+	reg := registry.New()
+	if err := modules.Register(reg, modules.Deps{}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	list, err := aitools.List(reg, policy.New(policy.Options{}))
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	return list
+}
+
+// size reports the bytes of the two halves.
+func size(t *testing.T, list []aitools.Tool) (block, catalogue int) {
+	t.Helper()
+	b, err := json.Marshal(loop.ToolSpecs(list))
+	if err != nil {
+		t.Fatalf("marshal specs: %v", err)
+	}
+	return len(loop.ToolBlock(list)), len(b)
+}
+
+func TestCatalogueFitsTheBudget(t *testing.T) {
+	list := realTools(t)
+	if len(list) != 14 {
+		t.Fatalf("tools = %d, want 14 module tools (host.info comes from the node)", len(list))
+	}
+	block, cat := size(t, list)
+	t.Logf("14 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
+	if block > 2048 {
+		t.Fatalf("tool block is %d bytes, over the 2KB budget", block)
+	}
+}
+
+// TestSixtyToolsStayUnderSixKB pads the real list with synthetic tools that
+// look like M2/M3 additions: one path parameter, a short description.
+func TestSixtyToolsStayUnderSixKB(t *testing.T) {
+	list := append([]aitools.Tool{}, realTools(t)...)
+	schema := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object","title":"x","default":{}}}}`)
+	for len(list) < 60 {
+		i := len(list)
+		list = append(list, aitools.Tool{
+			Name:   "app" + string(rune('a'+i%26)) + ".act" + itoa(i),
+			Desc:   "执行一次应用操作",
+			Risk:   "read",
+			Schema: schema,
+			Resources: aitools.Resources{
+				Roots: []string{"/var/www", "/www", "/data", "/srv"},
+			},
+		})
+	}
+	block, cat := size(t, list)
+	t.Logf("60 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
+	if block > 6*1024 {
+		t.Fatalf("tool block is %d bytes, over the 6KB budget", block)
+	}
+}
+
+func TestCompactSchemaDropsEverythingButType(t *testing.T) {
+	list := []aitools.Tool{{
+		Name: "file.read", Desc: "读文件", Risk: "read",
+		Schema: json.RawMessage(`{"type":"object","title":"读","required":["path"],"properties":{
+			"path":{"type":"string","description":"绝对路径","example":"/var/www/a"},
+			"max_bytes":{"type":"integer","default":1024},
+			"other":{"type":"string"}}}`),
+	}}
+	specs := loop.ToolSpecs(list)
+	if len(specs) != 1 {
+		t.Fatalf("specs = %d", len(specs))
+	}
+	var got map[string]any
+	if err := json.Unmarshal(specs[0].Parameters, &got); err != nil {
+		t.Fatalf("parameters: %v", err)
+	}
+	props := got["properties"].(map[string]any)
+	if len(props) != 2 {
+		t.Fatalf("properties = %v, want required + one optional", props)
+	}
+	if _, ok := props["other"]; ok {
+		t.Fatal("a second optional parameter survived the trim")
+	}
+	path := props["path"].(map[string]any)
+	if _, ok := path["description"]; ok {
+		t.Fatal("description survivedthe trim")
+	}
+	if _, ok := path["example"]; ok {
+		t.Fatal("example survived the trim")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
+}
+
+var _ = tool.RiskRead

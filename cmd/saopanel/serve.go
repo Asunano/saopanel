@@ -46,6 +46,9 @@ type app struct {
 	sup     *supervisor.Supervisor
 	streams *sse.Hub
 	appr    *approval.Service
+	// invoker is the single execution door, shared by /api/invoke and the AI
+	// loop: one dispatcher means one approval gate and one root check.
+	invoker invoke.Dispatcher
 	ui      *webui.Assets
 	// pol is the live allowlist: invoke enforces module root declarations
 	// against it, so it must be the same instance the file module uses.
@@ -203,11 +206,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	}
 	// One hub for every SSE client, created before the modules that use it.
 	streams := sse.NewHub()
-	aiDeps, err := aiDepsFor(b, c, streams)
-	if err != nil {
-		c.close()
-		return nil, err
-	}
+	aiDeps := aiDepsFor(b, c, streams)
 	reg, err := buildRegistry(time.Now(), modules.Deps{
 		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs: logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
@@ -224,6 +223,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		c.close()
 		return nil, err
 	}
+	markAIHealth(reg, aiDeps)
 
 	hub, err := newHub(b, reg)
 	if err != nil {
@@ -233,6 +233,8 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
 	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol}
+	a.invoker = *invoke.NewDispatcher(reg, b.logger, c.appr, c.pol)
+	wireAI(b, c, reg, a, aiDeps)
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
 	if err := a.startModules(ctx, b); err != nil {
 		a.close()
@@ -310,7 +312,7 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 			Commit:    Commit,
 			DataDir:   b.dataDir,
 			DB:        a.db,
-			Invoker:   invoke.NewDispatcher(a.reg, b.logger, a.appr, a.pol),
+			Invoker:   &a.invoker,
 			Approvals: a.appr,
 			Nodes:     a.hub,
 			Modules:   a.reg,

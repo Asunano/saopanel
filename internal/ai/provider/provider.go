@@ -87,7 +87,14 @@ func New(o Options) (*Service, error) {
 	if o.DataDir == "" {
 		return nil, errors.New("provider: data dir is required")
 	}
-	key, err := MasterKey(o.DataDir)
+	hasCiphertext, err := storedCiphertexts(o.DB)
+	if err != nil {
+		return nil, err
+	}
+	// A database that holds ciphertexts must bring its own key: minting a new
+	// one would silently orphan every stored credential, so the panel reports
+	// the assistant as unavailable instead (08 §6 ⑥).
+	key, err := loadKey(o.DataDir, !hasCiphertext)
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +155,20 @@ func (s *Service) Save(ctx context.Context, in Save) (Provider, error) {
 		},
 	})
 	return p, nil
+}
+
+// storedCiphertexts reports whether any provider already has a key. A missing
+// ai_providers table (fresh install before migrations) counts as none.
+func storedCiphertexts(db *sql.DB) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM ai_providers WHERE key_cipher <> ''`).Scan(&n)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return false, nil
+		}
+		return false, fmt.Errorf("provider: inspect stored keys: %w", err)
+	}
+	return n > 0, nil
 }
 
 // cipherFor decides what to store: a new key, the existing one, or nothing.

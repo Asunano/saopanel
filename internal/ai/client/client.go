@@ -46,10 +46,36 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Code + ": " + e.Msg }
 
-// Message is one turn of the conversation.
+// Message is one turn of the conversation. ToolCalls and ToolCallID make the
+// assistant/tool half of a function-calling exchange a real message rather than
+// text that a strict provider would reject.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string            `json:"role"`
+	Content    string            `json:"content"`
+	ToolCalls  []MessageToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string            `json:"tool_call_id,omitempty"`
+}
+
+// MessageToolCall is one call inside an assistant message.
+type MessageToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// AssistantToolCalls converts assembled calls into an assistant message body.
+func AssistantToolCalls(calls []ToolCall) []MessageToolCall {
+	out := make([]MessageToolCall, 0, len(calls))
+	for _, c := range calls {
+		m := MessageToolCall{ID: c.ID, Type: "function"}
+		m.Function.Name = c.Name
+		m.Function.Arguments = string(c.Args)
+		out = append(out, m)
+	}
+	return out
 }
 
 // Tool is a function the model may ask for, in OpenAI's tool shape.
@@ -75,6 +101,8 @@ type Usage struct {
 
 // Result is what a completed stream produced.
 type Result struct {
+	// Content is the whole answer, assembled from the deltas.
+	Content      string
 	FinishReason string
 	Usage        Usage
 	ToolCalls    []ToolCall
@@ -254,6 +282,7 @@ func applyChunk(out *Result, chunk streamChunk, calls map[int]*ToolCall, cb Call
 	}
 	for _, choice := range chunk.Choices {
 		if text := choice.Delta.Content; text != "" {
+			out.Content += text
 			out.Deltas++
 			if cb.OnDelta != nil {
 				cb.OnDelta(text)

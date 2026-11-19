@@ -7,13 +7,15 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"time"
 
+	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	"saopanel/internal/core/approval"
+	"saopanel/internal/core/audit"
+	"saopanel/internal/core/registry"
 	"saopanel/internal/core/safety/snapshot"
 	"saopanel/internal/core/sse"
 	"saopanel/internal/jobs"
@@ -36,23 +38,64 @@ func (a *app) startJobs(ctx context.Context, b *boot, c *core) error {
 	return nil
 }
 
+// wireAI attaches the orchestrator to the module once the registry exists. A
+// failure leaves the module unhealthy rather than blocking startup: the panel
+// keeps working without its assistant (08 §6 ⑥).
+func wireAI(b *boot, c *core, reg *registry.Registry, a *app, d aipkg.Deps) {
+	if d.Providers == nil {
+		return
+	}
+	lp, err := ailp.New(ailp.Options{
+		Providers: d.Providers, Registry: reg, Policy: c.pol,
+		Invoker: &a.invoker, Approvals: c.appr, Logger: b.logger,
+	})
+	if err != nil {
+		b.logger.Error("ai orchestrator unavailable", "err", err)
+		reg.SetHealth(aipkg.Name, "unhealthy")
+		return
+	}
+	if mod, ok := reg.Get(aipkg.Name); ok {
+		if m, ok := mod.(*aipkg.Module); ok {
+			m.UseLoop(lp)
+		}
+	}
+}
+
+// markAIHealth keeps an enabled-but-broken assistant visible in the roster: the
+// menu entry stays (the operator needs to see what is broken) and the health
+// column says unhealthy, which /api/modules already reports.
+func markAIHealth(reg *registry.Registry, d aipkg.Deps) {
+	if d.Unavailable != nil {
+		reg.SetHealth(aipkg.Name, "unhealthy")
+	}
+}
+
 // aiDepsFor wires the AI module. The provider service is built only when the
 // layer is switched on: an off switch that still loads a key and allocates a
 // service is not off (R19). When it is on, a provider that cannot open its
 // master key fails startup instead of serving a broken assistant.
-func aiDepsFor(b *boot, c *core, streams *sse.Hub) (aipkg.Deps, error) {
+func aiDepsFor(b *boot, c *core, streams *sse.Hub) aipkg.Deps {
 	d := aipkg.Deps{Policy: c.pol, Streams: streams, Logger: b.logger}
 	if !b.cfg.AIEnabled() {
-		return d, nil
+		return d
 	}
 	prov, err := provider.New(provider.Options{
 		DB: c.db.SQL(), Writer: c.w, DataDir: b.dataDir, Logger: b.logger,
 	})
 	if err != nil {
-		return d, fmt.Errorf("ai provider: %w", err)
+		// A broken assistant must not take the panel down: the operator can
+		// still fix files, logs and services. The module reports the failure
+		// instead of pretending to work.
+		d.Unavailable = err
+		audit.Emit(context.Background(), audit.Event{
+			Event: "ai.provider_unavailable", Module: aipkg.Name,
+			Extra: map[string]any{"err": err.Error()},
+		})
+		b.logger.Error("ai unavailable", "err", err)
+		return d
 	}
 	d.Providers = prov
-	return d, nil
+	return d
 }
 
 // sweepApprovals expires pending rows every minute. The five-minute window is

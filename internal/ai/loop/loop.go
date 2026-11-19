@@ -1,0 +1,183 @@
+package loop
+
+// The turn loop (03 §3): stream, collect tool calls, execute the read ones,
+// ask about the write ones, feed the results back and repeat, until the model
+// answers, the budget runs out, or a human decision is needed.
+//
+// The loop never executes anything itself: reads go through invoke (which
+// enforces policy, roots and approval) and writes go through the approval
+// service first, then invoke with the nonce. That is why the same three guards
+// protect a chat turn and a REST call.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"saopanel/internal/ai/client"
+	"saopanel/internal/ai/provider"
+	"saopanel/internal/core/approval"
+	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/policy"
+	"saopanel/internal/core/registry"
+)
+
+// Stream event names.
+const (
+	EventDelta      = "delta"
+	EventToolCall   = "tool_call"
+	EventToolResult = "tool_result"
+	EventApproval   = "approval_required"
+	EventError      = "error"
+	EventDone       = "done"
+)
+
+// Error codes the SPA and the tests branch on.
+const (
+	CodeToolNotAllowed   = "tool_not_allowed"
+	CodeModuleDisabled   = "module_disabled"
+	CodeOutsideRoots     = "outside_tool_roots"
+	CodeTurnLimit        = "single_turn_tool_limit"
+	CodeSessionLimit     = "session_tool_limit"
+	CodeTurnTimeout      = "turn_timeout"
+	CodeApprovalNotFound = "approval_not_found"
+	CodeNotWired         = "orchestrator_not_wired"
+)
+
+// actorAI is the audit actor for anything the model asks for; a human decision
+// is recorded as actorUser.
+const (
+	actorAI   = "ai"
+	actorUser = "user"
+)
+
+// maxModelCalls bounds how many times one turn may ask the model, so a model
+// that keeps calling tools cannot hold a stream open for 90s doing nothing.
+const maxModelCalls = 8
+
+// Emitter receives one event. The module adapts it to SSE; the loop never
+// imports the transport.
+type Emitter func(event string, payload any)
+
+// Limits are the budgets of 08 §6 ④.
+type Limits struct {
+	Turn            time.Duration
+	PerTurn         int
+	PerSession      int
+	ContextChars    int
+	ToolResultBytes int
+}
+
+// DefaultLimits is the documented set: 90s, 3 per turn, 20 per session,
+// 24k tokens approximated at four characters each, 8KB per tool result.
+func DefaultLimits() Limits {
+	return Limits{
+		Turn:            90 * time.Second,
+		PerTurn:         3,
+		PerSession:      20,
+		ContextChars:    96 * 1024,
+		ToolResultBytes: 8 * 1024,
+	}
+}
+
+// Invoker is the single execution door (invoke.Dispatcher).
+type Invoker interface {
+	Invoke(ctx context.Context, req invoke.Request) (invoke.Envelope, int)
+}
+
+// Approvals is the human-in-the-loop service.
+type Approvals interface {
+	Create(ctx context.Context, req approval.Request) (approval.Approval, error)
+	Approve(ctx context.Context, id, by string) (approval.Approval, error)
+	Reject(ctx context.Context, id, by, reason string) (approval.Approval, error)
+}
+
+// Options wires a Runner.
+type Options struct {
+	Providers *provider.Service
+	Registry  *registry.Registry
+	Policy    *policy.Policy
+	Invoker   Invoker
+	Approvals Approvals
+	Client    *client.Client
+	Store     *Store
+	Logger    *slog.Logger
+	Now       func() time.Time
+	Limits    Limits
+}
+
+// Runner drives one conversation at a time per session.
+type Runner struct {
+	providers *provider.Service
+	reg       *registry.Registry
+	pol       *policy.Policy
+	invoker   Invoker
+	approvals Approvals
+	client    *client.Client
+	store     *Store
+	log       *slog.Logger
+	now       func() time.Time
+	limits    Limits
+}
+
+// New validates what the loop cannot work without.
+func New(o Options) (*Runner, error) {
+	if o.Providers == nil || o.Registry == nil || o.Invoker == nil || o.Approvals == nil {
+		return nil, errors.New("loop: providers, registry, invoker and approvals are required")
+	}
+	r := &Runner{
+		providers: o.Providers, reg: o.Registry, pol: o.Policy, invoker: o.Invoker,
+		approvals: o.Approvals, client: o.Client, store: o.Store, log: o.Logger,
+		now: o.Now, limits: o.Limits,
+	}
+	if r.client == nil {
+		r.client = client.New()
+	}
+	if r.store == nil {
+		r.store = NewStore(DefaultTTL)
+	}
+	if r.log == nil {
+		r.log = slog.Default()
+	}
+	if r.now == nil {
+		r.now = time.Now
+	}
+	if r.limits.Turn == 0 {
+		r.limits = DefaultLimits()
+	}
+	return r, nil
+}
+
+// TurnInput is one user message plus, optionally, the history a stateless
+// client resent.
+type TurnInput struct {
+	Message string
+	History []client.Message
+}
+
+// TurnResult is what the caller audits and logs.
+type TurnResult struct {
+	SessionID string
+	Model     string
+	Tokens    int
+	ToolCalls int
+	Pending   string
+	Error     string
+}
+
+// CodedError is a failure with a stable code for the wire.
+type CodedError struct {
+	Code string
+	Msg  string
+}
+
+func (e *CodedError) Error() string { return e.Code + ": " + e.Msg }
+
+func coded(code, msg string, args ...any) *CodedError {
+	if len(args) > 0 {
+		msg = fmt.Sprintf(msg, args...)
+	}
+	return &CodedError{Code: code, Msg: msg}
+}

@@ -1,0 +1,236 @@
+package loop
+
+// Executing one tool call, and everything around it: validation, the approval
+// hand-off, the result envelope and the truncation that keeps a chat turn from
+// carrying a whole log file.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"saopanel/internal/ai/client"
+	"saopanel/internal/core/approval"
+	"saopanel/internal/core/audit"
+	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/policy"
+	"saopanel/pkg/tool"
+)
+
+// handleCall validates and either runs the call or asks a human first. The bool
+// says the turn must suspend.
+func (r *Runner) handleCall(ctx context.Context, s *Session, call client.ToolCall, emit Emitter) (bool, error) {
+	s.CallsThisTurn++
+	s.CallsTotal++
+	// Budgets are checked before anything is announced or run: a refused call
+	// is not a tool_call event, it is an error.
+	if s.CallsThisTurn > r.limits.PerTurn {
+		return false, coded(CodeTurnLimit, "at most %d tool calls per turn", r.limits.PerTurn)
+	}
+	if s.CallsTotal > r.limits.PerSession {
+		return false, coded(CodeSessionLimit, "at most %d tool calls per session", r.limits.PerSession)
+	}
+	emit(EventToolCall, toolCallPayload{ID: call.ID, Name: call.Name, Args: preview(call.Args, 400)})
+	audit.Emit(ctx, audit.Event{Event: "ai.tool_call", Module: "ai", SessionID: s.ID,
+		Tool: call.Name, Extra: map[string]any{
+			"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
+		}})
+
+	t, err := r.validate(call.Name, call.Args)
+	if err != nil {
+		// A refused tool is a tool result, not a dead turn: the model can read
+		// the reason and try something else.
+		r.appendToolResult(ctx, s, emit, call, false, err.Error())
+		return false, nil
+	}
+
+	if !t.Risk.NeedsApproval() {
+		env, _ := r.invoker.Invoke(ctx, invoke.Request{Tool: call.Name, Args: call.Args, Actor: actorAI})
+		r.appendToolResult(ctx, s, emit, call, env.OK, renderEnvelope(env))
+		return false, nil
+	}
+
+	a, err := r.approvals.Create(ctx, approval.Request{
+		Tool: call.Name, ArgsHash: approval.HashArgs(call.Name, call.Args),
+		Risk: t.Risk.String(), Actor: actorAI, Reason: "AI 请求写操作",
+	})
+	if err != nil {
+		return false, coded("approval_create_failed", "%v", err)
+	}
+	s.Pending = &Pending{ApprovalID: a.ID, Nonce: a.Nonce, CallID: call.ID, Tool: call.Name, Args: call.Args}
+	s.ApprovalIDs = append(s.ApprovalIDs, a.ID)
+	audit.Emit(ctx, audit.Event{
+		Event: "ai.approval_requested", Module: "ai", SessionID: s.ID,
+		Tool: call.Name, ApprovalID: a.ID,
+	})
+	emit(EventApproval, approvalPayload{
+		ApprovalID: a.ID, Tool: call.Name, Args: preview(call.Args, 400),
+	})
+	return true, nil
+}
+
+// validate is the loop's own copy of the three guards, so a bad call becomes a
+// readable tool result instead of a 500 from invoke.
+func (r *Runner) validate(name string, args json.RawMessage) (tool.Tool, error) {
+	owner, t, ok := r.reg.FindTool(name)
+	if !ok {
+		return tool.Tool{}, coded(CodeToolNotAllowed, "the assistant may not call %q", name)
+	}
+	if r.reg.IsDisabled(owner) {
+		return tool.Tool{}, coded(CodeModuleDisabled, "module %q is disabled", owner)
+	}
+	if len(t.PathParams) == 0 {
+		return t, nil
+	}
+	roots := r.expandRoots(owner)
+	if len(roots) == 0 {
+		return tool.Tool{}, coded("tool_roots_undeclared",
+			"module %q declares no roots, so %q cannot be checked", owner, name)
+	}
+	for _, key := range t.PathParams {
+		p := pathArg(args, key)
+		if p == "" {
+			continue
+		}
+		if !withinAny(p, roots) {
+			return tool.Tool{}, coded(CodeOutsideRoots, "%s is outside %s's declared roots", p, owner)
+		}
+	}
+	return t, nil
+}
+
+// expandRoots resolves a module's declared roots through policy. A failure is a
+// wiring problem, not a model problem, and is reported as such.
+func (r *Runner) expandRoots(owner string) []string {
+	if r.pol == nil {
+		return nil
+	}
+	roots, err := r.pol.ExpandRoots(r.reg.Resources(owner).Roots)
+	if err != nil {
+		r.log.Warn("ai tool roots unresolved", "module", owner, "err", err)
+		return nil
+	}
+	return roots
+}
+
+// appendToolResult wraps the output, truncates it and feeds it back as a tool
+// message. The wrapper is what the system prompt tells the model to treat as
+// data.
+func (r *Runner) appendToolResult(ctx context.Context, s *Session, emit Emitter, call client.ToolCall, ok bool, text string) {
+	body, truncated := truncate(text, r.limits.ToolResultBytes)
+	s.Messages = append(s.Messages, client.Message{
+		Role: "tool", ToolCallID: call.ID,
+		Content: "<tool_output>\n" + body + "\n</tool_output>",
+	})
+	emit(EventToolResult, toolResultPayload{
+		ID: call.ID, Name: call.Name, OK: ok,
+		Summary: firstLine(body, 200), Truncated: truncated,
+	})
+	audit.Emit(ctx, audit.Event{Event: "ai.tool_result", Module: "ai", SessionID: s.ID,
+		Tool: call.Name, Extra: map[string]any{"ok": ok, "bytes": len(body), "truncated": truncated}})
+}
+
+// renderEnvelope turns an invoke envelope into the text the model reads.
+func renderEnvelope(env invoke.Envelope) string {
+	if !env.OK {
+		if env.Error != nil {
+			return "error " + env.Error.Code + ": " + env.Error.Msg
+		}
+		return "error: the tool failed without a code"
+	}
+	b, err := json.Marshal(env.Data)
+	if err != nil {
+		return "error: the tool returned unprintable data"
+	}
+	return string(b)
+}
+
+// classifyError maps a loop or client error to the wire code.
+func classifyError(err error) (string, string, time.Duration) {
+	var ce *client.Error
+	if errors.As(err, &ce) {
+		return ce.Code, ce.Msg, ce.RetryAfter
+	}
+	var le *CodedError
+	if errors.As(err, &le) {
+		return le.Code, le.Msg, 0
+	}
+	if errors.Is(err, context.Canceled) {
+		return "turn_cancelled", "the turn was cancelled", 0
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return CodeTurnTimeout, "the turn timed out", 0
+	}
+	return "internal", err.Error(), 0
+}
+
+// withinAny reports whether p lives under one of roots.
+func withinAny(p string, roots []string) bool {
+	for _, root := range roots {
+		if policy.WithinRoot(p, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathArg reads one declared path argument.
+func pathArg(args json.RawMessage, key string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	var m map[string]any
+	if err := json.Unmarshal(args, &m); err != nil {
+		return ""
+	}
+	s, _ := m[key].(string)
+	return s
+}
+
+// preview shortens an argument blob for the UI and the log.
+func preview(raw json.RawMessage, max int) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" {
+		return "{}"
+	}
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "…"
+}
+
+// truncate keeps the head and the tail of a result: a log answer is usually at
+// one end, and a middle cut keeps both.
+func truncate(s string, max int) (string, bool) {
+	if max <= 0 || len(s) <= max {
+		return s, false
+	}
+	half := max / 2
+	return s[:half] + "\n… 已截断 " + itoa(len(s)-max) + " 字节 …\n" + s[len(s)-half:], true
+}
+
+func firstLine(s string, max int) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > max {
+		return s[:max] + "…"
+	}
+	return s
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
