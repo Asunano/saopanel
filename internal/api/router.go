@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"saopanel/internal/api/sse"
 	"saopanel/internal/auth"
 	"saopanel/internal/core/invoke"
 )
@@ -48,6 +49,10 @@ type Options struct {
 	// Gate is the one-time entrance (06 §3.2.1). Nil disables it entirely,
 	// which is what the router tests and `-dev` builds want.
 	Gate Entrance
+	// Jobs is the job runtime; nil answers 503 instead of pretending to queue.
+	Jobs JobService
+	// Streams bounds the SSE connections (01 §1.7).
+	Streams *sse.Hub
 	// SPA serves the embedded UI (index.html fallback included).
 	SPA     http.Handler
 	Started time.Time
@@ -117,6 +122,8 @@ func mountAPI(r chi.Router, o Options) {
 			r.Get("/nodes", o.handleNodes)
 			r.Get("/modules", o.handleModules)
 			r.Post("/invoke", o.handleInvoke)
+			mountJobs(r, o)
+			r.Get("/stream/metrics", o.handleStreamMetrics)
 
 			// Entrance settings (06 §3.2.1). The path is read-only here; only
 			// reset changes it, and that is the one call that bumps the epoch.

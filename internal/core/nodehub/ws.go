@@ -1,6 +1,7 @@
 package nodehub
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"saopanel/internal/core/rt"
 	"saopanel/pkg/protocol"
 )
 
@@ -34,7 +36,7 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess := newSession(conn)
-	go sess.pump(h.log)
+	rt.Go("nodehub.pump", func(context.Context) { sess.pump(h.log) })
 	n := h.attach(hello, sess)
 	h.log.Info("agent connected", "node", n.id, "name", n.name, "version", n.version, "remote", r.RemoteAddr)
 	defer func() {
@@ -49,7 +51,7 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 		HeartbeatSec: int(h.heartbeat / time.Second),
 		SampleSec:    int(h.sampleEvery / time.Second),
 	}})
-	go sess.keepalive(h.heartbeat, h.log)
+	rt.Go("nodehub.keepalive", func(context.Context) { sess.keepalive(h.heartbeat, h.log) })
 	h.readLoop(conn, n.id, sess)
 }
 

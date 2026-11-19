@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"saopanel/internal/core/rt"
 	"saopanel/pkg/protocol"
 )
 
@@ -183,13 +184,13 @@ func (a *Agent) session(ctx context.Context) error {
 
 	sessionDone := make(chan struct{})
 	defer close(sessionDone)
-	go func() {
+	rt.Go("agent.closewatch", func(context.Context) {
 		select {
 		case <-ctx.Done():
 			conn.Close() // unblocks the reader on shutdown
 		case <-sessionDone:
 		}
-	}()
+	})
 
 	// 1. Hello, then welcome. Both are written before the pump starts so the
 	// connection has exactly one writer at a time.
@@ -211,8 +212,8 @@ func (a *Agent) session(ctx context.Context) error {
 	// 3. Writer pump: every write after the handshake goes through one channel,
 	// so heartbeat, snapshot and tool results can never interleave on the wire.
 	out := make(chan protocol.Frame, 8)
-	go a.writePump(conn, out, sessionDone)
-	go a.pumps(out, sessionDone, heartbeat, sampleEvery)
+	rt.Go("agent.writepump", func(context.Context) { a.writePump(conn, out, sessionDone) })
+	rt.Go("agent.pumps", func(context.Context) { a.pumps(out, sessionDone, heartbeat, sampleEvery) })
 	return a.readLoop(ctx, conn, out)
 }
 

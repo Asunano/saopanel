@@ -55,6 +55,7 @@ usage:
   saopanel url                      print the entrance and panel URLs
   saopanel entrance ensure          migrate a config to security.entrance.* and fill gaps
   saopanel module list              list registered modules (one per line)
+  saopanel job --spec <file>        run one job process (internal; started by the panel)
 
 flags:
   -version            print version and exit

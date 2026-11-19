@@ -159,10 +159,17 @@ for (const file of files) {
   }
 
   // 8 — Arco is named only in components/ui; everything else goes through it.
+  // "Named" includes template tags: a-tab-pane stays in DetailPage because a
+  // wrapper would hide the component name Tabs matches on, and that exception
+  // must not leak into views/ as a hand-written Arco tag.
   if (!inUI) {
     const direct = /from\s+['"]@arco-design\/web-vue[^'"]*['"]/.exec(text)
     if (direct) {
       report(file, lineOf(text, direct.index), 'arco-import', 'import Arco through components/ui instead')
+    }
+    const tag = /<a-[a-z][\w-]*[\s/>]/.exec(text)
+    if (tag) {
+      report(file, lineOf(text, tag.index), 'arco-tag', `Arco tag ${tag[0].trim()} outside components/ui`)
     }
   }
 }

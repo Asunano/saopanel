@@ -19,7 +19,6 @@ body,
    order flips: bg-1 is the canvas and bg-2 the card, exactly as Arco's own
    variables define them. One line per theme, no component repainted. */
 body {
-  margin: 0;
   background: var(--color-fill-2);
   color: var(--color-text-1);
 }

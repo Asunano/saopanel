@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"saopanel/pkg/tool"
@@ -58,9 +59,14 @@ type Menu struct {
 	Path      string
 	Component string
 	// Enabled is false for a module that is registered but switched off in
-	// config. Menus() hides those; AllMenus() keeps them so /api/modules can
-	// report the full 14-item roster with an explicit flag (05 §M0-4 ②).
+	// config or by the supervisor. Menus() hides those; AllMenus() keeps them
+	// so /api/modules can report the full 14-item roster with an explicit flag
+	// (05 §M0-4 ②).
 	Enabled bool
+	// Health is "ok" or "unhealthy". A module can be unhealthy while still
+	// enabled (it panicked but has not tripped the breaker yet), so the two
+	// fields are independent.
+	Health string
 }
 
 // BuildInfo is injected by main so tools can report the running version
@@ -115,8 +121,14 @@ type Registry struct {
 	order     []string
 	tools     map[string]toolRef
 	providers []toolProvider
-	disabled  map[string]bool
-	build     BuildInfo
+	// mu guards the three mutable maps below. Registration happens before
+	// serving, but the supervisor flips runtime/health while /api/modules is
+	// being read, so the read path needs a lock.
+	mu       sync.RWMutex
+	disabled map[string]bool
+	runtime  map[string]bool
+	health   map[string]string
+	build    BuildInfo
 }
 
 type toolRef struct {
@@ -130,6 +142,8 @@ func New() *Registry {
 		mods:     make(map[string]*Entry),
 		tools:    make(map[string]toolRef),
 		disabled: make(map[string]bool),
+		runtime:  make(map[string]bool),
+		health:   make(map[string]string),
 	}
 }
 
@@ -230,40 +244,6 @@ func (r *Registry) checkTool(owner string, t tool.Tool) error {
 	return nil
 }
 
-// Disable removes modules from the menu and from resolve. Disabling is a
-// deployment decision (config `disabled_modules`), not a runtime toggle: v1 hot
-// enable/disable lands with M5.
-//
-// Unknown names are an error: a typo in the config must fail at startup instead
-// of silently keeping a module the operator believes is off.
-func (r *Registry) Disable(names ...string) error {
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		if _, ok := r.mods[name]; !ok {
-			return fmt.Errorf("registry: cannot disable unknown module %q", name)
-		}
-		r.disabled[name] = true
-	}
-	return nil
-}
-
-// IsDisabled reports whether a module was disabled by configuration.
-func (r *Registry) IsDisabled(name string) bool { return r.disabled[name] }
-
-// EnabledLen reports how many modules are active (menu-visible).
-func (r *Registry) EnabledLen() int {
-	n := 0
-	for _, name := range r.order {
-		if !r.disabled[name] {
-			n++
-		}
-	}
-	return n
-}
-
 // Len reports how many modules are registered, disabled ones included.
 func (r *Registry) Len() int { return len(r.order) }
 
@@ -302,12 +282,18 @@ func (r *Registry) Menus() []Menu {
 // roster: "off" and "not installed" are different states, and the UI must be
 // able to tell them apart.
 func (r *Registry) AllMenus() []Menu {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := make([]Menu, 0, len(r.order))
 	for _, name := range r.order {
 		e := r.mods[name]
 		component := ""
 		if len(e.Routes) > 0 {
 			component = e.Routes[0].Component
+		}
+		health := r.health[name]
+		if health == "" {
+			health = "ok"
 		}
 		out = append(out, Menu{
 			Name:      name,
@@ -317,7 +303,8 @@ func (r *Registry) AllMenus() []Menu {
 			Order:     e.Meta.Order,
 			Path:      "/" + name,
 			Component: component,
-			Enabled:   !r.disabled[name],
+			Enabled:   !r.disabled[name] && !r.runtime[name],
+			Health:    health,
 		})
 	}
 	return out

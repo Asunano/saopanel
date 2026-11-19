@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"saopanel/internal/core/rt"
 	"saopanel/pkg/protocol"
 )
 
@@ -23,7 +24,7 @@ func (h *Hub) attach(hello *protocol.Hello, sess *session) *node {
 		// never has two writers.
 		old := n.sess
 		n.sess = nil
-		go old.close()
+		rt.Go("nodehub.retire", func(context.Context) { old.close() })
 	}
 	n.name = hello.Name
 	n.os = hello.OS

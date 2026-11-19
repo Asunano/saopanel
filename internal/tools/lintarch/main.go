@@ -15,6 +15,7 @@
 //  9. a function must not exceed 60 lines nor nest control blocks deeper than 4
 //
 // 10. a file must not import both net/http and database/sql
+// 11. no bare `go` statement under internal/ outside internal/core/rt
 //
 // modules/registry.go is the composition root and is exempt from rule 1.
 //
@@ -116,7 +117,8 @@ func check(rel string) []violation {
 
 	out := checkImports(fset, rel, f)
 	out = append(out, checkSize(fset, rel, f)...)
-	return append(out, checkFuncs(fset, rel, f)...)
+	out = append(out, checkFuncs(fset, rel, f)...)
+	return append(out, checkGoroutines(fset, rel, f)...)
 }
 
 // checkImports applies rules 1-7 and 10.
@@ -198,6 +200,32 @@ func checkFuncs(fset *token.FileSet, rel string, f *ast.File) []violation {
 			})
 		}
 	}
+	return out
+}
+
+// checkGoroutines applies rule 11. Tests are exempt: a test that starts the
+// subject under test with `go agent.Run(ctx)` is not production code, and
+// wrapping it in rt would hide which line failed to start.
+func checkGoroutines(fset *token.FileSet, rel string, f *ast.File) []violation {
+	if strings.HasSuffix(rel, "_test.go") || !strings.HasPrefix(rel, "internal/") {
+		return nil
+	}
+	if strings.HasPrefix(rel, "internal/core/rt/") {
+		return nil
+	}
+	var out []violation
+	ast.Inspect(f, func(n ast.Node) bool {
+		g, ok := n.(*ast.GoStmt)
+		if !ok {
+			return true
+		}
+		out = append(out, violation{
+			file: rel, line: fset.Position(g.Pos()).Line,
+			what:   "bare go statement",
+			reason: "use rt.Go or rt.GoTimeout so a panic cannot kill the panel (rule 11)",
+		})
+		return true
+	})
 	return out
 }
 

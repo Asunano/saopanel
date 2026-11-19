@@ -21,9 +21,13 @@ type moduleView struct {
 	Order     int    `json:"order"`
 	Path      string `json:"path"`
 	Component string `json:"component"`
-	// Enabled is false for a module switched off in config. The roster always
-	// has 14 entries; the SPA renders only enabled ones.
+	// Enabled is false for a module switched off in config or by the circuit
+	// breaker. The roster always has 14 entries; the SPA renders only enabled
+	// ones.
 	Enabled bool `json:"enabled"`
+	// Health is "ok" or "unhealthy"; a module can be unhealthy while still
+	// enabled (panicked once, breaker not tripped yet).
+	Health string `json:"health"`
 }
 
 type modulesResponse struct {
@@ -58,6 +62,7 @@ func (o Options) handleModules(w http.ResponseWriter, r *http.Request) {
 			Path:      m.Path,
 			Component: m.Component,
 			Enabled:   m.Enabled,
+			Health:    m.Health,
 		})
 		if !m.Enabled {
 			resp.Disabled = append(resp.Disabled, m.Name)
