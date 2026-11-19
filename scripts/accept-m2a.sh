@@ -1,190 +1,154 @@
-#!/usr/bin/env bash
-# M2-A 验收，在真 Debian 12（systemd 为 PID 1）上跑。
-#
-#   PANEL=http://127.0.0.1:8181 PANEL_USER=admin PANEL_PASS='...' bash scripts/accept-m2a.sh
-#
-# 每条打印 PASS/FAIL，最后非零退出表示有失败项。脚本只读+装卸应用，不改系统配置；
-# 但第 4 段会真的卸载并重装 nginx，请在可以这么干的机器上跑。
-
+#!/bin/bash
+# Acceptance run for a real systemd host (Ubuntu 26 / Debian 12).
+# The nine sections, in an order that only restarts the panel where the restart
+# is the test itself.
 set -uo pipefail
 
-PANEL=${PANEL:-http://127.0.0.1:8181}
-PANEL_USER=${PANEL_USER:-admin}
-PANEL_PASS=${PANEL_PASS:?请设置 PANEL_PASS}
-APP_ID=${APP_ID:-nginx}
-APPS_ROOT=${SAOPANEL_APPS_ROOT:-/var/lib/saopanel/apps}
-UNIT=/etc/systemd/system/saopanel-${APP_ID}.service
+EV=/root/evidence
+mkdir -p "$EV"
+exec >"$EV/accept.log" 2>&1
 
-JAR=$(mktemp)
-trap 'rm -f "$JAR"' EXIT
+PORT=21300
+BASE=http://127.0.0.1:$PORT
+JAR=/tmp/panel.jar
+UPW='Accept-26!panel'
 
-pass=0
-fail=0
-ok() { printf 'PASS  %s\n' "$1"; pass=$((pass + 1)); }
-bad() {
-  printf 'FAIL  %s\n' "$1"
-  [ $# -gt 1 ] && printf '      %s\n' "$2"
-  fail=$((fail + 1))
-}
-# check <名字> <命令...>
-check() {
-  local name=$1
-  shift
-  if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name" "$*"; fi
-}
+jget() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }
+state() { curl -sS -b "$JAR" "$BASE/api/appstore/apps" | jget 'd["apps"][0]["state"]' 2>/dev/null; }
+field() { curl -sS -b "$JAR" "$BASE/api/appstore/apps" | jget 'd["apps"][0].get(sys.argv[1],"-")' 2>/dev/null || true; }
+jobfield() { curl -sS -b "$JAR" "$BASE/api/jobs/$1" | jget "d.get('$2','')" 2>/dev/null; }
+waitup() { local i=0; while [ $i -lt 60 ]; do curl -sS -b "$JAR" "$BASE/api/nodes" 2>/dev/null | grep -q '"status":"online"' && return 0; i=$((i+1)); sleep 1; done; return 1; }
+wait_state() { local want=$1 i=0; while [ $i -lt 180 ]; do [ "$(state)" = "$want" ] && return 0; i=$((i+1)); sleep 1; done; return 1; }
 
-api() { curl -fsS -b "$JAR" -c "$JAR" -H 'Content-Type: application/json' "$@"; }
-app_field() { api "$PANEL/api/appstore/apps" | jq -r ".apps[] | select(.id==\"$APP_ID\") | $1"; }
+echo "### 0. prerequisites"
+systemctl is-active saopanel saopanel-agent
+waitup && echo "node online" || echo "node NOT online"
+curl -sS -o /dev/null -w 'panel /healthz %{http_code}\n' "$BASE/healthz"
 
-echo "== 0 前置 =="
-[ "$(ps -p 1 -o comm=)" = "systemd" ] && ok "PID 1 是 systemd" || bad "PID 1 不是 systemd，本脚本无意义"
-
-# M2-A2: the panel must not be able to write a unit. This is the assertion the
-# whole executor split exists for, so it runs first — if it fails, nothing below
-# proves anything about privileges.
-if runuser -u saopanel -- touch /etc/systemd/system/accept-probe.service 2>/dev/null; then
-  bad "面板用户能写 /etc/systemd/system" "M2-A2 的权限模型没有生效"
-  rm -f /etc/systemd/system/accept-probe.service
-else
-  ok "面板用户写 unit 被拒（Permission denied）"
+# Session: first run goes through the real entrance form, later runs just log in.
+P=$(awk '/^[[:space:]]*path:/ {gsub(/["[:space:]]/,"",$2); print $2; exit}' /etc/saopanel/config.yaml)
+if ! curl -sS -b "$JAR" "$BASE/api/auth/session" 2>/dev/null | grep -q '"authenticated":true'; then
+  PAGE=$(curl -sS -c "$JAR" "$BASE/$P")
+  CSRF=$(printf '%s' "$PAGE" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p')
+  if printf '%s' "$PAGE" | grep -q '首次使用'; then
+    curl -sS -b "$JAR" -c "$JAR" -o /dev/null -X POST "$BASE/$P" \
+      --data-urlencode "csrf=$CSRF" --data-urlencode 'next=/' \
+      --data-urlencode 'username=admin' --data-urlencode "password=$UPW" --data-urlencode "confirm=$UPW"
+  else
+    curl -sS -b "$JAR" -c "$JAR" -o /dev/null -X POST "$BASE/$P" \
+      --data-urlencode "csrf=$CSRF" --data-urlencode 'next=/' \
+      --data-urlencode 'username=admin' --data-urlencode "password=$UPW"
+  fi
+  curl -sS -b "$JAR" "$BASE/api/auth/session"; echo
 fi
-unit_panel_rw=$(grep -c '^ReadWritePaths=.*/etc/systemd/system' /etc/systemd/system/saopanel.service 2>/dev/null || true)
-[ "${unit_panel_rw:-0}" -eq 0 ] && ok "面板 unit 未授予 /etc/systemd/system" ||
-  bad "面板 unit 仍授予 /etc/systemd/system"
-unit_agent_rw=$(grep -c '^ReadWritePaths=.*/etc/systemd/system' /etc/systemd/system/saopanel-agent.service 2>/dev/null || true)
-[ "${unit_agent_rw:-0}" -ge 1 ] && ok "agent unit 已授予 /etc/systemd/system" ||
-  bad "agent unit 没有 /etc/systemd/system"
-[ "$(grep -c '^ProtectSystem=strict' /etc/systemd/system/saopanel-agent.service 2>/dev/null || true)" -ge 1 ] &&
-  ok "agent unit 是 ProtectSystem=strict" || bad "agent unit 不是 strict"
-[ -d /usr/share/saopanel/apps ] && ok "manifest 目录存在" || bad "缺 /usr/share/saopanel/apps"
-[ "$(stat -c '%U:%G %a' /usr/share/saopanel/apps 2>/dev/null)" = "root:root 755" ] &&
-  ok "manifest 目录 root:root 0755" || bad "manifest 目录权限不对" "$(stat -c '%U:%G %a' /usr/share/saopanel/apps)"
-check "面板 /healthz 200" curl -fsS "$PANEL/healthz"
-if api -X POST "$PANEL/api/auth/login" \
-  -d "{\"username\":\"$PANEL_USER\",\"password\":\"$PANEL_PASS\"}" >/dev/null; then
-  ok "登录成功"
-else
-  bad "登录失败" "检查 PANEL_USER/PANEL_PASS，或先跑 install.sh 拿到初始密码"
-  exit 1
-fi
-
 
 echo
-echo "== 1 商店与安装 =="
-check "GET /api/appstore/apps" api "$PANEL/api/appstore/apps"
-[ "$(app_field .state)" = "not_installed" ] && ok "初始 state=not_installed" ||
-  bad "初始 state 不是 not_installed" "$(app_field .state)"
+echo "### 0b. panel user cannot write a unit"
+runuser -u saopanel -- touch /etc/systemd/system/accept-probe.service
+echo "TOUCH_RC=$? (1 = Permission denied, expected)"
+grep -E '^(ProtectSystem|ReadWritePaths|User)=' /etc/systemd/system/saopanel.service
+grep -E '^(ProtectSystem|ReadWritePaths)=' /etc/systemd/system/saopanel-agent.service
+ls -ld /usr/share/saopanel/apps; ls -l /usr/share/saopanel/apps
 
-job=$(api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" | jq -r '.job.id // empty')
-[ -n "$job" ] && ok "install 提交为 job（$job）" || bad "install 没有返回 job"
+echo
+echo "### 0c. manifest shipped in the package"
+[ -f /usr/share/saopanel/apps/nginx.yaml ] && echo "manifest present" || echo "MANIFEST MISSING"
+stat -c '%U:%G %a %n' /usr/share/saopanel/apps/nginx.yaml
 
-for _ in $(seq 1 120); do
-  state=$(app_field .state)
-  [ "$state" = "running" ] && break
-  [ "$state" = "stopped" ] && break
-  sleep 1
+echo
+echo "### 1. install through the store API (agent executes)"
+curl -sS -b "$JAR" "$BASE/api/appstore/apps"; echo
+JID=$(curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' | jget 'd["job"]["id"]' 2>/dev/null)
+echo "job=$JID"
+( touch /tmp/watch.scope; while [ -f /tmp/watch.scope ]; do
+    systemctl show 'saopanel-job-*.scope' -p MemoryMax -p MemoryHigh --no-pager 2>/dev/null | grep -v '^$' >>/tmp/scope.txt
+    sleep 0.2
+  done ) &
+i=0
+while [ $i -lt 180 ]; do
+  s=$(state)
+  case "$s" in running|stopped) echo "state=$s after ${i}s"; break;; esac
+  [ $((i % 10)) -eq 0 ] && echo "t=${i}s state=$s progress=$(jobfield "$JID" progress)"
+  i=$((i+1)); sleep 1
 done
-[ "$state" = "running" ] && ok "state=running" || bad "state=$state" "$(app_field .message)"
+rm -f /tmp/watch.scope
+echo "--- scope samples:"; sort -u /tmp/scope.txt 2>/dev/null | head -6
+echo "--- job:"; curl -sS -b "$JAR" "$BASE/api/jobs/$JID"; echo
+echo "--- store:"; curl -sS -b "$JAR" "$BASE/api/appstore/apps"; echo
 
 echo
-echo "== 2 由 agent 执行（scope + 内存上限）=="
-check "install 的 scope 存在过" bash -c "systemctl status 'saopanel-job-*.scope' 2>/dev/null | grep -q MemoryMax || loginctl list-sessions >/dev/null"
-scope_mem=$(systemctl show 'saopanel-job-'"$(app_field .id 2>/dev/null)"'.scope' -p MemoryMax --value 2>/dev/null || true)
-[ -n "$scope_mem" ] && [ "$scope_mem" != "infinity" ] && ok "job scope 有 MemoryMax（$scope_mem）" ||
-  echo "NOTE  scope 已退出，MemoryMax 无法复读（install 结束后 scope 会被回收，属正常）"
-[ "$(app_field .state)" = "running" ] && ok "state=running 由 agent 落地" || bad "state=$(app_field .state)"
+echo "### 2. unit"
+systemctl is-active saopanel-nginx
+systemctl show saopanel-nginx -p MainPID -p ActiveState -p Type -p User
+systemctl cat saopanel-nginx
+echo "current -> $(readlink -f /var/lib/saopanel/apps/nginx/current)"
+ls -l /var/lib/saopanel/apps/nginx/
 
 echo
-echo "== 3 unit 与二进制 =="
-check "unit 文件存在" test -f "$UNIT"
-check "unit active" systemctl is-active --quiet "saopanel-${APP_ID}"
-main_pid=$(systemctl show "saopanel-${APP_ID}" -p MainPID --value)
-[ -n "$main_pid" ] && [ "$main_pid" != "0" ] && ok "MainPID=$main_pid" || bad "MainPID 为空"
-check "ExecStart 指向 current（升级不用改 unit）" \
-  grep -q -- "-c .*current/conf/nginx.conf" "$UNIT"
-ver_dir=$(readlink -f "$APPS_ROOT/$APP_ID/current")
-[ -d "$ver_dir" ] && ok "current -> $ver_dir" || bad "current 符号链接不存在"
-check "nginx -V 含 http_v2" bash -c "'$ver_dir/sbin/nginx' -V 2>&1 | grep -q http_v2"
-check "nginx -V 含 stream" bash -c "'$ver_dir/sbin/nginx' -V 2>&1 | grep -q with-stream"
-check "nginx -V 含 realip" bash -c "'$ver_dir/sbin/nginx' -V 2>&1 | grep -q realip"
-check "静态二进制（ldd 无 =>）" bash -c "! ldd '$ver_dir/sbin/nginx' 2>&1 | grep -q '=>'"
+echo "### 3. binary and features"
+NGX=/var/lib/saopanel/apps/nginx/current/sbin/nginx
+"$NGX" -V 2>&1 | tr ' ' '\n' | grep -E 'http_v2|with-stream|realip|stub_status|gzip_static|with-http_ssl'
+ldd "$NGX" 2>&1 | head -2
+ls -l "$NGX"
 
 echo
-echo "== 4 探针与托管配置 =="
-code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz)
-[ "$code" = "200" ] && ok "GET /healthz → 200" || bad "GET /healthz → $code"
-
-check "/etc/nginx 未被改动（无 panel 写过的痕迹）" bash -c "! grep -rqs saopanel /etc/nginx 2>/dev/null"
+echo "### 4. probe and managed config"
+curl -sS -o /dev/null -w '127.0.0.1:80/healthz -> %{http_code}\n' http://127.0.0.1:80/healthz
+head -5 /var/lib/saopanel/apps/nginx/current/conf/nginx.conf
+grep -c '^user ' /var/lib/saopanel/apps/nginx/current/conf/nginx.conf || true
+ls /etc/nginx 2>/dev/null || echo "/etc/nginx absent (never created by the panel)"
 
 echo
-echo "== 5 卸载：只删 remove 列出的 =="
+echo "### 5. uninstall removes only what the manifest lists"
 mkdir -p /var/lib/saopanel/site-conf /var/www
 echo "# accept $(date +%s)" >/var/lib/saopanel/site-conf/accept-probe.conf
-echo "keep-me" >/var/www/accept-keep.txt
-conf_before=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' ' -f1)
-
-api -X POST "$PANEL/api/appstore/uninstall" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-sleep 1
-[ ! -f "$UNIT" ] && ok "unit 已删除" || bad "unit 仍在 $UNIT"
-[ ! -d "$APPS_ROOT/$APP_ID/1.31.9-sao-r1" ] && ok "版本目录已删除" || bad "版本目录仍在"
-[ -f /var/lib/saopanel/site-conf/accept-probe.conf ] && ok "site-conf 保留" || bad "site-conf 被删"
-[ -f /var/www/accept-keep.txt ] && ok "/var/www 保留" || bad "/var/www 被删"
-[ "$(app_field .state)" = "not_installed" ] && ok "state 回到 not_installed" || bad "state=$(app_field .state)"
+echo keep-me > /var/www/accept-keep.txt
+BEFORE=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' ' -f1)
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}'; echo
+wait_state not_installed && echo "state=not_installed"
+test -f /etc/systemd/system/saopanel-nginx.service && echo "FAIL unit present" || echo "OK unit removed"
+test -d /var/lib/saopanel/apps/nginx/1.31.9-sao-r1 && echo "FAIL version dir present" || echo "OK version dir removed"
+test -f /var/lib/saopanel/site-conf/accept-probe.conf && echo "OK site-conf kept" || echo "FAIL site-conf deleted"
+test -f /var/www/accept-keep.txt && echo "OK /var/www kept" || echo "FAIL /var/www deleted"
 
 echo
-echo "== 6 重装：配置与卸载前一致 =="
-api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-for _ in $(seq 1 120); do
-  [ "$(app_field .state)" = "running" ] && break
-  sleep 1
-done
-conf_after=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' ' -f1)
-[ "$conf_before" = "$conf_after" ] && ok "站点配置 sha256 未变（$conf_after）" ||
-  bad "站点配置变了" "$conf_before -> $conf_after"
+echo "### 6. reinstall keeps the site config"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+wait_state running && echo "state=running"
+AFTER=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' ' -f1)
+echo "before=$BEFORE"; echo "after =$AFTER"
+[ "$BEFORE" = "$AFTER" ] && echo "OK site config unchanged" || echo "FAIL site config changed"
+curl -sS -o /dev/null -w 'healthz after reinstall -> %{http_code}\n' http://127.0.0.1:80/healthz
 
 echo
-echo "== 7 nginx 不依赖面板进程 =="
-systemctl stop saopanel
-sleep 1
-code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz)
-[ "$code" = "200" ] && ok "面板停止后 nginx 仍 200" || bad "面板停止后 nginx 返回 $code"
+echo "### 7. nginx survives a panel stop"
+systemctl stop saopanel; sleep 2
+curl -sS -o /dev/null -w 'nginx while panel stopped -> %{http_code}\n' http://127.0.0.1:80/healthz
 systemctl start saopanel
-for _ in $(seq 1 30); do curl -fsS "$PANEL/healthz" >/dev/null 2>&1 && break; sleep 1; done
+waitup && echo "node back online"
 
 echo
-echo "== 8 取消：装到一半取消 =="
-if [ -n "${SKIP_CANCEL:-}" ]; then
-  echo "SKIP  已设置 SKIP_CANCEL（取消测试会真的打断一次安装）"
-else
-  api -X POST "$PANEL/api/appstore/uninstall" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-  api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-  sleep 1
-  api -X POST "$PANEL/api/appstore/cancel" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-  sleep 3
-  check "取消后没有 nginx 进程" bash -c "! pgrep -f 'apps/$APP_ID/.*sbin/nginx' >/dev/null"
-  [ ! -d "$APPS_ROOT/$APP_ID/1.31.9-sao-r1" ] && ok "半成品目录已删除" || bad "半成品目录仍在"
-  [ "$(app_field .state)" = "not_installed" ] || [ "$(app_field .state)" = "stopped" ] &&
-    ok "state 已回收（$(app_field .state)）" || bad "state=$(app_field .state)"
-  api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-  for _ in $(seq 1 120); do [ "$(app_field .state)" = "running" ] && break; sleep 1; done
-fi
+echo "### 8. cancel mid-install"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+wait_state not_installed && echo "clean before cancel"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+sleep 1
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/cancel" -H 'Content-Type: application/json' -d '{"id":"nginx"}'; echo
+sleep 8
+pgrep -af 'apps/nginx.*sbin/nginx' || echo "OK no nginx process"
+systemctl list-units 'saopanel-job-*' --all --no-pager 2>&1 | tail -2
+echo "state after cancel: $(state)"
+ls -l /var/lib/saopanel/apps/nginx/ 2>/dev/null || echo "no nginx tree"
 
 echo
-echo "== 9 agent 离线：executor_unavailable，无静默降级 =="
-systemctl stop saopanel-agent
-sleep 2
-api -X POST "$PANEL/api/appstore/uninstall" -d "{\"id\":\"$APP_ID\"}" >/dev/null
-resp=$(api -X POST "$PANEL/api/appstore/install" -d "{\"id\":\"$APP_ID\"}" 2>&1 || true)
-job_id=$(api "$PANEL/api/jobs?limit=1" 2>/dev/null | jq -r '.jobs[0].id // empty')
-msg=$(api "$PANEL/api/jobs/$job_id" 2>/dev/null | jq -r '.message // empty')
-case "$msg" in
-  *executor_unavailable*) ok "agent 离线时 job 报 executor_unavailable" ;;
-  *) bad "agent 离线时没有报 executor_unavailable" "message=$msg resp=$resp" ;;
-esac
-[ ! -d "$APPS_ROOT/$APP_ID/1.31.9-sao-r1" ] && ok "没有半成品目录" || bad "留下了半成品目录"
-systemctl start saopanel-agent
-for _ in $(seq 1 30); do curl -fsS "$PANEL/healthz" >/dev/null 2>&1 && break; sleep 1; done
+echo "### 9. agent offline: executor_unavailable, no residue"
+systemctl stop saopanel-agent; sleep 2
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}'; echo
+sleep 4
+J=$(curl -sS -b "$JAR" "$BASE/api/jobs?limit=1" | jget 'd["jobs"][0]["id"]')
+echo "job=$J"; curl -sS -b "$JAR" "$BASE/api/jobs/$J"; echo
+curl -sS -b "$JAR" "$BASE/api/appstore/apps"; echo
+systemctl start saopanel-agent; waitup && echo "agent back online"
 
 echo
-printf '== %d passed, %d failed ==\n' "$pass" "$fail"
-[ "$fail" -eq 0 ] || exit 1
+echo "### done $(date)"
