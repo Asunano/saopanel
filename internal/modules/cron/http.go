@@ -7,6 +7,7 @@ package cron
 // caller: a task is an expression, a command, and a backend.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"saopanel/internal/core/approval"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/jobs"
 )
@@ -61,6 +63,11 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 type taskBody struct {
 	cronstore.Task
 	Enabled *bool `json:"enabled"`
+	// Confirm is the operator typing the task's name; Approval is the nonce of
+	// the destructive approval bound to this exact save. Both are required when
+	// run_as is root, and ignored otherwise.
+	Confirm  string `json:"confirm,omitempty"`
+	Approval string `json:"approval,omitempty"`
 }
 
 func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +85,24 @@ func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
 	if id := taskID(r); id != "" {
 		t.ID = id
 	}
-	view, err := m.Save(r.Context(), t)
+	// Normalize first: the gate is bound to the task that will be stored, not to
+	// the half-filled body the browser sent.
+	normalized, err := cronstore.Normalize(t)
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	if normalized.RunAs == cronstore.RunAsRoot {
+		if err := checkRootConfirm(normalized, body.Confirm); err != nil {
+			writeCronError(w, err)
+			return
+		}
+		if err := m.consumeRootApproval(r.Context(), body.Approval, normalized, "save"); err != nil {
+			writeCronError(w, err)
+			return
+		}
+	}
+	view, err := m.Save(r.Context(), normalized)
 	if err != nil {
 		writeCronError(w, err)
 		return
@@ -108,12 +132,91 @@ func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
-	job, err := m.RunNow(r.Context(), taskID(r))
+	var body struct {
+		Confirm  string `json:"confirm,omitempty"`
+		Approval string `json:"approval,omitempty"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
+	t, err := m.deps.Store.Get(r.Context(), taskID(r))
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	if t.RunAs == cronstore.RunAsRoot {
+		if err := checkRootConfirm(t, body.Confirm); err != nil {
+			writeCronError(w, err)
+			return
+		}
+		if err := m.consumeRootApproval(r.Context(), body.Approval, t, "run"); err != nil {
+			writeCronError(w, err)
+			return
+		}
+	}
+	job, err := m.RunNow(r.Context(), t.ID)
 	if err != nil {
 		writeCronError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+// handleRootApproval mints the destructive approval a root save or run needs.
+//
+// It is one call because the panel has one administrator: create + approve is
+// the human's click, and the audit trail still records both steps plus the
+// consume. What it does not do is skip the name: the operator types it here,
+// and the save/run checks it again.
+func (m *Module) handleRootApproval(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action  string `json:"action,omitempty"` // save (default) or run
+		Confirm string `json:"confirm,omitempty"`
+		cronstore.Task
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	action := body.Action
+	if action == "" {
+		action = "save"
+	}
+	if action != "save" && action != "run" {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "action must be save or run")
+		return
+	}
+	var t cronstore.Task
+	if action == "run" {
+		var err error
+		t, err = m.deps.Store.Get(r.Context(), body.ID)
+		if err != nil {
+			writeCronError(w, err)
+			return
+		}
+	} else {
+		var err error
+		t, err = cronstore.Normalize(body.Task)
+		if err != nil {
+			writeCronError(w, err)
+			return
+		}
+	}
+	if t.RunAs != cronstore.RunAsRoot {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "this task does not run as root")
+		return
+	}
+	if err := checkRootConfirm(t, body.Confirm); err != nil {
+		writeCronError(w, err)
+		return
+	}
+	actor := actorFrom(r.Context())
+	a, err := m.mintRootApproval(r.Context(), t, action, actor)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"approval": a, "nonce": a.Nonce, "action": action,
+	})
 }
 
 func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +239,17 @@ func writeCronError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, CodeCronUnavailable, err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "args_invalid", err.Error())
+	case errors.Is(err, ErrRootNeedsHuman):
+		writeError(w, http.StatusForbidden, "root_requires_human", err.Error())
+	case isCoded(err):
+		var c interface{ Code() string }
+		errors.As(err, &c)
+		code := c.Code()
+		status := http.StatusUnprocessableEntity
+		if code == "root_requires_human" {
+			status = http.StatusForbidden
+		}
+		writeError(w, status, code, err.Error())
 	case errors.Is(err, cronstore.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, jobs.ErrNotFound):
@@ -143,6 +257,22 @@ func writeCronError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
+}
+
+// isCoded reports whether err carries a stable code of its own (root gate,
+// approval gate). The check is structural so this package does not grow a case
+// for every future coded error.
+func isCoded(err error) bool {
+	var c interface{ Code() string }
+	return errors.As(err, &c)
+}
+
+// actorFrom is the signed-in name the API mount put in the context.
+func actorFrom(ctx context.Context) string {
+	if a := approval.ActorFrom(ctx); a != "" {
+		return a
+	}
+	return "panel"
 }
 
 // taskID reads the {id} wildcard.

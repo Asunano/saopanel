@@ -245,3 +245,24 @@ func TestRebootRunsOncePerBoot(t *testing.T) {
 		t.Fatalf("a new boot did not run @reboot: %d submits", len(q.submits))
 	}
 }
+
+// TestRunAsReachesTheJob: the scheduler is the only path from a task row to a
+// job for scheduled runs; a row that says root must arrive at the queue as root
+// (M2 tail: the default is saopanel, and the exception travels with the task).
+func TestRunAsReachesTheJob(t *testing.T) {
+	tasks := &fakeTasks{due: []cronstore.Task{{
+		ID: "root-task", Name: "root task", Command: "/bin/true", Expr: "* * * * *",
+		RunAs: cronstore.RunAsRoot, Enabled: true, NextRunAt: now().UnixMilli(),
+	}}}
+	q := &fakeJobs{}
+	s := New(tasks, q, nil, now)
+	if err := s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.submits) != 1 {
+		t.Fatalf("submits = %d", len(q.submits))
+	}
+	if q.submits[0].RunAs != jobs.RunAsRoot {
+		t.Fatalf("run_as = %q, want root", q.submits[0].RunAs)
+	}
+}

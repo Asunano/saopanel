@@ -57,3 +57,45 @@ func TestWireRunCarriesArgsForNonAppKinds(t *testing.T) {
 		t.Fatalf("app wire run = %+v", app)
 	}
 }
+
+// TestAScopeForAnotherUserDropsPrivilegesFirst: systemd-run's own --uid keeps
+// the caller's supplementary groups, and the caller is a root agent. setpriv is
+// the payload instead, with --clear-groups, so a saopanel job does not carry
+// group 0.
+func TestAScopeForAnotherUserDropsPrivilegesFirst(t *testing.T) {
+	path, args, err := scopePayload("/usr/local/bin/saopanel-agent", []string{"run-job", "--spec", "/tmp/spec.json"}, "nobody")
+	if err != nil {
+		t.Fatalf("scopePayload: %v", err)
+	}
+	if path != setprivPath {
+		t.Fatalf("path = %q, want %q", path, setprivPath)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--reuid=", "--regid=", "--clear-groups", "-- /usr/local/bin/saopanel-agent run-job --spec /tmp/spec.json"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("payload %q is missing %q", joined, want)
+		}
+	}
+}
+
+// TestARootScopeKeepsTheAgentIdentity: root is the explicit exception, and it
+// must not grow a setpriv hop that could be reconfigured by a path change.
+func TestARootScopeKeepsTheAgentIdentity(t *testing.T) {
+	for _, who := range []string{"", RunAsRoot} {
+		path, args, err := scopePayload("/usr/local/bin/saopanel-agent", []string{"run-job"}, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path != "/usr/local/bin/saopanel-agent" || len(args) != 1 || args[0] != "run-job" {
+			t.Fatalf("run_as %q: path=%q args=%v", who, path, args)
+		}
+	}
+}
+
+// TestAnUnknownRunAsIsRefusedBeforeSystemd: a typo must not fall back to the
+// agent's identity.
+func TestAnUnknownRunAsIsRefusedBeforeSystemd(t *testing.T) {
+	if _, _, err := scopePayload("/bin/true", nil, "no-such-user-xyz"); err == nil {
+		t.Fatal("an unknown run_as was accepted")
+	}
+}

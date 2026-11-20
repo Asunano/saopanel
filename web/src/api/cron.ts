@@ -8,11 +8,13 @@ export interface CronTask {
   name: string
   expr: string
   command: string
+  run_as: 'saopanel' | 'root'
   backend: Backend
   enabled: boolean
   overlap: 'skip' | 'allow'
   catch_up: boolean
   timeout_sec: number
+  created_at?: number
   next_run?: string
   last_run_at: number
   last_status: string
@@ -69,7 +71,9 @@ export async function listTasks(): Promise<CronList> {
   return read<CronList>(await fetch('/api/cron/tasks'))
 }
 
-export async function saveTask(task: Partial<CronTask>): Promise<CronTask> {
+export async function saveTask(
+  task: Partial<CronTask> & { confirm?: string; approval?: string },
+): Promise<CronTask> {
   const body = await read<{ task: CronTask }>(
     await fetch('/api/cron/tasks', {
       method: 'POST',
@@ -95,11 +99,35 @@ export async function toggleTask(id: string, enabled: boolean): Promise<CronTask
   return body.task
 }
 
-export async function runTask(id: string): Promise<CronJob> {
+export async function runTask(
+  id: string,
+  gate?: { confirm: string; approval: string },
+): Promise<CronJob> {
   const body = await read<{ job: CronJob }>(
-    await fetch(`/api/cron/tasks/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+    await fetch(`/api/cron/tasks/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(gate ?? {}),
+    }),
   )
   return body.job
+}
+
+// rootApproval mints the destructive approval a root save or run needs. It is
+// one call because the panel has one administrator; the audit row still records
+// the create, the approve and the consume.
+export async function rootApproval(
+  action: 'save' | 'run',
+  task: Partial<CronTask>,
+  confirm: string,
+): Promise<{ nonce: string; approval: { id: string } }> {
+  return read<{ nonce: string; approval: { id: string } }>(
+    await fetch('/api/cron/tasks/root-approval', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...task, action, confirm }),
+    }),
+  )
 }
 
 export async function taskHistory(id: string): Promise<CronJob[]> {

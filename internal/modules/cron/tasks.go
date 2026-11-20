@@ -123,7 +123,7 @@ func (m *Module) RunNow(ctx context.Context, id string) (jobs.Job, error) {
 		return jobs.Job{}, &cronstore.ErrInvalid{Why: err.Error()}
 	}
 	spec := jobs.Spec{Kind: jobs.KindCronRun, Target: t.ID, Priority: jobs.PriorityManual,
-		Command: argv, RuntimeMaxSec: t.TimeoutSec}
+		Command: argv, RuntimeMaxSec: t.TimeoutSec, RunAs: t.RunAs}
 	job, _, err := m.submitter().Submit(ctx, spec)
 	if err != nil {
 		return jobs.Job{}, err

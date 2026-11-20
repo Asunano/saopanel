@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -29,19 +31,25 @@ const jobScopePrefix = "saopanel-job-"
 // runScopedJob is the whole body of one run: spec file → scope → frames.
 func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run protocol.JobRun) protocol.JobResult {
 	dir := filepath.Join(a.opts.DataDir, "jobs", filepath.Base(run.ID))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return failed(run.ID, "scope_failed", "cannot create job dir: "+err.Error())
+	specPath := filepath.Join(dir, "spec.json")
+	owner, err := a.prepareJobDir(dir, run.RunAs)
+	if err != nil {
+		return failed(run.ID, "scope_failed", err.Error())
 	}
 	defer os.RemoveAll(dir)
-	specPath := filepath.Join(dir, "spec.json")
 	if err := jobs.WriteDetachedSpec(specPath, a.detachedSpec(run)); err != nil {
 		return failed(run.ID, "scope_failed", "cannot write spec: "+err.Error())
+	}
+	if owner != nil {
+		if err := os.Chown(specPath, owner.uid, owner.gid); err != nil {
+			return failed(run.ID, "scope_failed", "cannot hand the spec to "+run.RunAs+": "+err.Error())
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return failed(run.ID, "scope_failed", "cannot find agent binary: "+err.Error())
 	}
-	proc, reader, err := startJobScope(exe, specPath, dir, run.ID)
+	proc, reader, err := startJobScope(exe, specPath, dir, run.ID, run.RunAs)
 	if err != nil {
 		return failed(run.ID, "scope_failed", err.Error())
 	}
@@ -61,7 +69,7 @@ func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run
 
 // startJobScope wires the pipes: stdout carries frames, stderr carries the
 // child's own complaints (one line each).
-func startJobScope(exe, specPath, dir, id string) (*jobs.ScopeProcess, *scopeReader, error) {
+func startJobScope(exe, specPath, dir, id, runAs string) (*jobs.ScopeProcess, *scopeReader, error) {
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
@@ -75,7 +83,7 @@ func startJobScope(exe, specPath, dir, id string) (*jobs.ScopeProcess, *scopeRea
 	proc, err := jobs.StartScope(jobs.ScopeRequest{
 		Unit: jobScopePrefix + id, Path: exe,
 		Args: []string{"run-job", "--spec", specPath},
-		Env:  os.Environ(), Dir: dir, Stdout: outW, Stderr: errW,
+		Env:  os.Environ(), Dir: dir, User: runAs, Stdout: outW, Stderr: errW,
 	})
 	outW.Close()
 	errW.Close()
@@ -85,6 +93,46 @@ func startJobScope(exe, specPath, dir, id string) (*jobs.ScopeProcess, *scopeRea
 		return nil, nil, err
 	}
 	return proc, &scopeReader{stdout: outR, stderr: errR}, nil
+}
+
+// jobOwner is the user a job directory was handed to.
+type jobOwner struct{ uid, gid int }
+
+// prepareJobDir creates the per-run directory and, for a run as another user,
+// makes the path traversable and gives that user the directory. The agent's own
+// data dir stays 0711 (enter, not list): the token and config beside it are
+// 0600 root, so the job sees a path it can use and nothing else.
+func (a *Agent) prepareJobDir(dir, runAs string) (*jobOwner, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, errors.New("cannot create job dir: " + err.Error())
+	}
+	if runAs == "" || runAs == jobs.RunAsRoot {
+		return nil, nil
+	}
+	u, err := user.Lookup(runAs)
+	if err != nil {
+		return nil, fmt.Errorf("run_as %q: %w", runAs, err)
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return nil, fmt.Errorf("run_as %q: bad uid %q", runAs, u.Uid)
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return nil, fmt.Errorf("run_as %q: bad gid %q", runAs, u.Gid)
+	}
+	// The per-job dir and its parents. Jobs live under the agent's data dir,
+	// which is 0700 by design; 0711 keeps the listing closed while allowing the
+	// one path the spec needs.
+	for _, p := range []string{a.opts.DataDir, filepath.Dir(dir)} {
+		if err := os.Chmod(p, 0o711); err != nil {
+			return nil, fmt.Errorf("cannot open job path %s: %w", p, err)
+		}
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return nil, fmt.Errorf("cannot hand the job dir to %s: %w", runAs, err)
+	}
+	return &jobOwner{uid: uid, gid: gid}, nil
 }
 
 // scopeWait kills the scope when the link is cancelled.
@@ -250,6 +298,6 @@ func (a *Agent) detachedSpec(run protocol.JobRun) jobs.DetachedSpec {
 		JobID: run.ID, Kind: run.Kind, App: run.App,
 		Target: run.Target, Dest: run.Dest, Command: run.Command,
 		ManifestDir: a.appPaths.ManifestDir, AppsRoot: a.appPaths.AppsRoot, UnitDir: a.appPaths.UnitDir,
-		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec,
+		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec, RunAs: run.RunAs,
 	}
 }

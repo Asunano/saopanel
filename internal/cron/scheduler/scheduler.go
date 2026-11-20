@@ -175,6 +175,7 @@ func (s *Scheduler) run(ctx context.Context, t cronstore.Task) {
 		Target:   t.ID,
 		Priority: jobs.PrioritySchedule,
 		Command:  argv,
+		RunAs:    t.RunAs,
 	}
 	job, _, err := s.jobs.Submit(ctx, spec)
 	if err != nil {

@@ -73,6 +73,10 @@ func (m *Module) createTool() tool.Tool {
 			if err := json.Unmarshal(raw, &t); err != nil {
 				return nil, err
 			}
+			// run_as is not in the schema, but "not advertised" is not a gate.
+			if t.RunAs != "" {
+				return nil, ErrRootNeedsHuman
+			}
 			t.Enabled = true
 			return m.Save(ctx, t)
 		},
@@ -102,6 +106,9 @@ func (m *Module) updateTool() tool.Tool {
 			t, err := m.deps.Store.Get(ctx, patch.ID)
 			if err != nil {
 				return nil, err
+			}
+			if t.RunAs == cronstore.RunAsRoot {
+				return nil, ErrRootNeedsHuman
 			}
 			if patch.Name != nil {
 				t.Name = *patch.Name
@@ -171,6 +178,13 @@ func (m *Module) runTool() tool.Tool {
 			var a struct{ ID string }
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return nil, err
+			}
+			t, err := m.deps.Store.Get(ctx, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if t.RunAs == cronstore.RunAsRoot {
+				return nil, ErrRootNeedsHuman
 			}
 			return m.RunNow(ctx, a.ID)
 		},

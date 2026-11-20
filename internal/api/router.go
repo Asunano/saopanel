@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"saopanel/internal/auth"
+	"saopanel/internal/core/approval"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/sse"
 )
@@ -105,6 +106,17 @@ func New(o Options) http.Handler {
 		r.NotFound(notFound)
 	}
 	return r
+}
+
+// withApprovalActor carries the session's name into a module handler, where
+// approval.ActorFrom reads it for the audit row.
+func withApprovalActor(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, ok := UserFrom(r.Context()); ok && u.Username != "" {
+			r = r.WithContext(approval.WithActor(r.Context(), u.Username))
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // mountAPI keeps the route table in one place, separate from the middleware

@@ -242,8 +242,9 @@ func purgeSnapshots(ctx context.Context, snaps *snapshot.Store, log *slog.Logger
 // cron_unavailable when the host cannot run it.
 func cronDepsFor(b *boot, c *core) cronpkg.Deps {
 	return cronpkg.Deps{
-		Store:  cronstore.New(c.db.SQL(), c.w, nil),
-		System: system.New(),
-		Logger: b.logger,
+		Store:     cronstore.New(c.db.SQL(), c.w, nil),
+		System:    system.New(),
+		Approvals: c.appr,
+		Logger:    b.logger,
 	}
 }

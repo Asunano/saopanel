@@ -30,6 +30,8 @@ type DetachedSpec struct {
 	Target  string   `json:"target,omitempty"`
 	Dest    string   `json:"dest,omitempty"`
 	Command []string `json:"command,omitempty"`
+	// RunAs is the user the scope executes as. Empty keeps the agent's identity.
+	RunAs string `json:"run_as,omitempty"`
 
 	ManifestDir string `json:"manifest_dir,omitempty"`
 	AppsRoot    string `json:"apps_root,omitempty"`

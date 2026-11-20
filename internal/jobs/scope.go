@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"strconv"
 	"syscall"
 	"time"
@@ -32,11 +33,16 @@ const (
 // ScopeRequest is one job process: the unit name, the binary, and where its
 // output goes.
 type ScopeRequest struct {
-	Unit   string // saopanel-job-<id>; systemd adds .scope
-	Path   string
-	Args   []string
-	Env    []string
-	Dir    string
+	Unit string // saopanel-job-<id>; systemd adds .scope
+	Path string
+	Args []string
+	Env  []string
+	Dir  string
+	// User is the identity the job runs as. Empty or "root" keeps the agent's
+	// own identity; anything else is dropped to that user before the payload
+	// starts, with no supplementary groups (a root task must be an explicit
+	// choice, and an unrelated group must not ride along).
+	User   string
 	Stdout io.Writer
 	Stderr io.Writer
 }
@@ -55,7 +61,11 @@ func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 	if req.Path == "" {
 		return nil, errors.New("jobs: scope needs a binary")
 	}
-	args := append([]string{"--scope", "--quiet"}, scopeUnitArgs(req.Unit, req.Path, req.Args)...)
+	path, payload, err := scopePayload(req.Path, req.Args, req.User)
+	if err != nil {
+		return nil, err
+	}
+	args := append([]string{"--scope", "--quiet"}, scopeUnitArgs(req.Unit, path, payload)...)
 	cmd := exec.Command("systemd-run", args...)
 	cmd.Dir = req.Dir
 	cmd.Env = req.Env
@@ -64,6 +74,34 @@ func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 		return nil, fmt.Errorf("systemd-run %s: %w", req.Unit, err)
 	}
 	return &ScopeProcess{cmd: cmd, Unit: req.Unit + ".scope", PID: cmd.Process.Pid}, nil
+}
+
+// setprivPath is where util-linux keeps the helper. A full path is used because
+// the agent's PATH is not the operator's.
+const setprivPath = "/usr/bin/setpriv"
+
+// scopePayload returns the binary and argv systemd-run should start. Dropping
+// to a user goes through setpriv while the caller is still root: systemd-run's
+// own --uid leaves the caller's supplementary groups in place, which on a root
+// agent would hand a saopanel job group 0.
+func scopePayload(path string, args []string, runAs string) (string, []string, error) {
+	if runAs == "" || runAs == RunAsRoot {
+		return path, args, nil
+	}
+	u, err := user.Lookup(runAs)
+	if err != nil {
+		return "", nil, fmt.Errorf("jobs: run_as %q: %w", runAs, err)
+	}
+	if u.Uid == "0" {
+		return "", nil, fmt.Errorf("jobs: run_as %q resolved to root", runAs)
+	}
+	if _, err := os.Stat(setprivPath); err != nil {
+		return "", nil, fmt.Errorf("jobs: run_as %q needs %s: %w", runAs, setprivPath, err)
+	}
+	head := []string{
+		"--reuid=" + u.Uid, "--regid=" + u.Gid, "--clear-groups", "--", path,
+	}
+	return setprivPath, append(head, args...), nil
 }
 
 // scopeUnitArgs is pure so the property list can be asserted without a manager.

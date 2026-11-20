@@ -52,6 +52,13 @@ const (
 	KindCronRun Kind = "cron_run"
 )
 
+// The users a cron run may name. The strings are the same as the cron store's,
+// repeated here because jobs must not import the module layer backwards.
+const (
+	RunAsService = "saopanel"
+	RunAsRoot    = "root"
+)
+
 // Priority orders the queue: a click beats a schedule beats an automatic
 // snapshot.
 type Priority int
@@ -98,6 +105,9 @@ type Spec struct {
 	// Command is the argv of a cron run, already split. It is not a shell line:
 	// the scheduler never builds one, so a task cannot escape its own arguments.
 	Command []string `json:"command,omitempty"`
+	// RunAs is the user a cron run executes as. Empty means the executor's own
+	// identity (app work and backups); a cron task always names one.
+	RunAs string `json:"run_as,omitempty"`
 	// The app_install kind needs the panel's paths; they come from the
 	// composition root, never from the request.
 	AppsRoot    string `json:"apps_root,omitempty"`
@@ -128,6 +138,7 @@ type Job struct {
 	// Command is a cron_run's argv, stored with the row: the child reads the row,
 	// not the submission, and a retry has nothing else to go on.
 	Command         []string  `json:"command,omitempty"`
+	RunAs           string    `json:"run_as,omitempty"`
 	CancelRequested bool      `json:"cancel_requested"`
 	CreatedAt       time.Time `json:"created_at"`
 	StartedAt       time.Time `json:"started_at,omitempty"`
@@ -187,6 +198,13 @@ func (s *Spec) Validate() error {
 				return fmt.Errorf("%w: an argument is too long or has a NUL", ErrBadSpec)
 			}
 		}
+		switch s.RunAs {
+		case "", RunAsService, RunAsRoot:
+		default:
+			return fmt.Errorf("%w: run_as must be saopanel or root", ErrBadSpec)
+		}
+	} else if s.RunAs != "" {
+		return fmt.Errorf("%w: only a cron_run names run_as", ErrBadSpec)
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {
 		return fmt.Errorf("%w: probe_sec must be 0..3600", ErrBadSpec)

@@ -51,6 +51,13 @@ type ErrInvalid struct{ Why string }
 
 func (e *ErrInvalid) Error() string { return e.Why }
 
+// RunAs is who the task runs as. The zero value is the unprivileged service
+// user, never root: a root run is a human decision that the row has to state.
+const (
+	RunAsService = "saopanel"
+	RunAsRoot    = "root"
+)
+
 // Task is one row.
 type Task struct {
 	ID      string  `json:"id"`
@@ -72,6 +79,9 @@ type Task struct {
 	// LastBootID is the boot that last ran this task. @reboot means "once per
 	// boot", so a panel restart must not re-run it: the boot id tells them apart.
 	LastBootID string `json:"last_boot_id,omitempty"`
+	// RunAs is the user the job executes as. It is not a free-form string: the
+	// store only accepts the service user or root, and root is gated by the API.
+	RunAs string `json:"run_as"`
 	CreatedAt  int64  `json:"created_at"`
 	UpdatedAt  int64  `json:"updated_at"`
 }
@@ -132,6 +142,19 @@ func Normalize(t Task) (Task, error) {
 	if t.TimeoutSec > 7200 {
 		return Task{}, &ErrInvalid{"timeout_sec must be at most 7200 (2h)"}
 	}
+	switch t.RunAs {
+	case "":
+		// The common case, and the safe one: a task that needs root has to say so.
+		t.RunAs = RunAsService
+	case RunAsService, RunAsRoot:
+	default:
+		return Task{}, &ErrInvalid{"run_as must be saopanel or root"}
+	}
+	if t.RunAs == RunAsRoot && t.Name == "" {
+		// A root task is confirmed by typing its name; without one there is
+		// nothing for the operator to type and nothing to recognise in a list.
+		return Task{}, &ErrInvalid{"a root task needs a name"}
+	}
 	return t, nil
 }
 
@@ -152,18 +175,18 @@ func (s *Store) Save(ctx context.Context, t Task) (Task, error) {
 	}
 	err = s.w.Exec(ctx, `INSERT INTO sp_cron_tasks
 			(id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
-			 next_run_at, last_run_at, last_status, last_job_id, last_boot_id,
+			 next_run_at, last_run_at, last_status, last_job_id, last_boot_id, run_as,
 			 created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, expr=excluded.expr, command=excluded.command,
 			backend=excluded.backend, enabled=excluded.enabled, overlap=excluded.overlap,
 			catch_up=excluded.catch_up, timeout_sec=excluded.timeout_sec,
-			next_run_at=excluded.next_run_at,
+			next_run_at=excluded.next_run_at, run_as=excluded.run_as,
 			updated_at=excluded.updated_at`,
 		t.ID, t.Name, t.Expr, t.Command, string(t.Backend), boolInt(t.Enabled), string(t.Overlap),
 		boolInt(t.CatchUp), t.TimeoutSec, t.NextRunAt, t.LastRunAt, t.LastStatus,
-		t.LastJobID, t.LastBootID, t.CreatedAt, t.UpdatedAt)
+		t.LastJobID, t.LastBootID, t.RunAs, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return Task{}, fmt.Errorf("save cron task: %w", err)
 	}
@@ -262,7 +285,7 @@ func nextRun(expr string, enabled bool, now time.Time) (int64, error) {
 }
 
 const columns = `id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
-	next_run_at, last_run_at, last_status, last_job_id, last_boot_id, created_at, updated_at`
+	next_run_at, last_run_at, last_status, last_job_id, last_boot_id, run_as, created_at, updated_at`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -270,7 +293,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var enabled, catchUp int64
 	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &backend, &enabled, &overlap, &catchUp,
 		&t.TimeoutSec, &t.NextRunAt, &t.LastRunAt, &t.LastStatus, &t.LastJobID,
-		&t.LastBootID, &t.CreatedAt, &t.UpdatedAt)
+		&t.LastBootID, &t.RunAs, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return Task{}, err
 	}

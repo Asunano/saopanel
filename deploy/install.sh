@@ -657,7 +657,8 @@ panel_unit() {
 		tiny_flag=" -tiny"
 		gogc=25
 		mem=48MiB
-		high=48M
+		# 64M, not 48M: M2-C measured peak 45.3M, and M3's AI needs headroom.
+		high=64M
 		max=96M
 	fi
 	cat <<EOF
@@ -685,7 +686,7 @@ Environment=SAOPANEL_GOMEMLIMIT=$mem
 Restart=always
 RestartSec=2
 
-# Resource ceiling (06 §3.6). $($TINY && echo "tiny: 48M / 96M" || echo "standard: 96M / 160M")
+# Resource ceiling (06 §3.6). $($TINY && echo "tiny: 64M / 96M" || echo "standard: 96M / 160M")
 MemoryHigh=$high
 MemoryMax=$max
 CPUQuota=100%

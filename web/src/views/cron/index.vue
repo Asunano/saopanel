@@ -9,6 +9,7 @@ import {
   CronError,
   deleteTask,
   listTasks,
+  rootApproval,
   runTask,
   saveTask,
   taskHistory,
@@ -25,16 +26,25 @@ const loading = ref(true)
 const busy = ref('')
 
 const editing = ref(false)
-const form = ref<Partial<CronTask>>({ expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true })
+const form = ref<Partial<CronTask>>({ expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true, run_as: 'saopanel' })
 const formError = ref('')
+const rootConfirm = ref('')
 
 const historyFor = ref<CronTask | null>(null)
 const history = ref<CronJob[]>([])
+
+// A root task's run-now is a separate destructive act: it needs its own
+// approval and its own typed name, even though the schedule was approved when
+// the task was saved.
+const rootRunFor = ref<CronTask | null>(null)
+const rootRunConfirm = ref('')
+const rootRunError = ref('')
 
 const columns = [
   { title: '任务', dataIndex: 'name', slotName: 'name' },
   { title: '表达式', dataIndex: 'expr', slotName: 'expr' },
   { title: '后端', dataIndex: 'backend', slotName: 'backend' },
+  { title: '用户', dataIndex: 'run_as', slotName: 'runAs' },
   { title: '下次运行', dataIndex: 'next_run', slotName: 'next' },
   { title: '上次结果', dataIndex: 'last_status', slotName: 'last' },
   { title: '启用', dataIndex: 'enabled', slotName: 'enabled' },
@@ -71,21 +81,36 @@ async function refresh() {
 }
 
 function startCreate() {
-  form.value = { expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true }
+  form.value = { expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true, run_as: 'saopanel' }
   formError.value = ''
+  rootConfirm.value = ''
   editing.value = true
 }
 
 function startEdit(task: CronTask) {
   form.value = { ...task }
   formError.value = ''
+  rootConfirm.value = ''
   editing.value = true
 }
 
 async function submit() {
   formError.value = ''
   try {
-    await saveTask(form.value)
+    if (form.value.run_as === 'root') {
+      if (!form.value.name) {
+        formError.value = 'root_task_needs_name: root 任务必须有名称，名称就是确认词'
+        return
+      }
+      if (rootConfirm.value.trim() !== form.value.name.trim()) {
+        formError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
+        return
+      }
+      const gate = await rootApproval('save', form.value, rootConfirm.value)
+      await saveTask({ ...form.value, approval: gate.nonce, confirm: rootConfirm.value })
+    } else {
+      await saveTask(form.value)
+    }
     editing.value = false
     await refresh()
     toast.success('已保存')
@@ -120,15 +145,44 @@ async function remove(task: CronTask) {
 }
 
 async function runNow(task: CronTask) {
+  if (task.run_as === 'root') {
+    rootRunFor.value = task
+    rootRunConfirm.value = ''
+    rootRunError.value = ''
+    return
+  }
+  await doRun(task)
+}
+
+async function doRun(task: CronTask, gate?: { confirm: string; approval: string }) {
   busy.value = task.id
   try {
-    const job = await runTask(task.id)
+    const job = await runTask(task.id, gate)
     toast.success(`已提交 ${job.id}`)
+    rootRunFor.value = null
     await refresh()
   } catch (e) {
-    error.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
+    const msg = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
+    if (gate) rootRunError.value = msg
+    else error.value = msg
   } finally {
     busy.value = ''
+  }
+}
+
+async function submitRootRun() {
+  const task = rootRunFor.value
+  if (!task) return
+  rootRunError.value = ''
+  if (rootRunConfirm.value.trim() !== (task.name || '').trim()) {
+    rootRunError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
+    return
+  }
+  try {
+    const gate = await rootApproval('run', { id: task.id }, rootRunConfirm.value)
+    await doRun(task, { confirm: rootRunConfirm.value, approval: gate.nonce })
+  } catch (e) {
+    rootRunError.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
   }
 }
 
@@ -170,6 +224,12 @@ onMounted(refresh)
 
     <template #expr="{ record }">
       <code>{{ record.expr }}</code>
+    </template>
+
+    <template #runAs="{ record }">
+      <UiTag size="small" :color="record.run_as === 'root' ? 'red' : 'gray'">
+        {{ record.run_as === 'root' ? 'root' : 'saopanel' }}
+      </UiTag>
     </template>
 
     <template #backend="{ record }">
@@ -222,6 +282,21 @@ onMounted(refresh)
         <UiSelect v-model="form.backend" :options="backendOptions" />
       </label>
       <label>
+        运行用户
+        <UiSelect
+          v-model="form.run_as"
+          :options="[
+            { label: 'saopanel（默认，无 root 权限）', value: 'saopanel' },
+            { label: 'root（高危：需确认任务名）', value: 'root' },
+          ]"
+        />
+      </label>
+      <label v-if="form.run_as === 'root'" class="root">
+        <span>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</span>
+        <UiInput v-model="rootConfirm" placeholder="输入任务名" />
+        <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
+      </label>
+      <label>
         并发
         <UiSelect
           v-model="form.overlap"
@@ -237,6 +312,14 @@ onMounted(refresh)
         <span>错过窗口后补跑（默认跳过）</span>
       </label>
       <p v-if="formError" class="error">{{ formError }}</p>
+    </div>
+  </UiModal>
+
+  <UiModal :visible="!!rootRunFor" title="以 root 立即运行" :width="460" @ok="submitRootRun" @cancel="rootRunFor = null">
+    <div class="form">
+      <p>任务 <strong>{{ rootRunFor?.name || rootRunFor?.id }}</strong> 以 root 运行。请输入任务名确认：</p>
+      <UiInput v-model="rootRunConfirm" placeholder="输入任务名" />
+      <p v-if="rootRunError" class="error">{{ rootRunError }}</p>
     </div>
   </UiModal>
 
@@ -296,6 +379,11 @@ onMounted(refresh)
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+}
+.root {
+  border: 1px solid rgb(var(--danger-6));
+  border-radius: 6px;
+  padding: 8px;
 }
 .history th,
 .history td {

@@ -178,6 +178,7 @@ func wireRun(j Job) protocol.JobRun {
 		return run
 	}
 	run.Target, run.Dest, run.Command = j.Target, j.Dest, j.Command
+	run.RunAs = j.RunAs
 	return run
 }
 

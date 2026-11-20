@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"sync"
 
+	"saopanel/internal/core/approval"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
 	"saopanel/internal/cron/scheduler"
@@ -45,6 +46,16 @@ type Deps struct {
 	// System is the crond backend; nil or unavailable means the system backend
 	// answers cron_unavailable instead of pretending.
 	System SystemBackend
+	// Approvals is the destructive gate for root tasks. Nil refuses every root
+	// write instead of silently allowing one.
+	Approvals Approver
+}
+
+// Approver is the part of the approval service a root task needs.
+type Approver interface {
+	Create(ctx context.Context, req approval.Request) (approval.Approval, error)
+	Approve(ctx context.Context, id, by string) (approval.Approval, error)
+	Consume(ctx context.Context, nonce, tool, argsHash string) (approval.Approval, error)
 }
 
 // JobService is the part of the queue the module uses.
@@ -136,6 +147,7 @@ func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tasks", m.handleList)
 	mux.HandleFunc("POST /tasks", m.handleSave)
+	mux.HandleFunc("POST /tasks/root-approval", m.handleRootApproval)
 	mux.HandleFunc("PUT /tasks/{id}", m.handleSave)
 	mux.HandleFunc("DELETE /tasks/{id}", m.handleDelete)
 	mux.HandleFunc("POST /tasks/{id}/enable", m.handleToggle)

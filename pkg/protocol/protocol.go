@@ -173,11 +173,14 @@ type JobRun struct {
 	App  string `json:"app,omitempty"` // app id; must exist in the local manifests
 	// M2-C: every job runs in a scope on the node, so the panel has to send what
 	// the child needs instead of keeping it in a local process.
-	Target        string   `json:"target,omitempty"`          // cron task id / backup source / scan root
-	Dest          string   `json:"dest,omitempty"`            // backup destination
-	Command       []string `json:"command,omitempty"`         // cron_run argv, never a shell line
-	RuntimeMaxSec int      `json:"runtime_max_sec,omitempty"` // the task's own timeout; 0 = the scope's 2h
-	ProbeSec      int      `json:"probe_sec,omitempty"`
+	Target  string   `json:"target,omitempty"`  // cron task id / backup source / scan root
+	Dest    string   `json:"dest,omitempty"`    // backup destination
+	Command []string `json:"command,omitempty"` // cron_run argv, never a shell line
+	// RunAs is the user the scope runs as: "saopanel" (default) or "root". Empty
+	// keeps the agent's own identity, which is what app work and backups use.
+	RunAs         string `json:"run_as,omitempty"`
+	RuntimeMaxSec int    `json:"runtime_max_sec,omitempty"` // the task's own timeout; 0 = the scope's 2h
+	ProbeSec      int    `json:"probe_sec,omitempty"`
 }
 
 // JobProgress is one progress report. It is advisory: the agent's result is the
