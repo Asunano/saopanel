@@ -69,7 +69,7 @@ func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
 		t.Enabled = *body.Enabled
 	}
 	// The id in the path wins, so a rename cannot silently create a second task.
-	if id := chi.URLParam(r, "id"); id != "" {
+	if id := taskID(r); id != "" {
 		t.ID = id
 	}
 	view, err := m.Save(r.Context(), t)
@@ -81,11 +81,11 @@ func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
-	if err := m.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+	if err := m.Delete(r.Context(), taskID(r)); err != nil {
 		writeCronError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": chi.URLParam(r, "id")})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": taskID(r)})
 }
 
 func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
 		Enabled bool `json:"enabled"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body)
-	view, err := m.Toggle(r.Context(), chi.URLParam(r, "id"), body.Enabled)
+	view, err := m.Toggle(r.Context(), taskID(r), body.Enabled)
 	if err != nil {
 		writeCronError(w, err)
 		return
@@ -102,7 +102,7 @@ func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
-	job, err := m.RunNow(r.Context(), chi.URLParam(r, "id"))
+	job, err := m.RunNow(r.Context(), taskID(r))
 	if err != nil {
 		writeCronError(w, err)
 		return
@@ -111,7 +111,7 @@ func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
-	list, err := m.History(r.Context(), chi.URLParam(r, "id"), 50)
+	list, err := m.History(r.Context(), taskID(r), 50)
 	if err != nil {
 		writeCronError(w, err)
 		return
@@ -132,6 +132,19 @@ func writeCronError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
+}
+
+// taskID reads the {id} wildcard.
+//
+// This module serves a plain http.ServeMux, so the value lives in PathValue, not
+// in chi's route context. Reading it with chi.URLParam silently returned "" and
+// every id-scoped endpoint acted on the empty id - the history endpoint returned
+// zero rows for a task that had four successful runs.
+func taskID(r *http.Request) string {
+	if id := r.PathValue("id"); id != "" {
+		return id
+	}
+	return chi.URLParam(r, "id")
 }
 
 // writeJSON and writeError mirror the transport's envelope so a client parses one
