@@ -325,3 +325,14 @@ func (s *Service) purgeOnce(ctx context.Context) {
 		s.log.Info("purged job history", "jobs", n, "older_than", cutoff.Format(time.RFC3339))
 	}
 }
+
+// ExecutorReady reports whether a job submitted now has somewhere to run.
+// The cron scheduler asks before it treats a @reboot task as done: a panel
+// restart returns before the agent has reconnected, and submitting into that
+// gap used to burn the one run this boot had.
+func (s *Service) ExecutorReady() bool {
+	s.mu.Lock()
+	agent := s.agent
+	s.mu.Unlock()
+	return agent != nil && agent.Online()
+}

@@ -266,3 +266,43 @@ func TestRunAsReachesTheJob(t *testing.T) {
 		t.Fatalf("run_as = %q, want root", q.submits[0].RunAs)
 	}
 }
+
+// readyQueue is a queue that can say whether an agent is connected.
+type readyQueue struct {
+	*fakeJobs
+	ready bool
+}
+
+func (r *readyQueue) ExecutorReady() bool { return r.ready }
+
+// TestRebootWaitsForAnExecutor: a panel restart returns before the agent has
+// reconnected. Submitting into that gap used to mark the boot as done while the
+// job answered executor_unavailable - the task then never ran that boot.
+func TestRebootWaitsForAnExecutor(t *testing.T) {
+	tasks := &fakeTasks{all: []cronstore.Task{{
+		ID: "boot", Command: "/bin/echo booted", Expr: "@reboot", Enabled: true,
+		Backend: cronstore.BackendInternal,
+	}}}
+	q := &readyQueue{fakeJobs: &fakeJobs{}, ready: false}
+	s := New(tasks, q, nil, now)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	s.RunReboot(ctx)
+	if len(q.submits) != 0 {
+		t.Fatalf("submitted with no executor: %+v", q.submits)
+	}
+	if len(tasks.boots) != 0 {
+		t.Fatalf("recorded a boot that never ran: %v", tasks.boots)
+	}
+
+	// The agent is back; the next start (same boot) runs it once.
+	q.ready = true
+	s.RunReboot(context.Background())
+	if len(q.submits) != 1 {
+		t.Fatalf("submits = %d, want 1", len(q.submits))
+	}
+	if len(tasks.boots) != 1 {
+		t.Fatalf("boots = %v, want one", tasks.boots)
+	}
+}

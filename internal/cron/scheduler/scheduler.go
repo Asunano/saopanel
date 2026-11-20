@@ -96,6 +96,14 @@ func (s *Scheduler) Run(ctx context.Context) {
 // /proc is what distinguishes the two, and it is compared against what each task
 // recorded last time.
 func (s *Scheduler) RunReboot(ctx context.Context) {
+	// A panel restart returns before the agent has reconnected. Waiting here is
+	// what makes "once per boot" also mean "it actually ran this boot": without
+	// it the submit answers executor_unavailable, the boot id is still recorded,
+	// and the task never gets its one chance.
+	if !s.waitExecutor(ctx) {
+		s.log.Warn("cron.reboot", "skipped", "no executor became ready; will retry on the next panel start")
+		return
+	}
 	boot := s.bootID()
 	all, err := s.tasks.All(ctx)
 	if err != nil {
@@ -115,6 +123,35 @@ func (s *Scheduler) RunReboot(ctx context.Context) {
 		if boot != "" {
 			if err := s.tasks.MarkBoot(ctx, t.ID, boot, s.now()); err != nil {
 				s.log.Warn("cron reboot mark", "task", t.ID, "err", err)
+			}
+		}
+	}
+}
+
+// rebootWait bounds how long a start waits for an agent. Two minutes covers a
+// slow reconnect without turning a broken deployment into a silent queue.
+const rebootWait = 2 * time.Minute
+
+// waitExecutor polls the queue until it can take a job. A queue without the
+// method (a test fake) is treated as ready.
+func (s *Scheduler) waitExecutor(ctx context.Context) bool {
+	r, ok := s.jobs.(interface{ ExecutorReady() bool })
+	if !ok || r.ExecutorReady() {
+		return true
+	}
+	deadline := time.NewTimer(rebootWait)
+	defer deadline.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return false
+		case <-tick.C:
+			if r.ExecutorReady() {
+				return true
 			}
 		}
 	}
