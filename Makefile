@@ -99,6 +99,9 @@ units-check:
 	if grep -nE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; then \
 		echo "units-check: the panel must not write units; /etc/systemd/system belongs to the agent (M2-A2)"; bad=1; \
 	fi; \
+	if grep -nE 'systemctl (stop|restart|disable)[^|]*saopanel[*]' deploy/install.sh scripts/*.sh; then \
+		echo "units-check: never glob-stop saopanel units, list them one by one"; bad=1; \
+	fi; \
 	if ! grep -qE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel-agent.service; then \
 		echo "units-check: the agent needs /etc/systemd/system to write the units it manages"; bad=1; \
 	fi; \

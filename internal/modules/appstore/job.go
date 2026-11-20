@@ -62,7 +62,10 @@ func (m *Module) submitJob(ctx context.Context, mf manifest.Manifest) (jobs.Job,
 	return job, false, nil
 }
 
-// jobFor returns the newest app_install job for one app, if any.
+// jobFor returns the newest job of any app kind for one app, if any.
+//
+// Only the newest one is allowed to move the state row: a late report from an
+// older attempt must not overwrite what the current one is doing.
 func (m *Module) jobFor(ctx context.Context, id string) (jobs.Job, bool) {
 	if m.deps.Jobs == nil {
 		return jobs.Job{}, false
@@ -74,7 +77,7 @@ func (m *Module) jobFor(ctx context.Context, id string) (jobs.Job, bool) {
 	var best jobs.Job
 	found := false
 	for _, j := range list {
-		if j.Kind != jobs.KindAppInstall || j.Target != id {
+		if !appKind(j.Kind) || j.Target != id {
 			continue
 		}
 		if !found || j.CreatedAt.After(best.CreatedAt) {
@@ -109,6 +112,15 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 		msg = "已取消"
 	}
 	_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, msg)
+}
+
+// appKind reports whether a job touches an app's unit or tree.
+func appKind(k jobs.Kind) bool {
+	switch k {
+	case jobs.KindAppInstall, jobs.KindAppUninstall, jobs.KindAppStart, jobs.KindAppStop:
+		return true
+	}
+	return false
 }
 
 // settle moves the state row after a successful job.

@@ -21,12 +21,46 @@ import (
 
 // jobRegistry tracks the jobs this agent is running, so a cancel frame can stop
 // one and a dropped link can stop all of them.
+//
+// It also holds the per-app lock: two jobs for the same app never run at once.
+// Without it an uninstall that arrives just after an install stops the unit the
+// install just created — the row says "succeeded" and nothing is serving.
 type jobRegistry struct {
-	mu   sync.Mutex
-	runs map[string]context.CancelFunc
+	mu    sync.Mutex
+	runs  map[string]context.CancelFunc
+	byApp map[string]string // app id → the job id holding it
 }
 
-func newJobRegistry() *jobRegistry { return &jobRegistry{runs: map[string]context.CancelFunc{}} }
+func newJobRegistry() *jobRegistry {
+	return &jobRegistry{runs: map[string]context.CancelFunc{}, byApp: map[string]string{}}
+}
+
+// claim takes the app for this job. A second job for the same app is refused
+// with app_busy instead of queueing behind it: the caller already has a job id
+// and a progress bar, and a silent queue would make the UI lie about ordering.
+func (r *jobRegistry) claim(app, jobID string) bool {
+	if app == "" {
+		app = "-"
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if holder, busy := r.byApp[app]; busy && holder != jobID {
+		return false
+	}
+	r.byApp[app] = jobID
+	return true
+}
+
+func (r *jobRegistry) release(app, jobID string) {
+	if app == "" {
+		app = "-"
+	}
+	r.mu.Lock()
+	if r.byApp[app] == jobID {
+		delete(r.byApp, app)
+	}
+	r.mu.Unlock()
+}
 
 func (r *jobRegistry) add(id string, cancel context.CancelFunc) bool {
 	r.mu.Lock()
@@ -76,13 +110,22 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 		enqueue(out, jobResultFrame(run.ID, "", err))
 		return
 	}
+	// One job per app at a time, whatever the verb: install, uninstall, start and
+	// stop all mutate the same unit and the same tree.
+	if !a.jobs.claim(run.App, run.ID) {
+		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy,
+			fmt.Errorf("another job is already running for %s", run.App)))
+		return
+	}
 	jobCtx, cancel := context.WithCancel(ctx)
 	if !a.jobs.add(run.ID, cancel) {
+		a.jobs.release(run.App, run.ID)
 		cancel()
 		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy, fmt.Errorf("job %s is already running", run.ID)))
 		return
 	}
 	rt.Go("agent.job."+run.ID, func(context.Context) {
+		defer a.jobs.release(run.App, run.ID)
 		defer a.jobs.done(run.ID)
 		defer cancel()
 		res := a.runAppJob(jobCtx, out, run)

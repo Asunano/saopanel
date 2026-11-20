@@ -15,6 +15,9 @@ import (
 
 // Uninstall stops the unit and deletes only what the manifest lists.
 func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Progress) error {
+	if stale := i.staleAttempt(app); stale {
+		return nil
+	}
 	unlock, err := i.lock(app.ID)
 	if err != nil {
 		return err
@@ -71,6 +74,9 @@ func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
 
 // Stop stops the unit.
 func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
+	if stale := i.staleAttempt(app); stale {
+		return nil
+	}
 	_, err := i.env.Systemctl(ctx, "stop", unitName(app))
 	return err
 }
@@ -141,4 +147,25 @@ func (i *Installer) testConfig(ctx context.Context, dir string) error {
 		return coded(CodeConfigTest, "nginx -t refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
 	}
 	return nil
+}
+
+// staleAttempt reports whether this job is about a version that is no longer the
+// one current points at.
+//
+// A job carries the app it was submitted for, not the version: when an install
+// lands between the submit and the run, the uninstall that follows is about a
+// tree that is not serving any more. Stopping the unit then would kill the new
+// one, which is exactly the "succeeded but nothing is listening" failure this
+// guard exists to prevent. It is a no-op, and it says so in the log.
+func (i *Installer) staleAttempt(app manifest.Manifest) bool {
+	target, ok := i.currentTarget(app.ID)
+	if !ok {
+		return false
+	}
+	if filepath.Base(filepath.Clean(target)) == app.Dir() {
+		return false
+	}
+	i.log.Warn("stale_attempt_ignored",
+		"app", app.ID, "job_version", app.Dir(), "current", filepath.Base(filepath.Clean(target)))
+	return true
 }

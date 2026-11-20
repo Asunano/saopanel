@@ -56,3 +56,34 @@ func TestCancelUnknownJobIsHarmless(t *testing.T) {
 	}
 	r.done("j1")
 }
+
+// TestSecondJobForTheSameAppIsRefused: install and uninstall for one app mutate
+// the same unit and the same tree, so they never overlap. A late uninstall that
+// ran after a fresh install is what produced "install succeeded, nothing is
+// listening" on the test box.
+func TestSecondJobForTheSameAppIsRefused(t *testing.T) {
+	r := newJobRegistry()
+	if !r.claim("nginx", "j1") {
+		t.Fatal("first claim refused")
+	}
+	if r.claim("nginx", "j2") {
+		t.Fatal("second job for the same app was allowed to run")
+	}
+	if !r.claim("php", "j3") {
+		t.Fatal("a different app was blocked")
+	}
+	r.release("nginx", "j1")
+	if !r.claim("nginx", "j2") {
+		t.Fatal("claim after release refused")
+	}
+	// A release from a job that no longer holds the app must not free it: j2
+	// still holds nginx, so j4 is refused until j2 lets go.
+	r.release("nginx", "j1")
+	if r.claim("nginx", "j4") {
+		t.Fatal("a stale release freed the app")
+	}
+	r.release("nginx", "j2")
+	if !r.claim("nginx", "j4") {
+		t.Fatal("the holder's release did not free the app")
+	}
+}

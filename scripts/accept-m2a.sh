@@ -4,6 +4,16 @@
 # is the test itself.
 set -uo pipefail
 
+# One run at a time. Two overlapping runs interleave installs and uninstalls:
+# run B's section 5 uninstall stops the unit run A's section 6 just installed,
+# and the log then says "install succeeded, nothing is listening". That is how
+# this script wasted an afternoon, so it now refuses to start twice.
+exec 9>/run/saopanel-accept.lock
+if ! flock -n 9; then
+	echo "another accept run holds /run/saopanel-accept.lock; refusing to interleave" >&2
+	exit 3
+fi
+
 EV=/root/evidence
 mkdir -p "$EV"
 exec >"$EV/accept.log" 2>&1
@@ -130,6 +140,15 @@ curl -sS -o /dev/null -w 'healthz after reinstall -> %{http_code}\n' http://127.
 
 echo
 echo "### 7. nginx survives a panel stop"
+# Wait for the service to answer *before* stopping the panel: right after an
+# install, Type=simple reports "started" at fork time and nginx binds a moment
+# later, so a curl here would test the harness, not the behaviour.
+i=0; while [ $i -lt 60 ]; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:80/healthz)
+  [ "$code" = "200" ] && break
+  i=$((i+1)); sleep 1
+done
+echo "nginx answers before the stop after ${i}s (code=$code)"
 systemctl stop saopanel; sleep 2
 curl -sS -o /dev/null -w 'nginx while panel stopped -> %{http_code}\n' http://127.0.0.1:80/healthz
 systemctl start saopanel
