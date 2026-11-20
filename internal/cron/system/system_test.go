@@ -129,3 +129,17 @@ func TestBackendSwitchRemovesFence(t *testing.T) {
 		t.Fatalf("the operator's own line was dropped: %q", got)
 	}
 }
+
+// TestSyncWithoutCrondToleratesAnEmptyList: an internal-only host has no crond.
+// Saving an internal task asks the system backend to sync an empty list, and
+// that must be a no-op rather than a cron_unavailable error (M2-B).
+func TestSyncWithoutCrondToleratesAnEmptyList(t *testing.T) {
+	b := &Backend{
+		LookPath:    missing,
+		Stat:        func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
+		CrontabPath: "crontab",
+	}
+	if err := b.Sync(nil); err != nil {
+		t.Fatalf("empty sync on a host without crond: %v", err)
+	}
+}

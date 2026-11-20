@@ -71,7 +71,6 @@ func (b *Backend) Available() error {
 		return errors.New("crontab is not installed, so no user crontab can be written")
 	}
 	return nil
-	return errors.New("no crond on this host (looked for cron, crond and cron.service)")
 }
 
 func (b *Backend) crondPresent() bool {
@@ -95,9 +94,6 @@ func (b *Backend) crondPresent() bool {
 // forbids it - the panel unit sets NoNewPrivileges, so the setuid crontab binary
 // cannot elevate and the answer is "cannot", not "pretend".
 func (b *Backend) Sync(tasks []cronstore.Task) error {
-	if err := b.Available(); err != nil {
-		return err
-	}
 	var body strings.Builder
 	if len(tasks) > 0 {
 		body.WriteString(blockStart + "\n")
@@ -117,6 +113,16 @@ func (b *Backend) Sync(tasks []cronstore.Task) error {
 	// internal has to stop crond running it, not just stop the panel saying so.
 	current, _ := b.read()
 	merged := merge(current, body.String())
+	if merged == current {
+		// Nothing to add and nothing to remove. This is the common case on a
+		// host without crond: an internal task must not fail to save just
+		// because the system backend has nothing to write.
+		return nil
+	}
+	// Only a real write needs a real crond.
+	if err := b.Available(); err != nil {
+		return err
+	}
 
 	// Process spawning belongs to the job runner (lint rule 13), so the write goes
 	// through it rather than through this package's own exec.
