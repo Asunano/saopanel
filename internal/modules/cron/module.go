@@ -146,5 +146,9 @@ func (m *Module) Resources() tool.Resources { return tool.Resources{} }
 // ErrUnavailable is the error the caller turns into cron_unavailable.
 var ErrUnavailable = errors.New("this backend is not available on this host")
 
+// ErrUnsupportedBackend is "this expression has no meaning on that backend", which
+// is a different answer from "your cron syntax is wrong".
+var ErrUnsupportedBackend = errors.New("unsupported_for_backend: crond cannot express @every")
+
 // submitter is the queue, or nil when the module was wired without one.
 func (m *Module) submitter() JobService { return m.deps.Jobs }

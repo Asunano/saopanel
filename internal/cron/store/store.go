@@ -69,6 +69,9 @@ type Task struct {
 	LastRunAt  int64  `json:"last_run_at"`
 	LastStatus string `json:"last_status"`
 	LastJobID  string `json:"last_job_id"`
+	// LastBootID is the boot that last ran this task. @reboot means "once per
+	// boot", so a panel restart must not re-run it: the boot id tells them apart.
+	LastBootID string `json:"last_boot_id,omitempty"`
 	CreatedAt  int64  `json:"created_at"`
 	UpdatedAt  int64  `json:"updated_at"`
 }
@@ -149,8 +152,9 @@ func (s *Store) Save(ctx context.Context, t Task) (Task, error) {
 	}
 	err = s.w.Exec(ctx, `INSERT INTO sp_cron_tasks
 			(id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
-			 next_run_at, last_run_at, last_status, last_job_id, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 next_run_at, last_run_at, last_status, last_job_id, last_boot_id,
+			 created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, expr=excluded.expr, command=excluded.command,
 			backend=excluded.backend, enabled=excluded.enabled, overlap=excluded.overlap,
@@ -159,7 +163,7 @@ func (s *Store) Save(ctx context.Context, t Task) (Task, error) {
 			updated_at=excluded.updated_at`,
 		t.ID, t.Name, t.Expr, t.Command, string(t.Backend), boolInt(t.Enabled), string(t.Overlap),
 		boolInt(t.CatchUp), t.TimeoutSec, t.NextRunAt, t.LastRunAt, t.LastStatus,
-		t.LastJobID, t.CreatedAt, t.UpdatedAt)
+		t.LastJobID, t.LastBootID, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return Task{}, fmt.Errorf("save cron task: %w", err)
 	}
@@ -258,7 +262,7 @@ func nextRun(expr string, enabled bool, now time.Time) (int64, error) {
 }
 
 const columns = `id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
-	next_run_at, last_run_at, last_status, last_job_id, created_at, updated_at`
+	next_run_at, last_run_at, last_status, last_job_id, last_boot_id, created_at, updated_at`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -266,7 +270,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var enabled, catchUp int64
 	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &backend, &enabled, &overlap, &catchUp,
 		&t.TimeoutSec, &t.NextRunAt, &t.LastRunAt, &t.LastStatus, &t.LastJobID,
-		&t.CreatedAt, &t.UpdatedAt)
+		&t.LastBootID, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return Task{}, err
 	}
@@ -282,4 +286,11 @@ func boolInt(b bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+// MarkBoot records the boot that ran a @reboot task, so the next panel start on the
+// same boot leaves it alone.
+func (s *Store) MarkBoot(ctx context.Context, id, bootID string, now time.Time) error {
+	return s.w.Exec(ctx, `UPDATE sp_cron_tasks SET last_boot_id = ?, last_run_at = ?, updated_at = ?
+		WHERE id = ?`, bootID, now.UnixMilli(), now.UnixMilli(), id)
 }

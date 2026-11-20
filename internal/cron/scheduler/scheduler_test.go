@@ -13,6 +13,7 @@ import (
 )
 
 type fakeTasks struct {
+	boots  []string
 	all    []cronstore.Task
 	due    []cronstore.Task
 	marked []string
@@ -26,6 +27,11 @@ func (f *fakeTasks) Due(context.Context, time.Time) ([]cronstore.Task, error) {
 
 func (f *fakeTasks) All(context.Context) ([]cronstore.Task, error) {
 	return f.all, nil
+}
+
+func (f *fakeTasks) MarkBoot(_ context.Context, id, bootID string, _ time.Time) error {
+	f.boots = append(f.boots, id+"@"+bootID)
+	return nil
 }
 
 func (f *fakeTasks) MarkRun(_ context.Context, id, status, jobID string, _ time.Time) error {
@@ -197,5 +203,45 @@ func TestAMissedWindowIsRecordedNotReplayed(t *testing.T) {
 	}
 	if len(q.submits) != 1 {
 		t.Fatalf("catch_up did not run it: %+v", q.submits)
+	}
+}
+
+// TestRebootRunsOncePerBoot: @reboot is "once per boot", not "once per panel
+// start" - an upgrade, a crash and a manual restart would otherwise run it three
+// times on the same afternoon.
+func TestRebootRunsOncePerBoot(t *testing.T) {
+	tasks := &fakeTasks{all: []cronstore.Task{
+		{ID: "boot", Command: "/bin/echo booted", Expr: "@reboot", Enabled: true,
+			Backend: cronstore.BackendInternal},
+	}}
+	q := &fakeJobs{}
+	boot := "boot-A\n"
+	s := New(tasks, q, nil, now)
+	s.readBoot = func() (string, error) { return boot, nil }
+
+	s.RunReboot(context.Background())
+	if len(q.submits) != 1 {
+		t.Fatalf("first boot: submits = %d, want 1", len(q.submits))
+	}
+	if len(tasks.boots) != 1 || tasks.boots[0] != "boot@boot-A" {
+		t.Fatalf("boots = %v", tasks.boots)
+	}
+
+	// The panel restarts on the same boot: the task has recorded this boot id, so
+	// nothing runs again.
+	tasks.all[0].LastBootID = "boot-A"
+	s2 := New(tasks, q, nil, now)
+	s2.readBoot = func() (string, error) { return boot, nil }
+	s2.RunReboot(context.Background())
+	if len(q.submits) != 1 {
+		t.Fatalf("a panel restart re-ran @reboot: %d submits", len(q.submits))
+	}
+
+	// A real reboot is a different id, and it runs again.
+	s3 := New(tasks, q, nil, now)
+	s3.readBoot = func() (string, error) { return "boot-B\n", nil }
+	s3.RunReboot(context.Background())
+	if len(q.submits) != 2 {
+		t.Fatalf("a new boot did not run @reboot: %d submits", len(q.submits))
 	}
 }

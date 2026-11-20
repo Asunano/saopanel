@@ -68,6 +68,8 @@ func runCommand(args []string) error {
 		return runEntranceCmd(args[1:])
 	case "job":
 		return runJobCmd(args[1:])
+	case "cron":
+		return runCronCmd(args[1:])
 	case "serve":
 		// 06 §3.6 writes `saopanel serve --config ...` in the unit; the flag
 		// set below is that same server. Accepting the word keeps the

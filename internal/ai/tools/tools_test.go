@@ -99,7 +99,9 @@ func list(t *testing.T, reg *registry.Registry, p *policy.Policy) []Tool {
 
 func TestListVisibility(t *testing.T) {
 	got := Names(list(t, fixture(t), testPolicy()))
-	want := []string{"file.read", "file.write", "logs.query", "unrooted.read"}
+	// unrooted.write is listed too: risk decides approval, roots only constrain path
+	// arguments, and a write tool that takes no path has no roots to declare.
+	want := []string{"file.read", "file.write", "logs.query", "unrooted.read", "unrooted.write"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("List() = %v, want %v", got, want)
 	}
@@ -177,13 +179,25 @@ func TestRootsWithoutExpanderFailLoud(t *testing.T) {
 	}
 }
 
-func TestHighRiskWithoutRootsIsHidden(t *testing.T) {
-	tools := list(t, fixture(t), testPolicy())
-	if _, ok := Find(tools, "unrooted.write"); ok {
-		t.Fatal("write tool without declared roots must not be listed")
+// TestHighRiskWithoutRootsIsVisible: the old rule hid these, and it made whole
+// modules invisible to the assistant while the panel could still click them. A
+// write tool with no path is approved by risk, not gated by roots.
+func TestHighRiskWithoutRootsIsVisible(t *testing.T) {
+	got := Names(list(t, fixture(t), testPolicy()))
+	found := false
+	for _, n := range got {
+		if n == "unrooted.write" {
+			found = true
+		}
 	}
-	if _, ok := Find(tools, "file.write"); !ok {
-		t.Fatal("write tool with declared roots must be listed")
+	if !found {
+		t.Fatalf("List() = %v, a write tool with no roots must still be listed", got)
+	}
+	// It is still marked as needing approval, which is what the loop checks.
+	for _, tl := range list(t, fixture(t), testPolicy()) {
+		if tl.Name == "unrooted.write" && tl.Resources.Readonly {
+			t.Fatal("a write tool reported itself readonly")
+		}
 	}
 }
 

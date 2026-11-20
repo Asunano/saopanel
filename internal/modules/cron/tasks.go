@@ -5,6 +5,7 @@ package cron
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"saopanel/internal/cron/scheduler"
@@ -68,6 +69,11 @@ func (m *Module) Save(ctx context.Context, t cronstore.Task) (View, error) {
 	if t.Backend == cronstore.BackendSystem {
 		if why := m.systemProblem(); why != "" {
 			return View{}, &cronstore.ErrInvalid{Why: why}
+		}
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(t.Expr)), "@every") {
+			// crond has no spelling for "every 90 seconds"; storing the task would
+			// leave a row that can never fire.
+			return View{}, ErrUnsupportedBackend
 		}
 	}
 	saved, err := m.deps.Store.Save(ctx, t)
@@ -159,11 +165,12 @@ func (m *Module) syncSystem(ctx context.Context) error {
 			system = append(system, t)
 		}
 	}
-	if len(system) == 0 {
-		return nil
-	}
-	if err := m.deps.System.Available(); err != nil {
-		return fmt.Errorf("%s: %w", CodeCronUnavailable, err)
+	// Sync runs even when the list is empty: that is how a task that moved from
+	// system to internal stops being run by crond.
+	if len(system) > 0 {
+		if err := m.deps.System.Available(); err != nil {
+			return fmt.Errorf("%s: %w", CodeCronUnavailable, err)
+		}
 	}
 	return m.deps.System.Sync(system)
 }

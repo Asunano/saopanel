@@ -94,15 +94,48 @@ func sortedKeys(m map[string][]string) []string {
 	return out
 }
 
-// slimCatalogue is the tool count above which parameter schemas stop shipping
-// twice. The prompt block already lists every parameter; past this size the
-// per-tool envelope is the difference between 24k and 30k of context.
-const slimCatalogue = 30
+// Catalogue budget tiers (08 §6 ⑧).
+//
+//	A tool list up to 15 tools must fit 5 KB, up to 30 must fit 8 KB, up to 60
+//	must fit 12 KB.
+//
+// The budget is a context cost, not a feature switch: when a tier is exceeded the
+// catalogue drops the duplicated schemas and the assistant calls tool.describe to
+// get the one it needs. Dropping *tools* to fit the budget would mean a capability
+// that exists and cannot be reached, which is the thing this whole projection is
+// supposed to prevent.
+const (
+	tierSmall = 15
+	tierMid   = 30
+	tierLarge = 60
+
+	budgetSmall = 5 << 10
+	budgetMid   = 8 << 10
+	budgetLarge = 12 << 10
+)
+
+// CatalogueBudget is the byte budget for a tool list of this size.
+func CatalogueBudget(n int) int {
+	switch {
+	case n <= tierSmall:
+		return budgetSmall
+	case n <= tierMid:
+		return budgetMid
+	case n <= tierLarge:
+		return budgetLarge
+	default:
+		return budgetLarge
+	}
+}
 
 // ToolSpecs renders the machine-readable half: the provider's function
 // catalogue, trimmed the same way so the two halves agree.
+//
+// slim is decided by the budget, not by a fixed count: the block and the specs are
+// measured, and if they do not fit the tier the schemas collapse to
+// {"type":"object"} so the model must ask for the one it needs.
 func ToolSpecs(list []aitools.Tool) []client.Tool {
-	slim := len(list) > slimCatalogue
+	slim := !fitsTier(list)
 	out := make([]client.Tool, 0, len(list))
 	for _, t := range list {
 		params := compactSchema(t.Schema)
@@ -112,6 +145,20 @@ func ToolSpecs(list []aitools.Tool) []client.Tool {
 		out = append(out, client.Tool{Name: t.Name, Description: t.Desc, Parameters: params})
 	}
 	return out
+}
+
+// fitsTier reports whether this list's two halves fit their budget as-is.
+func fitsTier(list []aitools.Tool) bool {
+	block := len(ToolBlock(list))
+	specs := 0
+	for _, t := range list {
+		b, err := json.Marshal(client.Tool{Name: t.Name, Description: t.Desc, Parameters: compactSchema(t.Schema)})
+		if err != nil {
+			return false
+		}
+		specs += len(b)
+	}
+	return block+specs <= CatalogueBudget(len(list))
 }
 
 func moduleOf(tool string) string {

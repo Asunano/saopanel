@@ -99,18 +99,22 @@ func (b *Backend) Sync(tasks []cronstore.Task) error {
 		return err
 	}
 	var body strings.Builder
-	body.WriteString(blockStart + "\n")
-	for _, t := range tasks {
-		if !t.Enabled {
-			continue
+	if len(tasks) > 0 {
+		body.WriteString(blockStart + "\n")
+		for _, t := range tasks {
+			if !t.Enabled {
+				continue
+			}
+			line, err := Line(t)
+			if err != nil {
+				return err
+			}
+			body.WriteString(EscapePercent(line) + "\n")
 		}
-		line, err := Line(t)
-		if err != nil {
-			return err
-		}
-		body.WriteString(line + "\n")
+		body.WriteString(blockEnd + "\n")
 	}
-	body.WriteString(blockEnd + "\n")
+	// An empty task list removes the block: switching a task from system to
+	// internal has to stop crond running it, not just stop the panel saying so.
 	current, _ := b.read()
 	merged := merge(current, body.String())
 
@@ -119,17 +123,83 @@ func (b *Backend) Sync(tasks []cronstore.Task) error {
 	return jobs.WriteUserCrontab(context.Background(), b.Crontab(), User, merged)
 }
 
-// Line renders one crontab entry. The command goes in verbatim, which is why the
-// module validates it first.
+// MaxLineBytes bounds one crontab line. crond reads lines into a fixed buffer on
+// some builds, and a megabyte-long entry is a way to break it rather than a way to
+// schedule something.
+const MaxLineBytes = 1024
+
+// ErrEveryUnsupported is "@every has no crontab spelling". The module turns it
+// into unsupported_for_backend rather than storing a task that can never fire.
+var ErrEveryUnsupported = errors.New("unsupported_for_backend: @every has no crontab spelling")
+
+// ErrFenceConflict is a command or id that would break the block markers.
+var ErrFenceConflict = errors.New("the value contains a saopanel fence marker")
+
+// Line renders one crontab entry.
+//
+// The entry runs the panel's own wrapper, never the task's command: a crontab line
+// that carries a command is a second copy of the truth, invisible to the panel,
+// which anyone who can write the crontab can change. Carrying an id keeps one copy
+// - in the task table - and every crontab run becomes a job, with a timeout, a log
+// and a history like everything else.
 func Line(t cronstore.Task) (string, error) {
-	if strings.ContainsAny(t.Command, "\n\r") {
-		return "", fmt.Errorf("task %s: a command may not contain a newline", t.ID)
-	}
 	expr := strings.TrimSpace(t.Expr)
-	if strings.HasPrefix(expr, "@") && strings.HasPrefix(strings.ToLower(expr), "@every") {
-		return "", fmt.Errorf("task %s: @every has no crontab spelling", t.ID)
+	if strings.HasPrefix(strings.ToLower(expr), "@every") {
+		return "", ErrEveryUnsupported
 	}
-	return expr + " " + t.Command + "  # saopanel:" + t.ID, nil
+	if err := checkFence(t); err != nil {
+		return "", err
+	}
+	line := expr + " " + runCommand(t.ID) + "  # saopanel:" + t.ID
+	if err := checkLineLength(line); err != nil {
+		return "", fmt.Errorf("task %s: %w", t.ID, err)
+	}
+	return line, nil
+}
+
+// checkLineLength is the ceiling, kept as its own function because the entry no
+// longer carries a command: the length is bounded by construction now, and this
+// guard is what makes that true if the shape ever changes.
+func checkLineLength(line string) error {
+	if len(line) > MaxLineBytes {
+		return fmt.Errorf("the crontab line is %d bytes, over %d", len(line), MaxLineBytes)
+	}
+	return nil
+}
+
+// runCommand is the wrapper invocation. The id has already been checked against a
+// conservative charset, so there is nothing to quote.
+func runCommand(id string) string {
+	return CrontabRunner + " cron run --id " + id
+}
+
+// CrontabRunner is the binary a crontab entry runs. It is a constant, not a
+// setting: a crontab that points somewhere else is a crontab the panel cannot
+// reason about.
+const CrontabRunner = "/usr/local/bin/saopanel"
+
+// checkFence refuses anything that could end the block early: crontab treats %
+// as a newline, and a line containing a marker would make the next rewrite lose
+// whatever came after it.
+func checkFence(t cronstore.Task) error {
+	for _, v := range []string{t.ID, t.Command, t.Expr} {
+		if strings.ContainsAny(v, "\n\r\x00") {
+			return fmt.Errorf("task %s: a value contains a newline or a NUL", t.ID)
+		}
+		if strings.Contains(v, "saopanel managed") || strings.Contains(v, "# <<< saopanel") {
+			return fmt.Errorf("%w (task %s)", ErrFenceConflict, t.ID)
+		}
+	}
+	if strings.ContainsAny(t.ID, " \t%") || t.ID == "" {
+		return fmt.Errorf("task id %q cannot be used in a crontab line", t.ID)
+	}
+	return nil
+}
+
+// EscapePercent quotes % for crontab, which turns an unescaped one into a newline
+// before the shell ever sees it.
+func EscapePercent(s string) string {
+	return strings.ReplaceAll(s, "%", "\\%")
 }
 
 // read returns the current crontab, empty when there is none.

@@ -123,6 +123,8 @@ func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
 func writeCronError(w http.ResponseWriter, err error) {
 	var invalid *cronstore.ErrInvalid
 	switch {
+	case errors.Is(err, ErrUnsupportedBackend):
+		writeError(w, http.StatusUnprocessableEntity, "unsupported_for_backend", err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "args_invalid", err.Error())
 	case errors.Is(err, cronstore.ErrNotFound):

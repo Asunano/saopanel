@@ -10,6 +10,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ type Submitter interface {
 type Tasks interface {
 	Due(ctx context.Context, now time.Time) ([]cronstore.Task, error)
 	All(ctx context.Context) ([]cronstore.Task, error)
+	MarkBoot(ctx context.Context, id, bootID string, now time.Time) error
 	MarkRun(ctx context.Context, id, status, jobID string, now time.Time) error
 }
 
@@ -45,6 +47,9 @@ type Scheduler struct {
 	jobs  Submitter
 	log   *slog.Logger
 	now   func() time.Time
+	// readBoot reads /proc/sys/kernel/random/boot_id. A field so a test can
+	// describe two boots without rebooting anything.
+	readBoot func() (string, error)
 }
 
 // New builds a scheduler.
@@ -55,7 +60,16 @@ func New(tasks Tasks, j Submitter, lg *slog.Logger, now func() time.Time) *Sched
 	if now == nil {
 		now = time.Now
 	}
-	return &Scheduler{tasks: tasks, jobs: j, log: lg, now: now}
+	return &Scheduler{tasks: tasks, jobs: j, log: lg, now: now, readBoot: readBootID}
+}
+
+// readBootID is the real one.
+func readBootID() (string, error) {
+	raw, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }
 
 // Run ticks until ctx is cancelled.
@@ -74,9 +88,15 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-// RunReboot runs the @reboot tasks once. It is called when the scheduler starts,
-// because that is the moment the box came up from this panel's point of view.
+// RunReboot runs the @reboot tasks once per boot.
+//
+// "Once per boot", not "once per panel start": the panel is restarted by every
+// upgrade, by a crash and by hand, and a task that was meant to run when the box
+// came up would otherwise run four times on a bad afternoon. The boot id from
+// /proc is what distinguishes the two, and it is compared against what each task
+// recorded last time.
 func (s *Scheduler) RunReboot(ctx context.Context) {
+	boot := s.bootID()
 	all, err := s.tasks.All(ctx)
 	if err != nil {
 		s.log.Warn("cron reboot", "err", err)
@@ -87,8 +107,32 @@ func (s *Scheduler) RunReboot(ctx context.Context) {
 			!strings.HasPrefix(strings.TrimSpace(t.Expr), "@reboot") {
 			continue
 		}
+		if boot != "" && t.LastBootID == boot {
+			s.log.Info("cron.reboot", "task", t.ID, "skipped", "already ran in this boot")
+			continue
+		}
 		s.run(ctx, t)
+		if boot != "" {
+			if err := s.tasks.MarkBoot(ctx, t.ID, boot, s.now()); err != nil {
+				s.log.Warn("cron reboot mark", "task", t.ID, "err", err)
+			}
+		}
 	}
+}
+
+// bootID reads the kernel's boot identifier. An empty answer means the platform
+// has none, and then @reboot degrades to "once per panel start", which is the old
+// behaviour rather than no behaviour.
+func (s *Scheduler) bootID() string {
+	if s.readBoot == nil {
+		return ""
+	}
+	raw, err := s.readBoot()
+	if err != nil {
+		s.log.Warn("cron boot id", "err", err)
+		return ""
+	}
+	return strings.TrimSpace(raw)
 }
 
 // Tick runs everything that is due right now. It is exported so a test can drive

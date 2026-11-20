@@ -2,10 +2,16 @@
 // (08 §6 ②). It does two things, both pure:
 //
 //   - visibility: a capability the operator cannot use must not exist for the
-//     model either — a disabled module, an unhealthy module, or a write tool
-//     that cannot name the roots it acts on is not offered at all. Hiding is
-//     better than refusing later: the model cannot propose what it never saw,
-//     and a refusal costs a round trip to explain.
+//     model either — a disabled module or an unhealthy module is not offered at
+//     all. Hiding is better than refusing later: the model cannot propose what
+//     it never saw, and a refusal costs a round trip to explain.
+//
+// Risk and roots answer different questions and must not be confused: risk
+// decides whether a human approves, roots constrain *path* arguments. A tool that
+// takes no path - "create a scheduled task", "delete it" - has no roots to
+// declare, and hiding it for that reason made whole modules invisible to the
+// assistant while the panel could still click them. If the list grows past its
+// budget the answer is tool.describe, not a shorter list.
 //   - shape: name, description, schema, risk and resources. Nothing about the
 //     panel's internals — no handler names, no data directory, no argv.
 //
@@ -84,9 +90,7 @@ func List(r Registry, expand RootExpander) ([]Tool, error) {
 		if err != nil {
 			return nil, err
 		}
-		if t.Risk.NeedsApproval() && len(roots) == 0 {
-			continue
-		}
+
 		out = append(out, project(t, roots))
 	}
 	return out, nil
