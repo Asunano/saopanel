@@ -75,12 +75,18 @@ func (s *Service) route(ctx context.Context, j Job) bool {
 	switch {
 	case use:
 		s.launchOnAgent(ctx, j)
+		return true
 	case unavailable:
 		// An agent was expected and none is online. Running the install here
 		// would mean doing privileged work without the permission to do it.
 		s.fail(ctx, j, CodeExecutorUnavailable)
+		return true
+	default:
+		// No agent in this deployment (--no-agent, a container, a test): the
+		// local degraded path runs it. Returning true here left the job
+		// "starting" forever, with nothing running and nothing to notice.
+		return false
 	}
-	return true
 }
 
 func (s *Service) launch(ctx context.Context, j Job) {

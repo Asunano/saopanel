@@ -65,3 +65,23 @@ func TestAgentVerdictKeepsTheThreeEndingsApart(t *testing.T) {
 		})
 	}
 }
+
+// TestPrivilegedJobWithNoAgentConfiguredRunsLocally: --no-agent means "run it
+// here", not "leave it starting forever". The bug this pins: route() returned
+// true without starting anything when no agent was configured, so the job sat
+// in starting with no process and no error.
+func TestPrivilegedJobWithNoAgentConfiguredRunsLocally(t *testing.T) {
+	svc, cancel := newTestService(t, script(t, "sleep 0.1"))
+	defer cancel()
+	ctx := context.Background()
+
+	j, created, err := svc.Submit(ctx, Spec{Kind: KindAppInstall, Target: "nginx",
+		Priority: PriorityManual, AppsRoot: "/a", UnitDir: "/u", ManifestDir: "/m"})
+	if err != nil || !created {
+		t.Fatalf("submit: %v created=%v", err, created)
+	}
+	got := waitStatus(t, svc, j.ID, StatusSucceeded)
+	if got.Isolation == "agent" {
+		t.Fatalf("a job with no agent recorded isolation=agent: %+v", got)
+	}
+}

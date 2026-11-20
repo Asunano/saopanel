@@ -75,7 +75,13 @@ stat -c '%U:%G %a %n' /usr/share/saopanel/apps/nginx.yaml
 echo
 echo "### 1. install through the store API (agent executes)"
 curl -sS -b "$JAR" "$BASE/api/appstore/apps"; echo
-JID=$(curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' | jget 'd["job"]["id"]' 2>/dev/null)
+RESP=$(curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}')
+echo "install response: $(printf '%s' "$RESP" | head -c 200)"
+JID=$(printf '%s' "$RESP" | jget 'd["job"]["id"]' 2>/dev/null)
+if printf '%s' "$RESP" | grep -q '"code":"app_busy"'; then
+  echo "FAIL install answered app_busy (the module must not hold per-app state)"; exit 1
+fi
+if [ -z "$JID" ]; then echo "FAIL install response carried no job id"; exit 1; fi
 echo "job=$JID"
 ( touch /tmp/watch.scope; while [ -f /tmp/watch.scope ]; do
     systemctl show 'saopanel-job-*.scope' -p MemoryMax -p MemoryHigh --no-pager 2>/dev/null | grep -v '^$' >>/tmp/scope.txt
@@ -131,7 +137,13 @@ test -f /var/www/accept-keep.txt && echo "OK /var/www kept" || echo "FAIL /var/w
 
 echo
 echo "### 6. reinstall keeps the site config"
-curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+RESP2=$(curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}')
+JID2=$(printf '%s' "$RESP2" | jget 'd["job"]["id"]' 2>/dev/null)
+if printf '%s' "$RESP2" | grep -q '"code":"app_busy"'; then
+  echo "FAIL reinstall answered app_busy after an uninstall"; exit 1
+fi
+if [ -z "$JID2" ]; then echo "FAIL reinstall carried no job id"; exit 1; fi
+[ "$JID2" != "$JID" ] && echo "OK reinstall got a new job ($JID -> $JID2)" || echo "FAIL reinstall reused the old job id"
 wait_state running && echo "state=running"
 AFTER=$(sha256sum /var/lib/saopanel/site-conf/accept-probe.conf | cut -d' ' -f1)
 echo "before=$BEFORE"; echo "after =$AFTER"
@@ -148,7 +160,11 @@ i=0; while [ $i -lt 60 ]; do
   [ "$code" = "200" ] && break
   i=$((i+1)); sleep 1
 done
-echo "nginx answers before the stop after ${i}s (code=$code)"
+if [ "$code" = "200" ] && systemctl is-active --quiet saopanel-nginx; then
+  echo "OK unit active and /healthz 200 after ${i}s"
+else
+  echo "FAIL unit not serving after 60s (is-active=$(systemctl is-active saopanel-nginx) code=$code)"
+fi
 systemctl stop saopanel; sleep 2
 curl -sS -o /dev/null -w 'nginx while panel stopped -> %{http_code}\n' http://127.0.0.1:80/healthz
 systemctl start saopanel

@@ -77,3 +77,39 @@ func TestManualJobsGetTheirOwnKey(t *testing.T) {
 		t.Fatalf("manual key = %q", a.IdempotencyKey)
 	}
 }
+
+// TestInstallAfterUninstallGetsNewJob: the shape of the regression that made
+// the acceptance run look like a hung panel. A finished uninstall must not keep
+// the next install from being queued, and the install must get its own id.
+func TestInstallAfterUninstallGetsNewJob(t *testing.T) {
+	svc, cancel := newTestService(t, script(t, "sleep 0.1"))
+	defer cancel()
+	ctx := context.Background()
+
+	install := Spec{Kind: KindAppInstall, Target: "nginx", Priority: PriorityManual,
+		IdempotencyKey: "app_install:nginx", AppsRoot: "/a", UnitDir: "/u", ManifestDir: "/m"}
+	uninstall := Spec{Kind: KindAppUninstall, Target: "nginx", Priority: PriorityManual,
+		IdempotencyKey: "app_uninstall:nginx", AppsRoot: "/a", UnitDir: "/u", ManifestDir: "/m"}
+
+	first, created, err := svc.Submit(ctx, install)
+	if err != nil || !created {
+		t.Fatalf("first install: %v created=%v", err, created)
+	}
+	// The child here is a fixture script, so the job succeeds without touching a
+	// unit; what this test is about is the key, not the install.
+	waitStatus(t, svc, first.ID, StatusSucceeded)
+
+	if _, _, err := svc.Submit(ctx, uninstall); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	second, created, err := svc.Submit(ctx, install)
+	if err != nil {
+		t.Fatalf("second install: %v", err)
+	}
+	if !created || second.ID == first.ID {
+		t.Fatalf("second install did not get a new job: id=%s created=%v", second.ID, created)
+	}
+	if second.Status == StatusCanceled {
+		t.Fatalf("second install came back canceled")
+	}
+}
