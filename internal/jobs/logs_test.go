@@ -217,3 +217,48 @@ func TestBatcherAssignsSequenceAndFlushes(t *testing.T) {
 }
 
 var _ LogSink = (*Store)(nil)
+
+// TestPurgeTakesTheLogWithTheJob: the storage budget is only real if the log goes
+// when the job does.
+func TestPurgeTakesTheLogWithTheJob(t *testing.T) {
+	st, _ := newLogStore(t)
+	seedJob(t, st, "keep")
+	seedJob(t, st, "old")
+	for _, id := range []string{"keep", "old"} {
+		if err := st.AppendLogs(context.Background(), id,
+			[]LogLine{{Seq: 1, TS: nowMS(), Line: "x"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Finish both in the past; only "old" is beyond the cutoff.
+	ctx := context.Background()
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	if err := st.Finish(ctx, "keep", StatusSucceeded, nil, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Finish(ctx, "old", StatusSucceeded, nil, "", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.w.Exec(ctx, `UPDATE jobs SET finished_at = ? WHERE id = 'old'`, toMS(old)); err != nil {
+		t.Fatal(err)
+	}
+	// keep=1 so the floor (newest N) does not save the old row: with the default
+	// hundred and two jobs, "keep the newest hundred" is the whole table.
+	n, err := st.PurgeFinished(ctx, time.Now().Add(-7*24*time.Hour), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("purged %d, want 1", n)
+	}
+	if _, err := st.Get(ctx, "keep"); err != nil {
+		t.Fatalf("the recent job was purged: %v", err)
+	}
+	lines, _, err := st.LogRange(ctx, "old", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 0 {
+		t.Fatalf("the purged job's log survived: %v", lines)
+	}
+}

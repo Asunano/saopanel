@@ -8,7 +8,10 @@ import "time"
 // the minute plus at least one minute. Searching is bounded at five years, which
 // covers "29 February" — the only expression whose gap is measured in years.
 func (s Schedule) Next(t time.Time) (time.Time, bool) {
-	if s.Minute == 0 {
+	if s.Interval > 0 {
+		return t.Truncate(time.Minute).Add(s.Interval), true
+	}
+	if s.Reboot || s.Minute == 0 {
 		return time.Time{}, false
 	}
 	cur := t.Truncate(time.Minute).Add(time.Minute)

@@ -304,3 +304,35 @@ func encodeCommand(argv []string) string {
 	}
 	return string(raw)
 }
+
+// Retention: a finished job is history, and history has a size.
+//
+// The rule is "seven days, or the newest hundred, whichever keeps more": a busy
+// week must not delete today's failures just because it produced a thousand rows,
+// and a quiet month must not keep a thousand rows for being recent.
+//
+// The log goes with the row. job_logs has no meaning without its job, and leaving
+// it behind would grow the database by exactly the amount the per-job budget was
+// meant to bound. Logs are deleted first: an interrupted purge then leaves a job
+// whose log is gone, not a log whose job is gone.
+func (s *Store) PurgeFinished(ctx context.Context, olderThan time.Time, keep int) (int, error) {
+	if keep < 0 {
+		keep = 0
+	}
+	doomed := `status IN ('succeeded','failed','canceled','timeout','skipped')
+		AND finished_at > 0 AND finished_at < ?
+		AND id NOT IN (SELECT id FROM jobs
+			WHERE status IN ('succeeded','failed','canceled','timeout','skipped')
+			  AND finished_at > 0
+			ORDER BY finished_at DESC LIMIT ?)`
+	if _, err := s.w.ExecResult(ctx,
+		`DELETE FROM job_logs WHERE job_id IN (SELECT id FROM jobs WHERE `+doomed+`)`,
+		toMS(olderThan), keep); err != nil {
+		return 0, err
+	}
+	n, err := s.w.ExecResult(ctx, `DELETE FROM jobs WHERE `+doomed, toMS(olderThan), keep)
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}

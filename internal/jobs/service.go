@@ -17,6 +17,13 @@ import (
 	"saopanel/internal/store/writer"
 )
 
+// Retention is the history budget: a finished job and its log survive this long,
+// or the newest DefaultRetentionKeep of them, whichever is more.
+const (
+	DefaultRetention     = 7 * 24 * time.Hour
+	DefaultRetentionKeep = 100
+)
+
 const (
 	globalLimit   = 4
 	cancelGrace   = 10 * time.Second
@@ -75,6 +82,8 @@ type Service struct {
 	// logs batches the job log; nil until StartLogs, because a service built in a
 	// test has no reason to own a goroutine.
 	logs *LogBatcher
+	// retentionKeep overrides how many finished jobs survive the purge.
+	retentionKeep int
 	// w is the single writer, used to land progress frames from the agent.
 	w *writer.Writer
 
@@ -352,4 +361,35 @@ func (s *Service) StartLogs(ctx context.Context) {
 	}
 	s.logs = NewLogBatcher(s.st, s.log)
 	rt.Go("jobs.logs", func(ctx context.Context) { s.logs.Start(ctx) })
+}
+
+// PurgeLoop trims the job history once an hour.
+func (s *Service) PurgeLoop(ctx context.Context) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	s.purgeOnce(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.purgeOnce(ctx)
+		}
+	}
+}
+
+func (s *Service) purgeOnce(ctx context.Context) {
+	keep := s.retentionKeep
+	if keep <= 0 {
+		keep = DefaultRetentionKeep
+	}
+	cutoff := s.now().Add(-DefaultRetention)
+	n, err := s.st.PurgeFinished(ctx, cutoff, keep)
+	if err != nil {
+		s.log.Warn("purge job history", "err", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("purged job history", "jobs", n, "older_than", cutoff.Format(time.RFC3339))
+	}
 }

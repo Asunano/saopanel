@@ -211,7 +211,11 @@ onMounted(refresh)
     <div class="form">
       <label>标识<input v-model="form.id" :disabled="!!form.created_at" placeholder="backup-nightly" /></label>
       <label>名称<input v-model="form.name" placeholder="夜间备份" /></label>
-      <label>表达式<input v-model="form.expr" placeholder="*/5 * * * *" /><span class="hint">五段：分 时 日 月 周</span></label>
+      <label>
+        表达式
+        <UiInput v-model="form.expr" placeholder="*/5 * * * *" />
+        <span class="hint">五段（分 时 日 月 周）或 @daily / @hourly / @weekly / @monthly / @reboot / @every 90m</span>
+      </label>
       <label>命令<UiInput v-model="form.command" placeholder="/usr/bin/uptime" /><span class="hint">不经过 shell：不能使用管道与重定向</span></label>
       <label>
         后端
@@ -227,7 +231,11 @@ onMounted(refresh)
           ]"
         />
       </label>
-      <label>超时（秒）<input v-model.number="form.timeout_sec" type="number" min="1" max="3600" /></label>
+      <label>超时（秒）<input v-model.number="form.timeout_sec" type="number" min="1" max="7200" /></label>
+      <label class="row">
+        <UiSwitch v-model="form.catch_up" size="small" />
+        <span>错过窗口后补跑（默认跳过）</span>
+      </label>
       <p v-if="formError" class="error">{{ formError }}</p>
     </div>
   </UiModal>
@@ -269,6 +277,11 @@ onMounted(refresh)
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.form .row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 .form label {
   display: flex;

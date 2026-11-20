@@ -10,6 +10,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	cronstore "saopanel/internal/cron/store"
@@ -19,7 +20,11 @@ import (
 // TickEvery is how often the scheduler looks at the clock. A task can fire up to
 // this late; a smaller value costs a query per tick and buys punctuality nobody
 // can see on a one-minute task.
-const TickEvery = 5 * time.Second
+const TickEvery = 30 * time.Second
+
+// MissedAfter is how late a run may start and still count as the window it was
+// meant for. Anything later is a missed window: recorded, not replayed.
+const MissedAfter = time.Minute
 
 // Submitter is the part of the job service the scheduler uses.
 type Submitter interface {
@@ -30,6 +35,7 @@ type Submitter interface {
 // Tasks is the part of the cron store the scheduler uses.
 type Tasks interface {
 	Due(ctx context.Context, now time.Time) ([]cronstore.Task, error)
+	All(ctx context.Context) ([]cronstore.Task, error)
 	MarkRun(ctx context.Context, id, status, jobID string, now time.Time) error
 }
 
@@ -68,6 +74,23 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// RunReboot runs the @reboot tasks once. It is called when the scheduler starts,
+// because that is the moment the box came up from this panel's point of view.
+func (s *Scheduler) RunReboot(ctx context.Context) {
+	all, err := s.tasks.All(ctx)
+	if err != nil {
+		s.log.Warn("cron reboot", "err", err)
+		return
+	}
+	for _, t := range all {
+		if !t.Enabled || t.Backend != cronstore.BackendInternal ||
+			!strings.HasPrefix(strings.TrimSpace(t.Expr), "@reboot") {
+			continue
+		}
+		s.run(ctx, t)
+	}
+}
+
 // Tick runs everything that is due right now. It is exported so a test can drive
 // the clock instead of waiting for it.
 func (s *Scheduler) Tick(ctx context.Context) error {
@@ -83,6 +106,14 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 
 // run submits one task, or records why it did not.
 func (s *Scheduler) run(ctx context.Context, t cronstore.Task) {
+	if !t.CatchUp && t.NextRunAt > 0 &&
+		s.now().Sub(time.UnixMilli(t.NextRunAt)) > MissedAfter {
+		// The window is gone. Skipping is the default because a catch-up storm after
+		// an outage is worse than a hole in the history.
+		s.log.Info("cron.missed", "task", t.ID, "due_at", t.NextRunAt)
+		s.record(ctx, t, cronstore.StatusMissed, "", nil)
+		return
+	}
 	argv, err := SplitCommand(t.Command)
 	if err != nil {
 		s.record(ctx, t, cronstore.StatusSkippedOverlap, "", err)

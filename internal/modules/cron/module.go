@@ -85,7 +85,11 @@ func (m *Module) SetJobs(j JobService) {
 	m.mu.Unlock()
 	if ctx != nil && m.deps.Scheduler != nil {
 		m.deps.Logger.Info("cron.scheduler", "tick_every", scheduler.TickEvery.String())
-		rt.Go("cron.scheduler", func(ctx context.Context) { m.deps.Scheduler.Run(ctx) })
+		sched := m.deps.Scheduler
+		// @reboot first, then the clock: a task that wanted "on boot" should not
+		// wait a tick for it.
+		rt.Go("cron.reboot", func(ctx context.Context) { sched.RunReboot(ctx) })
+		rt.Go("cron.scheduler", func(ctx context.Context) { sched.Run(ctx) })
 	}
 }
 
@@ -135,10 +139,6 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /tasks/{id}/history", m.handleHistory)
 	return mux
 }
-
-// Tools exposes the read side to the assistant. Scheduling a task is a write
-// with consequences on a timer, so it stays a human action in the UI for now.
-func (m *Module) Tools() []tool.Tool { return []tool.Tool{m.listTool()} }
 
 // Resources declares nothing it writes outside the panel's own database.
 func (m *Module) Resources() tool.Resources { return tool.Resources{} }

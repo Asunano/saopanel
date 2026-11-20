@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Schedule is a parsed expression: one bitmask per field, plus the flags that
@@ -32,6 +33,12 @@ type Schedule struct {
 	// Expr is what the user typed, kept for display and for rewriting crontab
 	// lines without reformatting them.
 	Expr string
+
+	// Interval is set by "@every <duration>": a fixed gap between runs, which no
+	// five-field expression can express.
+	Interval time.Duration
+	// Reboot marks "@reboot": run once when the scheduler starts.
+	Reboot bool
 }
 
 // field describes one of the five positions.
@@ -65,9 +72,16 @@ func (e *ErrInvalid) Error() string {
 	return fmt.Sprintf("cron: field %d (%s): %s", e.Field, e.What, e.Why)
 }
 
-// Parse reads a five-field expression.
+// Parse reads a five-field expression or one of the macros.
+//
+// The macros are vixie's plus @every, which is not: "every 90 seconds" has no
+// five-field spelling, and it is the shape a panel's users reach for first.
 func Parse(expr string) (Schedule, error) {
-	fields := strings.Fields(strings.TrimSpace(expr))
+	trimmed := strings.TrimSpace(expr)
+	if strings.HasPrefix(trimmed, "@") {
+		return parseMacro(trimmed)
+	}
+	fields := strings.Fields(trimmed)
 	if len(fields) != 5 {
 		return Schedule{}, &ErrInvalid{Field: 0, What: "expression",
 			Why: fmt.Sprintf("want 5 fields (minute hour day-of-month month day-of-week), got %d", len(fields))}
@@ -96,6 +110,55 @@ func Parse(expr string) (Schedule, error) {
 	}
 	s.domStar = strings.HasPrefix(fields[2], "*")
 	s.dowStar = strings.HasPrefix(fields[4], "*")
+	return s, nil
+}
+
+// parseMacro expands the shorthand forms.
+func parseMacro(expr string) (Schedule, error) {
+	lower := strings.ToLower(expr)
+	if strings.HasPrefix(lower, "@every") {
+		spec := strings.TrimSpace(lower[len("@every"):])
+		d, err := time.ParseDuration(spec)
+		if err != nil || d < time.Minute {
+			return Schedule{}, &ErrInvalid{Field: 0, What: "@every",
+				Why: "want a duration of at least 1m, got " + spec}
+		}
+		s, err := Parse("* * * * *")
+		if err != nil {
+			return Schedule{}, err
+		}
+		s.Interval = d
+		s.Expr = expr
+		return s, nil
+	}
+	table := map[string]string{
+		"@hourly":   "0 * * * *",
+		"@daily":    "0 0 * * *",
+		"@midnight": "0 0 * * *",
+		"@weekly":   "0 0 * * 0",
+		"@monthly":  "0 0 1 * *",
+		"@yearly":   "0 0 1 1 *",
+		"@annually": "0 0 1 1 *",
+	}
+	if lower == "@reboot" {
+		s, err := Parse("* * * * *")
+		if err != nil {
+			return Schedule{}, err
+		}
+		s.Reboot = true
+		s.Expr = expr
+		return s, nil
+	}
+	fields, ok := table[lower]
+	if !ok {
+		return Schedule{}, &ErrInvalid{Field: 0, What: "macro",
+			Why: "unknown macro " + expr + " (have @reboot, @hourly, @daily, @weekly, @monthly, @yearly, @every <dur>)"}
+	}
+	s, err := Parse(fields)
+	if err != nil {
+		return Schedule{}, err
+	}
+	s.Expr = expr
 	return s, nil
 }
 

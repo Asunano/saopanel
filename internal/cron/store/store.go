@@ -38,6 +38,9 @@ const (
 const (
 	StatusSkippedOverlap = "skipped_overlap"
 	StatusSubmitted      = "submitted"
+	// StatusMissed is a window that came and went while the panel was not in a
+	// position to run it.
+	StatusMissed = "missed"
 )
 
 // ErrNotFound is returned for an unknown task id.
@@ -50,20 +53,24 @@ func (e *ErrInvalid) Error() string { return e.Why }
 
 // Task is one row.
 type Task struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Expr       string  `json:"expr"`
-	Command    string  `json:"command"`
-	Backend    Backend `json:"backend"`
-	Enabled    bool    `json:"enabled"`
-	Overlap    Overlap `json:"overlap"`
-	TimeoutSec int     `json:"timeout_sec"`
-	NextRunAt  int64   `json:"next_run_at"`
-	LastRunAt  int64   `json:"last_run_at"`
-	LastStatus string  `json:"last_status"`
-	LastJobID  string  `json:"last_job_id"`
-	CreatedAt  int64   `json:"created_at"`
-	UpdatedAt  int64   `json:"updated_at"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Expr    string  `json:"expr"`
+	Command string  `json:"command"`
+	Backend Backend `json:"backend"`
+	Enabled bool    `json:"enabled"`
+	Overlap Overlap `json:"overlap"`
+	// CatchUp decides what a missed window does. The default is to skip it: a
+	// backup that should have run at 03:00 is not more correct at 09:00, and a
+	// pile of catch-up runs after an outage is how a box falls over.
+	CatchUp    bool   `json:"catch_up"`
+	TimeoutSec int    `json:"timeout_sec"`
+	NextRunAt  int64  `json:"next_run_at"`
+	LastRunAt  int64  `json:"last_run_at"`
+	LastStatus string `json:"last_status"`
+	LastJobID  string `json:"last_job_id"`
+	CreatedAt  int64  `json:"created_at"`
+	UpdatedAt  int64  `json:"updated_at"`
 }
 
 // Store reads and writes sp_cron_tasks.
@@ -115,10 +122,12 @@ func Normalize(t Task) (Task, error) {
 		return Task{}, &ErrInvalid{"overlap must be skip or allow"}
 	}
 	if t.TimeoutSec <= 0 {
-		t.TimeoutSec = 300
+		// One hour, the same default the job runtime uses: a task that hangs should
+		// be killed by the thing that started it, not by tomorrow's operator.
+		t.TimeoutSec = 3600
 	}
-	if t.TimeoutSec > 3600 {
-		return Task{}, &ErrInvalid{"timeout_sec must be at most 3600"}
+	if t.TimeoutSec > 7200 {
+		return Task{}, &ErrInvalid{"timeout_sec must be at most 7200 (2h)"}
 	}
 	return t, nil
 }
@@ -139,16 +148,18 @@ func (s *Store) Save(ctx context.Context, t Task) (Task, error) {
 		t.CreatedAt = t.UpdatedAt
 	}
 	err = s.w.Exec(ctx, `INSERT INTO sp_cron_tasks
-			(id, name, expr, command, backend, enabled, overlap, timeout_sec,
+			(id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
 			 next_run_at, last_run_at, last_status, last_job_id, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, expr=excluded.expr, command=excluded.command,
 			backend=excluded.backend, enabled=excluded.enabled, overlap=excluded.overlap,
-			timeout_sec=excluded.timeout_sec, next_run_at=excluded.next_run_at,
+			catch_up=excluded.catch_up, timeout_sec=excluded.timeout_sec,
+			next_run_at=excluded.next_run_at,
 			updated_at=excluded.updated_at`,
 		t.ID, t.Name, t.Expr, t.Command, string(t.Backend), boolInt(t.Enabled), string(t.Overlap),
-		t.TimeoutSec, t.NextRunAt, t.LastRunAt, t.LastStatus, t.LastJobID, t.CreatedAt, t.UpdatedAt)
+		boolInt(t.CatchUp), t.TimeoutSec, t.NextRunAt, t.LastRunAt, t.LastStatus,
+		t.LastJobID, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return Task{}, fmt.Errorf("save cron task: %w", err)
 	}
@@ -164,6 +175,9 @@ func (s *Store) Get(ctx context.Context, id string) (Task, error) {
 	}
 	return t, err
 }
+
+// All is List under the name the scheduler uses for the @reboot sweep.
+func (s *Store) All(ctx context.Context) ([]Task, error) { return s.List(ctx) }
 
 // List returns every task, newest first.
 func (s *Store) List(ctx context.Context) ([]Task, error) {
@@ -236,19 +250,21 @@ func nextRun(expr string, enabled bool, now time.Time) (int64, error) {
 	}
 	next, ok := sched.Next(now)
 	if !ok {
+		// @reboot has no next time: it fires when the scheduler starts, not on a
+		// clock, so the column stays zero and Due() never selects it.
 		return 0, nil
 	}
 	return next.UnixMilli(), nil
 }
 
-const columns = `id, name, expr, command, backend, enabled, overlap, timeout_sec,
+const columns = `id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
 	next_run_at, last_run_at, last_status, last_job_id, created_at, updated_at`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var backend, overlap string
-	var enabled int64
-	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &backend, &enabled, &overlap,
+	var enabled, catchUp int64
+	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &backend, &enabled, &overlap, &catchUp,
 		&t.TimeoutSec, &t.NextRunAt, &t.LastRunAt, &t.LastStatus, &t.LastJobID,
 		&t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
@@ -257,6 +273,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	t.Backend = Backend(backend)
 	t.Overlap = Overlap(overlap)
 	t.Enabled = enabled == 1
+	t.CatchUp = catchUp == 1
 	return t, nil
 }
 

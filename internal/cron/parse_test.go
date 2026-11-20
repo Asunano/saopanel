@@ -179,3 +179,57 @@ func asInvalid(err error, out **ErrInvalid) bool {
 	}
 	return false
 }
+
+// TestMacrosExpand: the shorthand forms the spec lists, plus @every, which has no
+// five-field spelling at all.
+func TestMacrosExpand(t *testing.T) {
+	cases := map[string]string{
+		"@hourly":  "0 * * * *",
+		"@daily":   "0 0 * * *",
+		"@weekly":  "0 0 * * 0",
+		"@monthly": "0 0 1 * *",
+		"@yearly":  "0 0 1 1 *",
+	}
+	for macro, want := range cases {
+		got, err := Parse(macro)
+		if err != nil {
+			t.Fatalf("%s: %v", macro, err)
+		}
+		ref, err := Parse(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Minute != ref.Minute || got.Hour != ref.Hour || got.DOM != ref.DOM ||
+			got.Month != ref.Month || got.DOW != ref.DOW {
+			t.Fatalf("%s expanded differently from %q", macro, want)
+		}
+		if got.Expr != macro {
+			t.Fatalf("%s: Expr = %q, want the macro as typed", macro, got.Expr)
+		}
+	}
+
+	boot, err := Parse("@reboot")
+	if err != nil || !boot.Reboot {
+		t.Fatalf("@reboot: %v reboot=%v", err, boot.Reboot)
+	}
+	if _, ok := boot.Next(at("2026-11-20 10:00")); ok {
+		t.Fatal("@reboot produced a clock time")
+	}
+
+	every, err := Parse("@every 90s")
+	if err != nil {
+		t.Fatalf("@every: %v", err)
+	}
+	if every.Interval != 90*time.Second {
+		t.Fatalf("interval = %v", every.Interval)
+	}
+	next, ok := every.Next(at("2026-11-20 10:00:20"))
+	if !ok || !next.After(at("2026-11-20 10:00:20")) {
+		t.Fatalf("next = %v ok=%v", next, ok)
+	}
+	for _, bad := range []string{"@every 10s", "@every nonsense", "@nope", "@every"} {
+		if _, err := Parse(bad); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+}

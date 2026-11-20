@@ -13,6 +13,7 @@ import (
 )
 
 type fakeTasks struct {
+	all    []cronstore.Task
 	due    []cronstore.Task
 	marked []string
 	status []string
@@ -21,6 +22,10 @@ type fakeTasks struct {
 
 func (f *fakeTasks) Due(context.Context, time.Time) ([]cronstore.Task, error) {
 	return f.due, nil
+}
+
+func (f *fakeTasks) All(context.Context) ([]cronstore.Task, error) {
+	return f.all, nil
 }
 
 func (f *fakeTasks) MarkRun(_ context.Context, id, status, jobID string, _ time.Time) error {
@@ -149,5 +154,48 @@ func TestSplitCommand(t *testing.T) {
 	}
 	if _, err := SplitCommand(`/bin/echo trailing\`); err == nil {
 		t.Fatal("a trailing backslash was accepted")
+	}
+}
+
+// TestRebootTasksRunOnceWhenTheSchedulerStarts: @reboot has no clock, so the only
+// moment it can fire is this one.
+func TestRebootTasksRunOnceWhenTheSchedulerStarts(t *testing.T) {
+	tasks := &fakeTasks{all: []cronstore.Task{
+		{ID: "boot", Command: "/bin/echo booted", Expr: "@reboot", Enabled: true, Backend: cronstore.BackendInternal},
+		{ID: "later", Command: "/bin/echo later", Expr: "0 3 * * *", Enabled: true, Backend: cronstore.BackendInternal},
+	}}
+	q := &fakeJobs{}
+	s := New(tasks, q, nil, now)
+	s.RunReboot(context.Background())
+	if len(q.submits) != 1 || q.submits[0].Target != "boot" {
+		t.Fatalf("submits = %+v, want only boot", q.submits)
+	}
+}
+
+// TestAMissedWindowIsRecordedNotReplayed: the default is to skip a window that is
+// long gone, and to say so.
+func TestAMissedWindowIsRecordedNotReplayed(t *testing.T) {
+	due := now().Add(-10 * time.Minute)
+	tasks := &fakeTasks{due: []cronstore.Task{
+		{ID: "old", Command: "/bin/echo late", Expr: "* * * * *", Enabled: true, NextRunAt: due.UnixMilli()}}}
+	q := &fakeJobs{}
+	s := New(tasks, q, nil, now)
+	if err := s.Tick(context.Background()); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if len(q.submits) != 0 {
+		t.Fatalf("a missed window was replayed: %+v", q.submits)
+	}
+	if tasks.status[0] != cronstore.StatusMissed {
+		t.Fatalf("status = %q, want missed", tasks.status[0])
+	}
+	// With catch_up the same task runs.
+	tasks.status = nil
+	tasks.due[0].CatchUp = true
+	if err := s.Tick(context.Background()); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if len(q.submits) != 1 {
+		t.Fatalf("catch_up did not run it: %+v", q.submits)
 	}
 }

@@ -11,6 +11,7 @@ export interface CronTask {
   backend: Backend
   enabled: boolean
   overlap: 'skip' | 'allow'
+  catch_up: boolean
   timeout_sec: number
   next_run?: string
   last_run_at: number
