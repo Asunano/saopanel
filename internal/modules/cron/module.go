@@ -59,6 +59,11 @@ type SystemBackend interface {
 type Module struct {
 	deps Deps
 	mu   sync.Mutex
+	// ctx is the run context, kept because the scheduler is built after Start:
+	// the queue it needs is created after the modules are. Without this the
+	// module started "successfully" with no scheduler and nothing ever fired -
+	// which is exactly what the first acceptance run showed.
+	ctx context.Context
 }
 
 // New builds the module.
@@ -76,7 +81,12 @@ func (m *Module) SetJobs(j JobService) {
 	if m.deps.Store != nil {
 		m.deps.Scheduler = scheduler.New(m.deps.Store, j, m.deps.Logger, nil)
 	}
+	ctx := m.ctx
 	m.mu.Unlock()
+	if ctx != nil && m.deps.Scheduler != nil {
+		m.deps.Logger.Info("cron.scheduler", "tick_every", scheduler.TickEvery.String())
+		rt.Go("cron.scheduler", func(ctx context.Context) { m.deps.Scheduler.Run(ctx) })
+	}
 }
 
 func (m *Module) Name() string { return Name }
@@ -93,11 +103,16 @@ func (m *Module) Register(*registry.Registry) error { return nil }
 // goroutine and one query every five seconds, which is cheaper than the code that
 // would be needed to notice there is nothing to do.
 func (m *Module) Start(ctx context.Context) error {
-	if m.deps.Scheduler == nil {
+	m.mu.Lock()
+	m.ctx = ctx
+	ready := m.deps.Scheduler
+	m.mu.Unlock()
+	if ready == nil {
+		// The queue is not built yet; SetJobs starts the scheduler when it is.
 		return nil
 	}
 	m.deps.Logger.Info("cron.scheduler", "tick_every", scheduler.TickEvery.String())
-	rt.Go("cron.scheduler", func(ctx context.Context) { m.deps.Scheduler.Run(ctx) })
+	rt.Go("cron.scheduler", func(ctx context.Context) { ready.Run(ctx) })
 	return nil
 }
 
