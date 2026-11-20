@@ -67,7 +67,7 @@ esac
 log
 log "### 2. a one-minute task runs twice within two minutes"
 RESP=$(api -X POST "$BASE/api/cron/tasks" \
-  -d '{"id":"every-minute","name":"every minute","expr":"* * * * *","command":"/bin/echo tick","backend":"internal","overlap":"skip","timeout_sec":30}')
+  -d '{"id":"every-minute","name":"every minute","expr":"* * * * *","command":"/bin/echo tick","backend":"internal","overlap":"skip","timeout_sec":30,"enabled":true}')
 log "create: $(printf '%s' "$RESP" | head -c 200)"
 TASK=$(api "$BASE/api/cron/tasks")
 log "next_run: $(printf '%s' "$TASK" | sed -n 's/.*"id":"every-minute"[^}]*"next_run":"\([^"]*\)".*/\1/p' | head -1)"
@@ -103,7 +103,7 @@ fi
 log
 log "### 4. a chatty task: the log is a ring, and it says so"
 api -X POST "$BASE/api/cron/tasks" \
-  -d '{"id":"chatty","name":"chatty","expr":"0 0 1 1 *","command":"/usr/bin/seq 1 30000","backend":"internal","timeout_sec":120}' >/dev/null
+  -d '{"id":"chatty","name":"chatty","expr":"0 0 1 1 *","command":"/usr/bin/seq 1 30000","backend":"internal","timeout_sec":120,"enabled":true}' >/dev/null
 RUN=$(api -X POST "$BASE/api/cron/tasks/chatty/run")
 CJOB=$(field "$RUN" id)
 log "job: $CJOB"
@@ -131,7 +131,7 @@ BYTES=$(printf '%s' "$META" | sed -n 's/.*"log_bytes":\([0-9]*\).*/\1/p' | head 
 log
 log "### 5. an overlap is skipped, not stacked"
 api -X POST "$BASE/api/cron/tasks" \
-  -d '{"id":"sleeper","name":"sleep 90","expr":"* * * * *","command":"/bin/sleep 90","backend":"internal","overlap":"skip","timeout_sec":120}' >/dev/null
+  -d '{"id":"sleeper","name":"sleep 90","expr":"* * * * *","command":"/bin/sleep 90","backend":"internal","overlap":"skip","timeout_sec":120,"enabled":true}' >/dev/null
 SJOB=$(field "$(api -X POST "$BASE/api/cron/tasks/sleeper/run")" id)
 log "first run: $SJOB"
 # Wait for one tick (5s) past the next minute boundary so the scheduler would

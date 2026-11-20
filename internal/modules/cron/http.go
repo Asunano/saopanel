@@ -46,11 +46,27 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// taskBody is the create/update payload.
+//
+// Enabled is a pointer for one reason: a new task defaults to enabled, and a
+// plain bool cannot tell "the client said false" from "the client said nothing".
+// The first version of this handler used a bool and every task created through the
+// API arrived disabled, which the acceptance run caught.
+type taskBody struct {
+	cronstore.Task
+	Enabled *bool `json:"enabled"`
+}
+
 func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
-	var t cronstore.Task
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&t); err != nil {
+	var body taskBody
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
 		return
+	}
+	t := body.Task
+	t.Enabled = true
+	if body.Enabled != nil {
+		t.Enabled = *body.Enabled
 	}
 	// The id in the path wins, so a rename cannot silently create a second task.
 	if id := chi.URLParam(r, "id"); id != "" {
