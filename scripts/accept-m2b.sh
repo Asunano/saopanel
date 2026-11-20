@@ -22,9 +22,23 @@ flock -n 9 || { echo "another acceptance run holds the lock"; exit 1; }
 
 : >"$LOG"
 log "### 0. login and prerequisites"
-curl -sS -c "$JAR" -o /dev/null "$BASE/" || { log "panel is not answering"; exit 1; }
-curl -sS -b "$JAR" -c "$JAR" -X POST "$BASE/api/auth/login" \
-  -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$UPW\"}" -o /dev/null
+# The panel's only way in is the entrance form: the first run asks for a password
+# twice, later runs once. There is no JSON login endpoint, and the gate answers
+# 404 to everything else until this succeeds.
+P=$(awk '/^[[:space:]]*path:/ {gsub(/["[:space:]]/,"",$2); print $2; exit}' /etc/saopanel/config.yaml)
+if ! curl -sS -b "$JAR" "$BASE/api/auth/session" 2>/dev/null | grep -q '"authenticated":true'; then
+  PAGE=$(curl -sS -c "$JAR" "$BASE/$P")
+  CSRF=$(printf '%s' "$PAGE" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p')
+  if printf '%s' "$PAGE" | grep -q '首次使用'; then
+    curl -sS -b "$JAR" -c "$JAR" -o /dev/null -X POST "$BASE/$P" \
+      --data-urlencode "csrf=$CSRF" --data-urlencode 'next=/' \
+      --data-urlencode 'username=admin' --data-urlencode "password=$UPW" --data-urlencode "confirm=$UPW"
+  else
+    curl -sS -b "$JAR" -c "$JAR" -o /dev/null -X POST "$BASE/$P" \
+      --data-urlencode "csrf=$CSRF" --data-urlencode 'next=/' \
+      --data-urlencode 'username=admin' --data-urlencode "password=$UPW"
+  fi
+fi
 log "login: $(curl -sS -b "$JAR" "$BASE/api/auth/session" | head -c 80)"
 log "panel: $(systemctl is-active saopanel) agent: $(systemctl is-active saopanel-agent)"
 if command -v cron >/dev/null || command -v crond >/dev/null; then
