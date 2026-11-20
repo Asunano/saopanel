@@ -49,18 +49,23 @@ func (m *Module) appJob(mf manifest.Manifest, kind jobs.Kind) jobs.Spec {
 // identical install was already queued or running, which is not an error: the
 // UI just shows the job it already has.
 func (m *Module) submitJob(ctx context.Context, mf manifest.Manifest) (jobs.Job, bool, error) {
-	job, existing, err := m.deps.Jobs.Submit(ctx, m.jobSpec(mf))
+	job, created, err := m.deps.Jobs.Submit(ctx, m.jobSpec(mf))
 	if err != nil {
 		return jobs.Job{}, false, err
 	}
-	if existing {
+	m.deps.Logger.Info("app.submit", "app", mf.ID, "job", job.ID, "created", created)
+	if !created {
+		// An identical job is still queued or running: the UI shows the one it
+		// already has, and nothing new is recorded.
 		return job, true, nil
 	}
 	rec := state.Record{ID: mf.ID, Version: mf.Version, Build: mf.Build, VersionDir: mf.Dir(),
 		State: state.Installing, Unit: unitOf(mf), Capabilities: mf.Capabilities}
 	if err := m.deps.State.Put(ctx, rec); err != nil {
+		m.deps.Logger.Error("app.state", "app", mf.ID, "state", string(rec.State), "err", err)
 		return job, false, err
 	}
+	m.deps.Logger.Info("app.state", "app", mf.ID, "state", string(rec.State), "job", job.ID)
 	return job, false, nil
 }
 

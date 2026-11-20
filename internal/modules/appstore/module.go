@@ -33,12 +33,34 @@ type progress struct {
 // Deps is what the module needs from the composition root.
 type Deps struct {
 	Installer   *appinstall.Installer
-	State       *state.Store
-	Jobs        *jobs.Service
+	State       Store
+	Jobs        Queue
 	ManifestDir string
 	AppsRoot    string
 	UnitDir     string
 	Logger      *slog.Logger
+}
+
+// Queue is the part of the job service this module uses.
+//
+// It is an interface for one reason: the store's own logic - "a new job records
+// the state, a duplicate does not" - has to be testable without a queue, and the
+// last time it was not, the flag it depended on was read backwards and no state
+// row was ever written.
+type Queue interface {
+	Submit(ctx context.Context, spec jobs.Spec) (jobs.Job, bool, error)
+	List(ctx context.Context, limit int) ([]jobs.Job, error)
+	Cancel(ctx context.Context, id string) (jobs.Job, error)
+}
+
+// Store is the part of the state table the module uses, as an interface for the
+// same reason Queue is: the transition rules are the thing worth testing.
+type Store interface {
+	Put(ctx context.Context, r state.Record) error
+	SetState(ctx context.Context, id string, st state.State, message string) error
+	Delete(ctx context.Context, id string) error
+	List(ctx context.Context) ([]state.Record, error)
+	Get(ctx context.Context, id string) (state.Record, bool, error)
 }
 
 // Module implements registry.Module.
