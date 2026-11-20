@@ -168,7 +168,11 @@ func mountModuleHandlers(r chi.Router, o Options) {
 		// plain http.ServeMux would still see "/api/file/upload" and answer
 		// 404 on its own patterns ("POST /upload"), so strip the mount prefix
 		// before handing the request over.
-		r.Mount("/"+name, http.StripPrefix("/api/"+name, h))
+		// The actor travels with the mount: a module may not import this
+		// package, so this is the only place that knows both the session and
+		// the module handler. Without it an approval minted by a module says
+		// "panel" instead of the signed-in administrator.
+		r.Mount("/"+name, http.StripPrefix("/api/"+name, withApprovalActor(h)))
 	}
 }
 
