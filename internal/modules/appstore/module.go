@@ -44,8 +44,7 @@ type Deps struct {
 // Module implements registry.Module.
 type Module struct {
 	deps Deps
-	mu   sync.Mutex
-	busy map[string]progress
+	mu   sync.Mutex // guards deps.Jobs, which is handed over after construction
 }
 
 // New builds the module.
@@ -53,7 +52,7 @@ func New(d Deps) *Module {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &Module{deps: d, busy: map[string]progress{}}
+	return &Module{deps: d}
 }
 
 // SetJobs attaches the queue after it exists: the job service is built after the
@@ -154,12 +153,6 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 				v.Message = job.Message
 			}
 		}
-		m.mu.Lock()
-		if p, ok := m.busy[mf.ID]; ok {
-			cp := p
-			v.Progress = &cp
-		}
-		m.mu.Unlock()
 		out = append(out, v)
 	}
 	return out, nil
@@ -179,23 +172,6 @@ func (m *Module) find(id string) (manifest.Manifest, bool, error) {
 	return manifest.Manifest{}, false, nil
 }
 
-// track records progress for the poller and clears it when the op ends.
-func (m *Module) track(id, op string, fn func(p appinstall.Progress) error) error {
-	m.mu.Lock()
-	m.busy[id] = progress{Op: op, Percent: 1, Step: "开始"}
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.busy, id)
-		m.mu.Unlock()
-	}()
-	return fn(func(pct int, step string) {
-		m.mu.Lock()
-		m.busy[id] = progress{Op: op, Percent: pct, Step: step}
-		m.mu.Unlock()
-	})
-}
-
 // install only ever submits. The panel has no permission to install anything
 // (no write access to /etc/systemd/system, no systemctl), so when there is no
 // queue to submit to the honest answer is executor_unavailable — not a local
@@ -204,19 +180,12 @@ func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
-	m.mu.Lock()
-	if _, busy := m.busy[mf.ID]; busy {
-		m.mu.Unlock()
-		return appinstall.Coded(appinstall.CodeBusy, "another operation is running for "+mf.ID, nil)
-	}
-	m.busy[mf.ID] = progress{Op: "install", Percent: 1, Step: "排队"}
-	m.mu.Unlock()
+	// No in-process busy flag: a second click must show the job that is already
+	// running (the queue deduplicates on the key and returns it), and the agent
+	// refuses a concurrent job for the same app itself. A map here would need a
+	// clearer for every terminal transition, and forgetting one - which is
+	// exactly what happened - makes every later install answer app_busy.
 	_, _, err := m.submitJob(ctx, mf)
-	if err != nil {
-		m.mu.Lock()
-		delete(m.busy, mf.ID)
-		m.mu.Unlock()
-	}
 	return err
 }
 

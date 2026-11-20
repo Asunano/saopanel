@@ -155,6 +155,17 @@ systemctl start saopanel
 waitup && echo "node back online"
 
 echo
+echo "### 7b. restart the panel: the unit is independent of it"
+systemctl restart saopanel; sleep 3
+echo "panel=$(systemctl is-active saopanel) nginx=$(systemctl is-active saopanel-nginx)"
+curl -sS -o /dev/null -w 'nginx after panel restart -> %{http_code}\n' http://127.0.0.1:80/healthz
+waitup && echo "node back online"
+
+echo
+echo "### 7c. no stale attempt touched this unit"
+journalctl -u saopanel-agent --since "-20min" --no-pager | grep -c stale_attempt_ignored | sed 's/^/stale_attempt_ignored count: /'
+
+echo
 echo "### 8. cancel mid-install"
 curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
 wait_state not_installed && echo "clean before cancel"
