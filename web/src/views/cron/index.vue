@@ -94,17 +94,17 @@ function startEdit(task: CronTask) {
   editing.value = true
 }
 
-async function submit() {
+async function submit(): Promise<boolean> {
   formError.value = ''
   try {
     if (form.value.run_as === 'root') {
       if (!form.value.name) {
         formError.value = 'root_task_needs_name: root 任务必须有名称，名称就是确认词'
-        return
+        return false
       }
       if (rootConfirm.value.trim() !== form.value.name.trim()) {
         formError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
-        return
+        return false
       }
       const gate = await rootApproval('save', form.value, rootConfirm.value)
       await saveTask({ ...form.value, approval: gate.nonce, confirm: rootConfirm.value })
@@ -114,9 +114,12 @@ async function submit() {
     editing.value = false
     await refresh()
     toast.success('已保存')
+    return true
   } catch (e) {
-    // The parser names the field, so the message goes to the form as-is.
+    // The parser names the field, so the message goes to the form as-is. The
+    // modal stays open: closing it on a failed save threw the reason away.
     formError.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
+    return false
   }
 }
 
@@ -170,19 +173,21 @@ async function doRun(task: CronTask, gate?: { confirm: string; approval: string 
   }
 }
 
-async function submitRootRun() {
+async function submitRootRun(): Promise<boolean> {
   const task = rootRunFor.value
-  if (!task) return
+  if (!task) return true
   rootRunError.value = ''
   if (rootRunConfirm.value.trim() !== (task.name || '').trim()) {
     rootRunError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
-    return
+    return false
   }
   try {
     const gate = await rootApproval('run', { id: task.id }, rootRunConfirm.value)
     await doRun(task, { confirm: rootRunConfirm.value, approval: gate.nonce })
+    return true
   } catch (e) {
     rootRunError.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
+    return false
   }
 }
 
@@ -267,7 +272,7 @@ onMounted(refresh)
     </template>
   </ListPage>
 
-  <UiModal v-model:visible="editing" title="计划任务" :width="560" @ok="submit">
+  <UiModal v-model:visible="editing" title="计划任务" :width="560" @before-ok="submit">
     <div class="form">
       <label>标识<input v-model="form.id" :disabled="!!form.created_at" placeholder="backup-nightly" /></label>
       <label>名称<input v-model="form.name" placeholder="夜间备份" /></label>
@@ -277,12 +282,12 @@ onMounted(refresh)
         <span class="hint">五段（分 时 日 月 周）或 @daily / @hourly / @weekly / @monthly / @reboot / @every 90m</span>
       </label>
       <label>命令<UiInput v-model="form.command" placeholder="/usr/bin/uptime" /><span class="hint">不经过 shell：不能使用管道与重定向</span></label>
-      <label>
-        后端
+      <div class="field">
+        <span>后端</span>
         <UiSelect v-model="form.backend" :options="backendOptions" />
-      </label>
-      <label>
-        运行用户
+      </div>
+      <div class="field">
+        <span>运行用户</span>
         <UiSelect
           v-model="form.run_as"
           :options="[
@@ -290,14 +295,14 @@ onMounted(refresh)
             { label: 'root（高危：需确认任务名）', value: 'root' },
           ]"
         />
-      </label>
+      </div>
       <label v-if="form.run_as === 'root'" class="root">
         <span>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</span>
         <UiInput v-model="rootConfirm" placeholder="输入任务名" />
         <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
       </label>
-      <label>
-        并发
+      <div class="field">
+        <span>并发</span>
         <UiSelect
           v-model="form.overlap"
           :options="[
@@ -305,17 +310,17 @@ onMounted(refresh)
             { label: '允许并行', value: 'allow' },
           ]"
         />
-      </label>
+      </div>
       <label>超时（秒）<input v-model.number="form.timeout_sec" type="number" min="1" max="7200" /></label>
-      <label class="row">
+      <div class="row">
         <UiSwitch v-model="form.catch_up" size="small" />
         <span>错过窗口后补跑（默认跳过）</span>
-      </label>
+      </div>
       <p v-if="formError" class="error">{{ formError }}</p>
     </div>
   </UiModal>
 
-  <UiModal :visible="!!rootRunFor" title="以 root 立即运行" :width="460" @ok="submitRootRun" @cancel="rootRunFor = null">
+  <UiModal :visible="!!rootRunFor" title="以 root 立即运行" :width="460" @before-ok="submitRootRun" @cancel="rootRunFor = null">
     <div class="form">
       <p>任务 <strong>{{ rootRunFor?.name || rootRunFor?.id }}</strong> 以 root 运行。请输入任务名确认：</p>
       <UiInput v-model="rootRunConfirm" placeholder="输入任务名" />
@@ -366,7 +371,8 @@ onMounted(refresh)
   align-items: center;
   gap: 8px;
 }
-.form label {
+.form label,
+.form .field {
   display: flex;
   flex-direction: column;
   gap: 4px;
