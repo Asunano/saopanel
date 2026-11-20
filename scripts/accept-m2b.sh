@@ -74,7 +74,7 @@ log "next_run: $(printf '%s' "$TASK" | sed -n 's/.*"id":"every-minute"[^}]*"next
 
 start=$(date +%s)
 done_runs=0
-while [ $(( $(date +%s) - start )) -lt 130 ]; do
+while [ $(( $(date +%s) - start )) -lt 150 ]; do
   H=$(api "$BASE/api/cron/tasks/every-minute/history")
   done_runs=$(printf '%s' "$H" | grep -o '"status":"succeeded"' | wc -l | tr -d ' ')
   if [ "$done_runs" -ge 2 ]; then break; fi
