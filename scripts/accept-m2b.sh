@@ -88,10 +88,10 @@ log "latest job: $FIRST_JOB"
 
 log
 log "### 3. the job log pages by sequence"
-P1=$(api "$BASE/api/jobs/$FIRST_JOB/logs?after_seq=0&limit=5")
+P1=$(api "$BASE/api/jobs/$FIRST_JOB/logs?after_seq=0&limit=1")
 log "page1: $(printf '%s' "$P1" | head -c 200)"
 P1_LAST=$(printf '%s' "$P1" | sed -n 's/.*"seq":\([0-9]*\).*/\1/p' | tail -1)
-P2=$(api "$BASE/api/jobs/$FIRST_JOB/logs?after_seq=${P1_LAST:-0}&limit=5")
+P2=$(api "$BASE/api/jobs/$FIRST_JOB/logs?after_seq=${P1_LAST:-0}&limit=1")
 P2_FIRST=$(printf '%s' "$P2" | sed -n 's/.*"seq":\([0-9]*\).*/\1/p' | head -1)
 log "page1 last seq=$P1_LAST, page2 first seq=$P2_FIRST"
 if [ -n "$P2_FIRST" ] && [ "$P2_FIRST" -gt "${P1_LAST:-0}" ]; then

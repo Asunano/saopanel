@@ -91,7 +91,10 @@ func runChildSpec(ctx context.Context, cs childSpec) error {
 			`UPDATE jobs SET progress=?, message=? WHERE id=? AND status IN ('starting','running')`,
 			pct, msg, cs.JobID)
 	})
-	err = execute(ctx, cs, rep.Report, logw)
+	// The command's own output goes through the tail as well: it is the part of the
+	// log anyone actually reads, and handing execute the raw file skipped job_logs
+	// entirely (a task printing 30000 lines stored two).
+	err = execute(ctx, cs, rep.Report, tail)
 	if err != nil {
 		lg.Printf("job %s failed: %v", cs.JobID, err)
 		return err
