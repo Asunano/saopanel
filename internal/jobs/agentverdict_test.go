@@ -66,13 +66,13 @@ func TestAgentVerdictKeepsTheThreeEndingsApart(t *testing.T) {
 	}
 }
 
-// TestPrivilegedJobWithNoAgentConfiguredRunsLocally: --no-agent means "run it
-// here", not "leave it starting forever". The bug this pins: route() returned
-// true without starting anything when no agent was configured, so the job sat
-// in starting with no process and no error.
-func TestPrivilegedJobWithNoAgentConfiguredRunsLocally(t *testing.T) {
+// TestNoAgentFailsTheJobInsteadOfRunningItHere: M2-C removed the local
+// executor. A deployment without an agent has jobs disabled, and the row says
+// executor_unavailable instead of quietly installing in the panel's cgroup.
+func TestNoAgentFailsTheJobInsteadOfRunningItHere(t *testing.T) {
 	svc, cancel := newTestService(t, script(t, "sleep 0.1"))
 	defer cancel()
+	svc.SetAgent(nil, true)
 	ctx := context.Background()
 
 	j, created, err := svc.Submit(ctx, Spec{Kind: KindAppInstall, Target: "nginx",
@@ -80,7 +80,10 @@ func TestPrivilegedJobWithNoAgentConfiguredRunsLocally(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("submit: %v created=%v", err, created)
 	}
-	got := waitStatus(t, svc, j.ID, StatusSucceeded)
+	got := waitStatus(t, svc, j.ID, StatusFailed)
+	if got.Message != CodeExecutorUnavailable {
+		t.Fatalf("message = %q, want %q", got.Message, CodeExecutorUnavailable)
+	}
 	if got.Isolation == "agent" {
 		t.Fatalf("a job with no agent recorded isolation=agent: %+v", got)
 	}

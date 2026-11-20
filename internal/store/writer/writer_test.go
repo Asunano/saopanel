@@ -110,3 +110,39 @@ func TestCloseDrainsQueuedWrites(t *testing.T) {
 		t.Fatalf("drained rows = %d, want 1", n)
 	}
 }
+
+// TestExecGroupIsAllOrNothing: a group is one transaction, so a failure in the
+// second statement leaves the first uncommitted too. That is what keeps a job
+// log insert and its metadata update from being visible apart (M2-D).
+func TestExecGroupIsAllOrNothing(t *testing.T) {
+	w, db := fixture(t, Options{FlushEvery: time.Millisecond})
+	ctx := context.Background()
+
+	err := w.ExecGroup(ctx, []Stmt{
+		{Query: `INSERT INTO t (v) VALUES ('kept?')`},
+		{Query: `INSERT INTO missing_table (v) VALUES (1)`},
+	})
+	if err == nil {
+		t.Fatal("a group with a bad statement reported success")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM t`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("rows = %d after a failed group, want 0", n)
+	}
+
+	if err := w.ExecGroup(ctx, []Stmt{
+		{Query: `INSERT INTO t (v) VALUES ('a')`},
+		{Query: `INSERT INTO t (v) VALUES ('b')`},
+	}); err != nil {
+		t.Fatalf("group: %v", err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(1) FROM t`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("rows = %d after a good group, want 2", n)
+	}
+}

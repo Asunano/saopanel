@@ -1,18 +1,21 @@
 package jobs
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"saopanel/internal/core/store"
 	"saopanel/internal/jobs/process"
 	"saopanel/internal/store/writer"
+	"saopanel/pkg/protocol"
 )
 
 // script writes an executable stub standing in for `saopanel job`. The service
@@ -47,6 +50,9 @@ func newTestService(t *testing.T, binary string) (*Service, context.CancelFunc) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	// M2-C: the panel no longer executes jobs itself. The harness stands in
+	// for the agent with a runner that just executes the fixture script.
+	svc.SetAgent(&fakeAgent{binary: binary}, true)
 	svc.Start(ctx)
 	t.Cleanup(func() {
 		cancel()
@@ -274,10 +280,11 @@ func TestConcurrentSameKeyStartsOneProcess(t *testing.T) {
 	t.Fatal("no job process was recorded for the winning row")
 }
 
-// TestDegradedRejectsOversizedBackup is the second half of 05 §M1-A: without a
-// cgroup there is no memory ceiling, so a backup over the cap must be refused
-// with a clear message instead of being run unbounded.
-func TestDegradedRejectsOversizedBackup(t *testing.T) {
+// TestLargeBackupIsAcceptedForTheAgentScope: the old 200MB "degraded" cap
+// belonged to the panel-local executor. Since M2-C a backup runs in the node's
+// 256M scope, which streams file by file, so the cap no longer belongs in
+// Submit. A submission of a big sparse file is queued, not refused.
+func TestLargeBackupIsAcceptedForTheAgentScope(t *testing.T) {
 	svc, _ := newTestService(t, script(t, "sleep 0.1"))
 	big := filepath.Join(t.TempDir(), "big.bin")
 	f, err := os.Create(big)
@@ -289,14 +296,52 @@ func TestDegradedRejectsOversizedBackup(t *testing.T) {
 	}
 	f.Close()
 
-	_, _, err = svc.Submit(context.Background(), Spec{Kind: KindBackup, Target: big, Dest: filepath.Join(t.TempDir(), "out")})
-	if !errors.Is(err, ErrBadSpec) {
-		t.Fatalf("err = %v, want ErrBadSpec", err)
+	j, created, err := svc.Submit(context.Background(), Spec{Kind: KindBackup, Target: big, Dest: filepath.Join(t.TempDir(), "out")})
+	if err != nil || !created {
+		t.Fatalf("submit: %v created=%v (want the job queued for the agent)", err, created)
 	}
-	if !strings.Contains(err.Error(), "degraded isolation") {
-		t.Fatalf("message should name the degraded cap: %v", err)
+	waitStatus(t, svc, j.ID, StatusSucceeded)
+}
+
+// fakeAgent is the test's node: it runs the fixture script the way the real
+// agent runs a scope child, and reports what the process did.
+type fakeAgent struct{ binary string }
+
+func (f *fakeAgent) Online() bool { return true }
+
+func (f *fakeAgent) RunJob(ctx context.Context, run protocol.JobRun, onP func(protocol.JobProgress), onL func(protocol.JobLog)) (protocol.JobResult, error) {
+	cmd := exec.CommandContext(ctx, f.binary)
+	// The real agent kills the whole scope, children included (M2-C). A test
+	// double that kills only the shell leaves `sleep 30` holding the pipe.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return protocol.JobResult{ID: run.ID, Code: "scope_failed", Msg: err.Error()}, nil
 	}
-	if n, _ := svc.st.Count(context.Background()); n != 0 {
-		t.Fatalf("rejected job left %d rows", n)
+	if err := cmd.Start(); err != nil {
+		return protocol.JobResult{ID: run.ID, Code: "scope_failed", Msg: err.Error()}, nil
 	}
+	go func() {
+		<-ctx.Done()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}()
+	var seq int64
+	sc := bufio.NewScanner(out)
+	for sc.Scan() {
+		seq++
+		if onL != nil {
+			onL(protocol.JobLog{ID: run.ID, Seq: seq, Level: "info", Stream: "stdout", Line: sc.Text()})
+		}
+	}
+	werr := cmd.Wait()
+	if werr == nil {
+		return protocol.JobResult{ID: run.ID, OK: true}, nil
+	}
+	res := protocol.JobResult{ID: run.ID, Code: "job_failed", Msg: werr.Error()}
+	var exit *exec.ExitError
+	if errors.As(werr, &exit) {
+		code := exit.ExitCode()
+		res.ExitCode = &code
+	}
+	return res, nil
 }

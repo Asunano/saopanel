@@ -48,6 +48,11 @@ type agentOpts struct {
 }
 
 func run(args []string) error {
+	// A job scope child (M2-C) is not the daemon: it parses no config, dials
+	// nothing, and exits with the job's status.
+	if len(args) > 0 && args[0] == "run-job" {
+		return runJobCommand(args[1:])
+	}
 	o, err := parseAgentFlags(args)
 	if err != nil {
 		return err

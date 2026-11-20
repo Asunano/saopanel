@@ -3,11 +3,11 @@
 //
 // Two backends, and the difference matters. "internal" runs the task from the
 // panel's own ticker as a job: no crond on the box, nothing to install, and the
-// history is the job history. "system" hands the task to the host's crond -
-// which this panel cannot write to, because it has no business writing
-// /etc/cron.d, so that backend answers cron_unavailable unless the directory is
-// actually writable by it. Refusing loudly is better than writing a crontab the
-// panel will not be allowed to update later.
+// history is the job history. "system" hands the task to the host's crond via
+// the saopanel user's crontab; that write path is not verified under the unit's
+// NoNewPrivileges, so M2 does not publish it (the API reports it unavailable
+// and the form greys it out). M4 decides whether it stays, and if it does the
+// write moves to the agent, which runs as root.
 package cron
 
 import (
@@ -30,6 +30,10 @@ const Name = "cron"
 
 // CodeCronUnavailable is "this box cannot run tasks through crond".
 const CodeCronUnavailable = "cron_unavailable"
+
+// systemBackendPublished is the M2 hold: the crond write path has not been
+// proven under the unit's NoNewPrivileges, so no request may select it.
+const systemBackendPublished = false
 
 // Deps wires the module. Jobs and Scheduler are filled in by SetJobs: the queue
 // is built after the modules are, the same way the app store gets it.
@@ -143,7 +147,15 @@ func (m *Module) HTTP() http.Handler {
 // Resources declares nothing it writes outside the panel's own database.
 func (m *Module) Resources() tool.Resources { return tool.Resources{} }
 
-// ErrUnavailable is the error the caller turns into cron_unavailable.
+// UnavailableError is "this host cannot run that backend". The HTTP layer maps
+// it to cron_unavailable, not args_invalid: the task was well-formed, the host
+// is the problem.
+type UnavailableError struct{ Why string }
+
+func (e *UnavailableError) Error() string { return CodeCronUnavailable + ": " + e.Why }
+
+// ErrUnavailable is the sentinel callers can test for; the reason travels in
+// UnavailableError.
 var ErrUnavailable = errors.New("this backend is not available on this host")
 
 // ErrUnsupportedBackend is "this expression has no meaning on that backend", which

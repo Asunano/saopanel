@@ -39,10 +39,16 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	why := m.systemProblem()
+	// System is experimental and not published in M2: report it unavailable so
+	// the form greys it out instead of offering a backend whose write path is
+	// unverified under NoNewPrivileges.
+	why := "experimental: the crond backend is not published in M2"
+	if p := m.systemProblem(); p != "" {
+		why = p
+	}
 	writeJSON(w, http.StatusOK, taskListResponse{
 		Tasks: list, Count: len(list),
-		Backends: backends{Internal: true, System: why == "", Reason: why},
+		Backends: backends{Internal: true, System: false, Reason: why},
 	})
 }
 
@@ -122,9 +128,12 @@ func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
 // writeCronError maps the module's errors onto status codes.
 func writeCronError(w http.ResponseWriter, err error) {
 	var invalid *cronstore.ErrInvalid
+	var unavailable *UnavailableError
 	switch {
 	case errors.Is(err, ErrUnsupportedBackend):
 		writeError(w, http.StatusUnprocessableEntity, "unsupported_for_backend", err.Error())
+	case errors.As(err, &unavailable):
+		writeError(w, http.StatusConflict, CodeCronUnavailable, err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "args_invalid", err.Error())
 	case errors.Is(err, cronstore.ErrNotFound):

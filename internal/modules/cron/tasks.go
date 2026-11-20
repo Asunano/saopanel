@@ -43,18 +43,21 @@ func (m *Module) view(t cronstore.Task) View {
 		v.NextRun = time.UnixMilli(t.NextRunAt).Format(time.RFC3339)
 	}
 	if t.Backend == cronstore.BackendSystem {
-		v.CronUnavailable = m.systemProblem()
+		if why := m.systemProblem(); why != "" {
+			v.CronUnavailable = CodeCronUnavailable + ": " + why
+		}
 	}
 	return v
 }
 
-// systemProblem returns "" when crond can take the task, or the reason it cannot.
+// systemProblem returns "" when crond can take the task, or the bare reason it
+// cannot. Callers add the cron_unavailable prefix exactly once.
 func (m *Module) systemProblem() string {
 	if m.deps.System == nil {
-		return CodeCronUnavailable + ": no system scheduler is wired"
+		return "no system scheduler is wired"
 	}
 	if err := m.deps.System.Available(); err != nil {
-		return CodeCronUnavailable + ": " + err.Error()
+		return err.Error()
 	}
 	return ""
 }
@@ -67,8 +70,11 @@ func (m *Module) Save(ctx context.Context, t cronstore.Task) (View, error) {
 		return View{}, err
 	}
 	if t.Backend == cronstore.BackendSystem {
+		if !systemBackendPublished {
+			return View{}, &UnavailableError{Why: "the crond backend is experimental and not published in M2"}
+		}
 		if why := m.systemProblem(); why != "" {
-			return View{}, &cronstore.ErrInvalid{Why: why}
+			return View{}, &UnavailableError{Why: why}
 		}
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(t.Expr)), "@every") {
 			// crond has no spelling for "every 90 seconds"; storing the task would

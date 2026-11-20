@@ -101,9 +101,9 @@ else
 fi
 
 log
-log "### 4. a chatty task: the log is a ring, and it says so"
+log "### 4. a chatty task: cap+10% (5500 lines) leaves a ring, and it says so"
 api -X POST "$BASE/api/cron/tasks" \
-  -d '{"id":"chatty","name":"chatty","expr":"0 0 1 1 *","command":"/usr/bin/seq 1 30000","backend":"internal","timeout_sec":120,"enabled":true}' >/dev/null
+  -d '{"id":"chatty","name":"chatty","expr":"0 0 1 1 *","command":"/usr/bin/seq 1 5500","backend":"internal","timeout_sec":120,"enabled":true}' >/dev/null
 RUN=$(api -X POST "$BASE/api/cron/tasks/chatty/run")
 CJOB=$(field "$RUN" id)
 log "job: $CJOB"
@@ -116,14 +116,16 @@ log "status: $ST"
 META=$(api "$BASE/api/jobs/$CJOB/logs?after_seq=0&limit=3")
 log "window: $(printf '%s' "$META" | sed -n 's/.*\("first_seq":[0-9]*,"last_seq":[0-9]*,"log_bytes":[0-9]*,"truncated":[a-z]*\).*/\1/p' | head -1)"
 case "$META" in
-  *'"truncated":true'*) ok "30000 lines: the job says the log was truncated" ;;
-  *) fail "30000 lines and truncated is not true" ;;
+  *'"truncated":true'*) ok "5500 lines: the job says the log was truncated" ;;
+  *) fail "5500 lines and truncated is not true" ;;
 esac
 FIRST_SEQ=$(printf '%s' "$META" | sed -n 's/.*"first_seq":\([0-9]*\).*/\1/p' | head -1)
-if [ -n "$FIRST_SEQ" ] && [ "$FIRST_SEQ" -gt 1 ]; then
-  ok "first_seq moved forward to $FIRST_SEQ"
+# 5500 command lines plus the scope preamble (M2-C) make 5501 rows: dropping
+# 501 leaves 5000, so the first retained sequence is 502.
+if [ "$FIRST_SEQ" = "502" ]; then
+  ok "first_seq is exactly 502 (5000 retained, 501 dropped incl. the scope line)"
 else
-  fail "first_seq stayed at ${FIRST_SEQ:-?}"
+  fail "first_seq = ${FIRST_SEQ:-?}, want 502"
 fi
 BYTES=$(printf '%s' "$META" | sed -n 's/.*"log_bytes":\([0-9]*\).*/\1/p' | head -1)
 [ -n "$BYTES" ] && [ "$BYTES" -le 1048576 ] && ok "log_bytes $BYTES is inside the 1MiB budget" || fail "log_bytes ${BYTES:-?} is over budget"

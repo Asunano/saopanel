@@ -161,14 +161,23 @@ type Disk struct {
 	UsedPct float64 `json:"used_pct"`
 }
 
-// JobRun asks the agent to perform one privileged job. It carries an app id and
-// nothing else: the agent reads the manifest from its own root-owned directory
+// JobRun asks the agent to perform one privileged job. An app job carries only
+// the app id: the agent reads the manifest from its own root-owned directory
 // and generates the unit from its own template, so a compromised panel cannot
-// ask the agent to install something else or to write a unit it invented.
+// ask the agent to install something else or to write a unit it invented. Other
+// kinds (cron_run, backup) carry their argv/paths, which the panel already
+// validated; none of them is a shell line.
 type JobRun struct {
 	ID   string `json:"id"`            // job id, echoed on every frame
-	Kind string `json:"kind"`          // app_install | app_uninstall
+	Kind string `json:"kind"`          // app_install | app_uninstall | app_start | app_stop | cron_run | backup
 	App  string `json:"app,omitempty"` // app id; must exist in the local manifests
+	// M2-C: every job runs in a scope on the node, so the panel has to send what
+	// the child needs instead of keeping it in a local process.
+	Target        string   `json:"target,omitempty"`          // cron task id / backup source / scan root
+	Dest          string   `json:"dest,omitempty"`            // backup destination
+	Command       []string `json:"command,omitempty"`         // cron_run argv, never a shell line
+	RuntimeMaxSec int      `json:"runtime_max_sec,omitempty"` // the task's own timeout; 0 = the scope's 2h
+	ProbeSec      int      `json:"probe_sec,omitempty"`
 }
 
 // JobProgress is one progress report. It is advisory: the agent's result is the
@@ -196,6 +205,9 @@ type JobResult struct {
 	OK   bool   `json:"ok"`
 	Code string `json:"code,omitempty"`
 	Msg  string `json:"msg,omitempty"`
+	// ExitCode is the job process's status when it had one; nil means "no
+	// process or not reported". The UI shows it next to a failed run.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // JobCancel asks the agent to stop a run. The agent kills the unpack and clears

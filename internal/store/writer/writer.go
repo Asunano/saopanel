@@ -48,9 +48,14 @@ type Stats struct {
 	ReadOnly bool   `json:"read_only"`
 }
 
+// Stmt is one statement in a group.
+type Stmt struct {
+	Query string
+	Args  []any
+}
+
 type request struct {
-	query string
-	args  []any
+	stmts []Stmt
 	done  chan error
 	// rows is a pointer because the request travels through a channel by
 	// value: the batch must write the count where the caller can see it.
@@ -130,12 +135,38 @@ func (w *Writer) ExecResult(ctx context.Context, query string, args ...any) (int
 	return w.exec(ctx, query, args)
 }
 
+// ExecGroup queues several statements as one transaction: either every one of
+// them commits or none does. The job log needs this — the insert, the ring trim
+// and the jobs metadata must never be visible apart.
+func (w *Writer) ExecGroup(ctx context.Context, stmts []Stmt) error {
+	if len(stmts) == 0 {
+		return nil
+	}
+	if w.readOnly.Load() {
+		return ErrReadOnly
+	}
+	req := request{stmts: stmts, done: make(chan error, 1)}
+	select {
+	case w.ch <- req:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.stop:
+		return errors.New("writer is closed")
+	}
+	select {
+	case err := <-req.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (w *Writer) exec(ctx context.Context, query string, args []any) (int64, error) {
 	if w.readOnly.Load() {
 		return 0, ErrReadOnly
 	}
 	var affected int64
-	req := request{query: query, args: args, done: make(chan error, 1), rows: &affected}
+	req := request{stmts: []Stmt{{Query: query, Args: args}}, done: make(chan error, 1), rows: &affected}
 	select {
 	case w.ch <- req:
 	case <-ctx.Done():
@@ -216,23 +247,27 @@ func (w *Writer) commit(ctx context.Context, batch []request) {
 		w.fail(batch, err)
 		return
 	}
+	statements := 0
 	for i := range batch {
-		res, err := tx.ExecContext(ctx, batch[i].query, batch[i].args...)
-		if err != nil {
-			tx.Rollback()
-			w.fail(batch, err)
-			return
-		}
-		n, _ := res.RowsAffected()
-		if batch[i].rows != nil {
-			*batch[i].rows = n
+		for _, stmt := range batch[i].stmts {
+			res, err := tx.ExecContext(ctx, stmt.Query, stmt.Args...)
+			if err != nil {
+				tx.Rollback()
+				w.fail(batch, err)
+				return
+			}
+			statements++
+			n, _ := res.RowsAffected()
+			if batch[i].rows != nil {
+				*batch[i].rows = n
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		w.fail(batch, err)
 		return
 	}
-	w.writes.Add(uint64(len(batch)))
+	w.writes.Add(uint64(statements))
 	w.batches.Add(1)
 	w.failSeq = 0
 	for _, req := range batch {

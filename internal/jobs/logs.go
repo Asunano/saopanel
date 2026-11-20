@@ -17,6 +17,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"saopanel/internal/core/rt"
+	"saopanel/internal/store/writer"
 )
 
 // Log budgets. A single line is truncated rather than refused (a stack trace or
@@ -65,11 +68,12 @@ func TruncateLine(s string) string {
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
-// AppendLogs writes one batch and keeps the ring inside its budget.
+// AppendLogs writes one batch and keeps the ring inside its budget (M2-D).
 //
-// It is called with the lines already trimmed and sequenced by the sink, so this
-// is only about storage: insert, then delete the oldest rows until the window
-// fits, then record the window on the job row.
+// One transaction: insert the new lines, drop the oldest rows if the projected
+// window is over budget, and rewrite the job row's counters from the table.
+// Before M2-D the insert and the trim were two writer requests, so a SIGKILL
+// between them left the row claiming a window the table did not have.
 func (s *Store) AppendLogs(ctx context.Context, jobID string, lines []LogLine) error {
 	if len(lines) == 0 {
 		return nil
@@ -77,21 +81,54 @@ func (s *Store) AppendLogs(ctx context.Context, jobID string, lines []LogLine) e
 	if len(lines) > MaxLogBatch {
 		lines = lines[:MaxLogBatch]
 	}
-	if err := s.insertLogs(ctx, jobID, lines); err != nil {
+	count, bytes, minSeq, err := s.logShape(ctx, jobID)
+	if err != nil {
 		return err
 	}
-	return s.trimLogs(ctx, jobID)
+	newBytes := int64(0)
+	for _, l := range lines {
+		newBytes += int64(len(l.Line))
+	}
+	drop := rowsToDrop(count+int64(len(lines)), bytes+newBytes)
+	stmts := []writer.Stmt{{Query: insertLogSQL(lines), Args: insertLogArgs(jobID, lines)}}
+	if drop > 0 {
+		stmts = append(stmts, writer.Stmt{Query: `DELETE FROM job_logs WHERE job_id = ? AND seq <= ?`,
+			Args: []any{jobID, minSeq + drop - 1}})
+	}
+	stmts = append(stmts, writer.Stmt{Query: logWindowSQL, Args: []any{jobID}})
+	if err := s.w.ExecGroup(ctx, stmts); err != nil {
+		return fmt.Errorf("append the log: %w", err)
+	}
+	return nil
 }
 
-func (s *Store) insertLogs(ctx context.Context, jobID string, lines []LogLine) error {
+// logWindowSQL recomputes the window on the job row from job_logs. AppendLogs
+// and the startup reconcile share it, so there is one definition of the
+// counters.
+const logWindowSQL = `UPDATE jobs SET
+	log_bytes = COALESCE((SELECT SUM(LENGTH(line)) FROM job_logs l WHERE l.job_id = jobs.id), 0),
+	first_seq = COALESCE((SELECT MIN(seq) FROM job_logs l WHERE l.job_id = jobs.id), 1),
+	log_truncated = CASE WHEN COALESCE((SELECT MIN(seq) FROM job_logs l WHERE l.job_id = jobs.id), 1) > 1
+		THEN 1 ELSE 0 END
+WHERE id = ?`
+
+// insertLogSQL builds the batch INSERT; the caller owns the transaction.
+func insertLogSQL(lines []LogLine) string {
 	var b strings.Builder
 	b.WriteString("INSERT OR REPLACE INTO job_logs (job_id, seq, ts, level, stream, line) VALUES ")
-	args := make([]any, 0, len(lines)*6)
-	for i, l := range lines {
+	for i := range lines {
 		if i > 0 {
 			b.WriteString(",")
 		}
 		b.WriteString("(?,?,?,?,?,?)")
+	}
+	return b.String()
+}
+
+// insertLogArgs is the argument list for insertLogSQL.
+func insertLogArgs(jobID string, lines []LogLine) []any {
+	args := make([]any, 0, len(lines)*6)
+	for _, l := range lines {
 		level := l.Level
 		if level == "" {
 			level = "info"
@@ -102,44 +139,40 @@ func (s *Store) insertLogs(ctx context.Context, jobID string, lines []LogLine) e
 		}
 		args = append(args, jobID, l.Seq, l.TS, level, stream, l.Line)
 	}
-	return s.w.Exec(ctx, b.String(), args...)
+	return args
 }
 
-// trimLogs enforces the ring: drop the oldest rows while the log is over either
-// budget, then rewrite the window on the job row from what is actually left.
-//
-// The numbers written to the row are re-read after the delete on purpose: writing
-// the pre-delete byte count left the card claiming 1.4MB for a 1.0MB log, which is
-// the sort of detail the acceptance run is supposed to catch and did.
-func (s *Store) trimLogs(ctx context.Context, jobID string) error {
-	count, bytes, minSeq, err := s.logShape(ctx, jobID)
-	if err != nil {
-		return err
+// StartLogs wires the job-log batcher and starts its flush loop.
+func (s *Service) StartLogs(ctx context.Context) {
+	if s.logs != nil {
+		return
 	}
-	if count == 0 {
-		return nil
+	// M2-D: the table is the truth about a log. Recompute the counters from it
+	// before serving anything, so a kill mid-log cannot leave a window that
+	// describes rows no reader can fetch.
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := s.st.ReconcileJobLogs(rctx); err != nil {
+		s.log.Warn("reconcile job logs", "err", err)
 	}
-	drop := rowsToDrop(count, bytes)
-	if drop > 0 {
-		target := minSeq + drop - 1
-		if _, err := s.w.ExecResult(ctx,
-			`DELETE FROM job_logs WHERE job_id = ? AND seq <= ?`, jobID, target); err != nil {
-			return fmt.Errorf("trim the log: %w", err)
-		}
-		if count, bytes, minSeq, err = s.logShape(ctx, jobID); err != nil {
-			return err
-		}
-		if count == 0 {
-			minSeq = target + 1
-		}
+	s.logs = NewLogBatcher(s.st, s.log)
+	rt.Go("jobs.logs", func(ctx context.Context) { s.logs.Start(ctx) })
+}
+
+// ReconcileJobLogs recomputes every job's window from job_logs. It runs at
+// startup: a SIGKILL between the log insert and the counters (the pre-M2-D
+// two-request path) leaves the row describing a table that never existed, and
+// no reader should inherit that. The table is the truth; this copies it back.
+func (s *Store) ReconcileJobLogs(ctx context.Context) error {
+	const all = `UPDATE jobs SET
+		log_bytes = COALESCE((SELECT SUM(LENGTH(line)) FROM job_logs l WHERE l.job_id = jobs.id), 0),
+		first_seq = COALESCE((SELECT MIN(seq) FROM job_logs l WHERE l.job_id = jobs.id), 1),
+		log_truncated = CASE WHEN COALESCE((SELECT MIN(seq) FROM job_logs l WHERE l.job_id = jobs.id), 1) > 1
+			THEN 1 ELSE 0 END`
+	if err := s.w.Exec(ctx, all); err != nil {
+		return fmt.Errorf("reconcile job logs: %w", err)
 	}
-	truncated := 0
-	if minSeq > 1 {
-		truncated = 1
-	}
-	return s.w.Exec(ctx,
-		`UPDATE jobs SET log_bytes = ?, first_seq = ?, log_truncated = ? WHERE id = ?`,
-		bytes, minSeq, truncated, jobID)
+	return nil
 }
 
 // logShape is count, bytes and the first sequence currently stored.

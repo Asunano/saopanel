@@ -237,8 +237,12 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	// History has a budget: seven days or the newest hundred, logs included.
 	rt.Go("jobs.purge", func(ctx context.Context) { a.jobs.PurgeLoop(ctx) })
 	if b.noAgent {
-		b.logger.Warn("running without an agent: privileged app work will be refused",
+		b.logger.Warn("jobs are disabled: every job runs in a scope on a node (M2-C)",
+			"kinds", "cron_run, backup, scan, app_install", "profile", b.prof.Name,
 			"hint", "this is only correct in a container or a test")
+		if b.prof.Tiny {
+			b.logger.Warn("tiny + --no-agent: jobs are disabled, not inherited by the panel's 48MiB high-water mark")
+		}
 	}
 	handOverQueue(reg, a.jobs)
 

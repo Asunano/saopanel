@@ -24,9 +24,6 @@ func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
 	if err := spec.Validate(); err != nil {
 		return Job{}, false, err
 	}
-	if err := s.checkDegraded(spec); err != nil {
-		return Job{}, false, err
-	}
 	key := spec.IdempotencyKey
 	switch {
 	case key == "" && spec.Priority == PriorityManual:

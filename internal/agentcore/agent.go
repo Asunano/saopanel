@@ -223,7 +223,13 @@ func (a *Agent) session(ctx context.Context) error {
 	out := make(chan protocol.Frame, 8)
 	rt.Go("agent.writepump", func(context.Context) { a.writePump(conn, out, sessionDone) })
 	rt.Go("agent.pumps", func(context.Context) { a.pumps(out, sessionDone, heartbeat, sampleEvery) })
-	return a.readLoop(ctx, conn, out)
+	err = a.readLoop(ctx, conn, out)
+	// A job's only consumer is the panel connection that started it. When that
+	// link ends the scope must too: otherwise a panel restart leaves a 256M
+	// cap running for the full two hours with nobody reading its frames (the
+	// kill -9 acceptance found exactly that orphan).
+	a.jobs.cancelAll()
+	return err
 }
 
 // connect dials the panel. The token never rides in the URL: it would land in
@@ -388,9 +394,3 @@ func (a *Agent) execTool(id string, call *protocol.ToolCall) protocol.Frame {
 
 // enqueue never blocks: a full queue means the socket is stuck, and dropping a
 // metrics frame is better than stalling the reader.
-func enqueue(out chan<- protocol.Frame, f protocol.Frame) {
-	select {
-	case out <- f:
-	default:
-	}
-}

@@ -29,6 +29,8 @@ import (
 const (
 	IsolationSystemd  = "systemd"
 	IsolationDegraded = "degraded"
+	// IsolationAgent is the only mode since M2-C: a scope child on the node.
+	IsolationAgent = "agent"
 )
 
 // Limits is the cgroup envelope from 01 §1.4.

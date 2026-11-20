@@ -33,6 +33,7 @@ type jobWaiter struct {
 	progress chan protocol.JobProgress
 	logs     chan protocol.JobLog
 	result   chan protocol.JobResult
+	closed   chan struct{}
 }
 
 func newSession(conn *websocket.Conn) *session {
@@ -138,8 +139,9 @@ func (s *session) expect(id string, ch chan protocol.ToolResult) {
 func (s *session) expectJob(id string) *jobWaiter {
 	w := &jobWaiter{
 		progress: make(chan protocol.JobProgress, 64),
-		logs:     make(chan protocol.JobLog, 512),
+		logs:     make(chan protocol.JobLog, 1024),
 		result:   make(chan protocol.JobResult, 1),
+		closed:   make(chan struct{}),
 	}
 	s.mu.Lock()
 	s.jobs[id] = w
@@ -149,8 +151,12 @@ func (s *session) expectJob(id string) *jobWaiter {
 
 func (s *session) forgetJob(id string) {
 	s.mu.Lock()
+	w := s.jobs[id]
 	delete(s.jobs, id)
 	s.mu.Unlock()
+	if w != nil {
+		close(w.closed)
+	}
 }
 
 // resolveProgress delivers one progress frame; a slow reader loses the frame
@@ -168,8 +174,10 @@ func (s *session) resolveProgress(id string, p protocol.JobProgress) {
 	}
 }
 
-// resolveLog delivers one log line. A full buffer drops the line rather than
-// blocking the connection: a log is not worth stalling every other job on.
+// resolveLog delivers one log line with backpressure. The agent already
+// blocks on its own queue, so a full buffer slows the job instead of losing the
+// line the acceptance test counts; a waiter that went away (canceled request)
+// unblocks through closed or the session ending.
 func (s *session) resolveLog(id string, l protocol.JobLog) {
 	s.mu.Lock()
 	w, ok := s.jobs[id]
@@ -179,7 +187,8 @@ func (s *session) resolveLog(id string, l protocol.JobLog) {
 	}
 	select {
 	case w.logs <- l:
-	default:
+	case <-w.closed:
+	case <-s.done:
 	}
 }
 
@@ -191,9 +200,12 @@ func (s *session) resolveJob(id string, r protocol.JobResult) {
 	if !ok {
 		return
 	}
+	// The terminal frame is not advisory: if the consumer is still there, wait
+	// for it; if it left, closed says so.
 	select {
 	case w.result <- r:
-	default:
+	case <-w.closed:
+	case <-s.done:
 	}
 }
 

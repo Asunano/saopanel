@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,173 +11,31 @@ import (
 	"strings"
 	"time"
 
-	"saopanel/internal/core/rt"
 	"saopanel/internal/jobs/process"
 )
 
-// launch writes the spec, starts the child and hands the wait to a watcher.
-// startChild writes the spec and starts the local child process. It is the
-// degraded path: only reached when the deployment has no agent at all.
-func (s *Service) startChild(ctx context.Context, j Job) (*os.File, *process.Handle, bool) {
-	dir := filepath.Join(s.data, "jobs", j.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		s.fail(ctx, j, "prepare job dir: "+err.Error())
-		return nil, nil, false
-	}
-	logRel := filepath.Join("jobs", j.ID, fmt.Sprintf("attempt-%d.log", j.Attempt))
-	specPath, err := s.writeSpec(dir, j, logRel)
-	if err != nil {
-		s.fail(ctx, j, "write spec: "+err.Error())
-		return nil, nil, false
-	}
-	if err := s.st.SetLogPath(ctx, j.ID, logRel); err != nil {
-		s.log.Warn("store job log path", "job", j.ID, "err", err)
-	}
-	out, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("attempt-%d.runner.log", j.Attempt)),
-		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		s.fail(ctx, j, "open runner log: "+err.Error())
-		return nil, nil, false
-	}
-	// The spec carries isolation=degraded; the argv stays two words plus a
-	// path, so there is nothing to quote and nothing to inject.
-	limits := s.limits
-	if j.RuntimeMaxSec > 0 {
-		limits.RuntimeMax = time.Duration(j.RuntimeMaxSec) * time.Second
-	}
-	argv := []string{"job", "--spec", specPath}
-	if err := validChildArgv(s.binary, s.binary, argv); err != nil {
-		out.Close()
-		s.fail(ctx, j, "refusing to start: "+err.Error())
-		return nil, nil, false
-	}
-	h, err := s.runner.Start(ctx, process.Request{
-		Unit: "saopanel-job-" + j.ID, Slice: "saopanel-jobs",
-		Path: s.binary, Args: argv, Dir: dir, Env: os.Environ(),
-		Stdout: out, Stderr: out, Limits: limits,
-	})
-	if err != nil {
-		out.Close()
-		s.fail(ctx, j, "start job: "+err.Error())
-		return nil, nil, false
-	}
-	return out, h, true
-}
-
-// route sends privileged work to the agent. It returns true when the job has
-// been dealt with (started remotely or failed as unavailable).
+// route sends the job to the agent. There is no second home any more (M2-C):
+// a deployment without an agent has jobs disabled, and saying so is better than
+// running an installer in the panel's cgroup.
 func (s *Service) route(ctx context.Context, j Job) bool {
 	if !privileged(j.Kind) {
-		return false
+		return true
 	}
-	use, unavailable := s.onAgent(j.Kind)
-	switch {
-	case use:
+	use, _ := s.onAgent(j.Kind)
+	if use {
 		s.launchOnAgent(ctx, j)
 		return true
-	case unavailable:
-		// An agent was expected and none is online. Running the install here
-		// would mean doing privileged work without the permission to do it.
-		s.fail(ctx, j, CodeExecutorUnavailable)
-		return true
-	default:
-		// No agent in this deployment (--no-agent, a container, a test): the
-		// local degraded path runs it. Returning true here left the job
-		// "starting" forever, with nothing running and nothing to notice.
-		return false
 	}
+	s.fail(ctx, j, CodeExecutorUnavailable)
+	return true
 }
 
+// launch hands the job to its one executor, or fails it. Nothing runs here.
 func (s *Service) launch(ctx context.Context, j Job) {
 	if s.route(ctx, j) {
 		return
 	}
-	out, h, ok := s.startChild(ctx, j)
-	if !ok {
-		return
-	}
-	defer out.Close()
-	if err := s.st.MarkRunning(ctx, j.ID, h.Scope, h.Isolation, h.PID); err != nil {
-		s.log.Warn("mark job running", "job", j.ID, "err", err)
-	}
-	r := &run{handle: h, done: make(chan struct{})}
-	s.mu.Lock()
-	s.runs[j.ID] = r
-	s.mu.Unlock()
-	// A cancel that arrived between the claim and this registration saw no
-	// handle; honour it now instead of letting the process run to completion.
-	if fresh, err := s.st.Get(ctx, j.ID); err == nil && fresh.CancelRequested {
-		s.terminate(j.ID)
-	}
-
-	started := s.now()
-	rt.Go("jobs.watch."+j.ID, func(context.Context) { s.watch(j, h, r, started) })
-	// Watchdog: systemd's RuntimeMax only works when systemd started the
-	// process; degraded mode and a wedged scope both need a parent-side timer.
-	if limit := s.runtimeLimit(j); limit > 0 {
-		rt.Go("jobs.deadline."+j.ID, func(context.Context) { s.deadline(r, j.ID, limit) })
-	}
-}
-
-func (s *Service) writeSpec(dir string, j Job, logRel string) (string, error) {
-	spec := childSpec{
-		Spec: Spec{
-			Kind: j.Kind, Target: j.Target, Dest: j.Dest, Node: j.Node,
-			Priority: j.Priority, IdempotencyKey: j.IdempotencyKey,
-			// Resolved, not raw: in degraded mode this number is the child's
-			// only runtime bound (RLIMIT_CPU), so a zero must not leak out.
-			RuntimeMaxSec: effectiveRuntime(j.RuntimeMaxSec, s.limits),
-			ProbeSec:      j.ProbeSec,
-			// The argv travels with the row, so the child runs what was scheduled
-			// even if this process is a later one that never saw the submission.
-			Command: j.Command,
-		},
-		JobID: j.ID, Attempt: j.Attempt, DBPath: s.dbPath,
-		LogPath:  filepath.Join("jobs", j.ID, fmt.Sprintf("attempt-%d.log", j.Attempt)),
-		Degraded: !s.runner.Systemd(),
-	}
-	body, err := json.Marshal(spec)
-	if err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, "spec.json")
-	return path, os.WriteFile(path, body, 0o600)
-}
-
-// watch finalises one job. It always runs, even when the panel is shutting
-// down, so a killed process never leaves a row in running forever.
-func (s *Service) deadline(r *run, id string, limit time.Duration) {
-	timer := time.NewTimer(limit + 5*time.Second)
-	defer timer.Stop()
-	select {
-	case <-r.done:
-		return
-	case <-timer.C:
-		s.log.Warn("job exceeded its runtime limit", "job", id, "limit", limit)
-		r.once.Do(func() {
-			rt.Go("jobs.timeout."+id, func(context.Context) { r.handle.Terminate(cancelGrace) })
-		})
-	}
-}
-
-func (s *Service) watch(j Job, h *process.Handle, r *run, started time.Time) {
-	code, waitErr := h.Wait()
-	now := s.now()
-	cur, err := s.st.Get(context.Background(), j.ID)
-	if err != nil {
-		cur = j
-	}
-	status, msg := s.verdict(cur, code, waitErr, started)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := s.st.Finish(ctx, j.ID, status, &code, msg, now); err != nil {
-		s.log.Warn("finish job", "job", j.ID, "status", status, "err", err)
-	}
-	s.mu.Lock()
-	close(r.done)
-	delete(s.runs, j.ID)
-	s.mu.Unlock()
-	s.signal()
+	s.fail(ctx, j, CodeExecutorUnavailable)
 }
 
 func (s *Service) verdict(cur Job, code int, waitErr error, started time.Time) (Status, string) {

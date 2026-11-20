@@ -262,3 +262,67 @@ func TestPurgeTakesTheLogWithTheJob(t *testing.T) {
 		t.Fatalf("the purged job's log survived: %v", lines)
 	}
 }
+
+// TestLogCapPlusTenPercent: the acceptance shape for M2-D — 5500 lines (cap +
+// 10%) leaves exactly the newest 5000, and first_seq/truncated say where the
+// window starts.
+func TestLogCapPlusTenPercent(t *testing.T) {
+	st, _ := newLogStore(t)
+	seedJob(t, st, "j1")
+	seq := int64(0)
+	for batch := 0; batch < 110; batch++ {
+		lines := make([]LogLine, 0, MaxLogBatch)
+		for i := 0; i < MaxLogBatch; i++ {
+			seq++
+			lines = append(lines, LogLine{Seq: seq, TS: nowMS(), Line: "line"})
+		}
+		if err := st.AppendLogs(context.Background(), "j1", lines); err != nil {
+			t.Fatalf("append %d: %v", batch, err)
+		}
+	}
+	meta, err := st.LogMeta(context.Background(), "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.FirstSeq != 501 || meta.LastSeq != 5500 || !meta.Truncated {
+		t.Fatalf("window = first %d last %d truncated %v, want 501/5500/true",
+			meta.FirstSeq, meta.LastSeq, meta.Truncated)
+	}
+	var count, bytes int64
+	if err := st.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(LENGTH(line)),0) FROM job_logs WHERE job_id='j1'`).
+		Scan(&count, &bytes); err != nil {
+		t.Fatal(err)
+	}
+	if count != MaxLogLines || bytes != meta.Bytes {
+		t.Fatalf("table count=%d bytes=%d, row says bytes=%d", count, bytes, meta.Bytes)
+	}
+}
+
+// TestReconcileJobLogsFollowsTheTable: after a crash the row may describe rows
+// that are not there. Reconcile rewrites it from the table, not the other way
+// round.
+func TestReconcileJobLogsFollowsTheTable(t *testing.T) {
+	st, _ := newLogStore(t)
+	seedJob(t, st, "j1")
+	var lines []LogLine
+	for i := int64(1); i <= 10; i++ {
+		lines = append(lines, LogLine{Seq: i, TS: nowMS(), Line: "0123456789"})
+	}
+	if err := st.AppendLogs(context.Background(), "j1", lines); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`UPDATE jobs SET log_bytes=999999, first_seq=7, log_truncated=1 WHERE id='j1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReconcileJobLogs(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := st.LogMeta(context.Background(), "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Bytes != 100 || meta.FirstSeq != 1 || meta.Truncated {
+		t.Fatalf("after reconcile: bytes=%d first=%d truncated=%v, want 100/1/false",
+			meta.Bytes, meta.FirstSeq, meta.Truncated)
+	}
+}

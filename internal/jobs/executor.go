@@ -3,17 +3,10 @@ package jobs
 // Where a job runs.
 //
 // Since M2-A2 the panel has no write access to /etc/systemd/system and no
-// business talking to systemd at all: privileged work belongs to the agent. So
-// a job has exactly two homes, and the panel chooses none of them silently:
-//
-//   Agent        the local agent runs it as root over the link (the default)
-//   LocalDegraded the panel runs a child process with rlimits — only when the
-//                 deployment has no agent (--no-agent, a container, a test)
-//
-// When an agent is expected and none is online the answer is
-// executor_unavailable. Falling back to the degraded path would mean installing
-// without the permission to install, and reporting success for work that never
-// happened.
+// business talking to systemd at all. Since M2-C it has no second path either:
+// every job — app work, cron runs, backups — goes to the agent, which starts it
+// in a scope under saopanel-jobs.slice. When no agent is online the answer is
+// executor_unavailable; there is no local fallback left to hide behind.
 
 import (
 	"context"
@@ -21,6 +14,7 @@ import (
 	"time"
 
 	"saopanel/internal/core/rt"
+	"saopanel/internal/jobs/process"
 	"saopanel/pkg/protocol"
 )
 
@@ -46,10 +40,12 @@ func (s *Service) SetAgent(a AgentRunner, required bool) {
 	s.mu.Unlock()
 }
 
-// privileged reports whether a kind must not run in the panel's own process.
+// privileged reports whether a kind runs on the agent. Since M2-C every kind
+// does: cron, backup and scan included. The panel only schedules.
 func privileged(k Kind) bool {
 	switch k {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
+		KindCronRun, KindBackup, KindScan, KindProbe:
 		return true
 	}
 	return false
@@ -83,7 +79,7 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 	s.mu.Lock()
 	s.runs[j.ID] = r
 	s.mu.Unlock()
-	if err := s.st.MarkRunning(ctx, j.ID, "", "agent", 0); err != nil {
+	if err := s.st.MarkRunning(ctx, j.ID, "", process.IsolationAgent, 0); err != nil {
 		s.log.Warn("mark job running", "job", j.ID, "err", err)
 	}
 	if fresh, err := s.st.Get(ctx, j.ID); err == nil && fresh.CancelRequested {
@@ -101,7 +97,7 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 			s.signal()
 		}()
 
-		res, err := agent.RunJob(runCtx, protocol.JobRun{ID: j.ID, Kind: string(j.Kind), App: j.Target},
+		res, err := agent.RunJob(runCtx, wireRun(j),
 			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) },
 			func(l protocol.JobLog) { s.appendAgentLog(j.ID, l) })
 		cancelRequested := false
@@ -115,7 +111,7 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 			// "succeeded" must be able to read the log that led there.
 			s.logs.Forget(j.ID)
 		}
-		if e := s.st.Finish(fin, j.ID, status, nil, msg, s.now()); e != nil {
+		if e := s.st.Finish(fin, j.ID, status, res.ExitCode, msg, s.now()); e != nil {
 			s.log.Warn("finish job", "job", j.ID, "status", status, "err", e)
 		}
 	})
@@ -169,6 +165,29 @@ func agentVerdict(ctx context.Context, res protocol.JobResult, err error, cancel
 	default:
 		return StatusSucceeded, ""
 	}
+}
+
+// wireRun translates a row into the frame the agent needs. An app job names
+// only the app: the agent resolves the manifest and the paths itself. Every
+// other kind carries its own arguments, never a shell line.
+func wireRun(j Job) protocol.JobRun {
+	run := protocol.JobRun{ID: j.ID, Kind: string(j.Kind),
+		RuntimeMaxSec: j.RuntimeMaxSec, ProbeSec: j.ProbeSec}
+	if appKind(j.Kind) {
+		run.App = j.Target
+		return run
+	}
+	run.Target, run.Dest, run.Command = j.Target, j.Dest, j.Command
+	return run
+}
+
+// appKind reports whether the job names an app in Target.
+func appKind(k Kind) bool {
+	switch k {
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+		return true
+	}
+	return false
 }
 
 // appendAgentLog feeds one line from the agent into the batcher. The level and

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,11 +27,6 @@ const (
 	globalLimit   = 4
 	cancelGrace   = 10 * time.Second
 	shutdownGrace = 2 * time.Second
-	// degradedMaxInput is the largest backup the degraded path accepts. Without
-	// cgroups there is no memory ceiling worth the name (RLIMIT_AS breaks the
-	// Go runtime, see process/rlimit_linux.go), so the honest answer is to
-	// refuse a job we cannot isolate rather than to run it unbounded.
-	degradedMaxInput = 200 << 20
 )
 
 // Options wires a Service.
@@ -144,62 +138,9 @@ func (s *Service) Start(ctx context.Context) {
 	rt.Go("jobs.dispatch", func(context.Context) { s.loop(ctx) })
 }
 
-func (s *Service) checkDegraded(spec Spec) error {
-	if s.runner.Systemd() || spec.Kind != KindBackup {
-		return nil
-	}
-	n, err := sizeUpTo(spec.Target, degradedMaxInput+1)
-	if err != nil {
-		return nil // a missing source is the job's error to report, not Submit's
-	}
-	if n <= degradedMaxInput {
-		return nil
-	}
-	return fmt.Errorf("%w: %s is %d MB; degraded isolation (no systemd) caps a backup at %d MB",
-		ErrBadSpec, spec.Target, n>>20, degradedMaxInput>>20)
-}
-
-// sizeUpTo sums file sizes under root, stopping as soon as the total passes
-// limit. It never holds a directory listing in memory.
-func sizeUpTo(root string, limit int64) (int64, error) {
-	info, err := os.Stat(root)
-	if err != nil {
-		return 0, err
-	}
-	if !info.IsDir() {
-		if info.Size() > limit {
-			return info.Size(), nil
-		}
-		return info.Size(), nil
-	}
-	var total int64
-	err = filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		fi, err := d.Info()
-		if err != nil {
-			return err
-		}
-		total += fi.Size()
-		if total > limit {
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return total, err
-}
-
-// Isolation reports the mode new jobs will use: systemd scopes or degraded.
-func (s *Service) Isolation() string {
-	if s.runner.Systemd() {
-		return process.IsolationSystemd
-	}
-	return process.IsolationDegraded
-}
+// Isolation reports where new jobs run. Since M2-C that is always the node's
+// scope: the panel has no second path.
+func (s *Service) Isolation() string { return process.IsolationAgent }
 
 // Get returns one job.
 func (s *Service) Get(ctx context.Context, id string) (Job, error) { return s.st.Get(ctx, id) }
@@ -352,15 +293,6 @@ func (s *Service) canRun(j Job, a Active) bool {
 		return false
 	}
 	return !s.heavy[j.Kind] || a.HeavyByNode[j.Node] < 1
-}
-
-// StartLogs wires the job-log batcher and starts its flush loop.
-func (s *Service) StartLogs(ctx context.Context) {
-	if s.logs != nil {
-		return
-	}
-	s.logs = NewLogBatcher(s.st, s.log)
-	rt.Go("jobs.logs", func(ctx context.Context) { s.logs.Start(ctx) })
 }
 
 // PurgeLoop trims the job history once an hour.

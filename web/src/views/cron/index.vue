@@ -44,7 +44,7 @@ const columns = [
 const backendOptions = computed(() => [
   { label: '内置调度（不依赖 crond）', value: 'internal' },
   {
-    label: backends.value.system ? '系统 crond' : `系统 crond（不可用）`,
+    label: backends.value.system ? '系统 crond（实验性）' : '系统 crond（实验性，M2 不发布）',
     value: 'system',
     disabled: !backends.value.system,
   },

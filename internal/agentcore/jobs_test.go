@@ -3,18 +3,25 @@ package agentcore
 import (
 	"context"
 	"io"
-	"log/slog"
+	"strconv"
 	"testing"
+
+	"saopanel/internal/jobs"
+	"saopanel/pkg/protocol"
 )
 
 // TestUnknownAppIsRefused: the panel sends an id; the agent decides from its own
 // manifests. An id that is not there cannot be installed, whatever the panel
 // believes.
 func TestUnknownAppIsRefused(t *testing.T) {
-	a := &Agent{log: slog.New(slog.NewTextHandler(io.Discard, nil)), appPaths: appPaths{ManifestDir: t.TempDir()}}
+	// The lookup moved into the scope child (M2-C); an id that is not in the
+	// machine's manifest directory cannot be installed, whatever the panel says.
 	for _, id := range []string{"nginx", "", "../etc", "ngin/x", "ngin x"} {
-		if _, err := a.findApp(id); err == nil {
-			t.Fatalf("%q was found in an empty manifest directory", id)
+		err := jobs.RunDetached(context.Background(), jobs.DetachedSpec{
+			JobID: "j1", Kind: "app_install", App: id, ManifestDir: t.TempDir(),
+		}, func(int, string) {}, io.Discard)
+		if err == nil {
+			t.Fatalf("%q was installed from an empty manifest directory", id)
 		}
 	}
 }
@@ -22,12 +29,12 @@ func TestUnknownAppIsRefused(t *testing.T) {
 // TestUnknownKindIsRefused: a job kind the agent does not implement is a
 // protocol mismatch, not something to guess at.
 func TestUnknownKindIsRefused(t *testing.T) {
-	for _, k := range []string{"", "app_upgrade", "shell", "backup"} {
+	for _, k := range []string{"", "app_upgrade", "shell"} {
 		if err := validJobKind(k); err == nil {
 			t.Fatalf("%q was accepted as a job kind", k)
 		}
 	}
-	for _, k := range []string{"app_install", "app_uninstall"} {
+	for _, k := range []string{"app_install", "app_uninstall", "cron_run", "backup", "scan", "probe"} {
 		if err := validJobKind(k); err != nil {
 			t.Fatalf("%q was rejected: %v", k, err)
 		}
@@ -105,5 +112,51 @@ func TestClaimReleasedBeforeResult(t *testing.T) {
 	}
 	if r.claim("nginx", "j3") {
 		t.Fatal("a third job took an app that j2 holds")
+	}
+}
+
+// TestScopeRelayKeepsEveryLogLine: the frame queue is eight frames deep, so the
+// old non-blocking send lost most of a 5500-line job's log. The relay must wait
+// for the writer, not drop evidence.
+func TestScopeRelayKeepsEveryLogLine(t *testing.T) {
+	const lines = 5500
+	out := make(chan protocol.Frame, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &scopeRelay{id: "j1", ctx: ctx, out: out}
+	done := make(chan int, 1)
+	go func() {
+		n := 0
+		for n < lines {
+			f := <-out
+			if f.Type != protocol.TypeJobLog || f.JobLog == nil {
+				t.Errorf("unexpected frame %q", f.Type)
+				return
+			}
+			n++
+		}
+		done <- n
+	}()
+	for i := 0; i < lines; i++ {
+		r.log("info", strconv.Itoa(i))
+	}
+	if got := <-done; got != lines {
+		t.Fatalf("relayed %d lines, want %d", got, lines)
+	}
+}
+
+// TestCancelAllReachesEveryRunningJob: the link is the job's only consumer, so
+// losing it must cancel all of them (the kill -9 acceptance caught an orphan
+// scope that outlived the panel).
+func TestCancelAllReachesEveryRunningJob(t *testing.T) {
+	r := newJobRegistry()
+	ctx1, c1 := context.WithCancel(context.Background())
+	ctx2, c2 := context.WithCancel(context.Background())
+	if !r.add("j1", c1) || !r.add("j2", c2) {
+		t.Fatal("registry refused a fresh job")
+	}
+	r.cancelAll()
+	if ctx1.Err() == nil || ctx2.Err() == nil {
+		t.Fatalf("cancelAll left a job running: %v %v", ctx1.Err(), ctx2.Err())
 	}
 }

@@ -7,15 +7,10 @@ package agentcore
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
-	"saopanel/internal/appstore/manifest"
 	"saopanel/internal/core/rt"
 	"saopanel/internal/envpaths"
 	"saopanel/internal/jobs/appinstall"
@@ -114,8 +109,10 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 		return
 	}
 	// One job per app at a time, whatever the verb: install, uninstall, start and
-	// stop all mutate the same unit and the same tree.
-	if !a.jobs.claim(run.App, run.ID) {
+	// stop all mutate the same unit and the same tree. A cron or backup job has
+	// no app and must not share that lock.
+	claimed := run.App != ""
+	if claimed && !a.jobs.claim(run.App, run.ID) {
 		a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "refused")
 		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy,
 			fmt.Errorf("another job is already running for %s", run.App)))
@@ -124,7 +121,9 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 	a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "acquire")
 	jobCtx, cancel := context.WithCancel(ctx)
 	if !a.jobs.add(run.ID, cancel) {
-		a.jobs.release(run.App, run.ID)
+		if claimed {
+			a.jobs.release(run.App, run.ID)
+		}
 		cancel()
 		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy, fmt.Errorf("job %s is already running", run.ID)))
 		return
@@ -132,109 +131,15 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 	rt.Go("agent.job."+run.ID, func(context.Context) {
 		defer a.jobs.done(run.ID)
 		defer cancel()
-		res := a.runAppJob(jobCtx, out, run)
+		res := a.runScopedJob(jobCtx, out, run)
 		// Release before the result goes out: the panel starts the next job as
 		// soon as it sees "succeeded", and a claim still held at that moment is
 		// exactly how an install right after an uninstall answered app_busy.
-		a.jobs.release(run.App, run.ID)
-		a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "release")
-		enqueue(out, protocol.Frame{Type: protocol.TypeJobResult, ID: run.ID, JobResult: &res})
-	})
-}
-
-// runAppJob is the whole body of one privileged run.
-func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run protocol.JobRun) protocol.JobResult {
-	app, err := a.findApp(run.App)
-	if err != nil {
-		return protocol.JobResult{ID: run.ID, Code: CodeUnknownApp, Msg: err.Error()}
-	}
-	a.logManifest(app)
-	inst, err := a.installer(run.ID)
-	if err != nil {
-		return protocol.JobResult{ID: run.ID, Code: appinstall.CodeUnit, Msg: err.Error()}
-	}
-	seq := int64(0)
-	// logLine is the agent's half of the job log: every step the installer
-	// reports is a line, so the panel's log viewer shows the run as it happened
-	// rather than a single result at the end.
-	logLine := func(level, line string) {
-		seq++
-		enqueue(out, protocol.Frame{Type: protocol.TypeJobLog,
-			JobLog: &protocol.JobLog{ID: run.ID, Seq: seq, Level: level, Stream: "install", Line: line}})
-	}
-	rep := func(pct int, msg string) {
-		enqueue(out, protocol.Frame{Type: protocol.TypeJobProgress,
-			JobProgress: &protocol.JobProgress{ID: run.ID, Percent: pct, Message: msg}})
-		logLine("info", fmt.Sprintf("%d%% %s", pct, msg))
-	}
-	switch JobKind(run.Kind) {
-	case KindAppInstall:
-		err = inst.Install(ctx, app, rep)
-	case KindAppUninstall:
-		err = inst.Uninstall(ctx, app, rep)
-	case KindAppStart:
-		err = inst.Start(ctx, app)
-	case KindAppStop:
-		err = inst.Stop(ctx, app)
-	}
-	if err != nil {
-		// A cancelled run dies mid-unpack: nothing else will clear the directory,
-		// because the panel has no business deleting under the agent's tree.
-		if ctx.Err() != nil {
-			inst.Cleanup(context.Background(), app)
+		if claimed {
+			a.jobs.release(run.App, run.ID)
+			a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "release")
 		}
-		code, msg := appinstall.CodeOf(err)
-		logLine("error", code+": "+msg)
-		return protocol.JobResult{ID: run.ID, Code: code, Msg: msg}
-	}
-	done := "已安装"
-	if JobKind(run.Kind) == KindAppUninstall {
-		done = "已卸载"
-	}
-	logLine("info", done)
-	return protocol.JobResult{ID: run.ID, OK: true}
-}
-
-// logManifest records which file this run is acting on, and the sha256 of its
-// bytes. When a plan turns out to be empty, this is the line that says whether
-// the agent read the file anyone expected.
-func (a *Agent) logManifest(app manifest.Manifest) {
-	sum := ""
-	if app.Path != "" {
-		if raw, err := os.ReadFile(app.Path); err == nil {
-			h := sha256.Sum256(raw)
-			sum = hex.EncodeToString(h[:])
-		}
-	}
-	a.log.Info("uninstall.manifest", "app", app.ID, "path", app.Path, "sha256", sum,
-		"remove", app.Uninstall.Remove)
-}
-
-// findApp reads the root-owned manifest directory. An app the agent has no
-// manifest for cannot be installed, whatever the panel says.
-func (a *Agent) findApp(id string) (manifest.Manifest, error) {
-	if id == "" || strings.ContainsAny(id, "/\\. ") {
-		return manifest.Manifest{}, fmt.Errorf("bad app id %q", id)
-	}
-	list, err := manifest.LoadDir(a.appPaths.ManifestDir)
-	if err != nil {
-		return manifest.Manifest{}, err
-	}
-	for _, m := range list {
-		if m.ID == id {
-			return m, nil
-		}
-	}
-	return manifest.Manifest{}, fmt.Errorf("no manifest for %q", id)
-}
-
-// installer builds the installer with the paths the deployed unit grants.
-func (a *Agent) installer(jobID string) (*appinstall.Installer, error) {
-	return appinstall.New(appinstall.Options{
-		AppsRoot: a.appPaths.AppsRoot,
-		UnitDir:  a.appPaths.UnitDir,
-		Env:      appinstall.NewHost(),
-		Logger:   a.log.With("job", jobID),
+		sendFrame(jobCtx, out, protocol.Frame{Type: protocol.TypeJobResult, ID: run.ID, JobResult: &res})
 	})
 }
 
@@ -243,8 +148,8 @@ func jobResultFrame(id, code string, err error) protocol.Frame {
 		JobResult: &protocol.JobResult{ID: id, Code: code, Msg: err.Error()}}
 }
 
-// KindAppInstall / KindAppUninstall are the wire kinds. They are strings here
-// because agentcore may not import the jobs package (the panel owns the queue).
+// The wire kinds. Every one of them runs in a scope on this node (M2-C); the
+// names are strings because the panel owns the job kind list.
 type JobKind string
 
 const (
@@ -252,6 +157,10 @@ const (
 	KindAppUninstall JobKind = "app_uninstall"
 	KindAppStart     JobKind = "app_start"
 	KindAppStop      JobKind = "app_stop"
+	KindCronRun      JobKind = "cron_run"
+	KindBackup       JobKind = "backup"
+	KindScan         JobKind = "scan"
+	KindProbe        JobKind = "probe"
 )
 
 // CodeUnknownApp is returned when the id is not in the local manifests.
@@ -259,7 +168,8 @@ const CodeUnknownApp = "unknown_app"
 
 func validJobKind(k string) error {
 	switch JobKind(k) {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
+		KindCronRun, KindBackup, KindScan, KindProbe:
 		return nil
 	}
 	return fmt.Errorf("unknown job kind %q", k)
