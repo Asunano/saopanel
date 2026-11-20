@@ -138,6 +138,24 @@ type View struct {
 	Progress     *progress `json:"progress,omitempty"`
 }
 
+// applyJobState renders a job that did not succeed into the card: the state comes
+// from the filesystem, the message from the job.
+func (m *Module) applyJobState(v *View, mf manifest.Manifest, job jobs.Job) {
+	// A cancelled install is not automatically "stopped": cancelling a first
+	// install leaves nothing (not_installed), cancelling a reinstall leaves the
+	// previous version serving (running).
+	if job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall {
+		st, installed := m.project(mf)
+		v.State = string(st)
+		if !installed {
+			v.InstalledVer = ""
+		}
+	} else {
+		v.State = string(state.Stopped)
+	}
+	v.Message = job.Message
+}
+
 // List joins manifests with installed state.
 func (m *Module) List(ctx context.Context) ([]View, error) {
 	manifests, err := m.Manifests()
@@ -171,8 +189,7 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 			// A job that ended badly left work behind; clear it now.
 			m.reclaim(ctx, mf, job)
 			if job.Status.Terminal() && job.Status != jobs.StatusSucceeded {
-				v.State = string(state.Stopped)
-				v.Message = job.Message
+				m.applyJobState(&v, mf, job)
 			}
 		}
 		out = append(out, v)

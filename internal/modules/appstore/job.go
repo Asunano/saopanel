@@ -111,7 +111,7 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 	// agent-routed job is cleaned by the agent, in its own process, before it
 	// reports. Doing it here as well would mean two processes deleting the same
 	// tree, and the panel has no business deleting under the agent's root.
-	if job.Isolation != isolationAgent {
+	if job.Isolation != isolationAgent && m.deps.Installer != nil {
 		m.deps.Installer.Cleanup(ctx, mf)
 	}
 	msg := job.Message
@@ -166,6 +166,19 @@ func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job)
 	case jobs.KindAppStop:
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "")
 	}
+}
+
+// project derives the state from what is on disk: nothing means not_installed,
+// a current that resolves to a runnable tree means running, anything else is
+// stopped. It returns false when there is nothing installed any more.
+func (m *Module) project(mf manifest.Manifest) (state.State, bool) {
+	if !m.hasVersion(mf) {
+		return state.NotInstalled, false
+	}
+	if m.serving(mf) {
+		return state.Running, true
+	}
+	return state.Stopped, true
 }
 
 // hasVersion reports whether any version tree of this app is still on disk.

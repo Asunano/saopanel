@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"saopanel/internal/appstore/manifest"
@@ -33,7 +35,12 @@ type fakeQueue struct {
 func (f *fakeQueue) Submit(context.Context, jobs.Spec) (jobs.Job, bool, error) {
 	return f.job, f.created, nil
 }
-func (f *fakeQueue) List(context.Context, int) ([]jobs.Job, error) { return nil, nil }
+func (f *fakeQueue) List(context.Context, int) ([]jobs.Job, error) {
+	if f.job.ID == "" {
+		return nil, nil
+	}
+	return []jobs.Job{f.job}, nil
+}
 func (f *fakeQueue) Cancel(context.Context, string) (jobs.Job, error) {
 	return jobs.Job{}, nil
 }
@@ -91,5 +98,68 @@ func TestSubmitJobLeavesStateAloneForADuplicate(t *testing.T) {
 	}
 	if len(st.writes) != 0 {
 		t.Fatalf("a duplicate wrote %+v", st.writes)
+	}
+}
+
+// TestCancelledInstallProjectedFromTheFilesystem: the state after a cancelled
+// install is a fact about the disk, not about the job that failed.
+//
+// The acceptance run showed the bug this pins: every non-successful job rendered
+// as "stopped", so a cancelled first install claimed to have something stopped
+// and a cancelled reinstall hid the version that was still answering on :80.
+func TestCancelledInstallProjectedFromTheFilesystem(t *testing.T) {
+	dir := t.TempDir()
+	manifests := filepath.Join(dir, "manifests")
+	apps := filepath.Join(dir, "apps")
+	for _, d := range []string{manifests, apps} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yaml := "id: nginx\nname: Nginx\nversion: 1.31.9\nbuild: sao-r1\nruntime: systemd\n" +
+		"install:\n  type: tarball\n  url: https://example.invalid/a.tar.gz\n" +
+		"  sha256: \"a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad\"\n  size: 1\n" +
+		"capabilities: [http_ssl]\nservices:\n  - unit: saopanel-nginx\n    ports: [80]\n" +
+		"uninstall:\n  remove: [" + filepath.Join(apps, "nginx", "1.31.9-sao-r1") + "]\n  keep: [/var/www]\n"
+	if err := os.WriteFile(filepath.Join(manifests, "nginx.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	canceled := jobs.Job{ID: "j1", Kind: jobs.KindAppInstall, Status: jobs.StatusCanceled, Target: "nginx"}
+	m := New(Deps{
+		Jobs:        &fakeQueue{created: false, job: canceled},
+		State:       &recordingState{},
+		ManifestDir: manifests,
+		AppsRoot:    apps,
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+
+	// Nothing on disk: a cancelled first install is not installed.
+	out, err := m.List(context.Background())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if out[0].State != string(state.NotInstalled) {
+		t.Fatalf("empty tree: state = %q, want not_installed", out[0].State)
+	}
+
+	// A version tree with a resolvable current: the reinstall's cancel left the
+	// previous version in place, and it is running.
+	verDir := filepath.Join(apps, "nginx", "1.31.9-sao-r1")
+	if err := os.MkdirAll(filepath.Join(verDir, "sbin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(verDir, "sbin/nginx"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(verDir, filepath.Join(apps, "nginx", "current")); err != nil {
+		t.Fatal(err)
+	}
+	out, err = m.List(context.Background())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if out[0].State != string(state.Running) {
+		t.Fatalf("tree present: state = %q, want running", out[0].State)
 	}
 }
