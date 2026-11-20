@@ -62,7 +62,10 @@ type Error struct {
 	Msg      string
 }
 
-func (e *Error) Error() string { return e.CodeName + ": " + e.Msg }
+// Error is the message alone. The code travels in Code(): the API sends them as
+// two fields, and a message that repeats its own code reads as a stutter in the
+// form ("include_conflict: include_conflict: ...").
+func (e *Error) Error() string { return e.Msg }
 
 // Code implements the invoke error interface.
 func (e *Error) Code() string { return e.CodeName }

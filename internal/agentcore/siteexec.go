@@ -77,7 +77,9 @@ type codedError struct {
 	code, msg string
 }
 
-func (e *codedError) Error() string { return e.code + ": " + e.msg }
+// Error is the message alone; the code travels in Code(), which is what the
+// frame carries. Prefixing both doubled the code in every UI message.
+func (e *codedError) Error() string { return e.msg }
 func (e *codedError) Code() string  { return e.code }
 
 // writeAtomic writes to a temp file in the same directory and renames it, so a
