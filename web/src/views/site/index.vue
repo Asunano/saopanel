@@ -22,6 +22,7 @@ import {
 const sites = ref<Site[]>([])
 const nginx = ref<NginxState>({ ok: false })
 const confDir = ref('')
+const webRoot = ref('/www')
 const error = ref('')
 const loading = ref(true)
 const busy = ref('')
@@ -63,6 +64,7 @@ async function refresh() {
     sites.value = res.sites
     nginx.value = res.nginx
     confDir.value = res.conf_dir
+    webRoot.value = res.web_root || '/www'
     error.value = ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取失败'
@@ -220,7 +222,7 @@ onMounted(refresh)
       </label>
       <label>
         根目录
-        <UiInput v-model="form.root" :placeholder="`留空则为 ${confDir ? confDir.replace(/site-conf$/, '') + 'www/' : '/www/'}${form.id || 'blog'}`" />
+        <UiInput v-model="form.root" :placeholder="`留空则为 ${webRoot}/${form.id || 'blog'}`" />
         <span class="hint">只能建在 web root 之下；目录已存在时不会改动里面的文件</span>
       </label>
       <div class="row">

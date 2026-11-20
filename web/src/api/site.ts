@@ -42,6 +42,10 @@ export interface SiteList {
   count: number
   nginx: NginxState
   conf_dir: string
+  // The tree a new root defaults to. The form shows it instead of deriving it
+  // from conf_dir: they are different parents, and a wrong placeholder is a
+  // promise the form cannot keep.
+  web_root: string
 }
 
 export class SiteError extends Error {

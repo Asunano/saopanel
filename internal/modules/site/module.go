@@ -149,7 +149,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("PUT /sites/{id}", m.handleSave)
 	mux.HandleFunc("DELETE /sites/{id}", m.handleDelete)
 	mux.HandleFunc("POST /sites/{id}/probe", m.handleProbe)
-	mux.HandleFunc("POST /sites/preview", m.handlePreview)
+	mux.HandleFunc("POST /preview", m.handlePreview)
 	return mux
 }
 

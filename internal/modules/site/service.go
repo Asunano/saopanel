@@ -42,8 +42,12 @@ type ListResult struct {
 	Sites []sitemodel.Site `json:"sites"`
 	Count int              `json:"count"`
 	Nginx NginxState       `json:"nginx"`
-	// ConfDir lets the UI show where the file is, without hard-coding a path.
+	// ConfDir and WebRoot let the UI show the real paths instead of guessing
+	// them from each other: the conf dir is under the data directory, the web
+	// root is not, and a form that derives one from the other shows a default
+	// the server will not use.
 	ConfDir string `json:"conf_dir"`
+	WebRoot string `json:"web_root"`
 }
 
 // List returns every site, annotated with what nginx actually loaded.
@@ -58,7 +62,8 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 	}
 	blocks, state := m.nginx(ctx)
 	annotate(rows, blocks, m.confDir())
-	return ListResult{Sites: rows, Count: len(rows), Nginx: state, ConfDir: m.confDir()}, nil
+	return ListResult{Sites: rows, Count: len(rows), Nginx: state,
+		ConfDir: m.confDir(), WebRoot: m.webRoot()}, nil
 }
 
 // Get returns one site.
@@ -324,6 +329,8 @@ func (m *Module) nginx(ctx context.Context) ([]sitemodel.ServerBlock, NginxState
 }
 
 func (m *Module) confDir() string { return strings.TrimSuffix(m.deps.ConfDir, "/") }
+
+func (m *Module) webRoot() string { return strings.TrimSuffix(m.deps.WebRoot, "/") }
 
 func (m *Module) confPath(id string) string {
 	return m.confDir() + "/" + sitemodel.ConfigFileName(id)
