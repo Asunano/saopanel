@@ -55,7 +55,11 @@ func TestCancelFreshInstallLeavesNoDanglingCurrent(t *testing.T) {
 	if err := h.inst.verifyCurrent(m); err != nil {
 		t.Fatalf("verifyCurrent after a fresh cancel: %v", err)
 	}
-	if !strings.Contains(strings.Join(env.calls, " "), "reset-failed") {
+	joined := strings.Join(env.calls, " ")
+	if !strings.Contains(joined, "disable --now") {
+		t.Fatalf("the unit was never stopped: a removed unit file does not stop its process: %v", env.calls)
+	}
+	if !strings.Contains(joined, "reset-failed") {
 		t.Fatalf("reset-failed was not called: %v", env.calls)
 	}
 	if !strings.Contains(strings.Join(env.calls, " "), "daemon-reload") {

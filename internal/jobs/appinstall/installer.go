@@ -283,6 +283,15 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 			i.log.Warn("cleanup after a failed install", "path", path, "err", err)
 		}
 	}
+	// Stop the unit before anything else. Removing a unit file does not stop what
+	// it started: without this, cancelling an install that had already reached
+	// "start" left an nginx master running with no unit pointing at it, and the
+	// next install fought it for port 80.
+	unit := unitName(app)
+	if _, err := i.env.Systemctl(ctx, "disable", "--now", unit); err != nil {
+		i.log.Warn("stop the unit being cancelled", "unit", unit, "err", err)
+	}
+
 	previous, recorded := i.readPrevious(app.ID)
 	i.forgetPrevious(app.ID)
 
@@ -301,10 +310,10 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
 		i.log.Warn("remove current after a cancelled first install", "app", app.ID, "err", err)
 	}
-	if err := os.Remove(i.UnitPath(unitName(app))); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(i.UnitPath(unit)); err != nil && !os.IsNotExist(err) {
 		i.log.Warn("remove unit after a cancelled first install", "app", app.ID, "err", err)
 	}
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unitName(app))
+	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
 	_, _ = i.env.Systemctl(ctx, "daemon-reload")
 	if err := i.verifyCurrent(app); err != nil {
 		i.log.Error("current is not honest after cleanup", "app", app.ID, "err", err)
