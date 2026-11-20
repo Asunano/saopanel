@@ -1,0 +1,297 @@
+// Package site is the site model and its nginx config: validation, rendering,
+// and the parser for `nginx -T` output.
+//
+// M3 S1 is deliberately narrow: static sites only, port 80 only, no PHP, no
+// proxy, no TLS. The file is the source of truth; the model indexes it. Nothing
+// here writes to /etc/nginx: only the include pointer lives there, and the
+// agent writes it.
+package site
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Runtime is how nginx serves the site. S1 supports static only; php and proxy
+// are named so the model and the error message do not need a rewrite later.
+type Runtime string
+
+const (
+	RuntimeStatic Runtime = "static"
+	RuntimePHP    Runtime = "php"
+	RuntimeProxy  Runtime = "proxy"
+)
+
+// Site is one row plus what the list needs to render it.
+type Site struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
+	Root    string   `json:"root"`
+	Runtime Runtime  `json:"runtime"`
+	// Listen is the port nginx binds. S1 publishes 80 only.
+	Listen int `json:"listen"`
+	// ConfigPath is derived, never stored: <conf dir>/<id>.conf.
+	ConfigPath string `json:"config_path,omitempty"`
+	// View fields, filled from `nginx -T`:
+	InNginx    bool      `json:"in_nginx"`
+	NginxFile  string    `json:"nginx_file,omitempty"`
+	NginxState string    `json:"nginx_state,omitempty"` // managed | unmanaged | missing
+	Conflict   string    `json:"conflict,omitempty"`
+	Probe      *Probe    `json:"probe,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// Probe is one HTTP check against localhost with the site's Host header.
+type Probe struct {
+	Status int    `json:"status"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+	TookMS int64  `json:"took_ms"`
+}
+
+// Validation errors carry a stable code so the API answers one shape.
+type Error struct {
+	CodeName string
+	Msg      string
+}
+
+func (e *Error) Error() string { return e.CodeName + ": " + e.Msg }
+
+// Code implements the invoke error interface.
+func (e *Error) Code() string { return e.CodeName }
+
+// Validation constants. They are also the agent's: a rendered config is only
+// accepted for a root under one of these trees.
+var (
+	ErrInvalid = errors.New("invalid site")
+)
+
+var (
+	idPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	rootPattern   = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
+)
+
+// Defaults are what the panel chooses for a new site. WebRoot is a package
+// default; the agent re-checks the root against its own configured tree.
+const (
+	DefaultWebRoot = "/www"
+	DefaultPort    = 80
+	MaxDomains     = 16
+	// DefaultLogDir is where a site's access/error logs go. The agent creates
+	// it before the first -t: nginx opens its log files while testing the
+	// config, so a missing directory fails the test, not the first request.
+	DefaultLogDir = "/var/log/saopanel/sites"
+)
+
+// Normalize validates a site and fills the defaults. webRoot may be empty, in
+// which case /www is assumed.
+func Normalize(s Site, webRoot string) (Site, error) {
+	if webRoot == "" {
+		webRoot = DefaultWebRoot
+	}
+	s.ID = strings.TrimSpace(strings.ToLower(s.ID))
+	s.Name = strings.TrimSpace(s.Name)
+	s.Root = strings.TrimSpace(s.Root)
+	if s.ID == "" {
+		return Site{}, invalid("id_required", "id is required")
+	}
+	if !idPattern.MatchString(s.ID) {
+		return Site{}, invalid("id_invalid", "id must be 1-32 lowercase letters, digits or hyphens")
+	}
+	if s.Name == "" {
+		s.Name = s.ID
+	}
+	domains, err := normalizeDomains(s.Domains)
+	if err != nil {
+		return Site{}, err
+	}
+	s.Domains = domains
+	switch s.Runtime {
+	case "":
+		s.Runtime = RuntimeStatic
+	case RuntimeStatic:
+	case RuntimePHP, RuntimeProxy:
+		return Site{}, invalid("runtime_not_supported_in_s1",
+			"this milestone renders static sites only; PHP and proxy arrive in S2")
+	default:
+		return Site{}, invalid("runtime_invalid", "runtime must be static")
+	}
+	if s.Listen == 0 {
+		s.Listen = DefaultPort
+	}
+	if s.Listen != DefaultPort {
+		return Site{}, invalid("listen_not_supported_in_s1", "S1 renders port 80 only")
+	}
+	root, err := normalizeRoot(s.Root, webRoot, s.ID)
+	if err != nil {
+		return Site{}, err
+	}
+	s.Root = root
+	return s, nil
+}
+
+// normalizeDomains lowercases, de-duplicates and validates the hostname list.
+// ASCII only in S1: an IDN needs punycode conversion, and doing it halfway is
+// worse than saying so.
+func normalizeDomains(in []string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, invalid("domain_required", "at least one domain is required")
+	}
+	if len(in) > MaxDomains {
+		return nil, invalid("domain_too_many", fmt.Sprintf("at most %d domains per site", MaxDomains))
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		d = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d)), ".")
+		if d == "" {
+			return nil, invalid("domain_invalid", "a domain is empty")
+		}
+		if len(d) > 253 || !domainPattern.MatchString(d) {
+			return nil, invalid("domain_invalid", fmt.Sprintf("%q is not a hostname (ASCII only in S1)", d))
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// normalizeRoot fills and validates the web root: an absolute path under the
+// web root, never the web root itself, never with a way back out.
+func normalizeRoot(raw, webRoot, id string) (string, error) {
+	if raw == "" {
+		raw = strings.TrimSuffix(webRoot, "/") + "/" + id
+	}
+	if !rootPattern.MatchString(raw) {
+		return "", invalid("root_invalid", "root must be an absolute path without spaces or metacharacters")
+	}
+	if strings.Contains(raw, "..") {
+		return "", invalid("root_invalid", "root must not contain ..")
+	}
+	clean := strings.TrimSuffix(rootPattern.FindString(raw), "/")
+	if clean == "" || clean == "/" {
+		return "", invalid("root_invalid", "root must name a directory")
+	}
+	if !under(clean, webRoot) && !under(clean, "/var/www") {
+		return "", invalid("root_outside_web_root",
+			fmt.Sprintf("root must be under %s or /var/www", webRoot))
+	}
+	if clean == strings.TrimSuffix(webRoot, "/") || clean == "/var/www" {
+		return "", invalid("root_invalid", "root must be below the web root, not the web root itself")
+	}
+	return clean, nil
+}
+
+func under(path, root string) bool {
+	root = strings.TrimSuffix(root, "/")
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+func invalid(code, msg string) error {
+	return &Error{CodeName: code, Msg: msg}
+}
+
+// Render returns the site's nginx config. The header is part of the contract:
+// a human who opens the file must know that the next save overwrites it.
+//
+// logDir is where the access and error logs go; "" uses DefaultLogDir. The
+// panel and the agent must be told the same directory (site.log_dir), which is
+// why the argument is explicit rather than read from a package variable.
+func Render(s Site, logDir string) (string, error) {
+	if len(s.Domains) == 0 {
+		return "", invalid("domain_required", "cannot render a site without a domain")
+	}
+	if logDir == "" {
+		logDir = DefaultLogDir
+	}
+	name := strings.Join(s.Domains, " ")
+	logBase := strings.TrimSuffix(logDir, "/") + "/" + s.ID
+	var b strings.Builder
+	fmt.Fprintf(&b, `# Generated by saopanel for site %s. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen %d;
+    server_name %s;
+
+    root %s;
+    index index.html index.htm;
+
+    access_log %s.access.log;
+    error_log  %s.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+`, s.ID, s.Listen, name, s.Root, logBase, logBase)
+	return b.String(), nil
+}
+
+// ConfigFileName is the one file a site owns.
+func ConfigFileName(id string) string { return id + ".conf" }
+
+// DecodeDomains reads the JSON column.
+func DecodeDomains(raw string) ([]string, error) {
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EncodeDomains writes the JSON column.
+func EncodeDomains(d []string) string {
+	raw, _ := json.Marshal(d)
+	return string(raw)
+}
+
+// ServerBlock is one `server { }` found in `nginx -T`.
+type ServerBlock struct {
+	File        string
+	ServerNames []string
+	Root        string
+	Listen      string
+}
+
+// PrimaryDomain is the first server_name, or "".
+func (b ServerBlock) PrimaryDomain() string {
+	if len(b.ServerNames) == 0 {
+		return ""
+	}
+	return b.ServerNames[0]
+}
+
+// ListensOn reports whether the block listens on the given port.
+func (b ServerBlock) ListensOn(port int) bool {
+	ls := b.Listen
+	if ls == "" {
+		return port == 80
+	}
+	host, p, err := net.SplitHostPort(ls)
+	_ = host
+	if err != nil {
+		// "80" or "80 default_server"
+		fields := strings.Fields(ls)
+		if len(fields) > 0 {
+			return fields[0] == fmt.Sprint(port)
+		}
+		return false
+	}
+	return p == fmt.Sprint(port)
+}

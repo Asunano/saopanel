@@ -49,6 +49,27 @@ type Config struct {
 	HTTP HTTP `yaml:"http"`
 	// Security holds the entrance gate (06 §3.2.1).
 	Security Security `yaml:"security"`
+	// Site is the agent's nginx surface (M3 S1). The panel ignores it; the
+	// agent uses it to find the binary and the one directory it owns.
+	Site Site `yaml:"site"`
+}
+
+// Site is the nginx location set for the agent. Empty fields keep the
+// documented defaults, so an existing agent.yaml keeps working.
+type Site struct {
+	// NginxBin is the executable to run. A bare name is resolved through PATH
+	// at call time, which is what a package-installed nginx wants.
+	NginxBin string `yaml:"nginx_bin"`
+	// ConfDir is where the panel's rendered site files live.
+	ConfDir string `yaml:"site_conf_dir"`
+	// IncludePath is the single file the panel writes under /etc/nginx. The
+	// agent refuses to replace a file it did not generate.
+	IncludePath string `yaml:"include_path"`
+	// WebRoot is the only tree a new site root may live under.
+	WebRoot string `yaml:"web_root"`
+	// LogDir is where a site's access/error logs go. Both sides must agree:
+	// the panel renders the path into the file, the agent creates the dir.
+	LogDir string `yaml:"log_dir"`
 }
 
 // HTTP is the persisted listen surface.

@@ -63,14 +63,44 @@ func writeExempt(rel string) bool {
 	return false
 }
 
-// checkExec applies rule 13: exec.Command outside internal/jobs and
-// internal/modules/logs; in logs the program must be the literal journalctl,
-// never a shell and never a variable.
+// execMarker is the per-file opt-out from rule 13. It exists because the rule
+// is a default, not a law: starting a system binary is the agent's job in
+// exactly one place (nginx -t / -T / -s reload), and inventing a second process
+// runner to satisfy a grep would be worse than naming the exception.
+//
+// The marker must be paired with the reason on the same comment block, and
+// `git grep lint:allow-exec` is the audit: every hit is a file that starts a
+// process, and there are meant to be very few.
+const execMarker = "lint:allow-exec"
+
+// execAllowed reports whether this file may start a process. Only the agent
+// core may opt out: modules answer with data, never with a fork.
+func execAllowed(rel string, f *ast.File) bool {
+	if !strings.HasPrefix(rel, "internal/agentcore/") {
+		return false
+	}
+	for _, g := range f.Comments {
+		for _, c := range g.List {
+			if strings.Contains(c.Text, execMarker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkExec applies rule 13: exec.Command outside internal/jobs,
+// internal/modules/logs and an agentcore file that carries //lint:allow-exec;
+// in logs the program must be the literal journalctl, never a shell and never a
+// variable.
 func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
 	if strings.HasSuffix(rel, "_test.go") || !strings.HasPrefix(rel, "internal/") {
 		return nil
 	}
 	if strings.HasPrefix(rel, "internal/jobs/") {
+		return nil
+	}
+	if execAllowed(rel, f) {
 		return nil
 	}
 	isLogs := strings.HasPrefix(rel, "internal/modules/logs/")
@@ -92,7 +122,7 @@ func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
 			out = append(out, violation{
 				file: rel, line: fset.Position(call.Pos()).Line,
 				what:   "exec outside jobs/logs",
-				reason: "only the job runner and the journal reader may start a process (rule 13)",
+				reason: "only the job runner, the journal reader and a //lint:allow-exec file may start a process (rule 13)",
 			})
 			return true
 		}

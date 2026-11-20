@@ -81,7 +81,7 @@ func run(args []string) error {
 	if source != "flag" {
 		logger.Debug("node token loaded", "source", source)
 	}
-	return runAgent(o, prof, logger, dataDir, server, token)
+	return runAgent(o, prof, logger, dataDir, server, token, cfg.Site)
 }
 
 func parseAgentFlags(args []string) (agentOpts, error) {
@@ -123,7 +123,7 @@ func resolveTargets(o agentOpts, cfg config.Config, logger *slog.Logger) (string
 	return dataDir, server
 }
 
-func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string) error {
+func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string, siteCfg config.Site) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -135,6 +135,13 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 		Version:     Version,
 		Tiny:        o.tiny,
 		SampleEvery: prof.SampleEvery,
+		Site: agentcore.SiteOptions{
+			NginxBin:    siteCfg.NginxBin,
+			ConfDir:     siteCfg.ConfDir,
+			IncludePath: siteCfg.IncludePath,
+			WebRoot:     siteCfg.WebRoot,
+			LogDir:      siteCfg.LogDir,
+		},
 	})
 	if err != nil {
 		return err

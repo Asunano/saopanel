@@ -1,0 +1,136 @@
+package site
+
+// The store's own rules, on a real database: migration 0014 has to have run,
+// timestamps have to survive the round trip, and one domain can belong to one
+// site.
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"saopanel/internal/core/store"
+	"saopanel/internal/store/writer"
+)
+
+func newTestStore(t *testing.T) *Store {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(context.Background(), filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	w, err := writer.Open(db.SQL(), writer.Options{})
+	if err != nil {
+		t.Fatalf("open writer: %v", err)
+	}
+	w.Start(context.Background())
+	t.Cleanup(func() {
+		w.Close()
+		db.Close()
+	})
+	return NewStore(db.SQL(), w, nil)
+}
+
+// TestSaveAndGet: the row round-trips, including the domain list, which is a
+// JSON column and the easiest thing to lose silently.
+func TestSaveAndGet(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	v, err := Normalize(Site{ID: "blog", Name: "博客", Domains: []string{"example.com", "www.example.com"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := st.Save(ctx, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.CreatedAt.IsZero() || saved.UpdatedAt.IsZero() {
+		t.Fatal("timestamps were not filled")
+	}
+	got, err := st.Get(ctx, "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "博客" || len(got.Domains) != 2 || got.Root != "/www/blog" || got.Listen != 80 {
+		t.Fatalf("round trip lost a field: %+v", got)
+	}
+	if got.Runtime != RuntimeStatic {
+		t.Fatalf("runtime = %q", got.Runtime)
+	}
+}
+
+// TestSaveIsAnUpsert: the second save of the same id must not fail, and must
+// keep created_at where it was.
+func TestSaveIsAnUpsert(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	first, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.Save(ctx, Site{ID: "blog", Name: "b", Domains: []string{"b.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80})
+	if err != nil {
+		t.Fatalf("second save: %v", err)
+	}
+	if !second.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("created_at moved: %v -> %v", first.CreatedAt, second.CreatedAt)
+	}
+	list, err := st.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "b" {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+// TestDomainOwnerSkipsItself: an update must not report its own domains as
+// taken, or every save of an existing site fails with domain_taken.
+func TestDomainOwnerSkipsItself(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80}); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := st.DomainOwner(ctx, "a.example", "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner != "" {
+		t.Fatalf("own domain reported as owned by %q", owner)
+	}
+	owner, err = st.DomainOwner(ctx, "a.example", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner != "blog" {
+		t.Fatalf("owner = %q, want blog", owner)
+	}
+}
+
+// TestGetUnknownIsErrNotFound: the HTTP layer maps that one to 404; anything
+// else becomes a 500 that hides a missing site behind "internal error".
+func TestGetUnknownIsErrNotFound(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.Get(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteRemovesTheRowOnly: the store has no filesystem access at all, which
+// is the structural half of "delete never touches /var/www".
+func TestDeleteRemovesTheRowOnly(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete(ctx, "blog"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Get(ctx, "blog"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

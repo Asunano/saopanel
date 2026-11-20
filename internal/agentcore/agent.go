@@ -2,7 +2,6 @@ package agentcore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,6 +60,8 @@ type Options struct {
 	RSS func() int64
 	// AppPaths overrides the manifest/apps/unit directories (tests).
 	AppPaths *AppPaths
+	// Site is where nginx lives and where rendered site files go (M3 S1).
+	Site SiteOptions
 }
 
 // Agent owns the outbound link. One agent == one node.
@@ -77,6 +78,7 @@ type Agent struct {
 	// looks for manifests, app trees and units.
 	jobs     *jobRegistry
 	appPaths appPaths
+	site     *SiteManager
 
 	sendSeq atomic.Uint64
 }
@@ -132,6 +134,7 @@ func New(o Options) (*Agent, error) {
 		mem:      mem,
 		jobs:     newJobRegistry(),
 		appPaths: pathsFromOptions(o),
+		site:     NewSiteManager(o.Site, o.Logger),
 	}, nil
 }
 
@@ -337,7 +340,7 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn, out chan<- p
 		switch f.Type {
 		case protocol.TypeToolCall:
 			if f.ToolCall != nil {
-				enqueue(out, a.execTool(f.ID, f.ToolCall))
+				enqueue(out, a.execTool(ctx, f.ID, f.ToolCall))
 			}
 		case protocol.TypeJobRun:
 			if f.JobRun != nil {
@@ -372,24 +375,19 @@ func (a *Agent) writePump(conn *websocket.Conn, out <-chan protocol.Frame, done 
 	}
 }
 
-// execTool answers one tool call. Only host.info exists in M0-3.
-func (a *Agent) execTool(id string, call *protocol.ToolCall) protocol.Frame {
+// execTool answers one tool call: host metrics, and whatever the site file
+// implements.
+func (a *Agent) execTool(ctx context.Context, id string, call *protocol.ToolCall) protocol.Frame {
 	a.mem.touch()
-	switch call.Tool {
-	case "host.info":
-		snap := a.col.Snapshot()
-		raw, err := json.Marshal(snap)
-		if err != nil {
-			return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{
-				OK: false, Code: "internal", Msg: err.Error(),
-			}}
-		}
-		return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{OK: true, Data: raw}}
-	default:
-		return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{
-			OK: false, Code: "tool_not_found", Msg: "agent does not implement " + call.Tool,
-		}}
+	if frame, ok := a.execSiteTool(ctx, id, call); ok {
+		return frame
 	}
+	if call.Tool == "host.info" {
+		return hostInfoFrame(id, a.col.Snapshot())
+	}
+	return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{
+		OK: false, Code: "tool_not_found", Msg: "agent does not implement " + call.Tool,
+	}}
 }
 
 // enqueue never blocks: a full queue means the socket is stuck, and dropping a
