@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -142,7 +143,20 @@ func New(o Options) *Runner {
 		_, errBin := look("systemd-run")
 		on = errRun == nil && errBin == nil
 	}
-	return &Runner{log: o.Logger, systemd: on}
+	r := &Runner{log: o.Logger, systemd: on}
+	if on && !forced {
+		// A manager being present is not the same as this account being allowed to
+		// create a scope: creating one needs polkit authorisation, and the panel
+		// runs as its own user with no seat. Asking once here means a job never
+		// fails with "Failed to start transient scope unit: Access denied" that
+		// nobody can see - it runs directly instead, with rlimits, and says so.
+		r.systemd = probeScope(o)
+		if !r.systemd {
+			o.Logger.Warn("systemd scopes are not permitted; jobs run directly with rlimits",
+				"hint", "this is the degraded path: no cgroup memory cap")
+		}
+	}
+	return r
 }
 
 // Systemd reports the mode chosen at construction.
@@ -254,4 +268,20 @@ func sigName(sig syscall.Signal) string {
 	default:
 		return strconv.Itoa(int(sig))
 	}
+}
+
+// probeScope asks the manager for a scope around /bin/true. It is the only way to
+// find out whether polkit will let this account create one, and it costs one
+// subprocess at start-up.
+func probeScope(o Options) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	unit := "saopanel-probe-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	cmd := exec.CommandContext(ctx, "systemd-run", "--scope", "--quiet", "--unit="+unit, "/bin/true")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		slog.Default().Debug("scope probe failed", "err", err, "out", strings.TrimSpace(string(out)))
+		return false
+	}
+	return true
 }
