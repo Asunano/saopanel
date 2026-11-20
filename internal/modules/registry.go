@@ -32,6 +32,9 @@ type Deps struct {
 	// Cron carries the task store and the scheduler; zero means the module
 	// serves an empty list and refuses to save.
 	Cron cronpkg.Deps
+	// Site carries the site table and the paths the agent was told to use;
+	// zero means the page lists nothing and every write refuses.
+	Site site.Deps
 }
 
 // Register wires all 14 modules into r, in menu order.
@@ -43,7 +46,7 @@ func Register(r *registry.Registry, d Deps) error {
 	for _, m := range []registry.Module{
 		&dashboard.Module{},
 		&monitor.Module{},
-		&site.Module{},
+		site.New(d.Site),
 		appstorepkg.New(d.Appstore),
 		&database.Module{},
 		&docker.Module{},

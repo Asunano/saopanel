@@ -18,6 +18,7 @@ import {
   type CronJob,
   type CronTask,
 } from '../../api/cron'
+import { columns, statusText, when } from './format'
 
 const tasks = ref<CronTask[]>([])
 const backends = ref<CronBackends>({ internal: true, system: false })
@@ -40,17 +41,6 @@ const rootRunFor = ref<CronTask | null>(null)
 const rootRunConfirm = ref('')
 const rootRunError = ref('')
 
-const columns = [
-  { title: '任务', dataIndex: 'name', slotName: 'name' },
-  { title: '表达式', dataIndex: 'expr', slotName: 'expr' },
-  { title: '后端', dataIndex: 'backend', slotName: 'backend' },
-  { title: '用户', dataIndex: 'run_as', slotName: 'runAs' },
-  { title: '下次运行', dataIndex: 'next_run', slotName: 'next' },
-  { title: '上次结果', dataIndex: 'last_status', slotName: 'last' },
-  { title: '启用', dataIndex: 'enabled', slotName: 'enabled' },
-  { title: '操作', dataIndex: 'id', slotName: 'actions' },
-]
-
 const backendOptions = computed(() => [
   { label: '内置调度（不依赖 crond）', value: 'internal' },
   {
@@ -59,13 +49,6 @@ const backendOptions = computed(() => [
     disabled: !backends.value.system,
   },
 ])
-
-const statusText: Record<string, string> = {
-  submitted: '已提交',
-  skipped_overlap: '上次未结束，已跳过',
-  succeeded: '成功',
-  failed: '失败',
-}
 
 async function refresh() {
   try {
@@ -200,8 +183,6 @@ async function openHistory(task: CronTask) {
     error.value = e instanceof Error ? e.message : '读取历史失败'
   }
 }
-
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '—')
 
 onMounted(refresh)
 </script>

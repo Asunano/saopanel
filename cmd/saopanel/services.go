@@ -32,6 +32,8 @@ import (
 	cronpkg "saopanel/internal/modules/cron"
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
+	sitepkg "saopanel/internal/modules/site"
+	sitemodel "saopanel/internal/site"
 )
 
 // startJobs builds the job service and starts its runner.
@@ -59,11 +61,32 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	cronDeps := cronDepsFor(b, c)
 	return modules.Deps{
 		Cron:     cronDeps,
+		Site:     siteDepsFor(b, c),
 		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs:     logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
 		AI:       aiDeps,
 		Appstore: appDeps,
 	}, nil
+}
+
+// siteDepsFor wires the site table and the paths the agent was told to use.
+//
+// The panel and the agent read the same config keys but different files, so the
+// panel's default follows its data directory (dataDir/site-conf) while the
+// agent's is the documented absolute path. They agree on a default install; a
+// non-default one sets both, which is what the keys are for.
+func siteDepsFor(b *boot, c *core) sitepkg.Deps {
+	confDir := strings.TrimSpace(b.cfg.Site.ConfDir)
+	if confDir == "" {
+		confDir = filepath.Join(b.dataDir, "site-conf")
+	}
+	return sitepkg.Deps{
+		Store:   sitemodel.NewStore(c.db.SQL(), c.w, nil),
+		ConfDir: confDir,
+		WebRoot: b.cfg.Site.WebRoot,
+		LogDir:  b.cfg.Site.LogDir,
+		Logger:  b.logger,
+	}
 }
 
 // buildModules creates the SSE hub, wires every module and applies the

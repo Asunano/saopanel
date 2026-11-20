@@ -30,6 +30,7 @@ import (
 	"saopanel/internal/jobs"
 	appstorepkg "saopanel/internal/modules/appstore"
 	cronpkg "saopanel/internal/modules/cron"
+	sitepkg "saopanel/internal/modules/site"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -245,6 +246,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		}
 	}
 	handOverQueue(reg, a.jobs)
+	handOverNode(reg, a.hub)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -344,6 +346,17 @@ func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
 	if mod, ok := reg.Get(cronpkg.Name); ok {
 		if cm, ok := mod.(*cronpkg.Module); ok {
 			cm.SetJobs(svc)
+		}
+	}
+}
+
+// handOverNode gives the modules that speak to the node its link. The node hub
+// registers tool providers and is created after the modules, so this is the
+// same second-half wiring the queue gets.
+func handOverNode(reg *registry.Registry, hub *nodehub.Hub) {
+	if mod, ok := reg.Get(sitepkg.Name); ok {
+		if sm, ok := mod.(*sitepkg.Module); ok {
+			sm.SetAgent(hub)
 		}
 	}
 }

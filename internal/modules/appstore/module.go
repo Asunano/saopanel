@@ -162,9 +162,15 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
-	installed, err := m.deps.State.List(ctx)
-	if err != nil {
-		return nil, err
+	// A module built with zero Deps (`saopanel module list`, the mount test)
+	// has no state table; it still lists what is packaged, with everything
+	// reported as not installed, instead of dereferencing a nil interface.
+	var installed []state.Record
+	if m.deps.State != nil {
+		installed, err = m.deps.State.List(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	byID := map[string]state.Record{}
 	for _, r := range installed {
