@@ -14,6 +14,8 @@ package appstore
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 
 	"saopanel/internal/appstore/manifest"
@@ -133,12 +135,30 @@ func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job)
 		// even though the unit was up and healthy.
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
 	case jobs.KindAppUninstall:
-		_ = m.deps.State.Delete(ctx, mf.ID)
+		// The job proves its work (unit and tree gone) before it reports success,
+		// but the row is only removed here if that is still true now: a file that
+		// came back between the job and this read is not "uninstalled".
+		if m.gone(mf) {
+			_ = m.deps.State.Delete(ctx, mf.ID)
+			return
+		}
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "uninstall_incomplete")
 	case jobs.KindAppStart:
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
 	case jobs.KindAppStop:
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "")
 	}
+}
+
+// gone reports whether the unit and the version tree are really absent.
+func (m *Module) gone(mf manifest.Manifest) bool {
+	if _, err := os.Stat(filepath.Join(m.deps.UnitDir, unitOf(mf)+".service")); err == nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(m.deps.AppsRoot, mf.ID, mf.Dir())); err == nil {
+		return false
+	}
+	return true
 }
 
 // progressOf renders the job's own progress into the card's field.

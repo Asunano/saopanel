@@ -18,25 +18,77 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 	if stale := i.staleAttempt(app); stale {
 		return nil
 	}
+	plan, err := i.uninstallPlan(app)
+	if err != nil {
+		return err
+	}
 	unlock, err := i.lock(app.ID)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
+	// 20 stop, 40 per path, 80 verify, 100 done. An empty plan never gets past
+	// 20: it is an error, not a success with nothing to do.
 	progress(p, 20, "停止服务")
 	if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
 		// A unit that is not running is not a reason to refuse the uninstall.
 		i.log.Warn("disable unit", "unit", unitName(app), "err", err)
 	}
-	for _, path := range app.Uninstall.Remove {
-		progress(p, 60, "删除 "+path)
+	for _, path := range plan {
+		progress(p, 40, "删除 "+path)
 		if err := os.RemoveAll(path); err != nil {
+			i.log.Error("uninstall.remove", "path", path, "err", err)
 			return coded("remove_failed", "remove "+path, err)
 		}
+		i.log.Info("uninstall.remove", "path", path, "err", nil)
 	}
 	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+
+	progress(p, 80, "校验")
+	if err := i.verifyGone(app); err != nil {
+		return err
+	}
 	progress(p, 100, "已卸载")
+	return nil
+}
+
+// uninstallPlan resolves the manifest's removal list and refuses anything that
+// is not this app's own tree or its own unit.
+//
+// The list comes from a root-owned manifest, but "root-owned" is not "correct":
+// a manifest with an empty list made an uninstall report success while leaving
+// the unit and the version directory in place, and a list pointing anywhere
+// would be a foot-gun of a different size.
+func (i *Installer) uninstallPlan(app manifest.Manifest) ([]string, error) {
+	if err := app.ValidateUninstallPlan(); err != nil {
+		return nil, coded(CodeManifest, err.Error(), nil)
+	}
+	appRoot := filepath.Join(i.root, app.ID)
+	unit := i.UnitPath(unitName(app))
+	out := make([]string, 0, len(app.Uninstall.Remove))
+	for _, raw := range app.Uninstall.Remove {
+		clean := filepath.Clean(raw)
+		if clean == unit || clean == appRoot || strings.HasPrefix(clean, appRoot+string(os.PathSeparator)) {
+			out = append(out, clean)
+			continue
+		}
+		return nil, coded(CodeManifest,
+			"uninstall.remove "+raw+" is neither "+appRoot+" nor "+unit, nil)
+	}
+	i.log.Info("uninstall.plan", "app", app.ID, "raw", app.Uninstall.Remove, "resolved", out)
+	return out, nil
+}
+
+// verifyGone is the post-condition. Success is not "the loop ran" but "the unit
+// and the version directory are no longer there".
+func (i *Installer) verifyGone(app manifest.Manifest) error {
+	if _, err := os.Stat(i.UnitPath(unitName(app))); err == nil {
+		return coded(CodeUninstallIncomplete, "unit "+unitName(app)+" is still present", nil)
+	}
+	if _, err := os.Stat(i.VersionDir(app.ID, app.Dir())); err == nil {
+		return coded(CodeUninstallIncomplete, "version directory for "+app.Dir()+" is still present", nil)
+	}
 	return nil
 }
 

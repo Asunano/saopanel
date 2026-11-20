@@ -87,3 +87,23 @@ func TestSecondJobForTheSameAppIsRefused(t *testing.T) {
 		t.Fatal("the holder's release did not free the app")
 	}
 }
+
+// TestClaimReleasedBeforeResult: the panel starts the next job as soon as it
+// reads "succeeded". If the claim is still held at that moment, an install right
+// after an uninstall answers app_busy - which is exactly what the acceptance run
+// hit.
+func TestClaimReleasedBeforeResult(t *testing.T) {
+	r := newJobRegistry()
+	if !r.claim("nginx", "j1") {
+		t.Fatal("claim refused")
+	}
+	// Releasing before the result is enqueued is the invariant; the registry
+	// itself only has to make the order visible.
+	r.release("nginx", "j1")
+	if !r.claim("nginx", "j2") {
+		t.Fatal("the next job could not claim the app after release")
+	}
+	if r.claim("nginx", "j3") {
+		t.Fatal("a third job took an app that j2 holds")
+	}
+}

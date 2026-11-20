@@ -10,7 +10,7 @@ import (
 // PIDFile (the managed config keeps nginx in the foreground).
 func TestUnitRunsAsTheServiceAccount(t *testing.T) {
 	h := newHarness(t, &fakeEnv{arch: "amd64"})
-	app := app(tarball(t, "ok"), "https://example.invalid/a.tar.gz")
+	app := appFor(h, tarball(t, "ok"), "https://example.invalid/a.tar.gz")
 	body := h.inst.unitBody(app)
 
 	for _, want := range []string{

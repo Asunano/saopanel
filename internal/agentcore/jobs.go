@@ -7,7 +7,10 @@ package agentcore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -113,10 +116,12 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 	// One job per app at a time, whatever the verb: install, uninstall, start and
 	// stop all mutate the same unit and the same tree.
 	if !a.jobs.claim(run.App, run.ID) {
+		a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "refused")
 		enqueue(out, jobResultFrame(run.ID, appinstall.CodeBusy,
 			fmt.Errorf("another job is already running for %s", run.App)))
 		return
 	}
+	a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "acquire")
 	jobCtx, cancel := context.WithCancel(ctx)
 	if !a.jobs.add(run.ID, cancel) {
 		a.jobs.release(run.App, run.ID)
@@ -125,10 +130,14 @@ func (a *Agent) handleJobRun(ctx context.Context, out chan<- protocol.Frame, run
 		return
 	}
 	rt.Go("agent.job."+run.ID, func(context.Context) {
-		defer a.jobs.release(run.App, run.ID)
 		defer a.jobs.done(run.ID)
 		defer cancel()
 		res := a.runAppJob(jobCtx, out, run)
+		// Release before the result goes out: the panel starts the next job as
+		// soon as it sees "succeeded", and a claim still held at that moment is
+		// exactly how an install right after an uninstall answered app_busy.
+		a.jobs.release(run.App, run.ID)
+		a.log.Info("app.claim", "app", run.App, "job", run.ID, "op", "release")
 		enqueue(out, protocol.Frame{Type: protocol.TypeJobResult, ID: run.ID, JobResult: &res})
 	})
 }
@@ -139,6 +148,7 @@ func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run pr
 	if err != nil {
 		return protocol.JobResult{ID: run.ID, Code: CodeUnknownApp, Msg: err.Error()}
 	}
+	a.logManifest(app)
 	inst, err := a.installer(run.ID)
 	if err != nil {
 		return protocol.JobResult{ID: run.ID, Code: appinstall.CodeUnit, Msg: err.Error()}
@@ -167,6 +177,21 @@ func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run pr
 		return protocol.JobResult{ID: run.ID, Code: code, Msg: msg}
 	}
 	return protocol.JobResult{ID: run.ID, OK: true}
+}
+
+// logManifest records which file this run is acting on, and the sha256 of its
+// bytes. When a plan turns out to be empty, this is the line that says whether
+// the agent read the file anyone expected.
+func (a *Agent) logManifest(app manifest.Manifest) {
+	sum := ""
+	if app.Path != "" {
+		if raw, err := os.ReadFile(app.Path); err == nil {
+			h := sha256.Sum256(raw)
+			sum = hex.EncodeToString(h[:])
+		}
+	}
+	a.log.Info("uninstall.manifest", "app", app.ID, "path", app.Path, "sha256", sum,
+		"remove", app.Uninstall.Remove)
 }
 
 // findApp reads the root-owned manifest directory. An app the agent has no

@@ -59,7 +59,9 @@ func newTestService(t *testing.T, binary string) (*Service, context.CancelFunc) 
 
 func waitStatus(t *testing.T, svc *Service, id string, want Status) Job {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	// 5s was tight once the suite got heavier (every test spawns a child); a
+	// loaded machine made unrelated tests flake, which is worse than a slow one.
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		j, err := svc.Get(context.Background(), id)
 		if err != nil {

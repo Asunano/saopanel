@@ -15,7 +15,7 @@ import (
 // would kill the unit the newer install just started.
 func TestUninstallOfAnOldVersionDoesNotStopTheNewUnit(t *testing.T) {
 	h := newHarness(t, &fakeEnv{arch: "amd64"})
-	app := app(tarball(t, "ok"), "https://example.invalid/a.tar.gz")
+	app := appFor(h, tarball(t, "ok"), "https://example.invalid/a.tar.gz")
 	dir := h.versionDir(app)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

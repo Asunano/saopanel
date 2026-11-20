@@ -31,6 +31,11 @@ type Manifest struct {
 	Capabilities []string  `yaml:"capabilities"`
 	Services     []Service `yaml:"services"`
 	Uninstall    Uninstall `yaml:"uninstall"`
+
+	// Path is where this manifest was read from. Not part of the file: it exists
+	// so a failed plan can say which file it came from, and so the agent can log
+	// the sha256 of the exact bytes it is acting on.
+	Path string `yaml:"-"`
 }
 
 // Install describes where the artefact comes from.
@@ -100,13 +105,42 @@ func Load(path string) (Manifest, error) {
 	if err := dec.Decode(&m); err != nil {
 		return Manifest{}, fmt.Errorf("appstore: %s: %w", filepath.Base(path), err)
 	}
+	m.Path = path
 	if err := m.Validate(); err != nil {
+		return Manifest{}, fmt.Errorf("appstore: %s: %w", filepath.Base(path), err)
+	}
+	if err := m.ValidateUninstallPlan(); err != nil {
 		return Manifest{}, fmt.Errorf("appstore: %s: %w", filepath.Base(path), err)
 	}
 	return m, nil
 }
 
 // Validate rejects anything the installer would have to guess about.
+// ValidateUninstallPlan checks the shape of the removal list. It cannot know
+// whether a path is under this deployment's apps root (the installer does, and
+// checks that separately), but it can refuse a list that is empty, relative or
+// tries to climb out with "..".
+func (m Manifest) ValidateUninstallPlan() error {
+	if len(m.Uninstall.Remove) == 0 {
+		return fmt.Errorf("uninstall.remove is empty: an uninstall that removes nothing is a lie")
+	}
+	for _, p := range m.Uninstall.Remove {
+		if !filepath.IsAbs(p) {
+			return fmt.Errorf("uninstall.remove %q is not absolute", p)
+		}
+		clean := filepath.Clean(p)
+		if clean != p {
+			return fmt.Errorf("uninstall.remove %q is not clean (%s)", p, clean)
+		}
+		for _, part := range strings.Split(clean, "/") {
+			if part == ".." {
+				return fmt.Errorf("uninstall.remove %q climbs out with ..", p)
+			}
+		}
+	}
+	return nil
+}
+
 func (m Manifest) Validate() error {
 	switch {
 	case m.ID == "":

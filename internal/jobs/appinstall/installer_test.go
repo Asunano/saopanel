@@ -118,7 +118,9 @@ func app(artefact []byte, url string) manifest.Manifest {
 		Capabilities: []string{"http_v2"},
 		Services:     []manifest.Service{{Unit: "saopanel-nginx", Ports: []int{18080}}},
 		Uninstall: manifest.Uninstall{
-			Remove: []string{"/SENTINEL-VERSION-DIR", "/SENTINEL-UNIT"},
+			// Real paths are filled in by appFor: the plan validator refuses
+			// anything that is not this app's own tree or its own unit.
+			Remove: nil,
 			Keep:   []string{"/SENTINEL-SITE-CONF"},
 		},
 	}
@@ -181,8 +183,8 @@ func TestInstallPutsEverythingInPlace(t *testing.T) {
 	art := tarball(t, "#!/bin/sh\nexit 0\n")
 	url := "https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{url: art}, probe: 200, arch: "amd64"}
-	m := app(art, url)
 	h := newHarness(t, env)
+	m := appFor(h, art, url)
 
 	var steps []string
 	if err := h.inst.Install(context.Background(), m, func(p int, s string) { steps = append(steps, fmt.Sprintf("%d %s", p, s)) }); err != nil {
@@ -220,7 +222,7 @@ func TestMirrorFallback(t *testing.T) {
 	mirror := "https://mirror.example.com/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{mirror: art}, probe: 200, arch: "amd64"}
 	h := newHarness(t, env)
-	m := app(art, dead)
+	m := appFor(h, art, dead)
 
 	if err := h.inst.Install(context.Background(), m, nil); err != nil {
 		t.Fatalf("Install through the mirror: %v", err)
@@ -238,8 +240,8 @@ func TestChecksumMismatchLeavesNothing(t *testing.T) {
 	corrupt[len(corrupt)/2] ^= 0xff
 	url := "https://github.com/o/r/releases/download/x/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{url: corrupt}, probe: 200, arch: "amd64"}
-	m := app(good, url) // manifest describes the good bytes
 	h := newHarness(t, env)
+	m := appFor(h, good, url) // manifest describes the good bytes
 
 	err := h.inst.Install(context.Background(), m, nil)
 	var ce *Error
@@ -265,8 +267,8 @@ func TestUninstallRemovesOnlyListed(t *testing.T) {
 	art := tarball(t, "#!/bin/sh\n")
 	url := "https://github.com/o/r/releases/download/x/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{url: art}, probe: 200, arch: "amd64"}
-	m := app(art, url)
 	h := newHarness(t, env)
+	m := appFor(h, art, url)
 	if err := h.inst.Install(context.Background(), m, nil); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
@@ -299,8 +301,8 @@ func TestUpgradeRollsBackWhenTheNewBinaryIsBad(t *testing.T) {
 	oldArt := tarball(t, "#!/bin/sh\necho old\n")
 	url := "https://github.com/o/r/releases/download/x/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{url: oldArt}, probe: 200, arch: "amd64"}
-	m := app(oldArt, url)
 	h := newHarness(t, env)
+	m := appFor(h, oldArt, url)
 	if err := h.inst.Install(context.Background(), m, nil); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
@@ -331,8 +333,8 @@ func TestBusyAppRefusesASecondInstall(t *testing.T) {
 	art := tarball(t, "#!/bin/sh\n")
 	url := "https://github.com/o/r/releases/download/x/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
 	env := &fakeEnv{artefact: map[string][]byte{url: art}, probe: 200, arch: "amd64"}
-	m := app(art, url)
 	h := newHarness(t, env)
+	m := appFor(h, art, url)
 
 	blocked := make(chan struct{})
 	go func() {
@@ -369,4 +371,12 @@ func readDirNames(dir string) ([]string, error) {
 		out = append(out, e.Name())
 	}
 	return out, nil
+}
+
+// appFor is the fixture plus a removal plan that passes the validator: this
+// app's version tree and this app's unit, nothing else.
+func appFor(h *harness, artefact []byte, url string) manifest.Manifest {
+	m := app(artefact, url)
+	m.Uninstall.Remove = []string{h.versionDir(m), h.inst.UnitPath(unitName(m))}
+	return m
 }

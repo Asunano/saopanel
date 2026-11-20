@@ -32,6 +32,12 @@ const (
 	CodeProbe        = "probe_failed"
 	CodeBusy         = "app_busy"
 	CodeNotInstalled = "not_installed"
+	// CodeManifest is a manifest this deployment refuses to act on: an empty or
+	// escaping uninstall list, a unit that is not ours.
+	CodeManifest = "manifest_invalid"
+	// CodeUninstallIncomplete is "the removal reported success but the unit or
+	// the tree is still there".
+	CodeUninstallIncomplete = "uninstall_incomplete"
 )
 
 // Error is a coded install failure.
@@ -149,6 +155,12 @@ func (i *Installer) Install(ctx context.Context, app manifest.Manifest, p Progre
 	}
 	defer unlock()
 
+	// A manifest that cannot describe its own removal is refused before anything
+	// is unpacked: an app you cannot uninstall is worse than an app you cannot
+	// install.
+	if _, err := i.uninstallPlan(app); err != nil {
+		return err
+	}
 	dir := i.VersionDir(app.ID, app.Dir())
 	progress(p, 5, "检查架构")
 	if err := app.Compatible(i.env.Arch()); err != nil {

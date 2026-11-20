@@ -14,7 +14,7 @@ func TestCleanupRemovesAHalfFinishedAttempt(t *testing.T) {
 	h := newHarness(t, &fakeEnv{arch: "amd64"})
 	env := h.env
 	inst := h.inst
-	app := app(tarball(t, "ok"), "https://example.invalid/a.tar.gz")
+	app := appFor(h, tarball(t, "ok"), "https://example.invalid/a.tar.gz")
 	dir := inst.VersionDir(app.ID, app.Dir())
 	for _, p := range []string{filepath.Join(dir, "sbin"), dir + ".tmp", dir + ".tar.gz"} {
 		if err := os.MkdirAll(p, 0o755); err != nil {

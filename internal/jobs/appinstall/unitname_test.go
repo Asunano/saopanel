@@ -29,7 +29,7 @@ func TestOnlySaopanelUnitsAreWritable(t *testing.T) {
 // file in /etc/systemd/system.
 func TestWriteUnitRefusesAForeignUnit(t *testing.T) {
 	h := newHarness(t, &fakeEnv{arch: "amd64"})
-	bad := app(tarball(t, "ok"), "https://example.invalid/a.tar.gz")
+	bad := appFor(h, tarball(t, "ok"), "https://example.invalid/a.tar.gz")
 	bad.Services = []manifest.Service{{Unit: "nginx", Ports: []int{80}}}
 	err := h.inst.writeUnit(bad)
 	if err == nil {
