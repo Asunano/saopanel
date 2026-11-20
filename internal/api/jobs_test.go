@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"saopanel/internal/jobs"
 )
 
 type fakeJobs struct {
+	logs     jobs.LogPage
 	byID     map[string]jobs.Job
 	last     jobs.Spec
 	nextID   int
@@ -170,6 +172,24 @@ func TestJobGetAndList(t *testing.T) {
 	}
 }
 
-func (f *fakeJobs) Logs(context.Context, string, int64, int) (jobs.LogPage, error) {
-	return jobs.LogPage{}, nil
+func (f *fakeJobs) Logs(_ context.Context, id string, _ int64, _ int) (jobs.LogPage, error) {
+	page := f.logs
+	page.JobID = id
+	return page, nil
+}
+
+// TestJobLogsEndpointIsMounted: /api/jobs/{id}/logs has to be a route, not just a
+// handler. It was written and then never mounted, which the acceptance run found
+// as "no such endpoint: /api/jobs/<id>/logs".
+func TestJobLogsEndpointIsMounted(t *testing.T) {
+	f := &fakeJobs{logs: jobs.LogPage{JobID: "j1", Lines: []jobs.LogLine{{Seq: 1, Line: "hi"}}}}
+	h := New(Options{DevMode: true, Logger: slog.Default(), Jobs: f})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/jobs/j1/logs?after_seq=0&limit=5", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"line":"hi"`) {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
 }

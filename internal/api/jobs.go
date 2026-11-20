@@ -146,7 +146,7 @@ func writeJobError(w http.ResponseWriter, err error) {
 	}
 }
 
-// mountJobs keeps the five job routes together.
+// mountJobs keeps the job routes together.
 func mountJobs(r chi.Router, o Options) {
 	r.Route("/jobs", func(r chi.Router) {
 		r.Get("/", o.handleJobsList)
@@ -154,5 +154,6 @@ func mountJobs(r chi.Router, o Options) {
 		r.Get("/{id}", o.handleJobGet)
 		r.Post("/{id}/cancel", o.handleJobCancel)
 		r.Post("/{id}/retry", o.handleJobRetry)
+		r.Get("/{id}/logs", o.handleJobLogs)
 	})
 }
