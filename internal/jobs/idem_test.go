@@ -99,9 +99,13 @@ func TestInstallAfterUninstallGetsNewJob(t *testing.T) {
 	// unit; what this test is about is the key, not the install.
 	waitStatus(t, svc, first.ID, StatusSucceeded)
 
-	if _, _, err := svc.Submit(ctx, uninstall); err != nil {
+	un, _, err := svc.Submit(ctx, uninstall)
+	if err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
+	// Let it finish: a child still writing to the temp dir at test exit makes the
+	// TempDir cleanup fail, which reads like a product failure and is not one.
+	waitStatus(t, svc, un.ID, StatusSucceeded)
 	second, created, err := svc.Submit(ctx, install)
 	if err != nil {
 		t.Fatalf("second install: %v", err)
