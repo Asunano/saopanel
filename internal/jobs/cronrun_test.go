@@ -37,3 +37,26 @@ func TestRunCommandReportsAFailure(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// TestCronRunKeepsItsCommandOnTheRow: the argv has to survive the row, because
+// the child reads the row and a retry runs from it. It was carried only in the
+// in-memory Spec for one release, and every scheduled job died with "empty
+// command" the moment it reached a process that had not submitted it.
+func TestCronRunKeepsItsCommandOnTheRow(t *testing.T) {
+	svc, cancel := newTestService(t, script(t, "sleep 0.1"))
+	defer cancel()
+	j, created, err := svc.Submit(context.Background(), Spec{
+		Kind: KindCronRun, Target: "task", Priority: PriorityManual,
+		Command: []string{"/bin/echo", "a b", "$HOME"}})
+	if err != nil || !created {
+		t.Fatalf("submit: %v created=%v", err, created)
+	}
+	got, err := svc.Get(context.Background(), j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Command) != 3 || got.Command[1] != "a b" {
+		t.Fatalf("command = %v, want the argv as submitted", got.Command)
+	}
+	waitStatus(t, svc, j.ID, StatusSucceeded)
+}

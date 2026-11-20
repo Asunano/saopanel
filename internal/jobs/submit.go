@@ -60,6 +60,7 @@ func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
 		Node: spec.Node, Status: StatusQueued, Priority: spec.Priority,
 		IdempotencyKey: key, Attempt: 1, CreatedAt: now,
 		RuntimeMaxSec: spec.RuntimeMaxSec, ProbeSec: spec.ProbeSec,
+		Command: spec.Command,
 	}
 	if err := s.st.Insert(ctx, j); err != nil {
 		return Job{}, false, err

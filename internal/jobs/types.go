@@ -107,24 +107,27 @@ type Spec struct {
 
 // Job is one row, with the attempt number that produced it.
 type Job struct {
-	ID              string    `json:"id"`
-	Kind            Kind      `json:"kind"`
-	Target          string    `json:"target"`
-	Dest            string    `json:"dest,omitempty"`
-	Node            string    `json:"node"`
-	Status          Status    `json:"status"`
-	Priority        Priority  `json:"priority"`
-	IdempotencyKey  string    `json:"idempotency_key,omitempty"`
-	Attempt         int       `json:"attempt"`
-	Isolation       string    `json:"isolation,omitempty"`
-	Progress        int       `json:"progress"`
-	Message         string    `json:"message,omitempty"`
-	ExitCode        *int      `json:"exit_code,omitempty"`
-	LogPath         string    `json:"log_path,omitempty"`
-	Scope           string    `json:"scope,omitempty"`
-	PID             int       `json:"pid,omitempty"`
-	RuntimeMaxSec   int       `json:"runtime_max_sec,omitempty"`
-	ProbeSec        int       `json:"probe_sec,omitempty"`
+	ID             string   `json:"id"`
+	Kind           Kind     `json:"kind"`
+	Target         string   `json:"target"`
+	Dest           string   `json:"dest,omitempty"`
+	Node           string   `json:"node"`
+	Status         Status   `json:"status"`
+	Priority       Priority `json:"priority"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	Attempt        int      `json:"attempt"`
+	Isolation      string   `json:"isolation,omitempty"`
+	Progress       int      `json:"progress"`
+	Message        string   `json:"message,omitempty"`
+	ExitCode       *int     `json:"exit_code,omitempty"`
+	LogPath        string   `json:"log_path,omitempty"`
+	Scope          string   `json:"scope,omitempty"`
+	PID            int      `json:"pid,omitempty"`
+	RuntimeMaxSec  int      `json:"runtime_max_sec,omitempty"`
+	ProbeSec       int      `json:"probe_sec,omitempty"`
+	// Command is a cron_run's argv, stored with the row: the child reads the row,
+	// not the submission, and a retry has nothing else to go on.
+	Command         []string  `json:"command,omitempty"`
 	CancelRequested bool      `json:"cancel_requested"`
 	CreatedAt       time.Time `json:"created_at"`
 	StartedAt       time.Time `json:"started_at,omitempty"`

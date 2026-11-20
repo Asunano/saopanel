@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -24,7 +25,7 @@ func NewStore(db *sql.DB, w *writer.Writer) *Store {
 
 const jobColumns = `id, kind, target, dest, node, status, priority, idempotency_key,
 	attempt, isolation, progress, message, exit_code, log_path, scope, pid,
-	runtime_max, probe_sec, cancel_requested, created_at, started_at, finished_at`
+	runtime_max, probe_sec, cancel_requested, created_at, started_at, finished_at, command`
 
 type scanner interface{ Scan(...any) error }
 
@@ -33,12 +34,16 @@ func scanJob(row scanner) (Job, error) {
 	var status string
 	var exit sql.NullInt64
 	var created, started, finished int64
+	var command string
 	err := row.Scan(&j.ID, &j.Kind, &j.Target, &j.Dest, &j.Node, &status, &j.Priority,
 		&j.IdempotencyKey, &j.Attempt, &j.Isolation, &j.Progress, &j.Message, &exit,
 		&j.LogPath, &j.Scope, &j.PID, &j.RuntimeMaxSec, &j.ProbeSec,
-		&j.CancelRequested, &created, &started, &finished)
+		&j.CancelRequested, &created, &started, &finished, &command)
 	if err != nil {
 		return Job{}, err
+	}
+	if command != "" {
+		_ = json.Unmarshal([]byte(command), &j.Command)
 	}
 	j.Status = Status(status)
 	j.CreatedAt = fromMS(created)
@@ -68,11 +73,11 @@ func fromMS(ms int64) time.Time {
 // Insert adds one queued job.
 func (s *Store) Insert(ctx context.Context, j Job) error {
 	err := s.w.Exec(ctx, `INSERT INTO jobs (`+jobColumns+`)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		j.ID, j.Kind, j.Target, j.Dest, j.Node, string(j.Status), j.Priority,
 		j.IdempotencyKey, j.Attempt, j.Isolation, j.Progress, j.Message, nullExit(j.ExitCode),
 		j.LogPath, j.Scope, j.PID, j.RuntimeMaxSec, j.ProbeSec, j.CancelRequested,
-		toMS(j.CreatedAt), toMS(j.StartedAt), toMS(j.FinishedAt))
+		toMS(j.CreatedAt), toMS(j.StartedAt), toMS(j.FinishedAt), encodeCommand(j.Command))
 	return err
 }
 
@@ -285,4 +290,17 @@ func (s *Store) Count(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM jobs`).Scan(&n)
 	return n, err
+}
+
+// encodeCommand stores an argv as JSON, or "[]" when there is none: the column is
+// NOT NULL, and an empty array is the honest empty value.
+func encodeCommand(argv []string) string {
+	if len(argv) == 0 {
+		return "[]"
+	}
+	raw, err := json.Marshal(argv)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
 }

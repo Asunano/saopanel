@@ -129,6 +129,9 @@ func (s *Service) writeSpec(dir string, j Job, logRel string) (string, error) {
 			// only runtime bound (RLIMIT_CPU), so a zero must not leak out.
 			RuntimeMaxSec: effectiveRuntime(j.RuntimeMaxSec, s.limits),
 			ProbeSec:      j.ProbeSec,
+			// The argv travels with the row, so the child runs what was scheduled
+			// even if this process is a later one that never saw the submission.
+			Command: j.Command,
 		},
 		JobID: j.ID, Attempt: j.Attempt, DBPath: s.dbPath,
 		LogPath:  filepath.Join("jobs", j.ID, fmt.Sprintf("attempt-%d.log", j.Attempt)),
