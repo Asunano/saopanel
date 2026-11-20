@@ -38,6 +38,9 @@ const (
 	// CodeUninstallIncomplete is "the removal reported success but the unit or
 	// the tree is still there".
 	CodeUninstallIncomplete = "uninstall_incomplete"
+	// CodeCurrentDangling is current/ pointing at a tree that has no sbin/nginx:
+	// a unit that can never start, wearing the label of an installed app.
+	CodeCurrentDangling = "current_dangling"
 )
 
 // Error is a coded install failure.
@@ -223,11 +226,21 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 	// before anything starts. Doing this last meant a first install exec'd a
 	// dangling symlink (203/EXEC) and an upgrade restarted the old binary.
 	previous, hadPrevious := i.currentTarget(app.ID)
-	if err := i.pointCurrent(app.ID, dir); err != nil {
+	if hadPrevious && !usable(previous) {
+		// Pointing back at a tree that is gone would only move the breakage.
+		hadPrevious = false
+	}
+	if err := i.rememberPrevious(app.ID, previous); err != nil {
 		os.RemoveAll(dir)
 		return err
 	}
+	if err := i.pointCurrent(app.ID, dir); err != nil {
+		os.RemoveAll(dir)
+		i.forgetPrevious(app.ID)
+		return err
+	}
 	rollback := func() {
+		i.forgetPrevious(app.ID)
 		if hadPrevious {
 			_ = i.pointCurrent(app.ID, previous)
 		} else if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
@@ -251,13 +264,18 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 		rollback()
 		return err
 	}
+	i.forgetPrevious(app.ID)
 	progress(p, 100, "已启动")
-	return nil
+	return i.verifyCurrent(app)
 }
 
-// Cleanup removes a half-finished attempt. It exists because a cancelled job dies
-// by signal and cannot clean up after itself: the parent calls this after the
-// child is gone, so a half-unpacked directory never looks like an install.
+// Cleanup puts the box back the way the attempt found it.
+//
+// It exists because a cancelled job dies by signal and cannot clean up after
+// itself: the parent calls this after the child is gone. Removing the half
+// unpacked tree is the easy half. The half that was wrong: a first install left
+// current/ pointing at the deleted tree and a unit behind, and a reinstall left
+// the previously working version stopped instead of putting it back.
 func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	dir := i.VersionDir(app.ID, app.Dir())
 	for _, path := range []string{dir, dir + ".tmp", dir + ".tar.gz"} {
@@ -265,8 +283,32 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 			i.log.Warn("cleanup after a failed install", "path", path, "err", err)
 		}
 	}
+	previous, recorded := i.readPrevious(app.ID)
+	i.forgetPrevious(app.ID)
+
+	if recorded && usable(previous) && previous != dir {
+		// There was a working version before this attempt: it is the version that
+		// has to be running when the dust settles.
+		i.log.Info("cleanup.restore", "app", app.ID, "previous", previous)
+		if err := i.restore(ctx, app, previous); err != nil {
+			i.log.Warn("could not restore the previous version", "app", app.ID, "err", err)
+		}
+		return
+	}
+	// Nothing was installed before: leave no trace of the attempt, not even a
+	// symlink into a directory that no longer exists.
+	i.log.Info("cleanup.fresh", "app", app.ID)
+	if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
+		i.log.Warn("remove current after a cancelled first install", "app", app.ID, "err", err)
+	}
+	if err := os.Remove(i.UnitPath(unitName(app))); err != nil && !os.IsNotExist(err) {
+		i.log.Warn("remove unit after a cancelled first install", "app", app.ID, "err", err)
+	}
 	_, _ = i.env.Systemctl(ctx, "reset-failed", unitName(app))
 	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	if err := i.verifyCurrent(app); err != nil {
+		i.log.Error("current is not honest after cleanup", "app", app.ID, "err", err)
+	}
 }
 
 // probe waits for the service to answer its health endpoint.

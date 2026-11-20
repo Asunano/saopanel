@@ -110,6 +110,9 @@ ls -l /var/lib/saopanel/apps/nginx/
 
 echo
 echo "### 3. binary and features"
+BIN=/var/lib/saopanel/apps/nginx/current/sbin/nginx
+file "$BIN" | sed 's/^/file: /'
+ldd "$BIN" 2>&1 | sed 's/^/ldd: /'
 NGX=/var/lib/saopanel/apps/nginx/current/sbin/nginx
 "$NGX" -V 2>&1 | tr ' ' '\n' | grep -E 'http_v2|with-stream|realip|stub_status|gzip_static|with-http_ssl'
 ldd "$NGX" 2>&1 | head -2
@@ -183,16 +186,52 @@ journalctl -u saopanel-agent --since "-20min" --no-pager | grep -c stale_attempt
 
 echo
 echo "### 8. cancel mid-install"
+# Both cases, because they have different correct answers: cancelling a first
+# install must leave nothing, cancelling a reinstall must leave what was running.
 curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
 wait_state not_installed && echo "clean before cancel"
+
+cur_target() { readlink -f /var/lib/saopanel/apps/nginx/current 2>/dev/null || echo none; }
+STATE_BEFORE=$(state); CURRENT_BEFORE=$(cur_target)
+echo "before: state=$STATE_BEFORE current=$CURRENT_BEFORE"
+
 curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
 sleep 1
-curl -sS -b "$JAR" -X POST "$BASE/api/appstore/cancel" -H 'Content-Type: application/json' -d '{"id":"nginx"}'; echo
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/cancel" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
 sleep 8
-pgrep -af 'apps/nginx.*sbin/nginx' || echo "OK no nginx process"
-systemctl list-units 'saopanel-job-*' --all --no-pager 2>&1 | tail -2
-echo "state after cancel: $(state)"
-ls -l /var/lib/saopanel/apps/nginx/ 2>/dev/null || echo "no nginx tree"
+pgrep -af 'apps/nginx.*sbin/nginx' >/dev/null && echo "FAIL a process survived the cancel" || echo "OK no nginx process"
+systemctl list-units 'saopanel-job-*' --all --no-pager 2>&1 | grep -c 'saopanel-job-' | xargs -I{} echo "job scopes left: {}"
+AFTER_STATE=$(state); AFTER_CURRENT=$(cur_target)
+echo "after: state=$AFTER_STATE current=$AFTER_CURRENT"
+if [ "$AFTER_STATE" = "$STATE_BEFORE" ]; then
+  echo "OK state returned to $STATE_BEFORE"
+else
+  echo "FAIL state=$AFTER_STATE, was $STATE_BEFORE"
+fi
+if [ "$AFTER_CURRENT" = "$CURRENT_BEFORE" ]; then
+  echo "OK current returned to $CURRENT_BEFORE"
+else
+  echo "FAIL current=$AFTER_CURRENT, was $CURRENT_BEFORE"
+fi
+[ -e /var/lib/saopanel/apps/nginx/current ] && [ "$AFTER_CURRENT" = none ] && echo "FAIL current dangles after a cancelled first install"
+[ "$STATE_BEFORE" = running ] && { code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz); [ "$code" = 200 ] && echo "OK healthz 200 after cancel" || echo "FAIL healthz $code after cancel"; }
+
+echo
+echo "### 8b. cancel a reinstall keeps the previous version running"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+wait_state running && echo "installed again"
+STATE_BEFORE=$(state); CURRENT_BEFORE=$(cur_target)
+echo "before: state=$STATE_BEFORE current=$CURRENT_BEFORE"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+sleep 1
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/cancel" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null || true
+sleep 8
+AFTER_STATE=$(state); AFTER_CURRENT=$(cur_target)
+echo "after: state=$AFTER_STATE current=$AFTER_CURRENT"
+[ "$AFTER_CURRENT" = "$CURRENT_BEFORE" ] && echo "OK current still $CURRENT_BEFORE" || echo "FAIL current=$AFTER_CURRENT, was $CURRENT_BEFORE"
+code=$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:80/healthz)
+[ "$code" = 200 ] && echo "OK healthz 200 after the cancelled reinstall" || echo "FAIL healthz $code after the cancelled reinstall"
+[ "$AFTER_STATE" = running ] && echo "OK state running" || echo "FAIL state=$AFTER_STATE"
 
 echo
 echo "### 9a. user cancel is the only thing that says canceled"

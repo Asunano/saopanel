@@ -45,6 +45,15 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 	}
 	_, _ = i.env.Systemctl(ctx, "daemon-reload")
 
+	// current/ is not in the manifest's remove list - it is not a version - but a
+	// full uninstall must not leave a symlink into the tree it just deleted.
+	if !i.hasVersion(app.ID) {
+		if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
+			i.log.Warn("remove current after uninstall", "app", app.ID, "err", err)
+		}
+	}
+	i.forgetPrevious(app.ID)
+
 	progress(p, 80, "校验")
 	if err := i.verifyGone(app); err != nil {
 		return err
@@ -89,7 +98,7 @@ func (i *Installer) verifyGone(app manifest.Manifest) error {
 	if _, err := os.Stat(i.VersionDir(app.ID, app.Dir())); err == nil {
 		return coded(CodeUninstallIncomplete, "version directory for "+app.Dir()+" is still present", nil)
 	}
-	return nil
+	return i.verifyCurrent(app)
 }
 
 // Upgrade installs the new version beside the old one, tests it, switches the

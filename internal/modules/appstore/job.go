@@ -118,6 +118,19 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 	if job.Status == jobs.StatusCanceled {
 		msg = "已取消"
 	}
+	// A cancelled install is not always "stopped": cancelling a first install
+	// leaves nothing installed (the row goes away), cancelling a reinstall leaves
+	// the previous version running. The filesystem decides, not the job.
+	if job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall {
+		if !m.hasVersion(mf) {
+			_ = m.deps.State.Delete(ctx, mf.ID)
+			return
+		}
+		if job.Kind == jobs.KindAppInstall && m.serving(mf) {
+			_ = m.deps.State.SetState(ctx, mf.ID, state.Running, msg)
+			return
+		}
+	}
 	_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, msg)
 }
 
@@ -153,6 +166,36 @@ func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job)
 	case jobs.KindAppStop:
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "")
 	}
+}
+
+// hasVersion reports whether any version tree of this app is still on disk.
+func (m *Module) hasVersion(mf manifest.Manifest) bool {
+	entries, err := os.ReadDir(filepath.Join(m.deps.AppsRoot, mf.ID))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(m.deps.AppsRoot, mf.ID, e.Name(), "sbin/nginx")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// serving reports whether current resolves to a tree that can run.
+func (m *Module) serving(mf manifest.Manifest) bool {
+	target, err := os.Readlink(filepath.Join(m.deps.AppsRoot, mf.ID, "current"))
+	if err != nil {
+		return false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(m.deps.AppsRoot, mf.ID, target)
+	}
+	_, err = os.Stat(filepath.Join(target, "sbin/nginx"))
+	return err == nil
 }
 
 // gone reports whether the unit and the version tree are really absent.
