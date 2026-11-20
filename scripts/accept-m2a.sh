@@ -111,7 +111,32 @@ ls -l /var/lib/saopanel/apps/nginx/
 echo
 echo "### 3. binary and features"
 BIN=/var/lib/saopanel/apps/nginx/current/sbin/nginx
-file "$BIN" | sed 's/^/file: /'
+# `file` is not installed on the test box and installing it would break the
+# boundary ("only saopanel, the agent, our nginx, cron, docker"), so the static
+# check reads the ELF header directly: a static binary has no PT_INTERP segment.
+python3 - "$BIN" <<'ELFCHECK'
+import struct, sys
+path = sys.argv[1]
+with open(path, "rb") as f:
+    ident = f.read(64)
+    is64 = ident[4] == 2
+    end = "<" if ident[5] == 1 else ">"
+    if is64:
+        e_phoff, = struct.unpack(end + "Q", ident[32:40])
+        e_phentsize, e_phnum = struct.unpack(end + "HH", ident[54:58])
+    else:
+        e_phoff, = struct.unpack(end + "I", ident[28:32])
+        e_phentsize, e_phnum = struct.unpack(end + "HH", ident[42:46])
+    f.seek(e_phoff)
+    interp = False
+    for _ in range(e_phnum):
+        ph = f.read(e_phentsize)
+        p_type, = struct.unpack(end + "I", ph[0:4])
+        if p_type == 3:
+            interp = True
+    print("elf: ELF%s, PT_INTERP=%s -> %s" % ("64" if is64 else "32", interp,
+          "dynamically linked" if interp else "statically linked"))
+ELFCHECK
 ldd "$BIN" 2>&1 | sed 's/^/ldd: /'
 NGX=/var/lib/saopanel/apps/nginx/current/sbin/nginx
 "$NGX" -V 2>&1 | tr ' ' '\n' | grep -E 'http_v2|with-stream|realip|stub_status|gzip_static|with-http_ssl'
