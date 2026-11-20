@@ -81,9 +81,9 @@ type Task struct {
 	LastBootID string `json:"last_boot_id,omitempty"`
 	// RunAs is the user the job executes as. It is not a free-form string: the
 	// store only accepts the service user or root, and root is gated by the API.
-	RunAs string `json:"run_as"`
-	CreatedAt  int64  `json:"created_at"`
-	UpdatedAt  int64  `json:"updated_at"`
+	RunAs     string `json:"run_as"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // Store reads and writes sp_cron_tasks.

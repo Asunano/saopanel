@@ -49,13 +49,13 @@ var ErrRootNeedsHuman = errors.New("root_requires_human: a root task can only be
 // function is what makes save/run binding exact: the hash is over these bytes,
 // not over whatever the browser happened to send.
 type rootArgs struct {
-	Action    string `json:"action"`
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Expr      string `json:"expr,omitempty"`
-	Command   string `json:"command,omitempty"`
-	RunAs     string `json:"run_as"`
-	TimeoutSec int   `json:"timeout_sec,omitempty"`
+	Action     string `json:"action"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Expr       string `json:"expr,omitempty"`
+	Command    string `json:"command,omitempty"`
+	RunAs      string `json:"run_as"`
+	TimeoutSec int    `json:"timeout_sec,omitempty"`
 }
 
 func rootPayload(t cronstore.Task, action string) json.RawMessage {
