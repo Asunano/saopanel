@@ -23,11 +23,6 @@ Restart=always
 RestartSec=2
 
 # Resource ceiling (06 §3.6). tiny: 64M / 96M
-#
-# MemoryHigh was 48M. The M2-C run measured peak=45.3M with high events still
-# at 0, which is close enough that the next feature (M3 AI) would spend its
-# life throttled. The heap ceiling stays GOMEMLIMIT=48MiB; this only moves the
-# reclaim pressure line to 64M so a transient burst is not a stall.
 MemoryHigh=64M
 MemoryMax=96M
 CPUQuota=100%

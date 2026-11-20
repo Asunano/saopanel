@@ -31,11 +31,18 @@ LimitNOFILE=8192
 #   /etc/systemd/system  the units the app store manages
 #   the nginx include dir  site config includes (only nginx reads them)
 #   /var/log/saopanel             the managed nginx error log (conf points at it)
+#   /run                  nginx -t creates and removes its pid file there
+#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
+#                         declares. Under strict both are read-only and -t fails
+#                         with open() EROFS before it ever reads a site file.
+#                         These are nginx's own paths, not ours: the agent is
+#                         root and already writes /etc/systemd/system, which is a
+#                         far larger grant than a tmpfs and a log directory.
 # It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]
