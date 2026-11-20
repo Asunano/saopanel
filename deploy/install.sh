@@ -703,11 +703,12 @@ PrivateTmp=true
 # gate_ttl), so its config directory is writable. The agent's token and config
 # live under $DATA_DIR/agent (root:root 0700), which the panel user cannot
 # enter, so this does not hand the panel root's node credentials.
-# The panel does not install anything and does not write units: privileged work
-# belongs to the agent (M2-A2), which holds /etc/systemd/system. A process that
-# can write a unit can ask systemd to run anything as root, so this unit must
-# never be granted that directory — or deploy/, or its own unit file.
-ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www -/etc/nginx/conf.d
+# The panel does not install anything, does not write units and does not write
+# site config: all of that belongs to the agent (M2-A2/A3). A process that can
+# write a unit can ask systemd to run anything as root, and a process that can
+# write a site include can serve anything — so this unit gets neither the unit
+# directory nor the nginx include directory, and never deploy/ or its own unit.
+ReadWritePaths=-$DATA_DIR -$LOG_DIR -$ETC_DIR -/www -/var/www
 NoNewPrivileges=true
 
 [Install]
@@ -756,7 +757,7 @@ LimitNOFILE=8192
 # strict makes /etc read-only even for root, so both directories are granted
 # explicitly here instead of widening the whole of /etc:
 #   /etc/systemd/system  the units the app store manages
-#   /etc/nginx/conf.d    site config includes (only nginx reads them)
+#   the nginx include dir  site config includes (only nginx reads them)
 #   $LOG_DIR             the managed nginx error log (conf points at it)
 # It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
 ProtectSystem=strict

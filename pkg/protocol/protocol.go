@@ -190,3 +190,13 @@ type JobResult struct {
 type JobCancel struct {
 	ID string `json:"id"`
 }
+
+// Codes that cross the link and end up in a job row. They are declared here so
+// both halves can name them without importing each other.
+const (
+	// CodeNodeOffline is "the agent link went away": distinct from "no agent was
+	// ever there", and from a user pressing cancel.
+	CodeNodeOffline = "node_offline"
+	// CodeExecutorUnavailable is "this deployment cannot run this job here".
+	CodeExecutorUnavailable = "executor_unavailable"
+)

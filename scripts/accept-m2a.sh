@@ -49,6 +49,12 @@ runuser -u saopanel -- touch /etc/systemd/system/accept-probe.service
 echo "TOUCH_RC=$? (1 = Permission denied, expected)"
 grep -E '^(ProtectSystem|ReadWritePaths|User)=' /etc/systemd/system/saopanel.service
 grep -E '^(ProtectSystem|ReadWritePaths)=' /etc/systemd/system/saopanel-agent.service
+# The panel must not be able to write site includes, and the agent must be able
+# to: that is the M2-A3 split, and it is a grep rather than a feeling.
+P_RW=$(grep -c '/etc/nginx/conf.d' /etc/systemd/system/saopanel.service /etc/systemd/system/saopanel-tiny.service 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
+A_RW=$(grep -c '/etc/nginx/conf.d' /etc/systemd/system/saopanel-agent.service 2>/dev/null || echo 0)
+[ "$P_RW" = "0" ] && echo "OK panel unit has no site include access ($P_RW)" || echo "FAIL panel unit can write site includes ($P_RW)"
+[ "$A_RW" = "1" ] && echo "OK agent unit has site include access ($A_RW)" || echo "FAIL agent include access count = $A_RW (=1 expected)"
 ls -ld /usr/share/saopanel/apps; ls -l /usr/share/saopanel/apps
 
 echo
@@ -143,7 +149,32 @@ echo "state after cancel: $(state)"
 ls -l /var/lib/saopanel/apps/nginx/ 2>/dev/null || echo "no nginx tree"
 
 echo
-echo "### 9. agent offline: executor_unavailable, no residue"
+echo "### 9a. user cancel is the only thing that says canceled"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+wait_state not_installed && echo "clean"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+sleep 1
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/cancel" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+sleep 8
+CJ=$(curl -sS -b "$JAR" "$BASE/api/jobs?limit=1" | jget 'd["jobs"][0]["id"]')
+curl -sS -b "$JAR" "$BASE/api/jobs/$CJ" | jget '(d["status"], d.get("cancel_requested"), d.get("message",""))'
+echo "^ expect ('canceled', True, ...)"
+
+echo
+echo "### 9b. agent drops mid-run: failed + executor_unavailable, not canceled"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/uninstall" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+wait_state not_installed && echo "clean"
+curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}' >/dev/null
+sleep 1
+systemctl stop saopanel-agent
+sleep 6
+DJ=$(curl -sS -b "$JAR" "$BASE/api/jobs?limit=1" | jget 'd["jobs"][0]["id"]')
+curl -sS -b "$JAR" "$BASE/api/jobs/$DJ" | jget '(d["status"], d.get("cancel_requested"), d.get("message",""))'
+echo "^ expect ('failed', False, 'executor_unavailable')"
+systemctl start saopanel-agent; waitup && echo "agent back"
+
+echo
+echo "### 9c. agent offline at submit: executor_unavailable, no residue"
 systemctl stop saopanel-agent; sleep 2
 curl -sS -b "$JAR" -X POST "$BASE/api/appstore/install" -H 'Content-Type: application/json' -d '{"id":"nginx"}'; echo
 sleep 4

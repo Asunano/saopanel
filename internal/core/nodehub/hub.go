@@ -25,9 +25,10 @@ import (
 	"saopanel/pkg/protocol"
 )
 
-// CodeNodeOffline mirrors invoke.CodeNodeOffline (01 §4.6). Duplicated as a
-// literal so core/nodehub does not depend on the dispatcher package.
-const CodeNodeOffline = "node_offline"
+// CodeNodeOffline is the wire code for "the link went away". It lives in the
+// protocol package because the job queue needs the same spelling to decide a
+// job's fate without importing the hub.
+const CodeNodeOffline = protocol.CodeNodeOffline
 
 const (
 	defaultHeartbeat    = 10 * time.Second

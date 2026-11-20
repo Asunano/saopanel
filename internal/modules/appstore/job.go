@@ -21,6 +21,9 @@ import (
 	"saopanel/internal/jobs"
 )
 
+// isolationAgent is what the queue records for a run the agent executed.
+const isolationAgent = "agent"
+
 // jobSpec builds the submission for one app. The idempotency key is what makes
 // "one install per app at a time" true across restarts and double clicks.
 func (m *Module) jobSpec(mf manifest.Manifest) jobs.Spec { return m.appJob(mf, jobs.KindAppInstall) }
@@ -94,7 +97,13 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 		m.settle(ctx, mf, job)
 		return
 	}
-	m.deps.Installer.Cleanup(ctx, mf)
+	// Only a local (degraded) run leaves anything for the panel to clean: an
+	// agent-routed job is cleaned by the agent, in its own process, before it
+	// reports. Doing it here as well would mean two processes deleting the same
+	// tree, and the panel has no business deleting under the agent's root.
+	if job.Isolation != isolationAgent {
+		m.deps.Installer.Cleanup(ctx, mf)
+	}
 	msg := job.Message
 	if job.Status == jobs.StatusCanceled {
 		msg = "已取消"

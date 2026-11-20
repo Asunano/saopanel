@@ -29,7 +29,7 @@ LimitNOFILE=8192
 # strict makes /etc read-only even for root, so both directories are granted
 # explicitly here instead of widening the whole of /etc:
 #   /etc/systemd/system  the units the app store manages
-#   /etc/nginx/conf.d    site config includes (only nginx reads them)
+#   the nginx include dir  site config includes (only nginx reads them)
 #   /var/log/saopanel             the managed nginx error log (conf points at it)
 # It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
 ProtectSystem=strict

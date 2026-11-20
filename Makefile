@@ -102,6 +102,14 @@ units-check:
 	if ! grep -qE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel-agent.service; then \
 		echo "units-check: the agent needs /etc/systemd/system to write the units it manages"; bad=1; \
 	fi; \
+	for n in /etc/nginx/conf.d; do \
+		if grep -qF "$$n" $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; then \
+			echo "units-check: the panel must not write $$n (site includes belong to the agent)"; bad=1; \
+		fi; \
+		if ! grep -qF "$$n" $(UNIT_DIR)/saopanel-agent.service; then \
+			echo "units-check: the agent needs $$n to write site config"; bad=1; \
+		fi; \
+	done; \
 	./scripts/gen-units.sh "$$tmp" >/dev/null; \
 	for f in $(UNIT_DIR)/*.service; do \
 		b=$$(basename "$$f"); \

@@ -103,7 +103,11 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 
 		res, err := agent.RunJob(runCtx, protocol.JobRun{ID: j.ID, Kind: string(j.Kind), App: j.Target},
 			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) })
-		status, msg := agentVerdict(runCtx, res, err, s.now().Sub(started), s.runtimeLimit(j))
+		cancelRequested := false
+		if cur, e := s.st.Get(context.Background(), j.ID); e == nil {
+			cancelRequested = cur.CancelRequested
+		}
+		status, msg := agentVerdict(runCtx, res, err, cancelRequested, s.now().Sub(started), s.runtimeLimit(j))
 		fin := context.Background()
 		if e := s.st.Finish(fin, j.ID, status, nil, msg, s.now()); e != nil {
 			s.log.Warn("finish job", "job", j.ID, "status", status, "err", e)
@@ -129,14 +133,21 @@ func (s *Service) setProgress(id string, pct int, msg string) {
 
 // agentVerdict maps a run frame onto a job status. The agent's code is kept in
 // the message so the UI can show executor_unavailable instead of "failed".
-func agentVerdict(ctx context.Context, res protocol.JobResult, err error, took, limit time.Duration) (Status, string) {
+func agentVerdict(ctx context.Context, res protocol.JobResult, err error, cancelRequested bool, took, limit time.Duration) (Status, string) {
+	// Three different things can end an agent run, and they must not be
+	// confused in the row: the user pressed cancel, the agent went away, or the
+	// work failed. Only the first is "canceled" - a link that drops is a failed
+	// job with executor_unavailable, because nothing was cancelled and the
+	// operator has to retry.
 	switch {
+	case res.Code == protocol.CodeNodeOffline || errors.Is(err, ErrNoAgent):
+		return StatusFailed, CodeExecutorUnavailable
 	case ctx.Err() != nil:
-		return StatusCanceled, "canceled"
-	case err != nil:
-		if errors.Is(err, ErrNoAgent) {
-			return StatusFailed, CodeExecutorUnavailable
+		if cancelRequested {
+			return StatusCanceled, "canceled"
 		}
+		return StatusFailed, CodeExecutorUnavailable
+	case err != nil:
 		return StatusFailed, err.Error()
 	case limit > 0 && took > limit:
 		return StatusTimeout, "exceeded " + limit.String()
@@ -145,7 +156,7 @@ func agentVerdict(ctx context.Context, res protocol.JobResult, err error, took, 
 		if code == "" {
 			code = "internal"
 		}
-		if code == CodeExecutorUnavailable {
+		if code == CodeExecutorUnavailable || code == protocol.CodeNodeOffline {
 			return StatusFailed, CodeExecutorUnavailable
 		}
 		return StatusFailed, code + ": " + res.Msg
