@@ -232,6 +232,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	// The queue now knows where privileged work goes: the local agent when one
 	// is online, and a hard failure when one is expected but absent.
 	a.jobs.SetAgent(a.hub, !b.noAgent)
+	a.jobs.StartLogs(ctx)
 	if b.noAgent {
 		b.logger.Warn("running without an agent: privileged app work will be refused",
 			"hint", "this is only correct in a container or a test")

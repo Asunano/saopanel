@@ -169,3 +169,7 @@ func TestJobGetAndList(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 }
+
+func (f *fakeJobs) Logs(context.Context, string, int64, int) (jobs.LogPage, error) {
+	return jobs.LogPage{}, nil
+}

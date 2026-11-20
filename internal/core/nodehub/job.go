@@ -22,7 +22,7 @@ var ErrNoAgent = errors.New("no agent is online")
 // RunJob sends one job to the freshest online node and streams progress to
 // onProgress until the result arrives. Cancelling ctx aborts the wait and tells
 // the agent to stop.
-func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress)) (protocol.JobResult, error) {
+func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error) {
 	id, sess, why := h.pick()
 	if sess == nil {
 		_ = id
@@ -46,6 +46,10 @@ func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(p
 			if onProgress != nil {
 				onProgress(p)
 			}
+		case l := <-w.logs:
+			if onLog != nil {
+				onLog(l)
+			}
 		case res := <-w.result:
 			// The result and the last progress frames can both be buffered, and
 			// select has no ordering between them. Drain what arrived so a caller
@@ -56,6 +60,10 @@ func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(p
 				case p := <-w.progress:
 					if onProgress != nil {
 						onProgress(p)
+					}
+				case l := <-w.logs:
+					if onLog != nil {
+						onLog(l)
 					}
 				default:
 					return res, nil

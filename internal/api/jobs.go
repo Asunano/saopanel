@@ -20,6 +20,7 @@ type JobService interface {
 	List(ctx context.Context, limit int) ([]jobs.Job, error)
 	Cancel(ctx context.Context, id string) (jobs.Job, error)
 	Retry(ctx context.Context, id string) (jobs.Job, error)
+	Logs(ctx context.Context, id string, afterSeq int64, limit int) (jobs.LogPage, error)
 }
 
 type jobListResponse struct {
@@ -84,6 +85,26 @@ func (o Options) handleJobGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
+}
+
+// handleJobLogs serves GET /api/jobs/{id}/logs?after_seq=&limit=.
+//
+// Polling, not SSE: this endpoint answers "what did it print since I last
+// looked", which is a query, and the front end polls it. A stream is a different
+// feature and lands in M3.
+func (o Options) handleJobLogs(w http.ResponseWriter, r *http.Request) {
+	if o.Jobs == nil {
+		writeError(w, http.StatusServiceUnavailable, "internal", "job runtime is not wired")
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	page, err := o.Jobs.Logs(r.Context(), chi.URLParam(r, "id"), after, limit)
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (o Options) handleJobCancel(w http.ResponseWriter, r *http.Request) {

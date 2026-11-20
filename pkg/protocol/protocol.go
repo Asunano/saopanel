@@ -33,6 +33,7 @@ const (
 	TypeJobProgress = "job.progress" // agent → panel
 	TypeJobResult   = "job.result"   // agent → panel
 	TypeJobCancel   = "job.cancel"   // panel → agent
+	TypeJobLog      = "job.log"      // agent → panel, one line at a time
 )
 
 // Frame is the envelope of every message on the link.
@@ -48,6 +49,7 @@ type Frame struct {
 	JobRun      *JobRun         `json:"job_run,omitempty"`
 	JobProgress *JobProgress    `json:"job_progress,omitempty"`
 	JobResult   *JobResult      `json:"job_result,omitempty"`
+	JobLog      *JobLog         `json:"job_log,omitempty"`
 	JobCancel   *JobCancel      `json:"job_cancel,omitempty"`
 	Error       string          `json:"error,omitempty"`
 	Raw         json.RawMessage `json:"-"`
@@ -175,6 +177,17 @@ type JobProgress struct {
 	ID      string `json:"id"`
 	Percent int    `json:"percent"`
 	Message string `json:"message,omitempty"`
+}
+
+// JobLog is one line of a job's log. Seq is assigned by the writer that owns the
+// log, so lines keep their order across reconnects; the panel renumbers only if
+// it has to.
+type JobLog struct {
+	ID     string `json:"id"`
+	Seq    int64  `json:"seq,omitempty"`
+	Level  string `json:"level,omitempty"`  // debug | info | warn | error
+	Stream string `json:"stream,omitempty"` // stdout | stderr | install
+	Line   string `json:"line"`
 }
 
 // JobResult ends a run. Code mirrors the installer's error codes.

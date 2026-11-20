@@ -72,6 +72,9 @@ type Service struct {
 	// never a reason to run the work here.
 	agent         AgentRunner
 	agentRequired bool
+	// logs batches the job log; nil until StartLogs, because a service built in a
+	// test has no reason to own a goroutine.
+	logs *LogBatcher
 	// w is the single writer, used to land progress frames from the agent.
 	w *writer.Writer
 
@@ -340,4 +343,13 @@ func (s *Service) canRun(j Job, a Active) bool {
 		return false
 	}
 	return !s.heavy[j.Kind] || a.HeavyByNode[j.Node] < 1
+}
+
+// StartLogs wires the job-log batcher and starts its flush loop.
+func (s *Service) StartLogs(ctx context.Context) {
+	if s.logs != nil {
+		return
+	}
+	s.logs = NewLogBatcher(s.st, s.log)
+	rt.Go("jobs.logs", func(ctx context.Context) { s.logs.Start(ctx) })
 }

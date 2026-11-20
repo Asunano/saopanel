@@ -153,9 +153,19 @@ func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run pr
 	if err != nil {
 		return protocol.JobResult{ID: run.ID, Code: appinstall.CodeUnit, Msg: err.Error()}
 	}
+	seq := int64(0)
+	// logLine is the agent's half of the job log: every step the installer
+	// reports is a line, so the panel's log viewer shows the run as it happened
+	// rather than a single result at the end.
+	logLine := func(level, line string) {
+		seq++
+		enqueue(out, protocol.Frame{Type: protocol.TypeJobLog,
+			JobLog: &protocol.JobLog{ID: run.ID, Seq: seq, Level: level, Stream: "install", Line: line}})
+	}
 	rep := func(pct int, msg string) {
 		enqueue(out, protocol.Frame{Type: protocol.TypeJobProgress,
 			JobProgress: &protocol.JobProgress{ID: run.ID, Percent: pct, Message: msg}})
+		logLine("info", fmt.Sprintf("%d%% %s", pct, msg))
 	}
 	switch JobKind(run.Kind) {
 	case KindAppInstall:
@@ -174,8 +184,14 @@ func (a *Agent) runAppJob(ctx context.Context, out chan<- protocol.Frame, run pr
 			inst.Cleanup(context.Background(), app)
 		}
 		code, msg := appinstall.CodeOf(err)
+		logLine("error", code+": "+msg)
 		return protocol.JobResult{ID: run.ID, Code: code, Msg: msg}
 	}
+	done := "已安装"
+	if JobKind(run.Kind) == KindAppUninstall {
+		done = "已卸载"
+	}
+	logLine("info", done)
 	return protocol.JobResult{ID: run.ID, OK: true}
 }
 

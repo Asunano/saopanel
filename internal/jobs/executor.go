@@ -27,7 +27,7 @@ import (
 // AgentRunner is the panel → agent direction the job queue needs. nodehub.Hub
 // satisfies it; tests pass a fake.
 type AgentRunner interface {
-	RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress)) (protocol.JobResult, error)
+	RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error)
 	Online() bool
 }
 
@@ -102,13 +102,19 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 		}()
 
 		res, err := agent.RunJob(runCtx, protocol.JobRun{ID: j.ID, Kind: string(j.Kind), App: j.Target},
-			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) })
+			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) },
+			func(l protocol.JobLog) { s.appendAgentLog(j.ID, l) })
 		cancelRequested := false
 		if cur, e := s.st.Get(context.Background(), j.ID); e == nil {
 			cancelRequested = cur.CancelRequested
 		}
 		status, msg := agentVerdict(runCtx, res, err, cancelRequested, s.now().Sub(started), s.runtimeLimit(j))
 		fin := context.Background()
+		if s.logs != nil {
+			// Flush the tail before the row goes terminal: a reader that sees
+			// "succeeded" must be able to read the log that led there.
+			s.logs.Forget(j.ID)
+		}
 		if e := s.st.Finish(fin, j.ID, status, nil, msg, s.now()); e != nil {
 			s.log.Warn("finish job", "job", j.ID, "status", status, "err", e)
 		}
@@ -164,3 +170,16 @@ func agentVerdict(ctx context.Context, res protocol.JobResult, err error, cancel
 		return StatusSucceeded, ""
 	}
 }
+
+// appendAgentLog feeds one line from the agent into the batcher. The level and
+// stream come from the agent; the sequence number does not - the batcher owns it.
+func (s *Service) appendAgentLog(jobID string, l protocol.JobLog) {
+	if s.logs == nil {
+		return
+	}
+	s.logs.Append(jobID, l.Level, l.Stream, l.Line)
+}
+
+// LogBatcher exposes the batcher so a caller that owns a job's terminal
+// transition can flush its tail before the row is read.
+func (s *Service) LogBatcher() *LogBatcher { return s.logs }

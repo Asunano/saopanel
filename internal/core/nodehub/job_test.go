@@ -37,7 +37,7 @@ func TestHubRunJobStreamsProgress(t *testing.T) {
 		defer cancel()
 		var seen []int
 		res, err := h.RunJob(ctx, protocol.JobRun{ID: "j1", Kind: "app_install", App: "nginx"},
-			func(p protocol.JobProgress) { seen = append(seen, p.Percent) })
+			func(p protocol.JobProgress) { seen = append(seen, p.Percent) }, nil)
 		done <- jobOutcome{res: res, progress: seen, err: err}
 	}()
 
@@ -104,7 +104,7 @@ func TestHubRunJobFailsWithoutAnAgent(t *testing.T) {
 	h, _ := testHub(t, newClock(time.Now()))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	res, err := h.RunJob(ctx, protocol.JobRun{ID: "j1", Kind: "app_install", App: "nginx"}, nil)
+	res, err := h.RunJob(ctx, protocol.JobRun{ID: "j1", Kind: "app_install", App: "nginx"}, nil, nil)
 	if err == nil {
 		t.Fatal("RunJob succeeded without an agent")
 	}

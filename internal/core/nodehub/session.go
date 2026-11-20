@@ -31,6 +31,7 @@ type session struct {
 // number of times, the result exactly once.
 type jobWaiter struct {
 	progress chan protocol.JobProgress
+	logs     chan protocol.JobLog
 	result   chan protocol.JobResult
 }
 
@@ -137,6 +138,7 @@ func (s *session) expect(id string, ch chan protocol.ToolResult) {
 func (s *session) expectJob(id string) *jobWaiter {
 	w := &jobWaiter{
 		progress: make(chan protocol.JobProgress, 64),
+		logs:     make(chan protocol.JobLog, 512),
 		result:   make(chan protocol.JobResult, 1),
 	}
 	s.mu.Lock()
@@ -162,6 +164,21 @@ func (s *session) resolveProgress(id string, p protocol.JobProgress) {
 	}
 	select {
 	case w.progress <- p:
+	default:
+	}
+}
+
+// resolveLog delivers one log line. A full buffer drops the line rather than
+// blocking the connection: a log is not worth stalling every other job on.
+func (s *session) resolveLog(id string, l protocol.JobLog) {
+	s.mu.Lock()
+	w, ok := s.jobs[id]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case w.logs <- l:
 	default:
 	}
 }

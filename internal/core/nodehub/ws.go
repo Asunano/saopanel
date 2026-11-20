@@ -113,6 +113,11 @@ func (h *Hub) readLoop(conn *websocket.Conn, id string, sess *session) {
 				h.touch(id, sess)
 				sess.resolveProgress(f.JobProgress.ID, *f.JobProgress)
 			}
+		case protocol.TypeJobLog:
+			if f.JobLog != nil {
+				h.touch(id, sess)
+				sess.resolveLog(f.JobLog.ID, *f.JobLog)
+			}
 		case protocol.TypeJobResult:
 			if f.JobResult != nil {
 				h.touch(id, sess)
