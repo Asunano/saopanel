@@ -807,3 +807,247 @@ agent back online
 - `TestPrivilegedJobWithNoAgentConfiguredRunsLocally`（`--no-agent` 不得把 job 停在 starting）
 - uninstall 五条不变量：非空/绝对/无 `..`/仅本 app 目录与 unit、后置校验、错误不吞、claim 先释放、state 由后置校验推出
 - `TestUninstallRejectsEmptyRemove` / `…RelativePath` / `…APathOutsideTheApp` / `…IncompleteWhenUnitStillPresent` / `TestClaimReleasedBeforeResult` / `TestManifestParsesUninstall`
+
+## 11. 收口后（M2-A9：取消安装）
+
+第 8 段此前只是一句 "state after cancel: stopped"，两个不成立的假设都藏在里面。
+这一节把它拆成两类取消，各自断言"回到取消之前的样子"。
+
+### 11.1 这一轮修掉的三件事
+
+| 提交 | 问题 | 症状 |
+|---|---|---|
+| `b961515` | 取消后 `current` 指向已删除的目录、unit 留在原地 | 全新安装取消 → 悬空符号链接；重装取消 → 原本在跑的版本被停掉 |
+| `eb854c8` | `List()` 把所有非成功 job 的 state 硬写成 `stopped` | 全新取消显示 `stopped`（应为 `not_installed`），重装取消显示 `stopped`（实际 200 在服务） |
+| `4ec64fd` | `Cleanup` 删了 unit 文件却没停 unit | 取消后 nginx 进程存活，下一次安装会与它抢 80 |
+
+`4ec64fd` 是这一轮真机验收自己抓出来的：`FAIL a process survived the cancel`。
+删 unit 文件不等于停服务——systemd 里那个进程还在跑，只是没人指向它了。
+
+### 11.2 规则
+
+- `activate()` 在移动 `current` **之前**，把旧目标写进 `apps/<id>/.previous`
+  （写在 app 目录而不是版本目录里，因为版本目录正是取消要删的东西）
+- `Cleanup`：先 `disable --now` 停服务 → 删本次目录 → 有可用旧版本则指回并
+  `reset-failed` + `daemon-reload` + `start` + 探针；没有则删 `current` 与 unit 文件
+- `verifyCurrent()`：`current` 不存在，或解析到含 `sbin/nginx` 的目录；
+  install / uninstall / cancel 结束都调用，否则 `current_dangling`
+- 卸载时若已无任何版本目录，`current` 一并删除（它不在 manifest 的 remove 里，
+  因为它不是版本——这也正是它躲过了每一次卸载的原因）
+- 取消后的 state 由文件系统推出，不由 job 推出：无版本 → `not_installed`；
+  有版本且 `current` 可用 → `running`；其余 → `stopped`
+
+### 11.3 九段原文（清场后一次跑完，`FAIL` 出现 0 次）
+
+```text
+### 0. prerequisites
+active
+active
+node NOT online
+panel /healthz 200
+{"authenticated":true,"setup_required":false,"user":{"id":1,"username":"admin","role":"admin"}}
+
+
+### 0b. panel user cannot write a unit
+touch: cannot touch '/etc/systemd/system/accept-probe.service': Permission denied
+TOUCH_RC=1 (1 = Permission denied, expected)
+User=saopanel
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system
+OK panel unit has no site include access (0)
+OK agent unit has site include access (1)
+drwxr-xr-x 2 root root 4096 Nov 20 02:34 /usr/share/saopanel/apps
+total 4
+-rw-r--r-- 1 root root 734 Nov 20 02:34 nginx.yaml
+
+### 0c. manifest shipped in the package
+manifest present
+root:root 644 /usr/share/saopanel/apps/nginx.yaml
+
+### 1. install through the store API (agent executes)
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80],"state":"not_installed"}]}
+
+install response: {"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","g
+job=j249d119609a01f7e430e52b9
+job=succeeded
+state=installing
+--- scope samples:
+--- job:
+{"id":"j249d119609a01f7e430e52b9","kind":"app_install","target":"nginx","node":"local","status":"succeeded","priority":2,"idempotency_key":"app_install:nginx","attempt":1,"isolation":"agent","progress":100,"runtime_max_sec":900,"cancel_requested":false,"created_at":"2026-11-20T05:10:57.877Z","started_at":"2026-11-20T05:10:57.979Z","finished_at":"2026-11-20T05:10:59.557Z"}
+
+--- store:
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80],"state":"running","installed_version":"1.31.9-sao-r1"}]}
+
+
+### 2. unit
+active
+ActiveState=active
+Type=simple
+MainPID=315722
+User=saopanel
+# /etc/systemd/system/saopanel-nginx.service
+[Unit]
+Description=saopanel managed Nginx 1.31.9-sao-r1
+Documentation=https://github.com/saopanel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=saopanel
+Group=saopanel
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ExecStartPre=/var/lib/saopanel/apps/nginx/current/sbin/nginx -t -c /var/lib/saopanel/apps/nginx/current/conf/nginx.conf -p /var/lib/saopanel/apps/nginx/current
+ExecStart=/var/lib/saopanel/apps/nginx/current/sbin/nginx -c /var/lib/saopanel/apps/nginx/current/conf/nginx.conf -p /var/lib/saopanel/apps/nginx/current
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=8192
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+current -> /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+total 4
+drwxr-xr-x 6 root root 4096 Nov 20 13:10 1.31.9-sao-r1
+lrwxrwxrwx 1 root root   42 Nov 20 13:10 current -> /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+
+### 3. binary and features
+elf: ELF64, PT_INTERP=False -> statically linked
+ldd: 	not a dynamic executable
+--with-http_ssl_module
+--with-http_v2_module
+--with-http_realip_module
+--with-http_stub_status_module
+--with-http_gzip_static_module
+--with-stream
+--with-stream_ssl_module
+	not a dynamic executable
+-rwxr-xr-x 1 root root 14514256 Nov 20 13:10 /var/lib/saopanel/apps/nginx/current/sbin/nginx
+
+### 4. probe and managed config
+127.0.0.1:80/healthz -> 200
+# Managed configuration. The panel always starts nginx with -c pointing here and
+# -p pointing at the version directory, so nothing in /etc/nginx is read or
+# written and every relative path below lives inside that directory.
+daemon off;
+worker_processes auto;
+0
+/etc/nginx absent (never created by the panel)
+
+### 5. uninstall removes only what the manifest lists
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80],"state":"removing","installed_version":"1.31.9-sao-r1","progress":{"percent":0,"step":"","op":"install"}}]}
+
+state=not_installed
+OK unit removed
+OK version dir removed
+OK site-conf kept
+OK /var/www kept
+
+### 6. reinstall keeps the site config
+OK reinstall got a new job (j249d119609a01f7e430e52b9 -> j21b60d3c51022e84f71072e7)
+state=running
+before=fe2adc1fae28eb7ae28154fcac463d5a3b37c56b9e449447a77d9a64e520bcd1
+after =fe2adc1fae28eb7ae28154fcac463d5a3b37c56b9e449447a77d9a64e520bcd1
+OK site config unchanged
+healthz after reinstall -> 200
+
+### 7. nginx survives a panel stop
+OK unit active and /healthz 200 after 0s
+nginx while panel stopped -> 200
+node back online
+
+### 7b. restart the panel: the unit is independent of it
+panel=active nginx=active
+nginx after panel restart -> 200
+node back online
+
+### 7c. no stale attempt touched this unit
+stale_attempt_ignored count: 0
+
+### 8. cancel mid-install
+clean before cancel
+before: state=not_installed current=/var/lib/saopanel/apps/nginx/current
+OK no nginx process
+job scopes left: 0
+after: state=not_installed current=/var/lib/saopanel/apps/nginx/current
+OK state returned to not_installed
+OK current returned to /var/lib/saopanel/apps/nginx/current
+
+### 8b. cancel a reinstall keeps the previous version running
+installed again
+before: state=running current=/var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+after: state=running current=/var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+OK current still /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+OK healthz 200 after the cancelled reinstall
+OK state running
+
+### 9a. user cancel is the only thing that says canceled
+clean
+('canceled', True, 'canceled')
+^ expect ('canceled', True, ...)
+
+### 9b. agent drops mid-run: failed + executor_unavailable, not canceled
+clean
+('failed', False, 'executor_unavailable')
+^ expect ('failed', False, 'executor_unavailable')
+agent back
+
+### 9c. agent offline at submit: executor_unavailable, no residue
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80],"state":"installing","installed_version":"1.31.9-sao-r1","progress":{"percent":0,"step":"","op":"install"}}],"job":{"id":"j0e3cee21277a5167bd87175d","kind":"app_install","target":"nginx","node":"local","status":"starting","priority":2,"idempotency_key":"retry:1795151535","attempt":1,"progress":0,"runtime_max_sec":900,"cancel_requested":false,"created_at":"2026-11-20T05:12:15.069Z","started_at":"2026-11-20T05:12:15.17Z","finished_at":"0001-01-01T00:00:00Z"}}
+
+job=j0e3cee21277a5167bd87175d
+{"id":"j0e3cee21277a5167bd87175d","kind":"app_install","target":"nginx","node":"local","status":"failed","priority":2,"idempotency_key":"retry:1795151535","attempt":1,"progress":0,"message":"executor_unavailable","exit_code":-1,"runtime_max_sec":900,"cancel_requested":false,"created_at":"2026-11-20T05:12:15.069Z","started_at":"2026-11-20T05:12:15.17Z","finished_at":"2026-11-20T05:12:15.373Z"}
+
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"static nginx, built on this host from the apps repo","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80],"state":"running","installed_version":"1.31.9-sao-r1","message":"executor_unavailable"}]}
+
+agent back online
+
+### done Fri Nov 20 13:12:20 CST 2026
+```
+
+### 11.4 第 8 段（本轮重点）
+
+```
+### 8. cancel mid-install
+before: state=not_installed current=/var/lib/saopanel/apps/nginx/current
+OK no nginx process
+after: state=not_installed current=/var/lib/saopanel/apps/nginx/current
+OK state returned to not_installed
+OK current returned to /var/lib/saopanel/apps/nginx/current
+
+### 8b. cancel a reinstall keeps the previous version running
+before: state=running current=/var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+after: state=running current=/var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+OK current still /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+OK healthz 200 after the cancelled reinstall
+OK state running
+```
+
+第 3 段现在自己贴二进制证据，不再引用旧节：
+
+```
+elf: ELF64, PT_INTERP=False -> statically linked
+ldd: 	not a dynamic executable
+```
+
+`file(1)` 没装，装它就违反了"只装 saopanel/agent/nginx/cron/docker"的边界，
+所以静态检查改成直接读 ELF 头：没有 `PT_INTERP` 就是静态链接。
+
+### 11.5 单测
+
+- `TestCancelFreshInstallLeavesNoDanglingCurrent`：全新取消后目录、`current`、
+  unit 三者都不存在，且 `disable --now` / `reset-failed` / `daemon-reload` 都被调用
+- `TestCancelReinstallRestoresPreviousCurrentAndStarts`：`current` 指回旧版本、
+  旧版本被启动并探活、本次目录消失
+- `TestCancelledInstallProjectedFromTheFilesystem`：空目录 → `not_installed`；
+  有版本且 `current` 可用 → `running`（防止再次把"取消"一律渲染成 `stopped`）
+
+### 11.6 仍然留着的一条
+
+`### 9c` 段只断言 `failed` / `executor_unavailable` 与无残留，没有断言 job 在
+0.2 秒内失败——时间不是契约，不写进断言。
