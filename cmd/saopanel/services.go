@@ -21,12 +21,15 @@ import (
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/safety/snapshot"
 	"saopanel/internal/core/sse"
+	cronstore "saopanel/internal/cron/store"
+	"saopanel/internal/cron/system"
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 	"saopanel/internal/jobs/process"
 	"saopanel/internal/modules"
 	aipkg "saopanel/internal/modules/ai"
 	appstorepkg "saopanel/internal/modules/appstore"
+	cronpkg "saopanel/internal/modules/cron"
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
 )
@@ -53,7 +56,9 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	if err != nil {
 		return modules.Deps{}, err
 	}
+	cronDeps := cronDepsFor(b, c)
 	return modules.Deps{
+		Cron:     cronDeps,
 		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs:     logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
 		AI:       aiDeps,
@@ -227,5 +232,18 @@ func purgeSnapshots(ctx context.Context, snaps *snapshot.Store, log *slog.Logger
 				log.Info("snapshots purged", "removed", n)
 			}
 		}
+	}
+}
+
+// cronDepsFor wires the task store, the scheduler and the crond backend.
+//
+// The scheduler runs inside the panel: no crond required, which is the point of
+// the internal backend. The system backend is constructed either way and answers
+// cron_unavailable when the host cannot run it.
+func cronDepsFor(b *boot, c *core) cronpkg.Deps {
+	return cronpkg.Deps{
+		Store:  cronstore.New(c.db.SQL(), c.w, nil),
+		System: system.New(),
+		Logger: b.logger,
 	}
 }

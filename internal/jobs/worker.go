@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"saopanel/internal/jobs/appinstall"
 	"sync"
 	"time"
+
+	"saopanel/internal/jobs/appinstall"
 )
 
 // backupRate is the code-level IO cap from 01 §1.5: 50MB/s keeps a backup from
@@ -35,6 +37,8 @@ func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) 
 		return backup(ctx, spec.Target, spec.Dest, rep, logw)
 	case KindScan:
 		return scan(ctx, spec.Target, rep, logw)
+	case KindCronRun:
+		return runCommand(ctx, spec.Command, rep, logw)
 	case KindProbe:
 		return probe(ctx, spec.ProbeSec, rep)
 	default:
@@ -268,4 +272,25 @@ func (r *reporter) Report(pct int, msg string) {
 	r.lastPct = pct
 	r.lastAt = r.now()
 	r.write(pct, msg)
+}
+
+// runCommand runs one scheduled task's argv.
+//
+// No shell: the task stores an argv, so a command cannot smuggle a pipe or a
+// substitution past the person who wrote it. Output goes to the job log, which
+// is where the history view reads it from.
+func runCommand(ctx context.Context, argv []string, rep ReportFunc, logw io.Writer) error {
+	if len(argv) == 0 {
+		return fmt.Errorf("cron_run: empty command")
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdout = logw
+	cmd.Stderr = logw
+	// A task inherits the child's environment, which is the panel's: no PATH
+	// games, no shell startup files, nothing the user did not ask for.
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("cron_run: %w", err)
+	}
+	rep(100, "已执行")
+	return nil
 }

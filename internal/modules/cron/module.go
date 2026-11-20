@@ -1,47 +1,135 @@
-// Package cron is the 计划任务 module (M0-2 shell).
+// Package cron is the 定时任务 module: scheduled tasks, the internal scheduler,
+// and the answer to "what ran, and what did it print".
 //
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// Two backends, and the difference matters. "internal" runs the task from the
+// panel's own ticker as a job: no crond on the box, nothing to install, and the
+// history is the job history. "system" hands the task to the host's crond -
+// which this panel cannot write to, because it has no business writing
+// /etc/cron.d, so that backend answers cron_unavailable unless the directory is
+// actually writable by it. Refusing loudly is better than writing a crontab the
+// panel will not be allowed to update later.
 package cron
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
 
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/rt"
+	"saopanel/internal/cron/scheduler"
+	cronstore "saopanel/internal/cron/store"
+	"saopanel/internal/jobs"
 	"saopanel/pkg/tool"
 )
 
-// Name is the module id. Tool names must be prefixed with it.
+// Name is the module id.
 const Name = "cron"
 
+// CodeCronUnavailable is "this box cannot run tasks through crond".
+const CodeCronUnavailable = "cron_unavailable"
+
+// Deps wires the module. Jobs and Scheduler are filled in by SetJobs: the queue
+// is built after the modules are, the same way the app store gets it.
+type Deps struct {
+	Store     *cronstore.Store
+	Scheduler *scheduler.Scheduler
+	Jobs      JobService
+	Logger    *slog.Logger
+	// System is the crond backend; nil or unavailable means the system backend
+	// answers cron_unavailable instead of pretending.
+	System SystemBackend
+}
+
+// JobService is the part of the queue the module uses.
+type JobService interface {
+	List(ctx context.Context, limit int) ([]jobs.Job, error)
+	Submit(ctx context.Context, spec jobs.Spec) (jobs.Job, bool, error)
+}
+
+// SystemBackend is the host crond.
+type SystemBackend interface {
+	Available() error
+	Sync(tasks []cronstore.Task) error
+}
+
 // Module implements registry.Module.
-type Module struct{}
+type Module struct {
+	deps Deps
+	mu   sync.Mutex
+}
 
-func (Module) Name() string { return Name }
+// New builds the module.
+func New(d Deps) *Module {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	return &Module{deps: d}
+}
 
-// Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
+// SetJobs attaches the queue, and builds the scheduler that needs it.
+func (m *Module) SetJobs(j JobService) {
+	m.mu.Lock()
+	m.deps.Jobs = j
+	if m.deps.Store != nil {
+		m.deps.Scheduler = scheduler.New(m.deps.Store, j, m.deps.Logger, nil)
+	}
+	m.mu.Unlock()
+}
+
+func (m *Module) Name() string { return Name }
+
+func (m *Module) Meta() registry.Meta {
 	return registry.Meta{Title: "计划任务", Icon: "clock", Order: 100, Group: "运维"}
 }
 
-func (Module) Depends() []string { return nil }
+func (m *Module) Depends() []string { return nil }
 
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
+func (m *Module) Register(*registry.Registry) error { return nil }
 
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
-
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/cron", Title: "计划任务", Kind: registry.RouteBuiltin}}
+// Start runs the internal scheduler. A deployment with no tasks still pays one
+// goroutine and one query every five seconds, which is cheaper than the code that
+// would be needed to notice there is nothing to do.
+func (m *Module) Start(ctx context.Context) error {
+	if m.deps.Scheduler == nil {
+		return nil
+	}
+	m.deps.Logger.Info("cron.scheduler", "tick_every", scheduler.TickEvery.String())
+	rt.Go("cron.scheduler", func(ctx context.Context) { m.deps.Scheduler.Run(ctx) })
+	return nil
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+func (m *Module) Stop(context.Context) error { return nil }
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+func (m *Module) Routes() []registry.Route {
+	return []registry.Route{{Path: "/cron", Title: "计划任务", Kind: registry.RouteBuiltin, Component: "cron"}}
+}
+
+// HTTP serves the module's endpoints. The registry mounts them under
+// /api/cron/ and leaves the shape to this file.
+func (m *Module) HTTP() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /tasks", m.handleList)
+	mux.HandleFunc("POST /tasks", m.handleSave)
+	mux.HandleFunc("PUT /tasks/{id}", m.handleSave)
+	mux.HandleFunc("DELETE /tasks/{id}", m.handleDelete)
+	mux.HandleFunc("POST /tasks/{id}/enable", m.handleToggle)
+	mux.HandleFunc("POST /tasks/{id}/run", m.handleRun)
+	mux.HandleFunc("GET /tasks/{id}/history", m.handleHistory)
+	return mux
+}
+
+// Tools exposes the read side to the assistant. Scheduling a task is a write
+// with consequences on a timer, so it stays a human action in the UI for now.
+func (m *Module) Tools() []tool.Tool { return []tool.Tool{m.listTool()} }
+
+// Resources declares nothing it writes outside the panel's own database.
+func (m *Module) Resources() tool.Resources { return tool.Resources{} }
+
+// ErrUnavailable is the error the caller turns into cron_unavailable.
+var ErrUnavailable = errors.New("this backend is not available on this host")
+
+// submitter is the queue, or nil when the module was wired without one.
+func (m *Module) submitter() JobService { return m.deps.Jobs }

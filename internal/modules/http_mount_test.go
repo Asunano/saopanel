@@ -31,8 +31,8 @@ func TestModuleHTTPEndpointsAreMounted(t *testing.T) {
 	if err := modules.Register(reg, deps); err != nil {
 		t.Fatalf("register modules: %v", err)
 	}
-	if got := len(reg.HTTPHandlers()); got != 4 {
-		t.Fatalf("HTTPHandlers = %d entries, want 4 (file, logs, ai, appstore)", got)
+	if got := len(reg.HTTPHandlers()); got != 5 {
+		t.Fatalf("HTTPHandlers = %d entries, want 5 (file, logs, ai, appstore, cron)", got)
 	}
 
 	h := api.New(api.Options{

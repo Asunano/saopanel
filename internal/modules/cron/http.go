@@ -1,0 +1,134 @@
+package cron
+
+// The HTTP surface: list, create/update, delete, toggle, run-now, history.
+//
+// Every route is authenticated like the rest of the panel (the router mounts it
+// behind the session), and nothing here takes a path or a shell line from the
+// caller: a task is an expression, a command, and a backend.
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	cronstore "saopanel/internal/cron/store"
+	"saopanel/internal/jobs"
+)
+
+type taskListResponse struct {
+	Tasks []View `json:"tasks"`
+	Count int    `json:"count"`
+	// Backends says which backends this host can actually run, so the form can
+	// grey out the one that will fail rather than letting the user find out on
+	// save.
+	Backends backends `json:"backends"`
+}
+
+type backends struct {
+	Internal bool   `json:"internal"`
+	System   bool   `json:"system"`
+	Reason   string `json:"system_reason,omitempty"`
+}
+
+func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
+	list, err := m.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	why := m.systemProblem()
+	writeJSON(w, http.StatusOK, taskListResponse{
+		Tasks: list, Count: len(list),
+		Backends: backends{Internal: true, System: why == "", Reason: why},
+	})
+}
+
+func (m *Module) handleSave(w http.ResponseWriter, r *http.Request) {
+	var t cronstore.Task
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&t); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	// The id in the path wins, so a rename cannot silently create a second task.
+	if id := chi.URLParam(r, "id"); id != "" {
+		t.ID = id
+	}
+	view, err := m.Save(r.Context(), t)
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"task": view})
+}
+
+func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if err := m.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": chi.URLParam(r, "id")})
+}
+
+func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body)
+	view, err := m.Toggle(r.Context(), chi.URLParam(r, "id"), body.Enabled)
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"task": view})
+}
+
+func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
+	job, err := m.RunNow(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
+	list, err := m.History(r.Context(), chi.URLParam(r, "id"), 50)
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": list, "count": len(list)})
+}
+
+// writeCronError maps the module's errors onto status codes.
+func writeCronError(w http.ResponseWriter, err error) {
+	var invalid *cronstore.ErrInvalid
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", err.Error())
+	case errors.Is(err, cronstore.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+	}
+}
+
+// writeJSON and writeError mirror the transport's envelope so a client parses one
+// shape for every endpoint, without this module importing the api package.
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"ok":    false,
+		"error": map[string]string{"code": code, "message": msg},
+	})
+}

@@ -46,6 +46,10 @@ const (
 	KindAppUninstall Kind = "app_uninstall"
 	KindAppStart     Kind = "app_start"
 	KindAppStop      Kind = "app_stop"
+	// KindCronRun is one scheduled task run. The command is an argv split at submit
+	// time, never a shell string: no pipes, no globbing, no variable expansion,
+	// which is also what makes it safe to hand to a child.
+	KindCronRun Kind = "cron_run"
 )
 
 // Priority orders the queue: a click beats a schedule beats an automatic
@@ -91,6 +95,9 @@ type Spec struct {
 	RuntimeMaxSec  int      `json:"runtime_max_sec,omitempty"`
 	// ProbeSec is only used by KindProbe.
 	ProbeSec int `json:"probe_sec,omitempty"`
+	// Command is the argv of a cron run, already split. It is not a shell line:
+	// the scheduler never builds one, so a task cannot escape its own arguments.
+	Command []string `json:"command,omitempty"`
 	// The app_install kind needs the panel's paths; they come from the
 	// composition root, never from the request.
 	AppsRoot    string `json:"apps_root,omitempty"`
@@ -135,7 +142,7 @@ var (
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
 	app := s.Kind == KindAppInstall || s.Kind == KindAppUninstall || s.Kind == KindAppStart || s.Kind == KindAppStop
-	if !app && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe {
+	if !app && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun {
 		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
 	}
 	if s.Node == "" {
@@ -163,6 +170,19 @@ func (s *Spec) Validate() error {
 		}
 		if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
 			return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)
+		}
+	}
+	if s.Kind == KindCronRun {
+		if len(s.Command) == 0 {
+			return fmt.Errorf("%w: cron_run needs a command", ErrBadSpec)
+		}
+		if len(s.Command) > 32 {
+			return fmt.Errorf("%w: cron_run takes at most 32 arguments", ErrBadSpec)
+		}
+		for _, a := range s.Command {
+			if len(a) > 1024 || strings.ContainsRune(a, 0) {
+				return fmt.Errorf("%w: an argument is too long or has a NUL", ErrBadSpec)
+			}
 		}
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {

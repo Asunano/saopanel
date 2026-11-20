@@ -29,6 +29,7 @@ import (
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
 	appstorepkg "saopanel/internal/modules/appstore"
+	cronpkg "saopanel/internal/modules/cron"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -237,11 +238,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		b.logger.Warn("running without an agent: privileged app work will be refused",
 			"hint", "this is only correct in a container or a test")
 	}
-	if mod, ok := reg.Get(appstorepkg.Name); ok {
-		if am, ok := mod.(*appstorepkg.Module); ok {
-			am.SetJobs(a.jobs)
-		}
-	}
+	handOverQueue(reg, a.jobs)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -326,5 +323,21 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+}
+
+// handOverQueue gives the modules that need the queue a reference to it. The
+// modules are built before the queue is, so this is the second half of their
+// wiring: the app store installs through it, the cron scheduler runs through it.
+func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
+	if mod, ok := reg.Get(appstorepkg.Name); ok {
+		if am, ok := mod.(*appstorepkg.Module); ok {
+			am.SetJobs(svc)
+		}
+	}
+	if mod, ok := reg.Get(cronpkg.Name); ok {
+		if cm, ok := mod.(*cronpkg.Module); ok {
+			cm.SetJobs(svc)
+		}
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"saopanel/internal/core/registry"
 	"saopanel/internal/modules/ai"
 	appstorepkg "saopanel/internal/modules/appstore"
-	"saopanel/internal/modules/cron"
+	cronpkg "saopanel/internal/modules/cron"
 	"saopanel/internal/modules/dashboard"
 	"saopanel/internal/modules/database"
 	"saopanel/internal/modules/docker"
@@ -29,6 +29,9 @@ type Deps struct {
 	AI   ai.Deps
 	// Appstore carries the installer; nil means the module lists manifests only.
 	Appstore appstorepkg.Deps
+	// Cron carries the task store and the scheduler; zero means the module
+	// serves an empty list and refuses to save.
+	Cron cronpkg.Deps
 }
 
 // Register wires all 14 modules into r, in menu order.
@@ -46,7 +49,7 @@ func Register(r *registry.Registry, d Deps) error {
 		&docker.Module{},
 		file.New(d.File),
 		logs.New(d.Logs),
-		&cron.Module{},
+		cronpkg.New(d.Cron),
 		&terminal.Module{},
 		&security.Module{},
 		&system.Module{},
