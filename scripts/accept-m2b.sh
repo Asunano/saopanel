@@ -134,11 +134,15 @@ api -X POST "$BASE/api/cron/tasks" \
   -d '{"id":"sleeper","name":"sleep 90","expr":"* * * * *","command":"/bin/sleep 90","backend":"internal","overlap":"skip","timeout_sec":120,"enabled":true}' >/dev/null
 SJOB=$(field "$(api -X POST "$BASE/api/cron/tasks/sleeper/run")" id)
 log "first run: $SJOB"
-# Wait for one tick (5s) past the next minute boundary so the scheduler would
-# have fired if it were going to.
-sleep 70
-SL=$(api "$BASE/api/cron/tasks")
-STATUS=$(printf '%s' "$SL" | sed -n 's/.*"id":"sleeper"[^}]*"last_status":"\([^"]*\)".*/\1/p' | head -1)
+# Wait for the next window: the tick is 30s, so a minute boundary can land up to
+# 90s after the run-now. Poll instead of guessing a sleep.
+STATUS=""
+for i in $(seq 1 30); do
+  SL=$(api "$BASE/api/cron/tasks")
+  STATUS=$(printf '%s' "$SL" | sed -n 's/.*"id":"sleeper"[^}]*"last_status":"\([^"]*\)".*/\1/p' | head -1)
+  case "$STATUS" in skipped_overlap|missed) break ;; esac
+  sleep 5
+done
 log "sleeper last_status: $STATUS"
 case "$STATUS" in
   skipped_overlap) ok "the second tick was skipped, not started" ;;
