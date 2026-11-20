@@ -36,6 +36,12 @@ APP_MANIFEST_DIR=/usr/share/saopanel/apps
 ETC_DIR=/etc/saopanel
 UNIT_DIR=/etc/systemd/system
 LOG_DIR=/var/log/saopanel
+# WEB_ROOT is where a site's files live (M3). The agent's unit lists it in
+# ReadWritePaths with a "-" prefix so the unit still starts on a host that has
+# no web root yet - and a path that is absent when the unit starts stays
+# read-only under ProtectSystem=strict. So it has to exist before the agent
+# starts, which is what ensure_dirs is for.
+WEB_ROOT=/www
 PANEL_SVC=saopanel
 AGENT_SVC=saopanel-agent
 SVC_USER=saopanel
@@ -507,7 +513,13 @@ ensure_user() {
 }
 
 ensure_dirs() {
-	run mkdir -p "$DATA_DIR" "$DATA_DIR/agent" "$LOG_DIR" "$ETC_DIR" "$APP_MANIFEST_DIR"
+	run mkdir -p "$DATA_DIR" "$DATA_DIR/agent" "$LOG_DIR" "$ETC_DIR" "$APP_MANIFEST_DIR" "$WEB_ROOT"
+	# The web root must be root:root 0755: the agent creates site directories
+	# inside it, and nginx reads them as its own worker user. Creating it here is
+	# what makes the first "create site" work; without it the agent answers
+	# "mkdir /www: read-only file system" (ReadWritePaths only binds paths that
+	# exist when the unit starts).
+	$DRY_RUN || chmod 0755 "$WEB_ROOT"
 	if $DRY_RUN; then
 		note "[dry-run] chown $SVC_USER:$SVC_USER $DATA_DIR $LOG_DIR"
 		return 0

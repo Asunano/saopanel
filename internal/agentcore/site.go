@@ -191,38 +191,6 @@ func (m *SiteManager) Delete(ctx context.Context, id string) SiteApplyResult {
 	return res
 }
 
-// ensureRoot creates the web root, and - only when it created the directory -
-// drops a placeholder index.html.
-//
-// The distinction is the whole point: an existing directory belongs to the
-// operator and may hold a site that is merely not indexed yet. A directory the
-// panel just created holds nothing, and a fresh site that answers 403 because
-// the root is empty looks broken to the person who just clicked "create".
-func ensureRoot(root, id string) error {
-	created := false
-	if fi, err := os.Stat(root); os.IsNotExist(err) {
-		created = true
-		_ = fi
-	} else if err != nil {
-		return fmt.Errorf("inspect web root: %w", err)
-	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return fmt.Errorf("create web root: %w", err)
-	}
-	if !created {
-		return nil
-	}
-	index := filepath.Join(root, "index.html")
-	body := "<!doctype html>\n<html><head><meta charset=\"utf-8\">" +
-		"<title>" + id + "</title></head>\n<body><h1>" + id + "</h1>" +
-		"<p>This site is served by saopanel. Replace this file with your own index.html.</p>" +
-		"</body></html>\n"
-	if err := writeAtomic(index, []byte(body), 0o644); err != nil {
-		return fmt.Errorf("write index.html: %w", err)
-	}
-	return nil
-}
-
 // verifyAndReload runs -t, reloads, and restores the previous file when either
 // step fails. On restore it runs -t again and reloads so the old site keeps
 // serving.
