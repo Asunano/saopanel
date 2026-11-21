@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"saopanel/internal/site"
@@ -61,6 +62,10 @@ type SiteManager struct {
 	opts SiteOptions
 	log  *slog.Logger
 	run  func(ctx context.Context, bin string, args []string, out io.Writer) error
+	// fileMu serializes site-file mutations. 00-common.conf depends on the
+	// whole directory, so two different sites cannot safely scan and rewrite
+	// that state concurrently.
+	fileMu sync.Mutex
 	// lookupUser is user.Lookup, injectable so a test can decide whether the
 	// service account exists on the machine running the test.
 	lookupUser func(name string) (*user.User, error)
@@ -145,6 +150,8 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 	if err := m.validate(req.ID, req.Root, req.Conf); err != nil {
 		return SiteApplyResult{Code: "args_invalid", Msg: err.Error()}
 	}
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
 	if err := m.ensureInclude(ctx); err != nil {
 		var coded interface{ Code() string }
 		if errors.As(err, &coded) {
@@ -176,6 +183,9 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 	if err := writeAtomic(path, []byte(req.Conf), 0o644); err != nil {
 		return SiteApplyResult{Code: "write_failed", Msg: err.Error()}
 	}
+	if err := m.syncProxyCommon(); err != nil {
+		return m.rollbackApply(path, old, existed, backup, err)
+	}
 	res := m.verifyAndReload(ctx, path, old, existed, backup)
 	res.ConfigPath = path
 	res.Snapshot = backup
@@ -193,11 +203,16 @@ func (m *SiteManager) Delete(ctx context.Context, id string) SiteApplyResult {
 	if !validSiteID(id) {
 		return SiteApplyResult{Code: "args_invalid", Msg: "bad site id"}
 	}
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
 	path := filepath.Join(m.opts.ConfDir, site.ConfigFileName(id))
 	old, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		// Already gone is the desired state. The model delete that follows is
 		// idempotent too.
+		if err := m.syncProxyCommon(); err != nil {
+			return SiteApplyResult{Code: "write_failed", Msg: "sync " + proxyCommonFile + ": " + err.Error()}
+		}
 		return SiteApplyResult{OK: true, ConfigPath: path}
 	}
 	if err != nil {
@@ -209,6 +224,9 @@ func (m *SiteManager) Delete(ctx context.Context, id string) SiteApplyResult {
 	}
 	if err := os.Remove(path); err != nil {
 		return SiteApplyResult{Code: "delete_failed", Msg: err.Error()}
+	}
+	if err := m.syncProxyCommon(); err != nil {
+		return m.rollbackApply(path, old, existed, backup, err)
 	}
 	res := m.verifyAndReload(ctx, path, old, existed, backup)
 	res.ConfigPath = path
@@ -246,12 +264,14 @@ func (m *SiteManager) verifyAndReload(ctx context.Context, path string, old []by
 func (m *SiteManager) verifyOutcome(ctx context.Context, path string, old []byte, existed bool) verifyOutcome {
 	t, err := m.nginx()
 	if err != nil {
-		m.restore(path, old, existed)
-		return verifyOutcome{Code: "nginx_missing", Msg: err.Error()}
+		restored := m.restore(path, old, existed)
+		m.syncProxyCommonAfterRollback()
+		return verifyOutcome{Code: "nginx_missing", Msg: err.Error(), Restored: restored}
 	}
 	out, err := m.runTest(ctx, maxNginxOutput, t, "-t")
 	if err != nil {
 		restored := m.restore(path, old, existed)
+		m.syncProxyCommonAfterRollback()
 		if restored {
 			if _, e := m.runTest(ctx, maxNginxOutput, t, "-t"); e != nil {
 				return verifyOutcome{Code: "rollback_invalid", Msg: err.Error() + "; restored file also fails -t: " + e.Error(), Restored: true, Output: out}
@@ -262,6 +282,7 @@ func (m *SiteManager) verifyOutcome(ctx context.Context, path string, old []byte
 	out2, err := m.runCapped(ctx, t, "-s", "reload")
 	if err != nil {
 		restored := m.restore(path, old, existed)
+		m.syncProxyCommonAfterRollback()
 		if restored {
 			_, _ = m.runCapped(ctx, t, "-s", "reload")
 		}
@@ -269,44 +290,6 @@ func (m *SiteManager) verifyOutcome(ctx context.Context, path string, old []byte
 			Output: strings.TrimSpace(out + "\n" + out2)}
 	}
 	return verifyOutcome{OK: true, Output: out}
-}
-
-// ensureInclude writes the one include pointer, and refuses to replace a file
-// that is not ours.
-//
-// It is only needed for a distro nginx reading /etc/nginx/nginx.conf. The panel's
-// own nginx includes the site directory from the config it was built with, and on
-// a machine that never had a distro nginx there is no /etc/nginx at all — trying
-// to create it is what made every site apply fail on a clean Debian with
-// "mkdir /etc/nginx: read-only file system" (the agent's unit grants
-// /etc/nginx/conf.d, not its parent, and a path absent at unit start stays
-// read-only).
-func (m *SiteManager) ensureInclude(ctx context.Context) error {
-	if t, err := m.nginx(); err == nil && t.owned {
-		return nil
-	}
-	want := includeBody(m.opts.ConfDir)
-	cur, err := os.ReadFile(m.opts.IncludePath)
-	switch {
-	case err == nil:
-		if strings.TrimSpace(string(cur)) != strings.TrimSpace(want) {
-			return &codedError{code: "include_conflict",
-				msg: m.opts.IncludePath + " exists and was not written by saopanel; refusing to replace it"}
-		}
-		return nil
-	case os.IsNotExist(err):
-		if err := os.MkdirAll(filepath.Dir(m.opts.IncludePath), 0o755); err != nil {
-			return err
-		}
-		return writeAtomic(m.opts.IncludePath, []byte(want), 0o644)
-	default:
-		return err
-	}
-}
-
-func includeBody(confDir string) string {
-	return "# Managed by saopanel; do not edit. Site files live in " + confDir + ".\n" +
-		"include " + strings.TrimSuffix(confDir, "/") + "/*.conf;\n"
 }
 
 // snapshot copies the current file into .snapshots and prunes old copies. A
