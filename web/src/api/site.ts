@@ -18,6 +18,11 @@ export interface Site {
   root: string
   runtime: SiteRuntime
   listen: number
+  version: number
+  template: string
+  template_version: number
+  php_version?: string
+  upstream?: string
   config_path?: string
   // What `nginx -T` says: managed means our file is loaded, unmanaged means
   // another file claims the domain, missing means nothing does.
@@ -46,6 +51,66 @@ export interface SiteList {
   // from conf_dir: they are different parents, and a wrong placeholder is a
   // promise the form cannot keep.
   web_root: string
+}
+
+export type SiteVersionStatus =
+  | 'pending'
+  | 'current'
+  | 'superseded'
+  | 'rolled_back'
+  | 'trashed'
+  | 'missing'
+  | 'failed'
+
+export interface SiteVersionMeta {
+  site_id: string
+  version: number
+  status: SiteVersionStatus
+  template: string
+  template_version: number
+  sha256: string
+  base_version: number
+  actor: string
+  tool: string
+  approval_id?: string
+  note?: string
+  created_at: string
+  committed_at?: string
+}
+
+export interface SiteVersion extends SiteVersionMeta {
+  conf: string
+}
+
+export interface SiteVersionList {
+  versions: SiteVersionMeta[]
+  current: number
+}
+
+export interface SiteTrashMeta {
+  id: string
+  site_id: string
+  version: number
+  sha256: string
+  deleted_at: string
+  expires_at: string
+  restored_at?: string
+  actor?: string
+  tool?: string
+}
+
+export interface SiteTrashList {
+  trash: SiteTrashMeta[]
+}
+
+export interface RestoreVersionResult {
+  site: Site
+  versions: SiteVersionMeta[]
+}
+
+export interface RestoreTrashResult {
+  site: Site
+  trash: SiteTrashMeta
 }
 
 export class SiteError extends Error {
@@ -94,8 +159,13 @@ export async function saveSite(
   )
 }
 
-export async function deleteSite(id: string): Promise<void> {
-  await read<unknown>(await fetch(`/api/site/sites/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+// The confirmation is an HTTP-boundary rule. The default keeps the current
+// page working until T5 replaces it with the id the operator typed.
+export async function deleteSite(id: string, confirm: string = id): Promise<void> {
+  const query = new URLSearchParams({ confirm })
+  await read<unknown>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}?${query}`, { method: 'DELETE' }),
+  )
 }
 
 export async function probeSite(id: string): Promise<SiteProbe> {
@@ -115,4 +185,46 @@ export async function previewSite(site: Partial<Site>): Promise<string> {
     }),
   )
   return body.conf
+}
+
+export async function listSiteVersions(id: string): Promise<SiteVersionList> {
+  return read<SiteVersionList>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/versions`),
+  )
+}
+
+export async function getSiteVersion(id: string, version: number): Promise<SiteVersion> {
+  const body = await read<{ version: SiteVersion }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/versions/${version}`),
+  )
+  return body.version
+}
+
+export async function restoreSiteVersion(
+  id: string,
+  version: number,
+): Promise<RestoreVersionResult> {
+  return read<RestoreVersionResult>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version }),
+    }),
+  )
+}
+
+export async function listSiteTrash(): Promise<SiteTrashList> {
+  return read<SiteTrashList>(await fetch('/api/site/trash'))
+}
+
+export async function restoreSiteTrash(id: string): Promise<RestoreTrashResult> {
+  return read<RestoreTrashResult>(
+    await fetch(`/api/site/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  )
+}
+
+export async function purgeSiteTrash(id: string): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/site/trash/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  )
 }
