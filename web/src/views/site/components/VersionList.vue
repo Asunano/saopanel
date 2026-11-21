@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, toast } from '../../../components/ui'
 import {
   getSiteVersion,
   listSiteVersions,
@@ -84,6 +84,9 @@ watch(() => props.site.version, load)
 <template>
   <div class="versions">
     <p v-if="error" class="error">{{ error }}</p>
+    <UiAlert type="warning">
+      仅恢复配置字节，不恢复站点行字段。域名、root、runtime 等保持当前值。
+    </UiAlert>
     <UiTable
       :columns="columns"
       :data="versions"
@@ -118,7 +121,7 @@ watch(() => props.site.version, load)
       <template #actions="{ record }">
         <UiButton size="small" @click="view(record)">查看</UiButton>
         <UiPopconfirm
-          content="恢复这个版本会走六步变更并生成新版本，继续？"
+          content="仅恢复配置字节，不恢复站点行字段；会生成新版本，继续？"
           :disabled="record.version === site.version"
           @ok="restore(record)"
         >
