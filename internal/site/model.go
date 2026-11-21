@@ -36,6 +36,14 @@ type Site struct {
 	Runtime Runtime  `json:"runtime"`
 	// Listen is the port nginx binds. S1 publishes 80 only.
 	Listen int `json:"listen"`
+	// Version is the version of the site's configuration that is current.
+	// It moves only when a change is committed, and it never moves backwards.
+	Version int `json:"version"`
+	// Template is the template the configuration is rendered from, and
+	// TemplateVersion is that template's own version. A template change is a
+	// change like any other: it gets a version, and it can be rolled back.
+	Template        string `json:"template"`
+	TemplateVersion int    `json:"template_version"`
 	// ConfigPath is derived, never stored: <conf dir>/<id>.conf.
 	ConfigPath string `json:"config_path,omitempty"`
 	// View fields, filled from `nginx -T`:
