@@ -175,7 +175,15 @@ func (m *Module) saveAs(ctx context.Context, in sitemodel.Site, actor, tool stri
 	if err != nil {
 		return sitemodel.Site{}, nil, err
 	}
-	return res.Site, res.Warnings, nil
+	// Save deliberately leaves sp_sites.version at the pre-commit value;
+	// CommitVersion moves it. Re-read after the commit so a tool caller sees
+	// the version that the version list reports as current.
+	current, err := m.Get(ctx, in.ID)
+	if err != nil {
+		m.log().Warn("site.save.read_back", "id", in.ID, "err", err)
+		current = res.Site
+	}
+	return current, res.Warnings, nil
 }
 
 // siteExists answers the explicit create/update check without changing the

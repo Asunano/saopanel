@@ -177,3 +177,36 @@ func TestToolChangesCarryTheApprovalID(t *testing.T) {
 		t.Fatalf("actor/tool = %q/%q, want ai/site.update", got.Actor, got.Tool)
 	}
 }
+
+func TestToolUpdateReturnsTheVersionTheListReportsCurrent(t *testing.T) {
+	m, _, _, _, _, _ := newChangeModule(t)
+	input := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}}
+	if _, err := callTool(t, m, "site.create", input); err != nil {
+		t.Fatalf("site.create: %v", err)
+	}
+
+	input.Name = "博客二"
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal site.update input: %v", err)
+	}
+	out, err := toolByName(t, m, "site.update").Call(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("site.update: %v", err)
+	}
+	payload, ok := out.(map[string]any)
+	if !ok {
+		t.Fatalf("site.update result type = %T, want map[string]any", out)
+	}
+	updated, ok := payload["site"].(sitemodel.Site)
+	if !ok {
+		t.Fatalf("site.update payload site type = %T, want site.Site", payload["site"])
+	}
+	list, err := m.Versions(context.Background(), input.ID)
+	if err != nil {
+		t.Fatalf("read version list: %v", err)
+	}
+	if updated.Version != list.Current {
+		t.Fatalf("tool returned version %d, version list current is %d", updated.Version, list.Current)
+	}
+}
