@@ -1,0 +1,46 @@
+saopanel installer 0.1.0
+
+==> 1/12 preflight
+    os      : Debian GNU/Linux 12 (bookworm)
+    arch    : amd64
+    profile : tiny
+    data    : /var/lib/saopanel
+    disk    : 257979 MB free
+
+==> 2/12 port and entrance
+    port    : 29460 (kept from config.yaml)
+    entrance: /7Btap3Tmwr (kept from config.yaml)
+    port 29460 is held by the running panel: this is an upgrade
+
+==> 3/12 package
+    offline : /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
+    sha256  : ok
+    unpacked: 13 entries
+
+==> 4/12 backup
+    kept    : /usr/local/bin/saopanel.prev
+
+==> 5/12 install binaries
+
+==> 5b/12 app manifests
+    manifest: nginx.yaml unchanged
+
+==> 6/12 user and directories
+    user    : saopanel already exists (not recreated)
+
+==> 7/12 config
+    config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)
+    entrance: /7Btap3Tmwr (config.yaml)
+
+==> 8/12 systemd unit
+    agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is
+    unit    : saopanel.service unchanged
+    unit    : saopanel-agent.service unchanged
+
+==> 9/12 start and health check
+warning: saopanel did not answer /healthz within 10s
+    restoring the previous binary
+warning: install failed; the previous version is running again
+
+warning: diagnose with: journalctl -u saopanel -n 50 --no-pager
+warning: logs may also be under /var/log/saopanel
