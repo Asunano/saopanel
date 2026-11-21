@@ -36,8 +36,8 @@
 | 93135c8 | 70abb74 | docs: the production path, re-run on a machine with nothing on it |
 | 7c3c9de | 24c7c04 | docs: the same two scripts on the real host |
 | 265cbd4 | 2a7604b | docs: which package the real host ran |
-| 95849c4 | 08116a2 | appstore: multi-arch manifest |
-| dcc00da | 74ab8c3 | deploy: manifest dir + clean-machine fixes |
+| 95849c4 | 41242c4 | appstore: one manifest can describe two architectures |
+| dcc00da | c32a543 | install + appstore: what a machine with nothing on it found |
 | 628986e（apps） | d85e682 | nginx: a build that runs where it is |
 | f339f9f（apps） | 3ae2004 | nginx: the build names the account the unit runs as |
 | —（apps） | ab3d8f6 | ci: cross-build arm64 under qemu, R2 opt-in（改写后新增） |
