@@ -1149,6 +1149,23 @@ do_uninstall() {
 		run systemctl disable --quiet "$svc" 2>/dev/null || true
 		run rm -f "$UNIT_DIR/$svc.service" "$UNIT_DIR/$svc.service.prev"
 	done
+	# Apps from the store have units of their own (saopanel-nginx.service and
+	# friends). They have to go before the tree they were started from does: a
+	# master left running from a deleted binary keeps :80 open, and the service
+	# account cannot be removed while a process still runs as it. Found on the
+	# test host, where --purge left nginx serving sites from a directory that no
+	# longer existed.
+	for u in "$UNIT_DIR"/saopanel-*.service; do
+		[ -e "$u" ] || continue
+		name=$(basename "$u" .service)
+		case "$name" in
+		"$PANEL_SVC" | "$AGENT_SVC") continue ;;
+		esac
+		note "app unit: stopping $name"
+		run systemctl stop "$name" 2>/dev/null || true
+		run systemctl disable --quiet "$name" 2>/dev/null || true
+		run rm -f "$u"
+	done
 	run systemctl daemon-reload 2>/dev/null || true
 
 	run rm -f "$BIN_DIR/saopanel" "$BIN_DIR/saopanel.prev"
