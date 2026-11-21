@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	sitemodel "saopanel/internal/site"
@@ -29,6 +30,7 @@ func testLogger() *slog.Logger {
 
 // fakeVersions is a version history in memory.
 type fakeVersions struct {
+	mu   sync.Mutex
 	rows map[string]map[int]sitemodel.Version
 	// next is the number the next version of a site gets.
 	next map[string]int
@@ -53,6 +55,8 @@ func newFakeVersions() *fakeVersions {
 }
 
 func (f *fakeVersions) CreatePending(_ context.Context, v sitemodel.Version) (sitemodel.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.createErr != nil {
 		return sitemodel.Version{}, f.createErr
 	}
@@ -70,6 +74,8 @@ func (f *fakeVersions) CreatePending(_ context.Context, v sitemodel.Version) (si
 }
 
 func (f *fakeVersions) CommitVersion(_ context.Context, siteID string, version int) (sitemodel.Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.commitErr != nil {
 		return sitemodel.Site{}, f.commitErr
 	}
@@ -90,15 +96,14 @@ func (f *fakeVersions) CommitVersion(_ context.Context, siteID string, version i
 	}
 	f.current[siteID] = version
 	if f.store != nil {
-		if row, ok := f.store.rows[siteID]; ok {
-			row.Version = version
-			f.store.rows[siteID] = row
-		}
+		f.store.setVersion(siteID, version)
 	}
 	return sitemodel.Site{ID: siteID, Version: version}, nil
 }
 
 func (f *fakeVersions) RollbackVersion(_ context.Context, siteID string, version int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	v, ok := f.rows[siteID][version]
 	if !ok {
 		return sitemodel.ErrVersionNotFound
@@ -109,6 +114,8 @@ func (f *fakeVersions) RollbackVersion(_ context.Context, siteID string, version
 }
 
 func (f *fakeVersions) MarkVersionFailed(_ context.Context, siteID string, version int, note string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	v, ok := f.rows[siteID][version]
 	if !ok {
 		return sitemodel.ErrVersionNotFound
@@ -120,6 +127,8 @@ func (f *fakeVersions) MarkVersionFailed(_ context.Context, siteID string, versi
 }
 
 func (f *fakeVersions) GetVersion(_ context.Context, siteID string, version int) (sitemodel.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	v, ok := f.rows[siteID][version]
 	if !ok {
 		return sitemodel.Version{}, sitemodel.ErrVersionNotFound
@@ -128,6 +137,8 @@ func (f *fakeVersions) GetVersion(_ context.Context, siteID string, version int)
 }
 
 func (f *fakeVersions) ListVersions(_ context.Context, siteID string) ([]sitemodel.VersionMeta, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make([]sitemodel.VersionMeta, 0, len(f.rows[siteID]))
 	for _, v := range f.rows[siteID] {
 		out = append(out, v.Meta())
@@ -137,6 +148,8 @@ func (f *fakeVersions) ListVersions(_ context.Context, siteID string) ([]sitemod
 }
 
 func (f *fakeVersions) CurrentVersion(_ context.Context, siteID string) (sitemodel.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	version, ok := f.current[siteID]
 	if !ok {
 		return sitemodel.Version{}, sitemodel.ErrNoCurrent
@@ -149,6 +162,8 @@ func (f *fakeVersions) CurrentVersion(_ context.Context, siteID string) (sitemod
 }
 
 func (f *fakeVersions) ListPending(_ context.Context) ([]sitemodel.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []sitemodel.Version{}
 	for _, versions := range f.rows {
 		for _, v := range versions {
@@ -314,7 +329,7 @@ func (f *fakeArchiver) ArchiveSite(_ context.Context, siteID, trashID string) er
 	}
 	f.trashed[siteID] = append(f.trashed[siteID], 1)
 	if f.store != nil {
-		delete(f.store.rows, siteID)
+		f.store.deleteRow(siteID)
 	}
 	return nil
 }
@@ -325,6 +340,7 @@ func (f *fakeArchiver) ArchiveSite(_ context.Context, siteID, trashID string) er
 // about: a version has to be written down before the node is asked, and the
 // node has to be asked before the version is committed.
 type fakeNode struct {
+	mu    sync.Mutex
 	calls []string
 	// confs records the configuration of each site.apply, in order.
 	confs []string
@@ -354,7 +370,9 @@ type statAnswer struct {
 }
 
 func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, name)
+	f.mu.Unlock()
 	switch name {
 	case "site.read":
 		raw, _ := json.Marshal(map[string]any{"ok": true, "dump": f.dump, "bin": "/usr/sbin/nginx"})
@@ -374,7 +392,9 @@ func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (s
 			Root string `json:"root"`
 		}
 		_ = json.Unmarshal(args, &req)
+		f.mu.Lock()
 		f.confs = append(f.confs, req.Conf)
+		f.mu.Unlock()
 		if f.applyBlock != nil {
 			<-f.applyBlock
 		}
@@ -403,6 +423,8 @@ func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (s
 
 // count returns how many times a tool was called.
 func (f *fakeNode) count(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	n := 0
 	for _, c := range f.calls {
 		if c == name {
@@ -414,6 +436,8 @@ func (f *fakeNode) count(name string) int {
 
 // order returns the calls that change the host, in order.
 func (f *fakeNode) order() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []string{}
 	for _, c := range f.calls {
 		if c != "site.read" && c != "site.stat" {
@@ -424,4 +448,8 @@ func (f *fakeNode) order() []string {
 }
 
 // joined renders the call order as one string, for a failure message.
-func (f *fakeNode) joined() string { return strings.Join(f.calls, " ") }
+func (f *fakeNode) joined() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.calls, " ")
+}

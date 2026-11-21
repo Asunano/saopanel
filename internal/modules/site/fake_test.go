@@ -9,12 +9,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 
 	sitemodel "saopanel/internal/site"
 )
 
 type fakeStore struct {
+	mu      sync.Mutex
 	rows    map[string]sitemodel.Site
 	saveErr error
 }
@@ -22,6 +24,8 @@ type fakeStore struct {
 func newFakeStore() *fakeStore { return &fakeStore{rows: map[string]sitemodel.Site{}} }
 
 func (f *fakeStore) Save(_ context.Context, v sitemodel.Site) (sitemodel.Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.saveErr != nil {
 		return sitemodel.Site{}, f.saveErr
 	}
@@ -40,6 +44,8 @@ func (f *fakeStore) Save(_ context.Context, v sitemodel.Site) (sitemodel.Site, e
 }
 
 func (f *fakeStore) Get(_ context.Context, id string) (sitemodel.Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	v, ok := f.rows[id]
 	if !ok {
 		return sitemodel.Site{}, sitemodel.ErrNotFound
@@ -48,6 +54,8 @@ func (f *fakeStore) Get(_ context.Context, id string) (sitemodel.Site, error) {
 }
 
 func (f *fakeStore) List(context.Context) ([]sitemodel.Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make([]sitemodel.Site, 0, len(f.rows))
 	for _, v := range f.rows {
 		out = append(out, v)
@@ -56,11 +64,15 @@ func (f *fakeStore) List(context.Context) ([]sitemodel.Site, error) {
 }
 
 func (f *fakeStore) Delete(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	delete(f.rows, id)
 	return nil
 }
 
 func (f *fakeStore) DomainOwner(_ context.Context, domain, exceptID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, v := range f.rows {
 		if v.ID == exceptID {
 			continue
@@ -72,6 +84,24 @@ func (f *fakeStore) DomainOwner(_ context.Context, domain, exceptID string) (str
 		}
 	}
 	return "", nil
+}
+
+// setVersion updates the row the version transaction points at. It is used by
+// the fake version store so a concurrent test never writes the map directly.
+func (f *fakeStore) setVersion(id string, version int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if row, ok := f.rows[id]; ok {
+		row.Version = version
+		f.rows[id] = row
+	}
+}
+
+// deleteRow removes the row the fake archiver retires.
+func (f *fakeStore) deleteRow(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.rows, id)
 }
 
 // fakeCaller answers the three agent tools and records the order.

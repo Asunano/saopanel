@@ -327,6 +327,12 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("PUT /sites/{id}", m.handleSave)
 	mux.HandleFunc("DELETE /sites/{id}", m.handleDelete)
 	mux.HandleFunc("POST /sites/{id}/probe", m.handleProbe)
+	mux.HandleFunc("GET /sites/{id}/versions", m.handleVersions)
+	mux.HandleFunc("GET /sites/{id}/versions/{version}", m.handleVersion)
+	mux.HandleFunc("POST /sites/{id}/restore", m.handleVersionRestore)
+	mux.HandleFunc("GET /trash", m.handleTrashList)
+	mux.HandleFunc("POST /trash/{id}/restore", m.handleTrashRestore)
+	mux.HandleFunc("DELETE /trash/{id}", m.handleTrashDelete)
 	mux.HandleFunc("POST /preview", m.handlePreview)
 	return mux
 }

@@ -52,6 +52,11 @@ func (m *Module) decorate(r *http.Request, v sitemodel.Site) sitemodel.Site {
 
 func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
+	if r.URL.Query().Get("confirm") != id {
+		writeError(w, http.StatusUnprocessableEntity, CodeConfirmRequired,
+			"confirm must equal the site id")
+		return
+	}
 	if err := m.Delete(r.Context(), id); err != nil {
 		writeSiteError(w, err)
 		return
@@ -106,7 +111,12 @@ func writeSiteError(w http.ResponseWriter, err error) {
 
 func statusFor(code string) int {
 	switch code {
-	case "domain_taken", "include_conflict", CodeSiteBusy:
+	case CodeVersionNotFound, CodeTrashNotFound, CodeSiteNotFound:
+		return http.StatusNotFound
+	case CodeTrashExpired:
+		return http.StatusGone
+	case "domain_taken", "include_conflict", CodeSiteBusy,
+		CodeReconcileNeeded, CodeSiteExists, CodeVersionIsCurrent:
 		// The site is the same one that is already busy. The request is in
 		// conflict with the state of the site, not with the shape of the
 		// request, so it is a 409 and not a 422.
