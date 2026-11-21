@@ -2,6 +2,10 @@
 
 三种装法（06 §1）都从这里出发，共用同一份二进制与同一套目录约定。
 
+> 根目录的 `../install.sh` 是引导脚本：从源码构建或下载发布包后，调用本目录的 `install.sh`。本目录的 `install.sh` 是实际安装器，也随每个发布包分发。
+
+> `make mirror VERSION=0.1.0` 会生成 `dist/mirror/`：根目录放本目录的 `install.sh`，`stable/` 放包、`SHA256SUMS` 和 `latest.txt`。把这个目录上传到 HTTPS 静态站点，即可使用 README 里的一行安装命令。
+
 | 方式 | 入口 | 适用 |
 |---|---|---|
 | 一键脚本 | `install.sh` | 单机 VPS / NAS，有 systemd |

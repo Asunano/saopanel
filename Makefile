@@ -27,7 +27,7 @@ WEB_DIST := $(WEB_DIR)/dist/index.html
 DIST     ?= dist
 UNIT_DIR := deploy/systemd
 
-.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch lint-web mem release units units-check clean help
+.PHONY: all build build-dev web ci verify-clean verify-version test vet fmt tidy lint-arch lint-web mem release mirror units units-check clean help
 
 all: build
 
@@ -85,6 +85,10 @@ mem: build
 ## release: cross-compiled tar.gz packages + SHA256SUMS (06 §6)
 release: $(WEB_DIST)
 	VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_TIME=$(BUILD_TIME) DIST=$(DIST) ./scripts/release.sh
+
+## mirror: build dist/mirror/ (install.sh + stable/ packages) for HTTPS hosting
+mirror:
+	VERSION=$(VERSION) DIST=$(DIST) ./scripts/mirror.sh
 
 ## units: regenerate deploy/systemd/*.service from install.sh
 units:
