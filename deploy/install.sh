@@ -101,7 +101,7 @@ saopanel installer
 
 usage: sudo bash install.sh [options]
 
-  --tiny                low-memory profile (GOGC=25, 48MiB cap, 60s samples)
+  --tiny                low-memory profile (GOGC=25, 64MiB cap, 60s samples)
   --port <n>            listen port (default: random in 20000-31999)
   --path <segment>      one-time entrance path (default: random ten characters)
   --no-secret           disable the entrance gate: "/" is reachable directly
@@ -552,6 +552,11 @@ install_manifests() {
 	local src="${1:-}"
 	local found=0
 	if [ -n "$src" ] && [ -d "$src" ]; then
+		# The directory belongs to the installer, not to whatever happened to be
+		# on the machine before. A fresh Debian has no /usr/share/saopanel, and
+		# the first install died here with "cannot create regular file": the
+		# second install worked because the first one's mkdir had run.
+		run mkdir -p "$APP_MANIFEST_DIR"
 		for f in "$src"/*.yaml; do
 			[ -e "$f" ] || continue
 			found=1

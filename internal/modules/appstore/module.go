@@ -192,10 +192,28 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 			if p := progressOf(job); p != nil {
 				v.Progress = p
 			}
-			// A job that ended badly left work behind; clear it now.
+			// A job that ended left work behind (or finished it); settle the row
+			// now, then read it back.
 			m.reclaim(ctx, mf, job)
-			if job.Status.Terminal() && job.Status != jobs.StatusSucceeded {
-				m.applyJobState(&v, mf, job)
+			if job.Status.Terminal() {
+				// reclaim has just moved the row — install → running, uninstall →
+				// gone, a failed job → stopped. The card was built from the row as
+				// it was before that, so without this re-read the poll that
+				// arrives right after a successful install still says
+				// "installing" for one more round: exactly what a user sees when
+				// they click install and refresh once.
+				if m.deps.State != nil {
+					if rec, found, err := m.deps.State.Get(ctx, mf.ID); err == nil && found {
+						v.State = string(rec.State)
+						v.InstalledVer = rec.Version + "-" + rec.Build
+						v.Message = rec.Message
+					} else if err == nil {
+						v.State, v.InstalledVer, v.Message = string(state.NotInstalled), "", ""
+					}
+				}
+				if job.Status != jobs.StatusSucceeded {
+					m.applyJobState(&v, mf, job)
+				}
 			}
 		}
 		out = append(out, v)
