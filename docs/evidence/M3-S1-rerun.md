@@ -64,7 +64,7 @@
 
 ```
 create : {"apps":[{"id":"nginx", ... "state":"not_installed"}]}
-job    : ja1e1e11b27379cf7b145ba59 → succeeded
+job    : jef8b1a045a316415e6782704 → succeeded
 after  : {"apps":[{"id":"nginx","version":"1.31.9","build":"sao-r1", ... "state":"running"}]}
 current: /var/lib/saopanel/apps/nginx/current -> /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
 nginx  : nginx version: nginx/1.31.9
@@ -184,8 +184,8 @@ use` 就是判据。
 
 ```
 ### 1. the tiny panel lives under 64M, and is not being throttled
-unit   : MemoryCurrent=8495104 MemoryHigh=67108864
-cgroup : 67108864 high / 8491008 now
+unit   : MemoryCurrent=10821632 MemoryHigh=67108864
+cgroup : 67108864 high / 10821632 now
 OK   memory.events high 0 (never throttled)
 
 ### 2. a task created without run_as runs as saopanel
