@@ -17,7 +17,6 @@ package agentcore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +30,6 @@ import (
 	"time"
 
 	"saopanel/internal/site"
-	"saopanel/pkg/protocol"
 )
 
 // SiteOptions is the config the agent was started with.
@@ -51,6 +49,11 @@ type SiteOptions struct {
 	// User=). Config tests drop to it, so the log files they create belong to
 	// the account that has to reopen them.
 	ServiceUser string
+	// TrashDir is where a deleted site's configuration waits for its thirty
+	// days. It is under the agent's own data directory by default, because
+	// that is the only tree the agent's unit grants for writing besides the
+	// web roots it created.
+	TrashDir string
 }
 
 // SiteManager performs the four site operations.
@@ -66,6 +69,7 @@ type SiteManager struct {
 // Defaults are the documented install paths.
 const (
 	defaultSiteConfDir = "/var/lib/saopanel/site-conf"
+	defaultTrashDir    = "/var/lib/saopanel/site-trash"
 	defaultIncludePath = "/etc/nginx/conf.d/saopanel.conf"
 	defaultSiteWebRoot = "/www"
 	defaultAppsRoot    = "/var/lib/saopanel/apps"
@@ -102,6 +106,9 @@ func NewSiteManager(o SiteOptions, lg *slog.Logger) *SiteManager {
 	}
 	if o.ServiceUser == "" {
 		o.ServiceUser = defaultServiceUser
+	}
+	if o.TrashDir == "" {
+		o.TrashDir = defaultTrashDir
 	}
 	return &SiteManager{opts: o, log: lg, run: runNginx, lookupUser: user.Lookup}
 }
@@ -171,6 +178,13 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 	}
 	res := m.verifyAndReload(ctx, path, old, existed, backup)
 	res.ConfigPath = path
+	res.Snapshot = backup
+	// The digest of the file that is on disk now. The panel records it as the
+	// version's identity, and it can only learn it from here: the file lives
+	// on the node, and the node may be another machine.
+	if res.OK {
+		res.SHA256 = fileDigest(path)
+	}
 	return res
 }
 
@@ -201,26 +215,49 @@ func (m *SiteManager) Delete(ctx context.Context, id string) SiteApplyResult {
 	return res
 }
 
+// verifyOutcome is what came out of testing and reloading a configuration.
+//
+// It is deliberately not one of the wire shapes: apply, delete and archive
+// all run the same two steps and then report in their own vocabulary, so the
+// shared part is kept here and translated at the edge.
+type verifyOutcome struct {
+	OK       bool
+	Code     string
+	Msg      string
+	Restored bool
+	Output   string
+}
+
 // verifyAndReload runs -t, reloads, and restores the previous file when either
 // step fails. On restore it runs -t again and reloads so the old site keeps
 // serving.
 func (m *SiteManager) verifyAndReload(ctx context.Context, path string, old []byte, existed bool, backup string) SiteApplyResult {
+	out := m.verifyOutcome(ctx, path, old, existed)
+	return SiteApplyResult{OK: out.OK, Code: out.Code, Msg: out.Msg, Backup: backup,
+		Restored: out.Restored, Output: out.Output}
+}
+
+// verifyOutcome runs -t and reloads, restoring the previous file when either
+// step fails.
+//
+// The restore is proven, not assumed: a restored file that no longer parses is
+// worse than the failure we started with, so it is tested again and the
+// answer says so.
+func (m *SiteManager) verifyOutcome(ctx context.Context, path string, old []byte, existed bool) verifyOutcome {
 	t, err := m.nginx()
 	if err != nil {
 		m.restore(path, old, existed)
-		return SiteApplyResult{Code: "nginx_missing", Msg: err.Error(), Backup: backup}
+		return verifyOutcome{Code: "nginx_missing", Msg: err.Error()}
 	}
 	out, err := m.runTest(ctx, maxNginxOutput, t, "-t")
 	if err != nil {
 		restored := m.restore(path, old, existed)
-		// Prove the rollback: a restored file that no longer parses is worse
-		// than the failure we started with.
 		if restored {
 			if _, e := m.runTest(ctx, maxNginxOutput, t, "-t"); e != nil {
-				return SiteApplyResult{Code: "rollback_invalid", Msg: err.Error() + "; restored file also fails -t: " + e.Error(), Backup: backup, Restored: true, Output: out}
+				return verifyOutcome{Code: "rollback_invalid", Msg: err.Error() + "; restored file also fails -t: " + e.Error(), Restored: true, Output: out}
 			}
 		}
-		return SiteApplyResult{Code: "nginx_test_failed", Msg: err.Error(), Backup: backup, Restored: restored, Output: out}
+		return verifyOutcome{Code: "nginx_test_failed", Msg: err.Error(), Restored: restored, Output: out}
 	}
 	out2, err := m.runCapped(ctx, t, "-s", "reload")
 	if err != nil {
@@ -228,10 +265,10 @@ func (m *SiteManager) verifyAndReload(ctx context.Context, path string, old []by
 		if restored {
 			_, _ = m.runCapped(ctx, t, "-s", "reload")
 		}
-		return SiteApplyResult{Code: "nginx_reload_failed", Msg: err.Error(), Backup: backup, Restored: restored,
+		return verifyOutcome{Code: "nginx_reload_failed", Msg: err.Error(), Restored: restored,
 			Output: strings.TrimSpace(out + "\n" + out2)}
 	}
-	return SiteApplyResult{OK: true, Backup: backup, Output: out}
+	return verifyOutcome{OK: true, Output: out}
 }
 
 // ensureInclude writes the one include pointer, and refuses to replace a file
@@ -346,41 +383,3 @@ func (m *SiteManager) validate(id, root, conf string) error {
 var siteIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 func validSiteID(id string) bool { return siteIDPattern.MatchString(id) }
-
-// execSiteTool answers the three site tools. The bool says "this call was mine",
-// so execTool's switch keeps only what it owns.
-func (a *Agent) execSiteTool(ctx context.Context, id string, call *protocol.ToolCall) (protocol.Frame, bool) {
-	switch call.Tool {
-	case "site.read":
-		res := a.site.Read(ctx)
-		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
-	case "site.apply":
-		var req SiteApplyRequest
-		if err := json.Unmarshal(call.Args, &req); err != nil {
-			return siteFrame(id, false, "args_invalid", err.Error(), nil), true
-		}
-		res := a.site.Apply(ctx, req)
-		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
-	case "site.delete":
-		var req struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(call.Args, &req); err != nil {
-			return siteFrame(id, false, "args_invalid", err.Error(), nil), true
-		}
-		res := a.site.Delete(ctx, req.ID)
-		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
-	}
-	return protocol.Frame{}, false
-}
-
-// siteFrame wraps a site result in the tool envelope.
-func siteFrame(id string, ok bool, code, msg string, data any) protocol.Frame {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{
-			OK: false, Code: "internal", Msg: err.Error()}}
-	}
-	return protocol.Frame{Type: protocol.TypeToolResult, ID: id, ToolResult: &protocol.ToolResult{
-		OK: ok, Code: code, Msg: msg, Data: raw}}
-}

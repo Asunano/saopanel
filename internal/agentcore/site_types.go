@@ -29,4 +29,76 @@ type SiteApplyResult struct {
 	Backup     string `json:"backup,omitempty"`
 	Restored   bool   `json:"restored,omitempty"`
 	Output     string `json:"output,omitempty"`
+	// SHA256 is the digest of the file that is on disk after the call.
+	//
+	// The panel needs it because a change is a transaction that spans two
+	// machines: the panel writes what the agent wrote, so it has to know what
+	// the agent wrote. Without the digest the panel would have to read the
+	// file back, and the panel may not have access to the node's disk at all.
+	SHA256 string `json:"sha256,omitempty"`
+	// Snapshot is the path of the copy of the previous file, when there was
+	// one. The panel records it as the version's base.
+	Snapshot string `json:"snapshot,omitempty"`
+}
+
+// SiteStatResult is the answer to site.stat: what is on disk right now.
+//
+// It exists because the panel cannot read the node's disk. A remote agent
+// lives on another machine, so "what does the configuration file say" is a
+// question only the agent can answer, and a crash-recovery routine that
+// assumed the panel could read the file would work on a laptop and break on
+// every real deployment.
+type SiteStatResult struct {
+	OK     bool   `json:"ok"`
+	Code   string `json:"code,omitempty"`
+	Msg    string `json:"msg,omitempty"`
+	Exists bool   `json:"exists,omitempty"`
+	// SHA256 is the digest of the file on disk, empty when there is no file.
+	SHA256 string `json:"sha256,omitempty"`
+	// Size is the file's length in bytes.
+	Size int64 `json:"size,omitempty"`
+	// ConfigPath is where the file would be.
+	ConfigPath string `json:"config_path,omitempty"`
+}
+
+// SiteArchiveRequest asks for a site's configuration to be moved into the
+// trash.
+type SiteArchiveRequest struct {
+	ID string `json:"id"`
+}
+
+// SiteArchiveResult is the answer to site.archive and site.unarchive.
+//
+// Restored says the file went back where it came from. It is the difference
+// between "the archive did not happen" and "the archive did not happen and
+// the site is broken as well".
+type SiteArchiveResult struct {
+	OK         bool   `json:"ok"`
+	Code       string `json:"code,omitempty"`
+	Msg        string `json:"msg,omitempty"`
+	ConfigPath string `json:"config_path,omitempty"`
+	// TrashPath is where the file now lives, when it moved.
+	TrashPath string `json:"trash_path,omitempty"`
+	// Restored is set when the file was put back.
+	Restored bool   `json:"restored,omitempty"`
+	Output   string `json:"output,omitempty"`
+}
+
+// SitePurgeTrashRequest asks for a trashed configuration to be removed for
+// good.
+type SitePurgeTrashRequest struct {
+	ID string `json:"id"`
+}
+
+// SitePurgeTrashResult is the answer to site.purgeTrash.
+//
+// Purged says a file was actually removed. The web root is never part of it:
+// the directory is the operator's data, and the panel has no business
+// deleting content because a site was deleted.
+type SitePurgeTrashResult struct {
+	OK     bool   `json:"ok"`
+	Code   string `json:"code,omitempty"`
+	Msg    string `json:"msg,omitempty"`
+	Purged bool   `json:"purged,omitempty"`
+	Output string `json:"output,omitempty"`
 }

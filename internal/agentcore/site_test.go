@@ -71,6 +71,9 @@ func newTestSite(t *testing.T) (*SiteManager, *fakeNginx, string) {
 		IncludePath: filepath.Join(dir, "nginx", "conf.d", "saopanel.conf"),
 		WebRoot:     filepath.Join(dir, "www"),
 		LogDir:      filepath.Join(dir, "logs"),
+		// The trash is under the temp directory too: the default is a real
+		// path under /var, and a test must never write there.
+		TrashDir: filepath.Join(dir, "site-trash"),
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.run = fake.run
 	m.lookupUser = noServiceUser

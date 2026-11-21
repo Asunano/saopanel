@@ -70,6 +70,10 @@ type Site struct {
 	// LogDir is where a site's access/error logs go. Both sides must agree:
 	// the panel renders the path into the file, the agent creates the dir.
 	LogDir string `yaml:"log_dir"`
+	// TrashDir is where a deleted site's configuration waits. It defaults to
+	// a directory under the agent's own data directory, which is the only
+	// tree the agent's unit grants for writing besides the web roots.
+	TrashDir string `yaml:"site_trash_dir"`
 }
 
 // HTTP is the persisted listen surface.

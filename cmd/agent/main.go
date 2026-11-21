@@ -143,6 +143,9 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 			IncludePath: siteCfg.IncludePath,
 			WebRoot:     siteCfg.WebRoot,
 			LogDir:      siteCfg.LogDir,
+			// The trash is under the agent's own data directory by default,
+			// which is where the unit grants writing.
+			TrashDir: siteCfg.TrashDir,
 			// The site surface has to know where an installed nginx lives: the
 			// app store's build is the one that serves on a machine without a
 			// distro nginx, and it must be tested and reloaded with its own -c/-p.

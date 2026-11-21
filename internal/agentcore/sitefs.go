@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // ensureLogDir creates the per-site log directory, owned by the account that
@@ -145,6 +146,52 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
+	}
+	return nil
+}
+
+// ensureTrashDir creates the directory a deleted site's configuration waits
+// in.
+//
+// The trash lives next to the site files rather than under the web root: the
+// web root is the operator's data and the panel does not write there at all,
+// and the agent's unit grants /var/lib/saopanel for writing but grants /www
+// only for the site roots it created.
+func ensureTrashDir(dir string) error {
+	return os.MkdirAll(dir, 0o700)
+}
+
+// trashPath is where a site's configuration goes when it is archived.
+//
+// The name carries the site id and the time, so two archives of the same site
+// do not collide and the order they happened in is readable from the name.
+func trashPath(dir, id string, at time.Time) string {
+	return filepath.Join(dir, fmt.Sprintf("%s.%d.conf", id, at.UnixNano()))
+}
+
+// moveFile moves a file from one place to another.
+//
+// A rename is the cheap path and the one that cannot leave a half-copied
+// file behind. It fails across filesystems, though, and the trash may well be
+// on another mount from the site directory. So the fallback copies and then
+// removes, and it is written so that a copy that fails leaves the original
+// where it was: losing the file is the one failure this cannot recover from.
+func moveFile(from, to string) error {
+	if err := os.Rename(from, to); err == nil {
+		return nil
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(to, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Remove(from); err != nil {
+		// The copy is in place and the original is still there. Leaving both
+		// is better than removing the copy and having neither.
+		_ = os.Remove(to)
+		return fmt.Errorf("remove the original after copying: %w", err)
 	}
 	return nil
 }
