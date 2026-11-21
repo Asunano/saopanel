@@ -1,0 +1,81 @@
+=== M3 S2 T3 真机冒烟日志 ===
+date = 2026-11-21T16:15:38+08:00
+host = Linux 6.6.117-45.11.6.tl4.x86_64 x86_64
+nginx = nginx version: nginx/1.24.0 (Ubuntu)
+go = go version go1.23.4 linux/amd64
+panel build = dev (-tags dev)
+
+### 环境（全部在 /tmp/sao-smoke 下，不碰 /etc /var /data）
+panel conf dir = /tmp/sao-smoke/site-conf
+panel web root  = /tmp/sao-smoke/www
+panel trash dir = /tmp/sao-smoke/site-trash
+panel db        = /tmp/sao-smoke/panel-data/saopanel.db (real SQLite)
+nginx prefix    = /tmp/sao-smoke/nginx
+nginx wrapper   = /tmp/sao-smoke/bin/nginx-smoke (records every call)
+
+### nginx 调用记录（wrapper 记录）
+2026-11-21T16:09:18.605029351+0800 nginx -t
+2026-11-21T16:09:18.618035527+0800 nginx -s reload
+
+### panel 日志：reconcile / archive / change
+time=2026-11-21T15:22:54.769+08:00 level=INFO msg=site.change id=blog version=1 domains=blog.example sha256=6e46dc169db58b4418399e9d496813433ac56eafa81df80f75bb727579d5cf7e
+time=2026-11-21T15:23:03.135+08:00 level=INFO msg=site.change id=blog version=2 domains=blog.example sha256=6e46dc169db58b4418399e9d496813433ac56eafa81df80f75bb727579d5cf7e
+time=2026-11-21T15:27:57.516+08:00 level=WARN msg=site.reconcile.skipped id=blog version=3 err="this panel has no node link"
+time=2026-11-21T15:27:57.516+08:00 level=INFO msg=site.reconcile.result id=blog version=3 outcome=skipped msg="this panel has no node link"
+time=2026-11-21T15:28:57.625+08:00 level=INFO msg=site.reconcile.committed id=blog version=3
+time=2026-11-21T15:28:57.625+08:00 level=INFO msg=site.reconcile.result id=blog version=3 outcome=committed msg="the change was on the node and is now serving and recorded"
+time=2026-11-21T15:32:57.616+08:00 level=WARN msg=site.reconcile.rolled_back id=blog version=4 why="the change was never written"
+time=2026-11-21T15:32:57.616+08:00 level=INFO msg=site.reconcile.result id=blog version=4 outcome=rolled_back msg="the change was never written"
+time=2026-11-21T15:34:57.616+08:00 level=ERROR msg=site.reconcile.failed id=blog version=5 note="the file on the node does not match the version it replaced"
+time=2026-11-21T15:34:57.616+08:00 level=INFO msg=site.reconcile.result id=blog version=5 outcome=failed msg="the file on the node does not match the version it replaced"
+time=2026-11-21T15:35:49.052+08:00 level=INFO msg=site.archive id=blog root_kept=/tmp/sao-smoke/www/blog trash=trash-blog-1795246548829423072-1
+time=2026-11-21T15:35:56.161+08:00 level=INFO msg=site.change id=blog version=6 domains=blog.example sha256=6e46dc169db58b4418399e9d496813433ac56eafa81df80f75bb727579d5cf7e
+time=2026-11-21T15:35:56.557+08:00 level=INFO msg=site.change id=conc version=1 domains=conc.example sha256=f3830a4f13046a23e63bf8bbe20e9cffe3576f90c360e6ec067f990d050c3042
+time=2026-11-21T15:37:10.704+08:00 level=WARN msg=site.reconcile.skipped id=blog version=7 err="this panel has no node link"
+time=2026-11-21T15:37:10.704+08:00 level=INFO msg=site.reconcile.result id=blog version=7 outcome=skipped msg="this panel has no node link"
+time=2026-11-21T15:37:10.704+08:00 level=WARN msg=site.reconcile.trash_skipped id=blog trash=trash-blog-1795246548829423072-1 err="this panel has no node link"
+time=2026-11-21T15:38:10.813+08:00 level=ERROR msg=site.reconcile.failed id=blog version=7 note="the file on the node does not match the version it replaced"
+time=2026-11-21T15:38:10.813+08:00 level=INFO msg=site.reconcile.result id=blog version=7 outcome=failed msg="the file on the node does not match the version it replaced"
+time=2026-11-21T15:50:10.806+08:00 level=WARN msg=site.reconcile.rolled_back id=conc version=2 why="the change was never written"
+time=2026-11-21T15:50:10.806+08:00 level=INFO msg=site.reconcile.result id=conc version=2 outcome=rolled_back msg="the change was never written"
+time=2026-11-21T15:51:10.805+08:00 level=INFO msg=site.reconcile.committed id=conc version=3
+time=2026-11-21T15:51:10.806+08:00 level=INFO msg=site.reconcile.result id=conc version=3 outcome=committed msg="the change was on the node and is now serving and recorded"
+time=2026-11-21T15:53:10.805+08:00 level=ERROR msg=site.reconcile.trash_failed id=conc trash=smoke-crash-trash-conc-1795247583180130036 err="file does not exist"
+time=2026-11-21T15:53:10.805+08:00 level=INFO msg=site.reconcile.trash_result id=conc trash=smoke-crash-trash-conc-1795247583180130036 outcome=failed msg="the configuration is not on the node and could not be put back: file does not exist"
+time=2026-11-21T15:54:10.806+08:00 level=ERROR msg=site.reconcile.trash_failed id=conc trash=smoke-crash-trash-conc-1795247583180130036 err="file does not exist"
+time=2026-11-21T15:54:10.806+08:00 level=INFO msg=site.reconcile.trash_result id=conc trash=smoke-crash-trash-conc-1795247583180130036 outcome=failed msg="the configuration is not on the node and could not be put back: file does not exist"
+time=2026-11-21T15:55:10.806+08:00 level=ERROR msg=site.reconcile.trash_failed id=conc trash=smoke-crash-trash-conc-1795247583180130036 err="file does not exist"
+time=2026-11-21T15:55:10.806+08:00 level=INFO msg=site.reconcile.trash_result id=conc trash=smoke-crash-trash-conc-1795247583180130036 outcome=failed msg="the configuration is not on the node and could not be put back: file does not exist"
+time=2026-11-21T15:56:10.947+08:00 level=WARN msg=site.reconcile.trash_restored id=conc trash=smoke-crash-trash-conc-1795247583180130036
+time=2026-11-21T15:56:10.947+08:00 level=INFO msg=site.reconcile.trash_result id=conc trash=smoke-crash-trash-conc-1795247583180130036 outcome=restored msg="the delete was interrupted and the configuration was put back"
+time=2026-11-21T16:04:05.722+08:00 level=WARN msg=site.reconcile.trash_skipped id=blog trash=trash-blog-1795246548829423072-1 err="this panel has no node link"
+time=2026-11-21T16:04:18.058+08:00 level=INFO msg=site.change id=busy1 version=1 domains=busy1.example sha256=1ec84500573f3493ff8916adc8ac81b6ea2b04472e5dac1de4838a70e070f0b1
+time=2026-11-21T16:04:21.803+08:00 level=INFO msg=site.change id=fresh version=1 domains=fresh.example sha256=cd74a9ccdab11742b3e9ae06b6ded6811879cbf999abd91d4bf3f64f1be88d5a
+time=2026-11-21T16:04:22.214+08:00 level=INFO msg=site.change id=fresh version=2 domains=fresh2.example sha256=f2226ad6eb13a2da652d8915be2fcf583d9947282e96a4c686ffe54c3467b3f5
+time=2026-11-21T16:05:41.454+08:00 level=WARN msg=site.reconcile.skipped id=fresh version=3 err="this panel has no node link"
+time=2026-11-21T16:05:41.454+08:00 level=INFO msg=site.reconcile.result id=fresh version=3 outcome=skipped msg="this panel has no node link"
+time=2026-11-21T16:05:41.455+08:00 level=WARN msg=site.reconcile.trash_skipped id=blog trash=trash-blog-1795246548829423072-1 err="this panel has no node link"
+time=2026-11-21T16:06:41.554+08:00 level=WARN msg=site.reconcile.rolled_back id=fresh version=3 why="the change was never written"
+time=2026-11-21T16:06:41.555+08:00 level=INFO msg=site.reconcile.result id=fresh version=3 outcome=rolled_back msg="the change was never written"
+time=2026-11-21T16:08:18.485+08:00 level=WARN msg=site.reconcile.trash_skipped id=blog trash=trash-blog-1795246548829423072-1 err="this panel has no node link"
+time=2026-11-21T16:08:18.486+08:00 level=WARN msg=site.reconcile.trash_skipped id=fresh trash=crash-trash-fresh-1795248490752224195 err="this panel has no node link"
+time=2026-11-21T16:08:18.486+08:00 level=INFO msg=site.reconcile.trash_result id=fresh trash=crash-trash-fresh-1795248490752224195 outcome=skipped msg="this panel has no node link"
+time=2026-11-21T16:09:18.729+08:00 level=WARN msg=site.reconcile.trash_restored id=fresh trash=crash-trash-fresh-1795248490752224195
+time=2026-11-21T16:09:18.729+08:00 level=INFO msg=site.reconcile.trash_result id=fresh trash=crash-trash-fresh-1795248490752224195 outcome=restored msg="the delete was interrupted and the configuration was put back"
+
+### 冒烟1：建站 → 改站，版本 1→2，唯一 current
+(1, 'superseded', 'cd74a9ccdab11742b3e9ae06b6ded6811879cbf999abd91d4bf3f64f1be88d5a')
+(2, 'current', 'f2226ad6eb13a2da652d8915be2fcf583d9947282e96a4c686ffe54c3467b3f5')
+(3, 'rolled_back', 'b566b5de395fe19795acf4b04b137ff9040c616343e58ba692a5778840785ecf')
+current count for fresh = 1
+磁盘 sha:
+f2226ad6eb13a2da652d8915be2fcf583d9947282e96a4c686ffe54c3467b3f5  site-conf/fresh.conf
+
+### 冒烟6：并发 POST 同一 id
+A: HTTP 200
+B: HTTP 409 {"error":{"code":"site_busy","message":"another change to site busy1 is in progress"},"ok":false}
+
+### 冒烟7：kill -9 后重启的 reconcile 结果
+time=2026-11-21T15:56:10.947+08:00 level=WARN msg=site.reconcile.trash_restored id=conc trash=smoke-crash-trash-conc-1795247583180130036
+time=2026-11-21T16:06:41.554+08:00 level=WARN msg=site.reconcile.rolled_back id=fresh version=3 why="the change was never written"
+time=2026-11-21T16:09:18.729+08:00 level=WARN msg=site.reconcile.trash_restored id=fresh trash=crash-trash-fresh-1795248490752224195

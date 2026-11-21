@@ -1,0 +1,32 @@
+=== 真实 SQLite 测试原文 ===
+date = 2026-11-21T16:14:10+08:00
+go = go version go1.23.4 linux/amd64
+
+--- 这些测试跑在真实 SQLite 上（t.TempDir() 里的磁盘文件），不是 fake ---
+
+$ go test ./internal/site/ -run 'TestArchiveSite|TestDeleteRestoreDeleteAgain|TestTheSameEntryCannotBeWrittenTwice|TestListUnrestoredTrash|TestMarkTrashFailed' -count=1 -v
+=== RUN   TestArchiveSiteAfterTheEntryIsWritten
+--- PASS: TestArchiveSiteAfterTheEntryIsWritten (0.59s)
+=== RUN   TestArchiveSiteWithoutTheEntryRefuses
+--- PASS: TestArchiveSiteWithoutTheEntryRefuses (0.18s)
+=== RUN   TestDeleteRestoreDeleteAgain
+--- PASS: TestDeleteRestoreDeleteAgain (0.99s)
+=== RUN   TestTheSameEntryCannotBeWrittenTwice
+2026/11/21 16:14:12 ERROR write batch failed statements=1 consecutive=1 err="constraint failed: UNIQUE constraint failed: sp_site_trash.id (1555)"
+--- PASS: TestTheSameEntryCannotBeWrittenTwice (0.28s)
+=== RUN   TestListUnrestoredTrashSkipsTheRestoredOnes
+--- PASS: TestListUnrestoredTrashSkipsTheRestoredOnes (0.38s)
+=== RUN   TestMarkTrashFailedKeepsTheEntry
+--- PASS: TestMarkTrashFailedKeepsTheEntry (0.28s)
+PASS
+ok  	saopanel/internal/site	2.714s
+
+$ go test ./internal/modules/site/ -run 'TestDeleteOnARealDatabase|TestDeleteRestoreDeleteAgainOnARealDatabase|TestTwoTrashEntriesForOneSiteHaveDifferentIds' -count=1 -v
+=== RUN   TestDeleteOnARealDatabaseWritesOneTrashEntry
+--- PASS: TestDeleteOnARealDatabaseWritesOneTrashEntry (0.59s)
+=== RUN   TestDeleteRestoreDeleteAgainOnARealDatabase
+--- PASS: TestDeleteRestoreDeleteAgainOnARealDatabase (1.19s)
+=== RUN   TestTwoTrashEntriesForOneSiteHaveDifferentIds
+--- PASS: TestTwoTrashEntriesForOneSiteHaveDifferentIds (0.08s)
+PASS
+ok  	saopanel/internal/modules/site	1.867s
