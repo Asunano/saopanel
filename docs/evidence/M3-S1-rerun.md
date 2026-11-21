@@ -222,7 +222,102 @@ fails  : 0
 | `make release` | `saopanel_0.3.0-s1_linux_amd64.tar.gz` + `SHA256SUMS` + `install.sh.sha256` |
 | 面板启动 | `panel=active agent=active` |
 
-## 11. 还没闭环的（不要读成“已发布”）
+## 11. 同一套脚本在真机（23.94.128.9）上
+
+容器演练之后，又在原来那台真机上按用户给的四条走了一遍。这台机器是 Debian 12、1C1G、
+真 systemd，**不是**干净的：它装着 `2760801`、发行版 nginx 1.22.1、sqlite3，还有上一轮验收
+留下的 `blog` / `docs` 两个站点和 `/www`。正好可以当“升级”这一格。
+
+### 11.1 升级：`2760801` → `0.3.0-s1`（`bbadc26`）
+
+```
+==> 2/12 port and entrance
+    port    : 21300 (kept from config.yaml)
+    entrance: /kp2ALJekEh (kept from config.yaml)
+==> 4/12 backup
+    kept    : /usr/local/bin/saopanel.prev
+==> 7/12 config
+    config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)
+==> 11/12 local node agent
+    node    : local agent connected
+```
+
+`install.sh` 不重写 `/etc/saopanel/config.yaml`，端口与入口路径沿用；数据目录原样。装完之后：
+
+```
+saopanel 0.3.0-s1 (commit bbadc26, built 2026-11-21T02:42:25Z, linux/amd64)
+== logs after upgrade ==
+-rw-r--r-- 1 saopanel saopanel 816 Nov 20 18:58 blog.access.log
+-rw-r--r-- 1 saopanel saopanel   0 Nov 20 18:36 blog.error.log
+-rw-r--r-- 1 saopanel saopanel 186 Nov 20 18:58 docs.access.log
+== sites ==
+blog.conf   docs.conf
+```
+
+升级前这三个文件是 `root:root`（旧版本以 root 跑 `-t` 留下的），升级后自动变成
+`saopanel:saopanel`——没有点过任何一次“保存站点”，这是 agent 启动时 `Prepare()` 干的。
+
+接着把发行版 nginx 停掉（它占着 :80），从商店装面板自己的 nginx：
+
+```
+job    : jae95b4d1f27ce4cdacfc685b
+state  : succeeded
+after  : {"apps":[{"id":"nginx","version":"1.31.9","build":"sao-r1", ...}]}
+active                    # saopanel-nginx.service
+probe blog.example.com   200
+probe docs.example.com   200
+```
+
+这一格是**旧版本会失败**的那一格：商店安装时的 `config_test` 要打开 `site-conf` 里两个存量
+站点声明的日志，而它们在升级前属于 root。
+
+### 11.2 卸载把应用单元留在身后（真机才看得到）
+
+按用户要求“验收后重装”，先 `install.sh --uninstall --purge`。结果：
+
+```
+warning: --purge deletes the data directory /var/lib/saopanel, the logs and the config
+userdel: user saopanel is currently used by process 234698
+warning: could not remove user saopanel
+```
+
+原因是 `do_uninstall` 只停 `saopanel` / `saopanel-agent` 两个单元，商店装的
+`saopanel-nginx.service` 没人管：面板数据目录都被删了，nginx 还从已删除的 inode 上服务着
+:80，`userdel` 当然也过不去。**这会让“卸载后重装”永远从一个不干净的机器开始。**
+
+修法（`ca6cd2e`）：卸载时逐个停掉 `$UNIT_DIR` 下除这两个之外的所有 `saopanel-*.service`，
+再删单元。重跑同一条命令：
+
+```
+    app unit: stopping saopanel-nginx
+uninstall finished.
+=== units ===
+  saopanel-jobs.slice loaded active active
+  saopanel.slice      loaded active active
+0                                  # :80 已释放
+```
+
+### 11.3 清空发行版依赖，再从零装一遍
+
+```
+apt-get purge -y nginx nginx-common nginx-core sqlite3
+no apt nginx
+no sqlite3
+ls: cannot access '/etc/nginx': No such file or directory
+ls: cannot access '/var/log/saopanel': No such file or directory
+```
+
+`install.sh --offline … --tiny` 装完（端口 23397），两个脚本原样跑：
+
+| 脚本 | 结果 | 关键行 |
+|---|---|---|
+| `accept-s1.sh` | **fails 0** | 商店装 nginx → `running`；`nginx -V` 三模块；静态；`/healthz` 200；建站探针 200；坏 conf `rollback_invalid` 且 `blog.conf` 逐字节不变；删站保 `/www`；卸载重装后 `job succeeded`、站点与配置回来 |
+| `accept-m2-tail.sh` | **fails 0** | `MemoryHigh=64M`、`memory.high=64M`、`events high 0`（`MemoryCurrent=20475904`）；默认任务 `run_as=saopanel` 且作业输出 `999`；root 门禁三连拒后 `201` + `uid 0`；`@reboot` 同 boot 重启不重跑（`boot_id: 7bb27586-…`） |
+
+日志：`docs/evidence/logs/M3-S1-rerun-real-accept-s1.log`、
+`docs/evidence/logs/M3-S1-rerun-real-accept-m2-tail.log`。
+
+## 12. 还没闭环的（不要读成“已发布”）
 
 1. **arm64 没有产物**。本地没有 binfmt，`docker` 也没有 mount 权限，无法在 x86 上出
    arm64 静态包；`.github/workflows/build-app.yml` 里已经加了 `setup-qemu-action`，但
@@ -234,7 +329,7 @@ fails  : 0
 4. **升级/回滚演练**没做（本次只做了“全新安装”和“卸载→重装”）。
 5. 测试机 23.94.128.9 上的 admin 密码已在本轮开始时改掉；该机在验收完成后按计划重装。
 
-## 12. 复跑方式
+## 13. 复跑方式
 
 在任意一台刚装完面板的 Debian 12 上：
 
