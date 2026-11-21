@@ -13,12 +13,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
 	"saopanel/internal/agentcore"
 	"saopanel/internal/config"
 	"saopanel/internal/core/profile"
+	"saopanel/internal/envpaths"
 )
 
 const (
@@ -141,6 +143,10 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 			IncludePath: siteCfg.IncludePath,
 			WebRoot:     siteCfg.WebRoot,
 			LogDir:      siteCfg.LogDir,
+			// The site surface has to know where an installed nginx lives: the
+			// app store's build is the one that serves on a machine without a
+			// distro nginx, and it must be tested and reloaded with its own -c/-p.
+			AppsRoot: envpaths.AppsRoot(filepath.Dir(dataDir)),
 		},
 	})
 	if err != nil {

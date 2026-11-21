@@ -138,6 +138,36 @@ type View struct {
 	Progress     *progress `json:"progress,omitempty"`
 }
 
+// settleView folds one app's job into its card.
+//
+// reclaim is what moves the state row (install → running, uninstall → gone, a
+// failed job → stopped), and the card was built from that row before it ran. So
+// the row is read back here: without this the poll that arrives right after a
+// successful install still says "installing" for one more round — exactly what a
+// user sees when they click install and refresh once, and what the clean-machine
+// acceptance tripped over when it polled exactly once.
+func (m *Module) settleView(ctx context.Context, v *View, mf manifest.Manifest, job jobs.Job) {
+	if p := progressOf(job); p != nil {
+		v.Progress = p
+	}
+	m.reclaim(ctx, mf, job)
+	if !job.Status.Terminal() {
+		return
+	}
+	if m.deps.State != nil {
+		if rec, found, err := m.deps.State.Get(ctx, mf.ID); err == nil && found {
+			v.State = string(rec.State)
+			v.InstalledVer = rec.Version + "-" + rec.Build
+			v.Message = rec.Message
+		} else if err == nil {
+			v.State, v.InstalledVer, v.Message = string(state.NotInstalled), "", ""
+		}
+	}
+	if job.Status != jobs.StatusSucceeded {
+		m.applyJobState(v, mf, job)
+	}
+}
+
 // applyJobState renders a job that did not succeed into the card: the state comes
 // from the filesystem, the message from the job.
 func (m *Module) applyJobState(v *View, mf manifest.Manifest, job jobs.Job) {
@@ -189,32 +219,7 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 			v.Message = rec.Message
 		}
 		if job, ok := m.jobFor(ctx, mf.ID); ok {
-			if p := progressOf(job); p != nil {
-				v.Progress = p
-			}
-			// A job that ended left work behind (or finished it); settle the row
-			// now, then read it back.
-			m.reclaim(ctx, mf, job)
-			if job.Status.Terminal() {
-				// reclaim has just moved the row — install → running, uninstall →
-				// gone, a failed job → stopped. The card was built from the row as
-				// it was before that, so without this re-read the poll that
-				// arrives right after a successful install still says
-				// "installing" for one more round: exactly what a user sees when
-				// they click install and refresh once.
-				if m.deps.State != nil {
-					if rec, found, err := m.deps.State.Get(ctx, mf.ID); err == nil && found {
-						v.State = string(rec.State)
-						v.InstalledVer = rec.Version + "-" + rec.Build
-						v.Message = rec.Message
-					} else if err == nil {
-						v.State, v.InstalledVer, v.Message = string(state.NotInstalled), "", ""
-					}
-				}
-				if job.Status != jobs.StatusSucceeded {
-					m.applyJobState(&v, mf, job)
-				}
-			}
+			m.settleView(ctx, &v, mf, job)
 		}
 		out = append(out, v)
 	}

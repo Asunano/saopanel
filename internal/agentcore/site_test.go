@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,13 +18,15 @@ import (
 // fakeNginx records every call and fails the ones a test asks it to.
 type fakeNginx struct {
 	calls    [][]string
+	bins     []string
 	failTest int // -1 always, 0 never, n the first n -t calls
 	reload   error
 	tRuns    int
 }
 
-func (f *fakeNginx) run(_ context.Context, _ string, args []string, _ io.Writer) error {
+func (f *fakeNginx) run(_ context.Context, bin string, args []string, _ io.Writer) error {
 	f.calls = append(f.calls, args)
+	f.bins = append(f.bins, bin)
 	if len(args) == 1 && args[0] == "-t" {
 		f.tRuns++
 		if f.failTest < 0 || f.tRuns <= f.failTest {
@@ -45,6 +48,13 @@ func (f *fakeNginx) reloaded() bool {
 	return false
 }
 
+// noServiceUser is what a machine without the panel installed answers. Tests
+// that assert nginx's own argv want it, so the result does not depend on whether
+// the box that runs the tests happens to have a saopanel account.
+func noServiceUser(string) (*user.User, error) {
+	return nil, errors.New("user: unknown user")
+}
+
 // newTestSite builds a manager pointed at temp directories, with a real
 // executable on disk so nginxBin's check passes without a PATH lookup.
 func newTestSite(t *testing.T) (*SiteManager, *fakeNginx, string) {
@@ -63,6 +73,7 @@ func newTestSite(t *testing.T) (*SiteManager, *fakeNginx, string) {
 		LogDir:      filepath.Join(dir, "logs"),
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.run = fake.run
+	m.lookupUser = noServiceUser
 	return m, fake, dir
 }
 

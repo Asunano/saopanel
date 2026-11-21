@@ -78,8 +78,9 @@ func TestRunnerRejectsEmptyPath(t *testing.T) {
 
 func TestNewDetectsSystemdFromTheManagerDirectory(t *testing.T) {
 	on := New(Options{
-		LookPath: func(string) (string, error) { return "/usr/bin/systemd-run", nil },
-		Stat:     func(string) (os.FileInfo, error) { return nil, nil },
+		LookPath:    func(string) (string, error) { return "/usr/bin/systemd-run", nil },
+		Stat:        func(string) (os.FileInfo, error) { return nil, nil },
+		ProbeScopes: func() bool { return true },
 	})
 	if !on.Systemd() {
 		t.Fatal("systemd should be detected when /run/systemd/system exists")

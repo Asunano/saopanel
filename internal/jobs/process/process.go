@@ -121,6 +121,10 @@ type Options struct {
 	// LookPath and Stat are injectable for tests.
 	LookPath func(string) (string, error)
 	Stat     func(string) (os.FileInfo, error)
+	// ProbeScopes asks the manager for a throwaway scope. Injectable because the
+	// real probe starts a process, and a test that asserts detection must not
+	// depend on whether the machine running it allows scopes.
+	ProbeScopes func() bool
 }
 
 // New detects systemd once: a scope is only possible when the manager is
@@ -137,6 +141,10 @@ func New(o Options) *Runner {
 		stat = os.Stat
 	}
 	forced := o.Systemd != nil
+	probe := o.ProbeScopes
+	if probe == nil {
+		probe = probeScope
+	}
 	on := false
 	if forced {
 		on = *o.Systemd
@@ -152,7 +160,7 @@ func New(o Options) *Runner {
 		// runs as its own user with no seat. Asking once here means a job never
 		// fails with "Failed to start transient scope unit: Access denied" that
 		// nobody can see - it runs directly instead, with rlimits, and says so.
-		r.systemd = probeScope(o)
+		r.systemd = probe()
 		if !r.systemd {
 			o.Logger.Warn("systemd scopes are not permitted; jobs run directly with rlimits",
 				"hint", "this is the degraded path: no cgroup memory cap")
@@ -275,7 +283,7 @@ func sigName(sig syscall.Signal) string {
 // probeScope asks the manager for a scope around /bin/true. It is the only way to
 // find out whether polkit will let this account create one, and it costs one
 // subprocess at start-up.
-func probeScope(o Options) bool {
+func probeScope() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	unit := "saopanel-probe-" + strconv.FormatInt(time.Now().UnixNano(), 36)

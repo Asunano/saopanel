@@ -9,8 +9,11 @@ package agentcore
 //   - it never deletes a web root, not even the one it created;
 //   - it renders nothing: the panel owns the template.
 //
-// The operations run as the agent (root), because nginx -t reads the TLS keys
-// and /etc/nginx, and reload signals the master.
+// The agent runs the operations, because it is root and owns /etc/nginx, and
+// because reload signals the master. The config *test*, however, runs as the
+// account the instance serves under: nginx opens its log files while testing and
+// creates them owned by whoever ran the test, so a root-run `nginx -t` would
+// leave logs the serving master cannot reopen. See asService in siteexec.go.
 
 import (
 	"context"
@@ -20,6 +23,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -37,6 +41,16 @@ type SiteOptions struct {
 	IncludePath string
 	WebRoot     string
 	LogDir      string
+	// AppsRoot is where the app store installs packages. It is what makes the
+	// difference between "a distro nginx on PATH" and "the nginx the panel
+	// installed", and the two are not interchangeable: the store's nginx is
+	// started with -c <dir>/conf/nginx.conf -p <dir>, so testing it with a bare
+	// `nginx -t` would test a different configuration than the one serving.
+	AppsRoot string
+	// ServiceUser is the account the panel's own nginx runs as (its unit's
+	// User=). Config tests drop to it, so the log files they create belong to
+	// the account that has to reopen them.
+	ServiceUser string
 }
 
 // SiteManager performs the four site operations.
@@ -44,6 +58,9 @@ type SiteManager struct {
 	opts SiteOptions
 	log  *slog.Logger
 	run  func(ctx context.Context, bin string, args []string, out io.Writer) error
+	// lookupUser is user.Lookup, injectable so a test can decide whether the
+	// service account exists on the machine running the test.
+	lookupUser func(name string) (*user.User, error)
 }
 
 // Defaults are the documented install paths.
@@ -51,6 +68,10 @@ const (
 	defaultSiteConfDir = "/var/lib/saopanel/site-conf"
 	defaultIncludePath = "/etc/nginx/conf.d/saopanel.conf"
 	defaultSiteWebRoot = "/www"
+	defaultAppsRoot    = "/var/lib/saopanel/apps"
+	// defaultServiceUser is the account install.sh creates and the store's
+	// units run as.
+	defaultServiceUser = "saopanel"
 	nginxTimeout       = 30 * time.Second
 	maxNginxDump       = 8 << 20
 	maxNginxOutput     = 64 << 10
@@ -76,45 +97,24 @@ func NewSiteManager(o SiteOptions, lg *slog.Logger) *SiteManager {
 	if o.LogDir == "" {
 		o.LogDir = site.DefaultLogDir
 	}
-	return &SiteManager{opts: o, log: lg, run: runNginx}
-}
-
-// SiteReadResult is the answer to site.read.
-type SiteReadResult struct {
-	OK   bool   `json:"ok"`
-	Code string `json:"code,omitempty"`
-	Msg  string `json:"msg,omitempty"`
-	Dump string `json:"dump,omitempty"`
-	Bin  string `json:"bin,omitempty"`
-}
-
-// SiteApplyRequest is one rendered file plus the root it needs.
-type SiteApplyRequest struct {
-	ID   string `json:"id"`
-	Conf string `json:"conf"`
-	Root string `json:"root,omitempty"`
-}
-
-// SiteApplyResult is the answer to site.apply and site.delete.
-type SiteApplyResult struct {
-	OK         bool   `json:"ok"`
-	Code       string `json:"code,omitempty"`
-	Msg        string `json:"msg,omitempty"`
-	ConfigPath string `json:"config_path,omitempty"`
-	Backup     string `json:"backup,omitempty"`
-	Restored   bool   `json:"restored,omitempty"`
-	Output     string `json:"output,omitempty"`
+	if o.AppsRoot == "" {
+		o.AppsRoot = defaultAppsRoot
+	}
+	if o.ServiceUser == "" {
+		o.ServiceUser = defaultServiceUser
+	}
+	return &SiteManager{opts: o, log: lg, run: runNginx, lookupUser: user.Lookup}
 }
 
 // Read returns `nginx -T`. A failing test is still a read: the panel needs the
 // error to show why the dump is missing, not a fabricated empty list.
 func (m *SiteManager) Read(ctx context.Context) SiteReadResult {
-	bin, err := m.nginxBin()
+	t, err := m.nginx()
 	if err != nil {
 		return SiteReadResult{Code: "nginx_missing", Msg: err.Error()}
 	}
-	out, err := m.runLimited(ctx, maxNginxDump, bin, "-T")
-	res := SiteReadResult{Dump: out, Bin: bin}
+	out, err := m.runTest(ctx, maxNginxDump, t, "-T")
+	res := SiteReadResult{Dump: out, Bin: t.bin}
 	if err != nil {
 		res.Code, res.Msg = "nginx_test_failed", err.Error()
 		return res
@@ -137,7 +137,7 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 	}
 	// nginx opens access_log/error_log while testing the config, so both the
 	// log directory and the root have to exist before -t runs.
-	if err := os.MkdirAll(m.opts.LogDir, 0o755); err != nil {
+	if err := ensureLogDir(m.opts.LogDir); err != nil {
 		return SiteApplyResult{Code: "log_dir_failed", Msg: "create log dir: " + err.Error()}
 	}
 	// The site directory is ours to create: the installer does it, but a panel
@@ -195,28 +195,28 @@ func (m *SiteManager) Delete(ctx context.Context, id string) SiteApplyResult {
 // step fails. On restore it runs -t again and reloads so the old site keeps
 // serving.
 func (m *SiteManager) verifyAndReload(ctx context.Context, path string, old []byte, existed bool, backup string) SiteApplyResult {
-	bin, err := m.nginxBin()
+	t, err := m.nginx()
 	if err != nil {
 		m.restore(path, old, existed)
 		return SiteApplyResult{Code: "nginx_missing", Msg: err.Error(), Backup: backup}
 	}
-	out, err := m.runCapped(ctx, bin, "-t")
+	out, err := m.runTest(ctx, maxNginxOutput, t, "-t")
 	if err != nil {
 		restored := m.restore(path, old, existed)
 		// Prove the rollback: a restored file that no longer parses is worse
 		// than the failure we started with.
 		if restored {
-			if _, e := m.runCapped(ctx, bin, "-t"); e != nil {
+			if _, e := m.runTest(ctx, maxNginxOutput, t, "-t"); e != nil {
 				return SiteApplyResult{Code: "rollback_invalid", Msg: err.Error() + "; restored file also fails -t: " + e.Error(), Backup: backup, Restored: true, Output: out}
 			}
 		}
 		return SiteApplyResult{Code: "nginx_test_failed", Msg: err.Error(), Backup: backup, Restored: restored, Output: out}
 	}
-	out2, err := m.runCapped(ctx, bin, "-s", "reload")
+	out2, err := m.runCapped(ctx, t, "-s", "reload")
 	if err != nil {
 		restored := m.restore(path, old, existed)
 		if restored {
-			_, _ = m.runCapped(ctx, bin, "-s", "reload")
+			_, _ = m.runCapped(ctx, t, "-s", "reload")
 		}
 		return SiteApplyResult{Code: "nginx_reload_failed", Msg: err.Error(), Backup: backup, Restored: restored,
 			Output: strings.TrimSpace(out + "\n" + out2)}
@@ -226,7 +226,18 @@ func (m *SiteManager) verifyAndReload(ctx context.Context, path string, old []by
 
 // ensureInclude writes the one include pointer, and refuses to replace a file
 // that is not ours.
+//
+// It is only needed for a distro nginx reading /etc/nginx/nginx.conf. The panel's
+// own nginx includes the site directory from the config it was built with, and on
+// a machine that never had a distro nginx there is no /etc/nginx at all — trying
+// to create it is what made every site apply fail on a clean Debian with
+// "mkdir /etc/nginx: read-only file system" (the agent's unit grants
+// /etc/nginx/conf.d, not its parent, and a path absent at unit start stays
+// read-only).
 func (m *SiteManager) ensureInclude(ctx context.Context) error {
+	if t, err := m.nginx(); err == nil && t.owned {
+		return nil
+	}
 	want := includeBody(m.opts.ConfDir)
 	cur, err := os.ReadFile(m.opts.IncludePath)
 	switch {

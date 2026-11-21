@@ -11,8 +11,68 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
+
+// ensureLogDir creates the per-site log directory, owned by the account that
+// owns its parent.
+//
+// This is not cosmetic. nginx opens access_log/error_log while reloading, as the
+// account the unit runs as (saopanel — the panel's nginx never runs as root),
+// and a directory created root:root 0755 makes every reload fail asynchronously
+// with
+//
+//	open() "/var/log/saopanel/sites/blog.access.log" failed (13: Permission denied)
+//
+// while the master keeps serving the old configuration. The apply that caused it
+// reports success, because `nginx -s reload` only delivers a signal: the failure
+// happens afterwards, in the master. The clean-machine drill found it as a site
+// that existed in `nginx -T` and answered 404 on :80.
+//
+// The parent (/var/log/saopanel) is chowned to the service user by install.sh, so
+// its owner is by definition the account nginx runs as.
+//
+// The same argument applies to the log files already in it: an older build ran
+// the config test as root, which created them root:root, and a 0644 file root
+// owns cannot be reopened by the account that serves. Re-owning them here makes
+// the next save repair a machine that already hit the bug.
+func ensureLogDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	fi, err := os.Stat(filepath.Dir(dir))
+	if err != nil {
+		return nil
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	uid, gid := int(st.Uid), int(st.Gid)
+	if err := os.Chown(dir, uid, gid); err != nil && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("own log dir: %w", err)
+	}
+	return ownLogFiles(dir, uid, gid)
+}
+
+// ownLogFiles hands the files nginx writes back to the account that writes them.
+func ownLogFiles(dir string, uid, gid int) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if err := os.Chown(p, uid, gid); err != nil && !errors.Is(err, syscall.EPERM) {
+			return fmt.Errorf("own log file %s: %w", e.Name(), err)
+		}
+	}
+	return nil
+}
 
 // ensureRoot creates the web root, and - only when it created the directory -
 // drops a placeholder index.html.

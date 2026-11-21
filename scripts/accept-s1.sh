@@ -53,6 +53,24 @@ waitjob() {
 	return 1
 }
 
+# waitapp <id> <seconds>: poll until the store stops calling the app removing or
+# installing. Uninstall does not return a job handle (only install does), so the
+# card is the only place to watch.
+waitapp() {
+	local id=$1 limit=${2:-600} waited=0 st
+	while [ "$waited" -lt "$limit" ]; do
+		st=$(appstate "$(api "$BASE/api/appstore/apps")" "$id")
+		case "$st" in
+		removing | installing | "") ;;
+		*) printf '%s' "$st"; return 0 ;;
+		esac
+		sleep 2
+		waited=$((waited + 2))
+	done
+	printf 'timeout'
+	return 1
+}
+
 log "### 0. login"
 P=$(awk '/^[[:space:]]*path:/ {gsub(/["[:space:]]/,"",$2); print $2; exit}' /etc/saopanel/config.yaml)
 if ! api "$BASE/api/auth/session" | grep -q '"authenticated":true'; then
@@ -90,7 +108,7 @@ log "### 2. the installed binary is the one the manifest promised"
 CUR=$(readlink "$NGX_ROOT/current")
 log "current: $NGX_ROOT/current -> $CUR"
 case "$CUR" in
-1.31.9-sao-r1) ok "current points at 1.31.9-sao-r1" ;;
+*1.31.9-sao-r1) ok "current points at 1.31.9-sao-r1" ;;
 *) fail "current points at $CUR" ;;
 esac
 BIN="$NGX_ROOT/current/sbin/nginx"
@@ -108,7 +126,8 @@ case "$V" in
 *http_realip_module*) ok "nginx -V has realip" ;;
 *) fail "nginx -V has no realip" ;;
 esac
-log "file   : $(file -b "$BIN" | cut -c1-80)"
+# `file` is not in a minimal Debian; the ELF header says the same thing.
+log "elf    : $(head -c 18 "$BIN" | tail -c 3 | od -c | head -1 | cut -c9-40)"
 LDD=$(ldd "$BIN" 2>&1 || true)
 case "$LDD" in
 *"=>"*) fail "ldd resolved a dynamic dependency: $LDD" ;;
@@ -120,6 +139,10 @@ H=$(curl -sS -H 'Host: saopanel.invalid' -o /dev/null -w '%{http_code}' http://1
 log
 log "### 3. create a site, read it back from nginx -T, probe it"
 log "create : $(api -X POST "$BASE/api/site/sites" -d '{"id":"blog","name":"博客","domains":["blog.example.com"]}' | head -c 200)"
+# The site model creates the web root; the content is the operator's job. An
+# empty root makes try_files answer 404, which is correct and would make this
+# probe measure nothing.
+mkdir -p "$WEB_ROOT/blog" && printf 'blog\n' >"$WEB_ROOT/blog/index.html"
 PR=$(api -X POST "$BASE/api/site/sites/blog/probe")
 log "probe  : $PR"
 case "$PR" in
@@ -157,7 +180,7 @@ esac
 log
 log "### 5. create a second site, delete it: the config goes, the files stay"
 api -X POST "$BASE/api/site/sites" -d '{"id":"docs","name":"文档","domains":["docs.example.com"]}' >/dev/null
-mkdir -p "$WEB_ROOT/docs" && printf 'kept\n' >"$WEB_ROOT/docs/index.html"
+printf 'kept\n' >"$WEB_ROOT/docs/index.html"
 D=$(api -X DELETE "$BASE/api/site/sites/docs")
 log "delete : $(printf '%s' "$D" | head -c 160)"
 [ -f "$SITE_CONF/docs.conf" ] && fail "docs.conf is still there" || ok "docs.conf removed"
@@ -174,13 +197,12 @@ esac
 
 log
 log "### 6. uninstall and reinstall: the sites come back"
-R=$(api -X POST "$BASE/api/appstore/uninstall" -d '{"id":"nginx"}')
-J=$(jobid "$R")
-log "job    : $(waitjob "$J" 600)"
+api -X POST "$BASE/api/appstore/uninstall" -d '{"id":"nginx"}' >/dev/null
+log "state  : $(waitapp nginx 600) after the uninstall"
 [ -d "$NGX_ROOT/1.31.9-sao-r1" ] && fail "the version directory survived the uninstall" || ok "the version directory is gone"
 [ -f /etc/systemd/system/saopanel-nginx.service ] && fail "the unit survived the uninstall" || ok "the unit is gone"
 [ -f "$SITE_CONF/blog.conf" ] && ok "site-conf survived the uninstall" || fail "site-conf was removed"
-[ -f "$WEB_ROOT/blog/index.html" ] || mkdir -p "$WEB_ROOT/blog" && printf 'blog\n' >"$WEB_ROOT/blog/index.html"
+[ -f "$WEB_ROOT/blog/index.html" ] && ok "the web root survived the uninstall" || fail "/www/blog was removed"
 R=$(api -X POST "$BASE/api/appstore/install" -d '{"id":"nginx"}')
 J=$(jobid "$R")
 log "job    : $(waitjob "$J" 900)"
