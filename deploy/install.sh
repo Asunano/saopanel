@@ -597,7 +597,7 @@ migrate_agent_files() {
 # had only listen:). It fills missing keys and never replaces an existing path:
 # that is what makes a reinstall keep the same entrance.
 entrance_ensure() {
-	local path=$1 out
+	local path=$1 out out_path out_port
 	if $DRY_RUN; then
 		note "[dry-run] would run: saopanel entrance ensure -config $path --path $ENTRANCE_PATH --port $PORT"
 		return 0
@@ -606,8 +606,15 @@ entrance_ensure() {
 	out=$("$BIN_DIR/saopanel" entrance ensure -config "$path" \
 		--path "$ENTRANCE_PATH" --port "$PORT" --enabled "$($NO_SECRET && echo false || echo true)") ||
 		die "cannot update $path (see the error above)"
-	ENTRANCE_PATH=$(printf '%s\n' "$out" | sed -n 's/^path=//p')
-	PORT=$(printf '%s\n' "$out" | sed -n 's/^port=//p')
+	# The binary echoes what it settled on. A silent or malformed echo must not
+	# blank the port we are holding: the health check, the rollback, and the
+	# agent URL are all built from $PORT after this point, and an empty port
+	# turns "the new version is broken" into "the rollback also failed and the
+	# service was stopped while it was serving" (found by the rollback drill).
+	out_path=$(printf '%s\n' "$out" | sed -n 's/^path=//p')
+	out_port=$(printf '%s\n' "$out" | sed -n 's/^port=//p')
+	[ -n "$out_path" ] && ENTRANCE_PATH=$out_path
+	[ -n "$out_port" ] && PORT=$out_port
 	note "entrance: /$ENTRANCE_PATH (config.yaml)"
 }
 
