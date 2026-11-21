@@ -247,7 +247,7 @@ func (*Module) Depends() []string { return []string{"web-server"} }
 
 func (*Module) Register(*registry.Registry) error { return nil }
 
-// Start runs the reconciler.
+// Start runs the reconciler and the recycle-bin sweep.
 //
 // It is a loop and not a single pass because the node is very often not
 // connected when the panel starts: the agent connects when it comes up, and a
@@ -258,12 +258,16 @@ func (*Module) Register(*registry.Registry) error { return nil }
 // The reconciler takes the same per-site lock a change takes, so it never
 // runs in the middle of one.
 func (m *Module) Start(ctx context.Context) error {
-	if m.deps.Versions == nil {
-		return nil
+	if m.deps.Versions != nil {
+		rt.Go("site.reconcile", func(ctx context.Context) {
+			m.reconcileLoop(ctx)
+		})
 	}
-	rt.Go("site.reconcile", func(ctx context.Context) {
-		m.reconcileLoop(ctx)
-	})
+	if m.deps.Trash != nil {
+		rt.Go("site.trash.cleanup", func(ctx context.Context) {
+			m.trashCleanupLoop(ctx)
+		})
+	}
 	return nil
 }
 
