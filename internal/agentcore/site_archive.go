@@ -31,12 +31,17 @@ func (m *SiteManager) Archive(ctx context.Context, id string) SiteArchiveResult 
 	if !validSiteID(id) {
 		return SiteArchiveResult{Code: "args_invalid", Msg: "bad site id"}
 	}
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
 	path := filepath.Join(m.opts.ConfDir, site.ConfigFileName(id))
 	old, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Nothing to archive. The site is already gone from nginx's
 			// point of view, which is what the caller wanted.
+			if err := m.syncProxyCommon(); err != nil {
+				return SiteArchiveResult{Code: "write_failed", Msg: "sync " + proxyCommonFile + ": " + err.Error()}
+			}
 			return SiteArchiveResult{OK: true, ConfigPath: path}
 		}
 		return SiteArchiveResult{Code: "read_failed", Msg: err.Error(), ConfigPath: path}
@@ -47,6 +52,19 @@ func (m *SiteManager) Archive(ctx context.Context, id string) SiteArchiveResult 
 	trash := trashPath(m.opts.TrashDir, id, time.Now())
 	if err := moveFile(path, trash); err != nil {
 		return SiteArchiveResult{Code: "archive_failed", Msg: err.Error(), ConfigPath: path}
+	}
+	if err := m.syncProxyCommon(); err != nil {
+		res := SiteArchiveResult{
+			Code:       "write_failed",
+			Msg:        "sync " + proxyCommonFile + ": " + err.Error(),
+			ConfigPath: path,
+			TrashPath:  trash,
+		}
+		if m.restore(path, old, true) {
+			res.Restored = true
+			m.syncProxyCommonAfterRollback()
+		}
+		return res
 	}
 	// From here on the file is in the trash and nginx still serves it. Every
 	// failure has to put it back.
@@ -80,6 +98,8 @@ func (m *SiteManager) Unarchive(ctx context.Context, id string) SiteArchiveResul
 	if !validSiteID(id) {
 		return SiteArchiveResult{Code: "args_invalid", Msg: "bad site id"}
 	}
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
 	trash, err := m.latestTrashFile(id)
 	if err != nil {
 		return SiteArchiveResult{Code: "trash_not_found", Msg: err.Error()}
@@ -91,6 +111,18 @@ func (m *SiteManager) Unarchive(ctx context.Context, id string) SiteArchiveResul
 	path := filepath.Join(m.opts.ConfDir, site.ConfigFileName(id))
 	if err := writeAtomic(path, data, 0o644); err != nil {
 		return SiteArchiveResult{Code: "write_failed", Msg: err.Error(), ConfigPath: path, TrashPath: trash}
+	}
+	if err := m.syncProxyCommon(); err != nil {
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			m.log.Error("site.unarchive.rollback", "path", path, "err", removeErr)
+		}
+		m.syncProxyCommonAfterRollback()
+		return SiteArchiveResult{
+			Code:       "write_failed",
+			Msg:        "sync " + proxyCommonFile + ": " + err.Error(),
+			ConfigPath: path,
+			TrashPath:  trash,
+		}
 	}
 	// The trash copy stays: the panel's row deletion is what decides whether
 	// the archive happened. Removing the file here would make a failed

@@ -104,8 +104,11 @@ func TestPHPTemplateCarriesTheSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	if !strings.Contains(conf, "fastcgi_pass /var/run/saopanel/php/php-fpm82.sock;") {
+	if !strings.Contains(conf, "fastcgi_pass unix:/var/run/saopanel/php/php-fpm82.sock;") {
 		t.Fatalf("the configuration does not pass to the php socket:\n%s", conf)
+	}
+	if strings.Contains(conf, "fastcgi_pass /var/run/saopanel/php/") {
+		t.Fatalf("the PHP socket is missing nginx's unix: scheme:\n%s", conf)
 	}
 	if !strings.Contains(conf, "try_files $uri $uri/ /index.php$is_args$args;") {
 		t.Fatalf("the configuration does not fall back to index.php:\n%s", conf)
@@ -147,7 +150,7 @@ func TestProxyTemplateCarriesTheUpstream(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	for _, want := range []string{
-		"proxy_pass 127.0.0.1:9000;",
+		"proxy_pass http://127.0.0.1:9000;",
 		"proxy_set_header Host $host;",
 		"proxy_set_header X-Real-IP $remote_addr;",
 		"proxy_set_header Upgrade $http_upgrade;",
@@ -156,6 +159,40 @@ func TestProxyTemplateCarriesTheUpstream(t *testing.T) {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("the configuration is missing %q:\n%s", want, conf)
 		}
+	}
+}
+
+// TestProxyTargetForTCP: a TCP upstream needs an HTTP scheme. A bare
+// host:port is an upstream name in nginx, not a URL, and -t refuses it.
+func TestProxyTargetForTCP(t *testing.T) {
+	if got, want := proxyTarget("127.0.0.1:9000"), "http://127.0.0.1:9000"; got != want {
+		t.Fatalf("proxyTarget = %q, want %q", got, want)
+	}
+}
+
+// TestProxyTargetForUnix: a unix socket needs the scheme and nginx's
+// trailing :/ form.
+func TestProxyTargetForUnix(t *testing.T) {
+	if got, want := proxyTarget("unix:/run/app.sock"), "http://unix:/run/app.sock:/"; got != want {
+		t.Fatalf("proxyTarget = %q, want %q", got, want)
+	}
+}
+
+// TestProxyTemplateCarriesTheUnixUpstream: the renderer uses proxyTarget, not
+// the raw upstream, for a unix socket.
+func TestProxyTemplateCarriesTheUnixUpstream(t *testing.T) {
+	tpl, err := Lookup(TemplateProxy, 1)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	d := staticData()
+	d.Upstream = "unix:/run/app.sock"
+	conf, _, err := RenderTemplate(tpl, d)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(conf, "proxy_pass http://unix:/run/app.sock:/;") {
+		t.Fatalf("the configuration does not use nginx's unix URL form:\n%s", conf)
 	}
 }
 
