@@ -74,6 +74,10 @@ type VersionStore interface {
 	MarkVersionFailed(ctx context.Context, siteID string, version int, note string) error
 	// GetVersion reads one version, with its configuration.
 	GetVersion(ctx context.Context, siteID string, version int) (sitemodel.Version, error)
+	// ListVersions reads the history without the configuration payloads.
+	ListVersions(ctx context.Context, siteID string) ([]sitemodel.VersionMeta, error)
+	// CurrentVersion reads the version the site is serving.
+	CurrentVersion(ctx context.Context, siteID string) (sitemodel.Version, error)
 	// ListPending returns the changes that were started and never finished,
 	// across every site. It is what the crash-recovery routine asks for.
 	ListPending(ctx context.Context) ([]sitemodel.Version, error)
@@ -96,6 +100,12 @@ type TrashStore interface {
 	InsertTrash(ctx context.Context, t sitemodel.Trash) error
 	// GetTrash reads one trashed site, with its configuration.
 	GetTrash(ctx context.Context, id string) (sitemodel.Trash, error)
+	// ListTrash reads the entries without their configuration payloads.
+	ListTrash(ctx context.Context) ([]sitemodel.TrashMeta, error)
+	// RestoreTrash marks an entry as taken back out.
+	RestoreTrash(ctx context.Context, id string) (sitemodel.Trash, error)
+	// PurgeTrash removes the entries past their expiry.
+	PurgeTrash(ctx context.Context, before time.Time) ([]sitemodel.Trash, error)
 	// DeleteTrash removes a trashed site for good.
 	DeleteTrash(ctx context.Context, id string) error
 	// ListUnrestoredTrash returns the entries that were deleted and never
@@ -125,6 +135,13 @@ type TrashStore interface {
 type Archiver interface {
 	ArchiveSite(ctx context.Context, siteID, trashID string) error
 }
+
+// The production store is one value behind both narrow interfaces. These
+// assertions keep the next signature change from drifting them apart.
+var (
+	_ VersionStore = (*sitemodel.Store)(nil)
+	_ TrashStore   = (*sitemodel.Store)(nil)
+)
 
 // Deps wires the module. Zero value is legal: `saopanel module list` never
 // serves a request, so the list is empty and every write refuses instead of

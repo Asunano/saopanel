@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
+	"time"
 
 	sitemodel "saopanel/internal/site"
 )
@@ -125,6 +127,27 @@ func (f *fakeVersions) GetVersion(_ context.Context, siteID string, version int)
 	return v, nil
 }
 
+func (f *fakeVersions) ListVersions(_ context.Context, siteID string) ([]sitemodel.VersionMeta, error) {
+	out := make([]sitemodel.VersionMeta, 0, len(f.rows[siteID]))
+	for _, v := range f.rows[siteID] {
+		out = append(out, v.Meta())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Version > out[j].Version })
+	return out, nil
+}
+
+func (f *fakeVersions) CurrentVersion(_ context.Context, siteID string) (sitemodel.Version, error) {
+	version, ok := f.current[siteID]
+	if !ok {
+		return sitemodel.Version{}, sitemodel.ErrNoCurrent
+	}
+	v, ok := f.rows[siteID][version]
+	if !ok {
+		return sitemodel.Version{}, sitemodel.ErrVersionNotFound
+	}
+	return v, nil
+}
+
 func (f *fakeVersions) ListPending(_ context.Context) ([]sitemodel.Version, error) {
 	out := []sitemodel.Version{}
 	for _, versions := range f.rows {
@@ -176,6 +199,12 @@ type fakeTrash struct {
 func newFakeTrash() *fakeTrash { return &fakeTrash{rows: map[string]sitemodel.Trash{}} }
 
 func (f *fakeTrash) InsertTrash(_ context.Context, t sitemodel.Trash) error {
+	if t.DeletedAt.IsZero() {
+		t.DeletedAt = time.Now().UTC()
+	}
+	if t.ExpiresAt.IsZero() {
+		t.ExpiresAt = t.DeletedAt.AddDate(0, 0, sitemodel.MaxTrashDays)
+	}
 	f.rows[t.ID] = t
 	return nil
 }
@@ -185,7 +214,42 @@ func (f *fakeTrash) GetTrash(_ context.Context, id string) (sitemodel.Trash, err
 	if !ok {
 		return sitemodel.Trash{}, sitemodel.ErrTrashNotFound
 	}
+	if t.Expired(time.Now().UTC()) {
+		return sitemodel.Trash{}, sitemodel.ErrTrashExpired
+	}
 	return t, nil
+}
+
+func (f *fakeTrash) ListTrash(_ context.Context) ([]sitemodel.TrashMeta, error) {
+	out := make([]sitemodel.TrashMeta, 0, len(f.rows))
+	for _, t := range f.rows {
+		out = append(out, t.Meta())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].DeletedAt.After(out[j].DeletedAt) })
+	return out, nil
+}
+
+func (f *fakeTrash) RestoreTrash(ctx context.Context, id string) (sitemodel.Trash, error) {
+	t, err := f.GetTrash(ctx, id)
+	if err != nil {
+		return sitemodel.Trash{}, err
+	}
+	now := time.Now().UTC()
+	t.RestoredAt = &now
+	f.rows[id] = t
+	return t, nil
+}
+
+func (f *fakeTrash) PurgeTrash(_ context.Context, before time.Time) ([]sitemodel.Trash, error) {
+	out := []sitemodel.Trash{}
+	for id, t := range f.rows {
+		if !t.Restored() && t.ExpiresAt.Before(before) {
+			out = append(out, t)
+			delete(f.rows, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ExpiresAt.Before(out[j].ExpiresAt) })
+	return out, nil
 }
 
 func (f *fakeTrash) DeleteTrash(_ context.Context, id string) error {
@@ -323,6 +387,8 @@ func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (s
 			return "n1", nil, f.archiveErr
 		}
 		return "n1", json.RawMessage(`{"ok":true,"trash_path":"/var/lib/saopanel/site-trash/blog.1.conf"}`), nil
+	case "site.purgeTrash":
+		return "n1", json.RawMessage(`{"ok":true,"purged":true}`), nil
 	case "site.unarchive":
 		if f.unarchiveErr != nil {
 			return "n1", nil, f.unarchiveErr
