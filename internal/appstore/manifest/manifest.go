@@ -39,12 +39,29 @@ type Manifest struct {
 }
 
 // Install describes where the artefact comes from.
+//
+// A release that ships one architecture fills the flat URL/SHA256/Size. A
+// release that ships more than one fills Artefacts instead, because the checksum
+// and the size belong to the bytes: one flat sha256 cannot describe two
+// tarballs. Two manifest *files* would be the other way to say it, and that was
+// the first attempt — it gives the store two cards for one app, and find()
+// answers with whichever file ReadDir returned first.
 type Install struct {
-	Type    string   `yaml:"type"`
-	URL     string   `yaml:"url"`
-	Mirrors []string `yaml:"mirrors"`
-	SHA256  string   `yaml:"sha256"`
-	Size    int64    `yaml:"size"`
+	Type      string     `yaml:"type"`
+	URL       string     `yaml:"url"`
+	Mirrors   []string   `yaml:"mirrors"`
+	SHA256    string     `yaml:"sha256"`
+	Size      int64      `yaml:"size"`
+	Artefacts []Artefact `yaml:"artefacts,omitempty"`
+}
+
+// Artefact is one architecture's bytes: where they are, how big, and the only
+// checksum that is allowed to match.
+type Artefact struct {
+	Arch   string `yaml:"arch"`
+	URL    string `yaml:"url"`
+	SHA256 string `yaml:"sha256"`
+	Size   int64  `yaml:"size"`
 }
 
 // Service is a unit the app runs.
@@ -151,12 +168,9 @@ func (m Manifest) Validate() error {
 		return fmt.Errorf("build %q is not sao-r<n>", m.Build)
 	case m.Install.Type != "tarball":
 		return fmt.Errorf("install.type %q: only tarball is supported in v0", m.Install.Type)
-	case m.Install.URL == "":
-		return errors.New("install.url is required")
-	case !shaRe.MatchString(strings.ToLower(m.Install.SHA256)):
-		return errors.New("install.sha256 must be 64 hex characters measured from the artefact")
-	case m.Install.Size <= 0:
-		return errors.New("install.size must be the artefact size in bytes")
+	}
+	if err := m.Install.validate(); err != nil {
+		return err
 	}
 	for _, s := range m.Services {
 		if !strings.HasPrefix(s.Unit, "saopanel-") {
@@ -171,11 +185,74 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("uninstall.remove %q is too broad", path)
 		}
 	}
-	if strings.Contains(m.Install.URL, "<") {
-		return errors.New("install.url still carries a template placeholder")
+	return nil
+}
+
+// validate refuses an install block the fetcher would have to guess about: one
+// described artefact, or a table of them with a checksum and a size each.
+func (i Install) validate() error {
+	if len(i.Artefacts) == 0 {
+		switch {
+		case i.URL == "":
+			return errors.New("install.url is required")
+		case !shaRe.MatchString(strings.ToLower(i.SHA256)):
+			return errors.New("install.sha256 must be 64 hex characters measured from the artefact")
+		case i.Size <= 0:
+			return errors.New("install.size must be the artefact size in bytes")
+		}
+		if strings.Contains(i.URL, "<") {
+			return errors.New("install.url still carries a template placeholder")
+		}
+		return nil
+	}
+	if i.URL != "" || i.SHA256 != "" || i.Size != 0 {
+		return errors.New("install: use either url/sha256/size or artefacts, not both")
+	}
+	seen := map[string]bool{}
+	for _, a := range i.Artefacts {
+		arch := NormaliseArch(a.Arch)
+		switch {
+		case a.Arch == "" || (arch != "amd64" && arch != "arm64"):
+			return fmt.Errorf("install.artefacts: arch %q is not amd64 or arm64", a.Arch)
+		case seen[arch]:
+			return fmt.Errorf("install.artefacts: %s is listed twice", arch)
+		case a.URL == "" || strings.Contains(a.URL, "<"):
+			return fmt.Errorf("install.artefacts[%s]: url is empty or still a placeholder", arch)
+		case !strings.HasSuffix(a.URL, "-linux-"+arch+".tar.gz"):
+			return fmt.Errorf("install.artefacts[%s]: url does not end in -linux-%s.tar.gz", arch, arch)
+		case !shaRe.MatchString(strings.ToLower(a.SHA256)):
+			return fmt.Errorf("install.artefacts[%s]: sha256 must be 64 hex characters", arch)
+		case a.Size <= 0:
+			return fmt.Errorf("install.artefacts[%s]: size must be the artefact size in bytes", arch)
+		}
+		seen[arch] = true
 	}
 	return nil
 }
+
+// artefactFor resolves one host architecture to the bytes that belong on it.
+// The flat form is read back out of the URL's file name, so both shapes answer
+// the same question the same way.
+func (i Install) artefactFor(arch string) (Artefact, bool) {
+	want := NormaliseArch(arch)
+	if len(i.Artefacts) == 0 {
+		if !archRe.MatchString(i.URL) || !strings.Contains(i.URL, "-linux-"+want+".tar.gz") {
+			return Artefact{}, false
+		}
+		return Artefact{Arch: want, URL: i.URL, SHA256: i.SHA256, Size: i.Size}, true
+	}
+	for _, a := range i.Artefacts {
+		if NormaliseArch(a.Arch) == want {
+			a.Arch = want
+			return a, true
+		}
+	}
+	return Artefact{}, false
+}
+
+// ArtefactFor is artefactFor for callers outside this package (the installer
+// needs the size and the checksum of exactly one file).
+func (m Manifest) ArtefactFor(arch string) (Artefact, bool) { return m.Install.artefactFor(arch) }
 
 // Artefact is the file name for one architecture.
 func (m Manifest) Artefact(arch string) string {
@@ -193,37 +270,46 @@ func NormaliseArch(arch string) string {
 	return arch
 }
 
-// Compatible reports whether this manifest can be installed on arch, by
-// checking the artefact name it advertises. A manifest whose URL says amd64 is
-// not installable on arm64 even if the bytes would run under emulation: the
-// service would then be emulated for its whole life.
+// Compatible reports whether this release has bytes for arch. A release whose
+// only artefact is amd64 is not installable on arm64 even if those bytes would
+// run under emulation: the service would then be emulated for its whole life.
 func (m Manifest) Compatible(arch string) error {
 	want := NormaliseArch(arch)
-	if !archRe.MatchString(m.Install.URL) {
+	if len(m.Install.Artefacts) == 0 && !archRe.MatchString(m.Install.URL) {
 		return fmt.Errorf("manifest url does not name an architecture")
 	}
-	if !strings.Contains(m.Install.URL, "-linux-"+want+".tar.gz") {
-		return fmt.Errorf("artefact is for another architecture (this host is %s)", want)
+	if _, ok := m.Install.artefactFor(want); !ok {
+		return fmt.Errorf("this release has no artefact for %s", want)
 	}
 	return nil
 }
 
 // Sources returns the URLs to try, in order: the canonical URL first, then the
 // mirrors. Duplicates are removed so a mirror list that repeats the original
-// does not double the timeout a user waits through.
+// does not double the timeout a user waits through. Every source is rewritten to
+// this host's artefact name, so a mirror that lists the release directory (or
+// the other architecture's file) still yields the right file.
 func (m Manifest) Sources(arch string) []string {
+	art, ok := m.Install.artefactFor(arch)
+	if !ok {
+		return nil
+	}
 	artefact := m.Artefact(arch)
 	out := make([]string, 0, len(m.Install.Mirrors)+1)
 	seen := map[string]bool{}
 	add := func(u string) {
 		u = strings.TrimSpace(u)
-		if u == "" || seen[u] {
+		if u == "" {
+			return
+		}
+		u = dirOf(u) + "/" + artefact
+		if seen[u] {
 			return
 		}
 		seen[u] = true
-		out = append(out, dirOf(u)+"/"+artefact)
+		out = append(out, u)
 	}
-	add(m.Install.URL)
+	add(art.URL)
 	for _, mirror := range m.Install.Mirrors {
 		add(mirror)
 	}

@@ -27,6 +27,18 @@ cd "$ROOT"
 	exit 1
 }
 
+# App manifests come from the saopanel-apps release, not from this repo. They are
+# read by the panel's own loader before they are packaged: a manifest the panel
+# refuses is a store card whose install fails before it downloads anything, and
+# finding that out here costs one command instead of a release.
+APPS_DIR=${APPS_MANIFEST_DIR:-../saopanel-apps/dist/apps}
+if ls "$APPS_DIR"/*.yaml >/dev/null 2>&1; then
+	"$GO" run ./internal/tools/manifestcheck "$APPS_DIR" || {
+		echo "release: the manifests in $APPS_DIR do not load (see above)" >&2
+		exit 1
+	}
+fi
+
 rm -rf "$DIST"
 mkdir -p "$DIST"
 WORK=$(mktemp -d)

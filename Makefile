@@ -154,6 +154,11 @@ lint-web:
 	@command -v node >/dev/null || { echo "lint-web: node not found (needed to read web/src)"; exit 1; }
 	node web/scripts/lint-web.mjs
 
+## lint-manifest: the shipped app manifests must load in the panel's own reader
+## (needs a saopanel-apps checkout; release.sh runs the same check before packing)
+lint-manifest:
+	$(GO) run ./internal/tools/manifestcheck "$${APPS_MANIFEST_DIR:-../saopanel-apps/dist/apps}"
+
 ## clean: remove build output
 clean:
 	rm -rf $(BIN)

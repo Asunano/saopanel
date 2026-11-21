@@ -142,3 +142,85 @@ func TestLoadDirMissingIsEmpty(t *testing.T) {
 		t.Fatalf("LoadDir = %v, %v", got, err)
 	}
 }
+
+// multi is a release that ships two architectures in one document, which is what
+// a published tag produces: same version, two files, two checksums.
+const multi = `id: nginx
+name: Nginx
+version: 1.31.9
+build: sao-r1
+runtime: systemd
+install:
+  type: tarball
+  mirrors:
+    - https://dl.example.com/apps/nginx/1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+  artefacts:
+    - arch: amd64
+      url: https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+      sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+      size: 1388470
+    - arch: arm64
+      url: https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-arm64.tar.gz
+      sha256: "2222222222222222222222222222222222222222222222222222222222222222"
+      size: 1300000
+services:
+  - unit: saopanel-nginx
+    ports: [80]
+uninstall:
+  remove:
+    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+`
+
+// TestMultiArtefactRelease: one manifest, two architectures, and the installer
+// gets the size and the checksum of the file that belongs on the host it is on.
+// The flat form could not express this: a single sha256 for two tarballs is a
+// release that fails its own checksum on one of the two architectures.
+func TestMultiArtefactRelease(t *testing.T) {
+	m := load(t, multi)
+	for arch, want := range map[string]struct {
+		sha  string
+		size int64
+	}{
+		"amd64":   {"1111", 1388470},
+		"arm64":   {"2222", 1300000},
+		"aarch64": {"2222", 1300000}, // GOARCH spellings are normalised
+	} {
+		art, ok := m.ArtefactFor(arch)
+		if !ok {
+			t.Fatalf("%s: no artefact", arch)
+		}
+		if !strings.HasPrefix(art.SHA256, want.sha) || art.Size != want.size {
+			t.Fatalf("%s: artefact = %+v", arch, art)
+		}
+		if err := m.Compatible(arch); err != nil {
+			t.Fatalf("%s: %v", arch, err)
+		}
+	}
+	if got := m.Sources("arm64"); len(got) != 2 ||
+		!strings.HasSuffix(got[0], "-linux-arm64.tar.gz") || !strings.HasSuffix(got[1], "-linux-arm64.tar.gz") {
+		t.Fatalf("arm64 sources = %v", got)
+	}
+}
+
+// TestMultiArtefactRejectsHalfFinished: the checksums and the sizes are the
+// whole point of the table, so a missing one is a broken release.
+func TestMultiArtefactRejectsHalfFinished(t *testing.T) {
+	cases := map[string][2]string{
+		"placeholder url": {"https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-arm64.tar.gz", "https://github.com/<org>/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-arm64.tar.gz"},
+		"wrong arch name": {"-linux-arm64.tar.gz", "-linux-armv7.tar.gz"},
+		"no size":         {"size: 1300000", "size: 0"},
+		"short sha":       {"2222222222222222222222222222222222222222222222222222222222222222", "222"},
+		"arch twice":      {"arch: arm64", "arch: amd64"},
+		"flat and table":  {"  artefacts:", "  url: https://example.com/x-linux-amd64.tar.gz\n  sha256: \"3333333333333333333333333333333333333333333333333333333333333333\"\n  size: 1\n  artefacts:"},
+	}
+	for name, repl := range cases {
+		dir := t.TempDir()
+		path := dir + "/nginx.yaml"
+		if err := writeFile(path, strings.Replace(multi, repl[0], repl[1], 1)); err != nil {
+			t.Fatalf("%s: write: %v", name, err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}
