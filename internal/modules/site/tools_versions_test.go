@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"saopanel/internal/core/approval"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/tool"
 )
@@ -142,5 +143,37 @@ func TestTheToolSchemasAreWithinBudget(t *testing.T) {
 	}
 	if total > 4096 {
 		t.Fatalf("site schemas cost %d bytes, over the 4096-byte budget", total)
+	}
+}
+
+func TestToolChangesCarryTheApprovalID(t *testing.T) {
+	m, _, versions, _, _, _ := newChangeModule(t)
+	input := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}}
+	if _, err := callTool(t, m, "site.create", input); err != nil {
+		t.Fatalf("site.create: %v", err)
+	}
+
+	input.Name = "博客二"
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal site.update input: %v", err)
+	}
+	ctx := approval.WithID(context.Background(), "ap_t6")
+	if _, err := toolByName(t, m, "site.update").Call(ctx, raw); err != nil {
+		t.Fatalf("site.update: %v", err)
+	}
+
+	rows := versions.rows["blog"]
+	var got sitemodel.Version
+	for version, row := range rows {
+		if version > got.Version {
+			got = row
+		}
+	}
+	if got.ApprovalID != "ap_t6" {
+		t.Fatalf("approval_id = %q, want ap_t6", got.ApprovalID)
+	}
+	if got.Actor != "ai" || got.Tool != "site.update" {
+		t.Fatalf("actor/tool = %q/%q, want ai/site.update", got.Actor, got.Tool)
 	}
 }

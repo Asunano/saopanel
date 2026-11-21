@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 
+	"saopanel/internal/core/approval"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -165,7 +166,12 @@ func (m *Module) RestoreVersion(ctx context.Context, siteID string, version int,
 // version taught by site.create/site.update, while service.go's Save keeps
 // its original panel/site.save behaviour.
 func (m *Module) saveAs(ctx context.Context, in sitemodel.Site, actor, tool string) (sitemodel.Site, []string, error) {
-	res, err := m.Change(ctx, ChangeInput{Site: in, Actor: actor, Tool: tool})
+	res, err := m.Change(ctx, ChangeInput{
+		Site:       in,
+		Actor:      actor,
+		Tool:       tool,
+		ApprovalID: approval.IDFrom(ctx),
+	})
 	if err != nil {
 		return sitemodel.Site{}, nil, err
 	}
