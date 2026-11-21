@@ -29,7 +29,7 @@ func (f *fakeStore) Save(_ context.Context, v sitemodel.Site) (sitemodel.Site, e
 	// it, because the version a site is on is decided by the transaction that
 	// wrote its configuration. This mirrors the real store, where the commit
 	// moves it and the save does not.
-	if old, ok := f.rows[v.ID]; ok {
+	if old, ok := f.rows[v.ID]; ok && v.Version == 0 {
 		v.Version = old.Version
 	}
 	if v.Version == 0 {
