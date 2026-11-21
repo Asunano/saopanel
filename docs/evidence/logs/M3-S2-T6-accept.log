@@ -1,0 +1,148 @@
+date_utc=2026-11-21T18:17:23Z
+base_url=http://127.0.0.1:18080
+data_dir=/var/lib/saopanel
+web_root=/www
+nginx_prefix=/var/lib/saopanel/apps/nginx/current
+panel_bin=/usr/local/bin/saopanel
+agent_bin=/usr/local/bin/saopanel-agent
+site_conf_dir=/var/lib/saopanel/site-conf
+upstream=127.0.0.1:18081
+uname=Linux saopanel-t6-clean 6.1.0-31-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.128-1 (2025-02-07) x86_64 GNU/Linux
+virt=systemd-nspawn
+panel_version=saopanel 0.6.0-t6 (commit 4efe015, built 2026-11-21T17:57:11Z, linux/amd64)
+agent_version=saopanel-agent 0.6.0-t6 (commit 4efe015, built 2026-11-21T17:57:11Z, linux/amd64)
+site-conf will be created by the first apply: /var/lib/saopanel/site-conf
+### 0. identity and login
+base   : http://127.0.0.1:18080
+data   : /var/lib/saopanel
+web    : /www
+nginx  : /var/lib/saopanel/apps/nginx/current
+panel  : /usr/local/bin/saopanel
+agent  : /usr/local/bin/saopanel-agent
+OK   logged in through the entrance form
+session: OK   logged in through the entrance form
+authenticated
+
+### 1. app store installs nginx 1.31.9-sao-r2
+OK   read app store (HTTP 200)
+OK   install nginx (HTTP 200)
+OK   install job succeeded
+OK   store reports nginx running
+OK   read app store after install (HTTP 200)
+OK   installed version is 1.31.9-sao-r2
+OK   nginx binary exists: /var/lib/saopanel/apps/nginx/current/sbin/nginx
+OK   nginx is 1.31.9
+OK   nginx has http_v2
+OK   nginx has stream
+OK   nginx has realip
+OK   package includes conf/fastcgi_params
+OK   nginx includes site-conf
+
+### 2. create static / php / proxy
+OK   create t6-static-20261121181723 (HTTP 200)
+OK   t6-static-20261121181723 is loaded by nginx
+OK   create t6-php-20261121181723 (HTTP 200)
+OK   t6-php-20261121181723 is loaded by nginx
+OK   create t6-proxy-20261121181723 (HTTP 200)
+OK   t6-proxy-20261121181723 is loaded by nginx
+OK   00-common.conf exists after proxy creation
+OK   probe t6-static-20261121181723 (HTTP 200)
+OK   static probe 200
+OK   probe t6-php-20261121181723 (HTTP 200)
+OK   php probe is 200 or 502
+OK   probe t6-proxy-20261121181723 (HTTP 200)
+OK   proxy probe 200
+OK   site list (HTTP 200)
+OK   static is in the list
+OK   php is in the list
+OK   proxy is in the list
+
+### 3. change domain/root, then inject a broken neighbour
+OK   change static domain and root (HTTP 200)
+OK   static version is 2 after update
+OK   the successful update changed the file
+OK   change php template to static (HTTP 200)
+OK   change php template back to php (HTTP 200)
+OK   broken nginx config is refused (HTTP 422)
+OK   bad config reports nginx_test_failed/rollback_invalid
+OK   static config is byte-identical after rollback
+OK   probe t6-static-20261121181723 (HTTP 200)
+OK   old static site still probes 200
+
+### 4. version list, read and restore
+OK   list static versions (HTTP 200)
+OK   versions carry tool=site.save
+OK   versions carry actor=panel
+OK   read static version 1 (HTTP 200)
+OK   restore static version 1 (HTTP 200)
+OK   restore allocated new version 4
+OK   read restored static version 4 (HTTP 200)
+OK   restored version sha256 equals v1
+
+### 5. delete -> trash -> restore; web root hash unchanged
+OK   create t6-trash-20261121181723 (HTTP 200)
+OK   t6-trash-20261121181723 is loaded by nginx
+OK   delete without confirm is refused (HTTP 422)
+OK   delete with typed id (HTTP 200)
+OK   trashed config left site-conf
+OK   web root survived delete
+OK   WEB_ROOT hash unchanged after delete
+OK   list trash (HTTP 200)
+OK   trash contains t6-trash-20261121181723
+OK   restore t6-trash-20261121181723 from trash (HTTP 200)
+OK   restored config is back
+OK   WEB_ROOT hash unchanged after restore
+
+### 6. restart panel and inspect reconcile
+OK   panel health returned after restart
+OK   session already authenticated
+OK   read nodes after restart (HTTP 200)
+OK   agent is online after restart
+OK   read sites after restart (HTTP 200)
+OK   t6-php-20261121181723 has no pending/failed versions after restart
+OK   t6-proxy-20261121181723 has no pending/failed versions after restart
+OK   t6-static-20261121181723 has no pending/failed versions after restart
+OK   t6-trash-20261121181723 has no pending/failed versions after restart
+
+### 7. 20x20 list and RSS
+OK   site list (HTTP 200)
+before : sites list 14ms
+bulk   : t6b20261121181723-01 20 versions
+bulk   : t6b20261121181723-02 20 versions
+bulk   : t6b20261121181723-03 20 versions
+bulk   : t6b20261121181723-04 20 versions
+bulk   : t6b20261121181723-05 20 versions
+bulk   : t6b20261121181723-06 20 versions
+bulk   : t6b20261121181723-07 20 versions
+bulk   : t6b20261121181723-08 20 versions
+bulk   : t6b20261121181723-09 20 versions
+bulk   : t6b20261121181723-10 20 versions
+bulk   : t6b20261121181723-11 20 versions
+bulk   : t6b20261121181723-12 20 versions
+bulk   : t6b20261121181723-13 20 versions
+bulk   : t6b20261121181723-14 20 versions
+bulk   : t6b20261121181723-15 20 versions
+bulk   : t6b20261121181723-16 20 versions
+bulk   : t6b20261121181723-17 20 versions
+bulk   : t6b20261121181723-18 20 versions
+bulk   : t6b20261121181723-19 20 versions
+bulk   : t6b20261121181723-20 20 versions
+OK   site list (HTTP 200)
+after  : sites list 17ms
+OK   site list under 5000ms
+rss    : list delta 38936KB -> 38936KB (0KB)
+OK   list RSS delta under 5120KB
+OK   bulk site has 20 versions
+
+### 8. actor/tool/approval record
+OK   create approval (HTTP 201)
+OK   approval has id and nonce
+OK   approve approval (HTTP 200)
+OK   invoke site.update with approval (HTTP 200)
+OK   invoke returned ok
+OK   version row carries actor/tool/approval_id
+
+### summary
+checks : 80
+fails  : 0
+finished: status=0

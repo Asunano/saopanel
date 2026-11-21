@@ -1,0 +1,11 @@
+Nov 21 18:15:03 saopanel-t6-clean systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 21 18:15:03 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:03.467Z level=INFO msg="saopanel-agent started" version=0.6.0-t6 server=ws://127.0.0.1:18080/agent data=/var/lib/saopanel/agent node_id=8db8ed03d703d5b4 tiny=true profile=tiny sample_every=1m0s
+Nov 21 18:15:03 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:03.471Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:15:13 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:13.474Z level=INFO msg="released heap" rss_kb=12416 reason=budget
+Nov 21 18:16:09 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:16:09.907Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=908ms server=ws://127.0.0.1:18080/agent
+Nov 21 18:16:10 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:16:10.819Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:17:24 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:24.771Z level=INFO msg=app.claim app=nginx job=j655270f2e70dc3fe3ce66d74 op=acquire
+Nov 21 18:17:46 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:46.283Z level=INFO msg=app.claim app=nginx job=j655270f2e70dc3fe3ce66d74 op=release
+Nov 21 18:17:52 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:52.247Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=705ms server=ws://127.0.0.1:18080/agent
+Nov 21 18:17:52 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:52.959Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:20:22 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:20:22.960Z level=INFO msg="released heap" rss_kb=15396 reason=budget

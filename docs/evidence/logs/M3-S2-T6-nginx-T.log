@@ -1,0 +1,746 @@
+nginx: the configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf syntax is ok
+nginx: configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf test is successful
+# configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf:
+# Managed configuration. The panel always starts nginx with -c pointing here and
+# -p pointing at the version directory, so nothing in /etc/nginx is read or
+# written and every relative path below lives inside that directory.
+daemon off;
+worker_processes auto;
+pid run/nginx.pid;
+error_log /var/log/saopanel/nginx-error.log warn;
+events { worker_connections 1024; }
+http {
+  include mime.types;
+  default_type application/octet-stream;
+  access_log off;
+  client_body_temp_path tmp/client_body;
+  proxy_temp_path tmp/proxy;
+  fastcgi_temp_path tmp/fastcgi;
+  uwsgi_temp_path tmp/uwsgi;
+  scgi_temp_path tmp/scgi;
+  include /var/lib/saopanel/site-conf/*.conf;
+
+  # A fresh install has no site config yet, so the binary has to answer for
+  # itself or the panel's probe would fail on a machine that is working.
+  server {
+    listen 80 default_server;
+    server_name _;
+    location = /healthz { return 200 "ok\n"; }
+    location = /nginx_status { stub_status; }
+    location / { return 404; }
+  }
+}
+
+# configuration file /var/lib/saopanel/apps/nginx/current/conf/mime.types:
+
+types {
+    text/html                                        html htm shtml;
+    text/css                                         css;
+    text/xml                                         xml;
+    image/gif                                        gif;
+    image/jpeg                                       jpeg jpg;
+    application/javascript                           js;
+    application/atom+xml                             atom;
+    application/rss+xml                              rss;
+
+    text/mathml                                      mml;
+    text/plain                                       txt;
+    text/vnd.sun.j2me.app-descriptor                 jad;
+    text/vnd.wap.wml                                 wml;
+    text/x-component                                 htc;
+
+    image/avif                                       avif;
+    image/png                                        png;
+    image/svg+xml                                    svg svgz;
+    image/tiff                                       tif tiff;
+    image/vnd.wap.wbmp                               wbmp;
+    image/webp                                       webp;
+    image/x-icon                                     ico;
+    image/x-jng                                      jng;
+    image/x-ms-bmp                                   bmp;
+
+    font/woff                                        woff;
+    font/woff2                                       woff2;
+
+    application/java-archive                         jar war ear;
+    application/json                                 json;
+    application/mac-binhex40                         hqx;
+    application/msword                               doc;
+    application/pdf                                  pdf;
+    application/postscript                           ps eps ai;
+    application/rtf                                  rtf;
+    application/vnd.apple.mpegurl                    m3u8;
+    application/vnd.google-earth.kml+xml             kml;
+    application/vnd.google-earth.kmz                 kmz;
+    application/vnd.ms-excel                         xls;
+    application/vnd.ms-fontobject                    eot;
+    application/vnd.ms-powerpoint                    ppt;
+    application/vnd.oasis.opendocument.graphics      odg;
+    application/vnd.oasis.opendocument.presentation  odp;
+    application/vnd.oasis.opendocument.spreadsheet   ods;
+    application/vnd.oasis.opendocument.text          odt;
+    application/vnd.openxmlformats-officedocument.presentationml.presentation
+                                                     pptx;
+    application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                                                     xlsx;
+    application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                                                     docx;
+    application/vnd.wap.wmlc                         wmlc;
+    application/wasm                                 wasm;
+    application/x-7z-compressed                      7z;
+    application/x-cocoa                              cco;
+    application/x-java-archive-diff                  jardiff;
+    application/x-java-jnlp-file                     jnlp;
+    application/x-makeself                           run;
+    application/x-perl                               pl pm;
+    application/x-pilot                              prc pdb;
+    application/x-rar-compressed                     rar;
+    application/x-redhat-package-manager             rpm;
+    application/x-sea                                sea;
+    application/x-shockwave-flash                    swf;
+    application/x-stuffit                            sit;
+    application/x-tcl                                tcl tk;
+    application/x-x509-ca-cert                       der pem crt;
+    application/x-xpinstall                          xpi;
+    application/xhtml+xml                            xhtml;
+    application/xspf+xml                             xspf;
+    application/zip                                  zip;
+
+    application/octet-stream                         bin exe dll;
+    application/octet-stream                         deb;
+    application/octet-stream                         dmg;
+    application/octet-stream                         iso img;
+    application/octet-stream                         msi msp msm;
+
+    audio/midi                                       mid midi kar;
+    audio/mpeg                                       mp3;
+    audio/ogg                                        ogg;
+    audio/x-m4a                                      m4a;
+    audio/x-realaudio                                ra;
+
+    video/3gpp                                       3gpp 3gp;
+    video/mp2t                                       ts;
+    video/mp4                                        mp4;
+    video/mpeg                                       mpeg mpg;
+    video/quicktime                                  mov;
+    video/webm                                       webm;
+    video/x-flv                                      flv;
+    video/x-m4v                                      m4v;
+    video/x-mng                                      mng;
+    video/x-ms-asf                                   asx asf;
+    video/x-ms-wmv                                   wmv;
+    video/x-msvideo                                  avi;
+}
+
+# configuration file /var/lib/saopanel/site-conf/00-common.conf:
+# Managed by saopanel; do not edit. Shared by the proxy sites.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6-php-20261121181723.conf:
+# Generated by saopanel for site t6-php-20261121181723. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+# PHP 8.3 is served through /var/run/saopanel/php/php-fpm83.sock. The runtime itself is installed by S4; until
+# then this site answers 502, which is the runtime missing and not the
+# configuration being wrong.
+server {
+    listen 80;
+    server_name t6-php-20261121181723.example.test;
+
+    root /www/t6-php-20261121181723-r2;
+    index index.php index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6-php-20261121181723.access.log;
+    error_log  /var/log/saopanel/sites/t6-php-20261121181723.error.log warn;
+
+    location / {
+        try_files $uri $uri/ /index.php$is_args$args;
+    }
+
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_pass unix:/var/run/saopanel/php/php-fpm83.sock;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTP_PROXY "";
+    }
+
+    # A certificate authority has to be able to write its challenge, so the
+    # dot-file refusal stops at .well-known.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/apps/nginx/current/conf/fastcgi_params:
+
+fastcgi_param  QUERY_STRING       $query_string;
+fastcgi_param  REQUEST_METHOD     $request_method;
+fastcgi_param  CONTENT_TYPE       $content_type;
+fastcgi_param  CONTENT_LENGTH     $content_length;
+
+fastcgi_param  SCRIPT_NAME        $fastcgi_script_name;
+fastcgi_param  REQUEST_URI        $request_uri;
+fastcgi_param  DOCUMENT_URI       $document_uri;
+fastcgi_param  DOCUMENT_ROOT      $document_root;
+fastcgi_param  SERVER_PROTOCOL    $server_protocol;
+fastcgi_param  REQUEST_SCHEME     $scheme;
+fastcgi_param  HTTPS              $https if_not_empty;
+
+fastcgi_param  GATEWAY_INTERFACE  CGI/1.1;
+fastcgi_param  SERVER_SOFTWARE    nginx/$nginx_version;
+
+fastcgi_param  REMOTE_ADDR        $remote_addr;
+fastcgi_param  REMOTE_PORT        $remote_port;
+fastcgi_param  SERVER_ADDR        $server_addr;
+fastcgi_param  SERVER_PORT        $server_port;
+fastcgi_param  SERVER_NAME        $server_name;
+
+# PHP only, required if PHP was built with --enable-force-cgi-redirect
+fastcgi_param  REDIRECT_STATUS    200;
+
+# configuration file /var/lib/saopanel/site-conf/t6-proxy-20261121181723.conf:
+# Generated by saopanel for site t6-proxy-20261121181723. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+# The upstream is 127.0.0.1:18081. Whether it answers is the probe's business, not the
+# configuration's.
+server {
+    listen 80;
+    server_name t6-proxy-20261121181723.example.test;
+
+    access_log /var/log/saopanel/sites/t6-proxy-20261121181723.access.log;
+    error_log  /var/log/saopanel/sites/t6-proxy-20261121181723.error.log warn;
+
+    location / {
+        proxy_pass http://127.0.0.1:18081;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # A WebSocket handshake starts as an ordinary request and is only a
+        # WebSocket after the upgrade. $connection_upgrade comes from the
+        # map in 00-common.conf.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6-static-20261121181723.conf:
+# Generated by saopanel for site t6-static-20261121181723. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6-static-20261121181723.example.test;
+
+    root /www/t6-static-20261121181723-approval;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6-static-20261121181723.access.log;
+    error_log  /var/log/saopanel/sites/t6-static-20261121181723.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6-trash-20261121181723.conf:
+# Generated by saopanel for site t6-trash-20261121181723. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6-trash-20261121181723.example.test;
+
+    root /www/t6-trash-20261121181723;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6-trash-20261121181723.access.log;
+    error_log  /var/log/saopanel/sites/t6-trash-20261121181723.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-01.conf:
+# Generated by saopanel for site t6b20261121181723-01. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-01.example.test;
+
+    root /www/t6b20261121181723-01-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-01.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-01.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-02.conf:
+# Generated by saopanel for site t6b20261121181723-02. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-02.example.test;
+
+    root /www/t6b20261121181723-02-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-02.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-02.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-03.conf:
+# Generated by saopanel for site t6b20261121181723-03. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-03.example.test;
+
+    root /www/t6b20261121181723-03-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-03.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-03.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-04.conf:
+# Generated by saopanel for site t6b20261121181723-04. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-04.example.test;
+
+    root /www/t6b20261121181723-04-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-04.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-04.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-05.conf:
+# Generated by saopanel for site t6b20261121181723-05. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-05.example.test;
+
+    root /www/t6b20261121181723-05-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-05.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-05.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-06.conf:
+# Generated by saopanel for site t6b20261121181723-06. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-06.example.test;
+
+    root /www/t6b20261121181723-06-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-06.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-06.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-07.conf:
+# Generated by saopanel for site t6b20261121181723-07. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-07.example.test;
+
+    root /www/t6b20261121181723-07-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-07.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-07.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-08.conf:
+# Generated by saopanel for site t6b20261121181723-08. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-08.example.test;
+
+    root /www/t6b20261121181723-08-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-08.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-08.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-09.conf:
+# Generated by saopanel for site t6b20261121181723-09. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-09.example.test;
+
+    root /www/t6b20261121181723-09-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-09.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-09.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-10.conf:
+# Generated by saopanel for site t6b20261121181723-10. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-10.example.test;
+
+    root /www/t6b20261121181723-10-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-10.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-10.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-11.conf:
+# Generated by saopanel for site t6b20261121181723-11. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-11.example.test;
+
+    root /www/t6b20261121181723-11-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-11.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-11.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-12.conf:
+# Generated by saopanel for site t6b20261121181723-12. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-12.example.test;
+
+    root /www/t6b20261121181723-12-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-12.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-12.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-13.conf:
+# Generated by saopanel for site t6b20261121181723-13. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-13.example.test;
+
+    root /www/t6b20261121181723-13-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-13.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-13.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-14.conf:
+# Generated by saopanel for site t6b20261121181723-14. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-14.example.test;
+
+    root /www/t6b20261121181723-14-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-14.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-14.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-15.conf:
+# Generated by saopanel for site t6b20261121181723-15. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-15.example.test;
+
+    root /www/t6b20261121181723-15-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-15.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-15.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-16.conf:
+# Generated by saopanel for site t6b20261121181723-16. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-16.example.test;
+
+    root /www/t6b20261121181723-16-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-16.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-16.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-17.conf:
+# Generated by saopanel for site t6b20261121181723-17. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-17.example.test;
+
+    root /www/t6b20261121181723-17-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-17.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-17.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-18.conf:
+# Generated by saopanel for site t6b20261121181723-18. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-18.example.test;
+
+    root /www/t6b20261121181723-18-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-18.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-18.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-19.conf:
+# Generated by saopanel for site t6b20261121181723-19. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-19.example.test;
+
+    root /www/t6b20261121181723-19-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-19.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-19.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+# configuration file /var/lib/saopanel/site-conf/t6b20261121181723-20.conf:
+# Generated by saopanel for site t6b20261121181723-20. Do not edit: the next save replaces this file.
+# The model is the row in sp_sites; this file is its rendering.
+server {
+    listen 80;
+    server_name t6b20261121181723-20.example.test;
+
+    root /www/t6b20261121181723-20-v20;
+    index index.html index.htm;
+
+    access_log /var/log/saopanel/sites/t6b20261121181723-20.access.log;
+    error_log  /var/log/saopanel/sites/t6b20261121181723-20.error.log warn;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Keep .git, .env and friends unreadable even when they land in the root.
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+

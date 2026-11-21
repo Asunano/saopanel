@@ -1,0 +1,26 @@
+release assets:
+     11M dist/saopanel_0.6.0-t6_linux_amd64.tar.gz
+    9.3M dist/saopanel_0.6.0-t6_linux_arm64.tar.gz
+    9.7M dist/saopanel_0.6.0-t6_linux_armv7.tar.gz
+
+SHA256SUMS:
+saopanel_0.6.0-t6_linux_amd64.tar.gz: OK
+saopanel_0.6.0-t6_linux_arm64.tar.gz: OK
+saopanel_0.6.0-t6_linux_armv7.tar.gz: OK
+
+package text files:
+LF install.sh
+LF config.example.yaml
+LF systemd/saopanel-agent-tiny.service
+LF systemd/saopanel-agent.service
+LF systemd/saopanel-tiny.service
+LF systemd/saopanel.service
+LF share/apps/nginx.yaml
+
+mirror tree:
+dist/mirror/install.sh
+dist/mirror/stable/SHA256SUMS
+dist/mirror/stable/latest.txt
+dist/mirror/stable/saopanel_0.6.0-t6_linux_amd64.tar.gz
+dist/mirror/stable/saopanel_0.6.0-t6_linux_arm64.tar.gz
+dist/mirror/stable/saopanel_0.6.0-t6_linux_armv7.tar.gz

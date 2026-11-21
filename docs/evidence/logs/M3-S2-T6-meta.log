@@ -1,0 +1,13 @@
+date_utc=2026-11-21T18:17:23Z
+base_url=http://127.0.0.1:18080
+data_dir=/var/lib/saopanel
+web_root=/www
+nginx_prefix=/var/lib/saopanel/apps/nginx/current
+panel_bin=/usr/local/bin/saopanel
+agent_bin=/usr/local/bin/saopanel-agent
+site_conf_dir=/var/lib/saopanel/site-conf
+upstream=127.0.0.1:18081
+uname=Linux saopanel-t6-clean 6.1.0-31-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.128-1 (2025-02-07) x86_64 GNU/Linux
+virt=systemd-nspawn
+panel_version=saopanel 0.6.0-t6 (commit 4efe015, built 2026-11-21T17:57:11Z, linux/amd64)
+agent_version=saopanel-agent 0.6.0-t6 (commit 4efe015, built 2026-11-21T17:57:11Z, linux/amd64)

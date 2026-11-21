@@ -1,0 +1,62 @@
+● saopanel.service - saopanel control plane (tiny)
+     Loaded: loaded (/etc/systemd/system/saopanel.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-11-21 18:17:52 UTC; 4min 13s ago
+       Docs: https://saopanel.com/docs
+   Main PID: 862 (saopanel)
+      Tasks: 9 (limit: 256)
+     Memory: 34.0M (high: 64.0M max: 96.0M available: 29.9M)
+        CPU: 8.346s
+     CGroup: /system.slice/saopanel.service
+             └─862 /usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.461Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=11989 dur_ms=16
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.502Z level=INFO msg=http method=GET path=/api/site/sites/t6b20261121181723-20/versions status=200 bytes=6440 dur_ms=0
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.643Z level=INFO msg="INFO audit audit_ts=2026-11-21T18:20:53.643847339Z actor=admin audit_event=approval.created tool=site.update approval_id=a26e5eb3a2681c689e369b3a1"
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.644Z level=INFO msg=http method=POST path=/api/approvals/ status=201 bytes=312 dur_ms=106
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.785Z level=INFO msg="INFO audit audit_ts=2026-11-21T18:20:53.785590497Z actor=admin audit_event=approval.decided approval_id=a26e5eb3a2681c689e369b3a1 status=approved"
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.785Z level=INFO msg=http method=POST path=/api/approvals/a26e5eb3a2681c689e369b3a1/approve status=200 bytes=361 dur_ms=101
+Nov 21 18:20:53 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:53.908Z level=INFO msg="INFO audit audit_ts=2026-11-21T18:20:53.908946555Z audit_event=approval.consumed tool=site.update approval_id=a26e5eb3a2681c689e369b3a1"
+Nov 21 18:20:54 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:54.330Z level=INFO msg=site.change id=t6-static-20261121181723 version=5 domains=t6-static-20261121181723.example.test sha256=db3e5520bf028529cb821637f60ec5e0ea90acecafcb59ec4069b43b45b283b5
+Nov 21 18:20:54 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:54.331Z level=INFO msg=http method=POST path=/api/invoke status=200 bytes=520 dur_ms=524
+Nov 21 18:20:54 saopanel-t6-clean saopanel[862]: time=2026-11-21T18:20:54.355Z level=INFO msg=http method=GET path=/api/site/sites/t6-static-20261121181723/versions status=200 bytes=1673 dur_ms=0
+
+● saopanel-agent.service - saopanel node agent (tiny)
+     Loaded: loaded (/etc/systemd/system/saopanel-agent.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-11-21 18:15:03 UTC; 7min ago
+       Docs: https://saopanel.com/docs
+   Main PID: 251 (saopanel-agent)
+      Tasks: 8 (limit: 256)
+     Memory: 16.4M (high: 32.0M max: 64.0M available: 15.5M)
+        CPU: 26.103s
+     CGroup: /system.slice/saopanel-agent.service
+             └─251 /usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
+
+Nov 21 18:15:03 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:03.467Z level=INFO msg="saopanel-agent started" version=0.6.0-t6 server=ws://127.0.0.1:18080/agent data=/var/lib/saopanel/agent node_id=8db8ed03d703d5b4 tiny=true profile=tiny sample_every=1m0s
+Nov 21 18:15:03 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:03.471Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:15:13 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:15:13.474Z level=INFO msg="released heap" rss_kb=12416 reason=budget
+Nov 21 18:16:09 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:16:09.907Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=908ms server=ws://127.0.0.1:18080/agent
+Nov 21 18:16:10 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:16:10.819Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:17:24 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:24.771Z level=INFO msg=app.claim app=nginx job=j655270f2e70dc3fe3ce66d74 op=acquire
+Nov 21 18:17:46 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:46.283Z level=INFO msg=app.claim app=nginx job=j655270f2e70dc3fe3ce66d74 op=release
+Nov 21 18:17:52 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:52.247Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=705ms server=ws://127.0.0.1:18080/agent
+Nov 21 18:17:52 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:17:52.959Z level=INFO msg="link up" node_id=8db8ed03d703d5b4 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18080/agent
+Nov 21 18:20:22 saopanel-t6-clean saopanel-agent[251]: time=2026-11-21T18:20:22.960Z level=INFO msg="released heap" rss_kb=15396 reason=budget
+
+● saopanel-nginx.service - saopanel managed Nginx 1.31.9-sao-r2
+     Loaded: loaded (/etc/systemd/system/saopanel-nginx.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-11-21 18:17:45 UTC; 4min 20s ago
+       Docs: https://github.com/saopanel
+    Process: 577 ExecStartPre=/var/lib/saopanel/apps/nginx/current/sbin/nginx -t -c /var/lib/saopanel/apps/nginx/current/conf/nginx.conf -p /var/lib/saopanel/apps/nginx/current (code=exited, status=0/SUCCESS)
+   Main PID: 578 (nginx)
+      Tasks: 3 (limit: 2349)
+     Memory: 3.7M
+        CPU: 6.846s
+     CGroup: /system.slice/saopanel-nginx.service
+             ├─ 578 "nginx: master process /var/lib/saopanel/apps/nginx/current/sbin/nginx -c /var/lib/saopanel/apps/nginx/current/conf/nginx.conf -p /var/lib/saopanel/apps/nginx/current"
+             ├─5813 "nginx: worker process"
+             └─5814 "nginx: worker process"
+
+Nov 21 18:17:45 saopanel-t6-clean systemd[1]: Starting saopanel-nginx.service - saopanel managed Nginx 1.31.9-sao-r2...
+Nov 21 18:17:45 saopanel-t6-clean nginx[577]: nginx: the configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf syntax is ok
+Nov 21 18:17:45 saopanel-t6-clean nginx[577]: nginx: configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf test is successful
+Nov 21 18:17:45 saopanel-t6-clean systemd[1]: Started saopanel-nginx.service - saopanel managed Nginx 1.31.9-sao-r2.

@@ -1,0 +1,4 @@
+Nov 21 18:17:45 saopanel-t6-clean systemd[1]: Starting saopanel-nginx.service - saopanel managed Nginx 1.31.9-sao-r2...
+Nov 21 18:17:45 saopanel-t6-clean nginx[577]: nginx: the configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf syntax is ok
+Nov 21 18:17:45 saopanel-t6-clean nginx[577]: nginx: configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf test is successful
+Nov 21 18:17:45 saopanel-t6-clean systemd[1]: Started saopanel-nginx.service - saopanel managed Nginx 1.31.9-sao-r2.

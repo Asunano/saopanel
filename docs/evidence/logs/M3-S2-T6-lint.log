@@ -1,0 +1,8 @@
+lint-arch (linux/amd64 binary, source HEAD 497952d):
+lint-arch: 0 violation(s)
+
+GOVET_LINUX_OK
+
+PACKAGED_INSTALL_SYNTAX_OK
+lint-web: 0 violation(s)
+go test ./internal/modules/site -count=1: ok

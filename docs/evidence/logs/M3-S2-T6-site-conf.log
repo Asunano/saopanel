@@ -1,0 +1,26 @@
+total 100
+-rw-r--r-- 1 root root  145 Nov 21 18:17 00-common.conf
+-rw-r--r-- 1 root root 1220 Nov 21 18:17 t6-php-20261121181723.conf
+-rw-r--r-- 1 root root 1311 Nov 21 18:17 t6-proxy-20261121181723.conf
+-rw-r--r-- 1 root root  687 Nov 21 18:20 t6-static-20261121181723.conf
+-rw-r--r-- 1 root root  673 Nov 21 18:17 t6-trash-20261121181723.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-01.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-02.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-03.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-04.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-05.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-06.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:18 t6b20261121181723-07.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-08.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-09.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-10.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-11.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-12.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-13.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:19 t6b20261121181723-14.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-15.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-16.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-17.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-18.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-19.conf
+-rw-r--r-- 1 root root  662 Nov 21 18:20 t6b20261121181723-20.conf

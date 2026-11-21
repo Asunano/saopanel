@@ -1,0 +1,16 @@
+nginx 1.31.9-sao-r2 (/root/t6-verify)
+  amd64  6168282 bytes sha256=c6c9e14f1f9bc7f8b011fc6f720d387e771fa08ae67b0c5fb345075ebea0cfd7
+         from https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r2/nginx-1.31.9-sao-r2-linux-amd64.tar.gz
+  arm64  6423468 bytes sha256=a6ce19f2cd0bf27c99fef73040e0baa766d6e6a0711a1a4f511eff6f7953f302
+         from https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r2/nginx-1.31.9-sao-r2-linux-arm64.tar.gz
+
+SHA256SUMS:
+nginx-1.31.9-sao-r2-linux-amd64.tar.gz: OK
+nginx-1.31.9-sao-r2-linux-arm64.tar.gz: OK
+
+panel package:
+4d06b2fb146799977db648a0c7b13fa73b4899451547ead020d11e8efd2b4af4  saopanel_0.6.0-t6_linux_amd64.tar.gz
+install.sh
+share/apps/nginx.yaml
+
+39022869100b8cf7f2c5a298e7a33318d460e824169f289ee6cde0499e47ce6e  -
