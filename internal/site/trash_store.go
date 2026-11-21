@@ -89,6 +89,52 @@ func (s *Store) ListTrash(ctx context.Context) ([]TrashMeta, error) {
 	return out, rows.Err()
 }
 
+// ListUnrestoredTrash returns the entries that were deleted and never taken
+// back out.
+//
+// It is the crash-recovery routine's question, and it is the same question
+// the pending versions ask: a panel that was killed in the middle of a
+// delete leaves an entry behind, and nobody is going to tell the panel about
+// it, because the process that would have told it is gone.
+//
+// The configuration comes with the list, because the recovery has to know
+// what the deleted site was serving: an entry whose bytes are gone is an
+// entry nobody can reason about.
+func (s *Store) ListUnrestoredTrash(ctx context.Context) ([]Trash, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+trashColumns+` FROM sp_site_trash WHERE restored_at IS NULL ORDER BY deleted_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Trash, 0, 4)
+	for rows.Next() {
+		t, err := scanTrash(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// MarkTrashFailed records that an entry could not be settled.
+//
+// It writes the note, because that is the column the operator reads: the
+// entry stays in the trash, it says what happened to it, and it expires on
+// its own thirty days like any other.
+//
+// A failed entry is not retried by the recovery routine: it keeps the note
+// the failure wrote, and the routine sees the note and leaves it alone.
+func (s *Store) MarkTrashFailed(ctx context.Context, id, note string) error {
+	err := s.w.Exec(ctx,
+		`UPDATE sp_site_trash SET note = ? WHERE id = ?`, note, id)
+	if err != nil {
+		return fmt.Errorf("mark trash %s failed: %w", id, err)
+	}
+	return nil
+}
+
 // GetTrash returns one entry, configuration included.
 //
 // An entry past its expiry is reported as expired rather than as missing:

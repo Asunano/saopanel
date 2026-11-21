@@ -139,6 +139,9 @@ server {
 
 // TestDeleteKeepsTheRoot: the module never sends a root to be removed, and the
 // agent has no verb that would.
+//
+// The configuration is archived rather than deleted: it goes to the trash and
+// waits there, so a delete that was a mistake can be taken back.
 func TestDeleteKeepsTheRoot(t *testing.T) {
 	st := newFakeStore()
 	v, err := sitemodel.Normalize(wantSite(), "/www")
@@ -151,21 +154,21 @@ func TestDeleteKeepsTheRoot(t *testing.T) {
 	if err := m.Delete(context.Background(), "blog"); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.only(); len(got) != 1 || got[0] != "site.delete" {
-		t.Fatalf("calls = %v", got)
+	if got := c.only(); len(got) != 1 || got[0] != "site.archive" {
+		t.Fatalf("calls = %v, want one site.archive", got)
 	}
 	if len(st.rows) != 0 {
 		t.Fatal("the row survived its delete")
 	}
 }
 
-// TestDeleteStopsWhenTheHostRefuses: a file that could not be removed must not
-// leave a row that says the site is gone.
+// TestDeleteStopsWhenTheHostRefuses: a configuration that could not be moved
+// aside must not leave a row that says the site is gone.
 func TestDeleteStopsWhenTheHostRefuses(t *testing.T) {
 	st := newFakeStore()
 	v, _ := sitemodel.Normalize(wantSite(), "/www")
 	st.rows["blog"] = v
-	c := &fakeCaller{deleteErr: &sitemodel.Error{CodeName: "delete_failed", Msg: "read-only file system"}}
+	c := &fakeCaller{archiveErr: &sitemodel.Error{CodeName: "archive_failed", Msg: "read-only file system"}}
 	m := newTestModule(t, st, c)
 	if err := m.Delete(context.Background(), "blog"); err == nil {
 		t.Fatal("a delete the host refused was reported as done")

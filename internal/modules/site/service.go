@@ -84,60 +84,31 @@ func (m *Module) Get(ctx context.Context, id string) (sitemodel.Site, error) {
 
 // Save creates or updates a site and returns the row plus warnings the write
 // could not fix (a server_name that another file already claims).
+//
+// It is a thin wrapper over Change, and it has to be: a save that skipped the
+// version history would leave sp_sites.version where it was while the file on
+// the host changed, and the next change would take the wrong base. The
+// version history is not something a save can opt out of.
 func (m *Module) Save(ctx context.Context, in sitemodel.Site) (sitemodel.Site, []string, error) {
-	st, err := m.store()
+	res, err := m.Change(ctx, ChangeInput{
+		Site:  in,
+		Actor: "panel",
+		Tool:  "site.save",
+	})
 	if err != nil {
 		return sitemodel.Site{}, nil, err
 	}
-	v, err := sitemodel.Normalize(in, m.deps.WebRoot)
-	if err != nil {
-		return sitemodel.Site{}, nil, err
-	}
-	prev, hadPrev, err := m.previous(ctx, st, v.ID)
-	if err != nil {
-		return sitemodel.Site{}, nil, err
-	}
-	if err := m.claimCheck(ctx, st, v); err != nil {
-		return sitemodel.Site{}, nil, err
-	}
-	conf, err := sitemodel.Render(v, m.deps.LogDir)
-	if err != nil {
-		return sitemodel.Site{}, nil, err
-	}
-	warnings := m.conflicts(ctx, v)
-	if err := m.apply(ctx, v, conf); err != nil {
-		return sitemodel.Site{}, nil, err
-	}
-	saved, err := st.Save(ctx, v)
-	if err != nil {
-		m.revert(ctx, v.ID, prev, hadPrev)
-		return sitemodel.Site{}, nil, fmt.Errorf("the config was applied but not recorded: %w", err)
-	}
-	m.log().Info("site.save", "id", saved.ID, "domains", strings.Join(saved.Domains, ","),
-		"root", saved.Root, "created", !hadPrev)
-	return saved, warnings, nil
+	return res.Site, res.Warnings, nil
 }
 
 // Delete removes the file and the row. It never removes the web root: the
 // directory is the operator's data, and a panel that deletes content on a
 // misplaced click is worse than one that leaves a directory behind.
+//
+// The configuration is kept, not destroyed: it goes to the trash and waits
+// there for thirty days, so a delete that was a mistake can be taken back.
 func (m *Module) Delete(ctx context.Context, id string) error {
-	st, err := m.store()
-	if err != nil {
-		return err
-	}
-	v, err := st.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := m.callTool(ctx, "site.delete", map[string]string{"id": v.ID}); err != nil {
-		return err
-	}
-	if err := st.Delete(ctx, v.ID); err != nil {
-		return fmt.Errorf("the config was removed but the row was not: %w", err)
-	}
-	m.log().Info("site.delete", "id", v.ID, "root_kept", v.Root)
-	return nil
+	return m.Archive(ctx, id)
 }
 
 // Probe asks nginx on loopback for the site's own Host header.
@@ -187,20 +158,6 @@ func (m *Module) Preview(_ context.Context, id string, in sitemodel.Site) (strin
 	return sitemodel.Render(normalized, m.deps.LogDir)
 }
 
-// previous reads the row a save is about to replace, and renders it so a failed
-// persist can be undone.
-func (m *Module) previous(ctx context.Context, st Store, id string) (sitemodel.Site, bool, error) {
-	old, err := st.Get(ctx, id)
-	switch {
-	case err == nil:
-		return old, true, nil
-	case isNotFound(err):
-		return sitemodel.Site{}, false, nil
-	default:
-		return sitemodel.Site{}, false, err
-	}
-}
-
 // claimCheck refuses two rows for one domain. nginx would accept it with a
 // warning and serve whichever file loaded first, which is how "why is my site
 // showing someone else's page" bugs are born.
@@ -241,31 +198,6 @@ func (m *Module) conflicts(ctx context.Context, v sitemodel.Site) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// apply sends the rendered file to the agent, which owns -t and reload.
-func (m *Module) apply(ctx context.Context, v sitemodel.Site, conf string) error {
-	return m.callTool(ctx, "site.apply", map[string]string{
-		"id": v.ID, "conf": conf, "root": v.Root,
-	})
-}
-
-// revert puts the previous file back after the row failed to persist.
-func (m *Module) revert(ctx context.Context, id string, prev sitemodel.Site, hadPrev bool) {
-	if !hadPrev {
-		if err := m.callTool(ctx, "site.delete", map[string]string{"id": id}); err != nil {
-			// The row is gone but the file serves; the next save reconciles.
-			m.log().Error("site.revert.delete", "id", id, "err", err)
-		}
-		return
-	}
-	conf, err := sitemodel.Render(prev, m.deps.LogDir)
-	if err == nil {
-		err = m.apply(ctx, prev, conf)
-	}
-	if err != nil {
-		m.log().Error("site.revert.apply", "id", id, "err", err)
-	}
 }
 
 // callTool is the one door to the node, and the one place a node's failure code

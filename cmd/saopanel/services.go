@@ -80,12 +80,19 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 	if confDir == "" {
 		confDir = filepath.Join(b.dataDir, "site-conf")
 	}
+	// One store serves all three interfaces. The interfaces are split so that
+	// a test of the site's own rules does not have to implement a version
+	// table; in production there is one database and one writer.
+	st := sitemodel.NewStore(c.db.SQL(), c.w, nil)
 	return sitepkg.Deps{
-		Store:   sitemodel.NewStore(c.db.SQL(), c.w, nil),
-		ConfDir: confDir,
-		WebRoot: b.cfg.Site.WebRoot,
-		LogDir:  b.cfg.Site.LogDir,
-		Logger:  b.logger,
+		Store:    st,
+		Versions: st,
+		Trash:    st,
+		Archiver: st,
+		ConfDir:  confDir,
+		WebRoot:  b.cfg.Site.WebRoot,
+		LogDir:   b.cfg.Site.LogDir,
+		Logger:   b.logger,
 	}
 }
 

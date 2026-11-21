@@ -106,7 +106,10 @@ func writeSiteError(w http.ResponseWriter, err error) {
 
 func statusFor(code string) int {
 	switch code {
-	case "domain_taken", "include_conflict":
+	case "domain_taken", "include_conflict", CodeSiteBusy:
+		// The site is the same one that is already busy. The request is in
+		// conflict with the state of the site, not with the shape of the
+		// request, so it is a 409 and not a 422.
 		return http.StatusConflict
 	case CodeNoAgent, "nginx_missing", CodeNoStore:
 		return http.StatusServiceUnavailable

@@ -25,6 +25,16 @@ func (f *fakeStore) Save(_ context.Context, v sitemodel.Site) (sitemodel.Site, e
 	if f.saveErr != nil {
 		return sitemodel.Site{}, f.saveErr
 	}
+	// The version is the version history's business: an update does not move
+	// it, because the version a site is on is decided by the transaction that
+	// wrote its configuration. This mirrors the real store, where the commit
+	// moves it and the save does not.
+	if old, ok := f.rows[v.ID]; ok {
+		v.Version = old.Version
+	}
+	if v.Version == 0 {
+		v.Version = 1
+	}
 	f.rows[v.ID] = v
 	return v, nil
 }
@@ -72,6 +82,11 @@ type fakeCaller struct {
 	deleteErr error
 	dump      string
 	readCode  string
+	// archiveErr makes the archive fail, which is how "the host refused to
+	// give the configuration up" is set up.
+	archiveErr error
+	// archived records the sites that were archived.
+	archived []string
 }
 
 func (f *fakeCaller) Call(_ context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
@@ -98,6 +113,20 @@ func (f *fakeCaller) Call(_ context.Context, name string, args json.RawMessage) 
 			return "n1", nil, f.deleteErr
 		}
 		return "n1", json.RawMessage(`{"ok":true}`), nil
+	case "site.archive":
+		if f.archiveErr != nil {
+			return "n1", nil, f.archiveErr
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(args, &req)
+		f.archived = append(f.archived, req.ID)
+		return "n1", json.RawMessage(`{"ok":true,"trash_path":"/var/lib/saopanel/site-trash/` + req.ID + `.1.conf"}`), nil
+	case "site.unarchive":
+		return "n1", json.RawMessage(`{"ok":true}`), nil
+	case "site.stat":
+		return "n1", json.RawMessage(`{"ok":true,"exists":false}`), nil
 	default:
 		return "n1", nil, errors.New("unexpected tool " + name)
 	}
@@ -117,11 +146,19 @@ func (f *fakeCaller) only() []string {
 
 func newTestModule(t *testing.T, st *fakeStore, c *fakeCaller) *Module {
 	t.Helper()
+	versions := newFakeVersions()
+	versions.store = st
+	trash := newFakeTrash()
+	archiver := newFakeArchiver()
+	archiver.store = st
 	m := New(Deps{
-		Store:   st,
-		ConfDir: "/var/lib/saopanel/site-conf",
-		WebRoot: "/www",
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store:    st,
+		Versions: versions,
+		Trash:    trash,
+		Archiver: archiver,
+		ConfDir:  "/var/lib/saopanel/site-conf",
+		WebRoot:  "/www",
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if c != nil {
 		m.SetAgent(c)

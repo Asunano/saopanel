@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"saopanel/internal/core/registry"
 	sitemodel "saopanel/internal/site"
@@ -41,6 +42,10 @@ const (
 // testing - "apply first, persist second", "a taken domain is refused", "the
 // root survives a delete" - must be testable without a database, and the first
 // draft of this module had them inverted in a way only a test would catch.
+//
+// It holds the five methods S1 needed and nothing more. The version history
+// and the trash have their own interfaces, so a test of the site's own rules
+// is not forced to implement a version table it never touches.
 type Store interface {
 	Save(ctx context.Context, v sitemodel.Site) (sitemodel.Site, error)
 	Get(ctx context.Context, id string) (sitemodel.Site, error)
@@ -49,11 +54,89 @@ type Store interface {
 	DomainOwner(ctx context.Context, domain, exceptID string) (string, error)
 }
 
+// VersionStore is the version history: what a change wrote, and whether it
+// took effect.
+//
+// It is separate from Store because the two answer different questions, and
+// because the list is expected to grow: T4 adds the methods that serve the
+// version list and the restore, and the interface grows with it rather than
+// the site table's.
+type VersionStore interface {
+	// CreatePending records a change that is about to be made.
+	CreatePending(ctx context.Context, v sitemodel.Version) (sitemodel.Version, error)
+	// CommitVersion makes a pending version the current one.
+	CommitVersion(ctx context.Context, siteID string, version int) (sitemodel.Site, error)
+	// RollbackVersion undoes a pending version.
+	RollbackVersion(ctx context.Context, siteID string, version int) error
+	// MarkVersionFailed records that the outcome could not be decided.
+	MarkVersionFailed(ctx context.Context, siteID string, version int, note string) error
+	// GetVersion reads one version, with its configuration.
+	GetVersion(ctx context.Context, siteID string, version int) (sitemodel.Version, error)
+	// ListPending returns the changes that were started and never finished,
+	// across every site. It is what the crash-recovery routine asks for.
+	ListPending(ctx context.Context) ([]sitemodel.Version, error)
+	// PruneVersions drops the versions past the retention limit.
+	PruneVersions(ctx context.Context, siteID string) error
+}
+
+// TrashStore is the recycle bin: a deleted site, kept long enough to be
+// taken back.
+//
+// Like the version history it is its own interface, and it is deliberately
+// small: the methods that list and restore come with T4, when there is
+// something to list and restore for.
+//
+// The two methods that are here now are the crash-recovery ones. A delete
+// that was interrupted leaves an entry behind, and the panel has to be able
+// to find it and to record that it could not be settled.
+type TrashStore interface {
+	// InsertTrash records a deleted site.
+	InsertTrash(ctx context.Context, t sitemodel.Trash) error
+	// GetTrash reads one trashed site, with its configuration.
+	GetTrash(ctx context.Context, id string) (sitemodel.Trash, error)
+	// DeleteTrash removes a trashed site for good.
+	DeleteTrash(ctx context.Context, id string) error
+	// ListUnrestoredTrash returns the entries that were deleted and never
+	// taken back out. It is what the crash-recovery routine asks for.
+	ListUnrestoredTrash(ctx context.Context) ([]sitemodel.Trash, error)
+	// MarkTrashFailed records that an entry could not be settled.
+	MarkTrashFailed(ctx context.Context, id, note string) error
+}
+
+// Archiver retires a site: it marks the version that was serving as trashed,
+// and removes the row.
+//
+// It is one method because it is one transaction. The version and the row are
+// two tables, and a delete that removed the row and then failed to mark the
+// version would leave a site with no row and a version that claims to be
+// current.
+//
+// The trash entry is not written here: the caller writes it before the
+// configuration is archived, so that a crash in between leaves something to
+// reconcile. This method only commits the two writes that have to happen
+// together, and it checks that the entry it was told about is really there.
+//
+// This is the one place the design's three narrow interfaces did not cover:
+// the version history has no "mark this one trashed" and the trash has no
+// "remove the site's row", and neither should grow one just to serve a
+// delete that has to be atomic.
+type Archiver interface {
+	ArchiveSite(ctx context.Context, siteID, trashID string) error
+}
+
 // Deps wires the module. Zero value is legal: `saopanel module list` never
 // serves a request, so the list is empty and every write refuses instead of
 // panicking.
 type Deps struct {
 	Store Store
+	// Versions is the version history. In production it is the same store as
+	// the site table; in a test it can be a fake that only answers the
+	// version questions.
+	Versions VersionStore
+	// Trash is the recycle bin, and Archiver retires a site. In production
+	// they are the same store as well.
+	Trash    TrashStore
+	Archiver Archiver
 	// ConfDir is where the agent keeps site files. The panel only needs it to
 	// recognise its own blocks in `nginx -T`.
 	ConfDir string
@@ -80,6 +163,16 @@ type Module struct {
 	deps Deps
 	mu   sync.RWMutex
 	call Caller
+	// siteLocks holds one lock per site, so two changes to the same site
+	// cannot overlap. The map is created on first use and never shrinks: a
+	// panel has a bounded number of sites, and a lock that is removed while
+	// somebody holds it would let a second change through.
+	siteLocks sync.Map
+	// trashSeq counts the deletions this process has made. It is part of the
+	// trash entry's id, because two deletions of the same site must not
+	// produce the same id - the trash table's primary key would refuse the
+	// second one.
+	trashSeq atomic.Uint64
 }
 
 // New builds the module.
@@ -134,8 +227,14 @@ func (*Module) Meta() registry.Meta {
 func (*Module) Depends() []string { return []string{"web-server"} }
 
 func (*Module) Register(*registry.Registry) error { return nil }
-func (*Module) Start(context.Context) error       { return nil }
-func (*Module) Stop(context.Context) error        { return nil }
+
+// Start does nothing yet.
+//
+// The reconciler goes here: it is the thing that has to run when the panel
+// starts, because a pending version is a question the panel asks itself.
+func (*Module) Start(context.Context) error { return nil }
+
+func (*Module) Stop(context.Context) error { return nil }
 
 func (*Module) Routes() []registry.Route {
 	return []registry.Route{{Path: "/site", Title: "网站", Kind: registry.RouteBuiltin, Component: "site"}}
