@@ -212,3 +212,44 @@ func TestAnExpiredEntryCannotBeRestored(t *testing.T) {
 		t.Fatalf("an expired restore reached the node: %v", node.calls)
 	}
 }
+
+// TestRestoreReturnsTheCommittedVersionOnARealDatabase is the regression the
+// fake store could not see: the real Store.Save intentionally leaves
+// sp_sites.version where it was, and CommitVersion moves it. A response built
+// from Save's return value therefore reported the old version even though the
+// transaction had committed the new one.
+func TestRestoreReturnsTheCommittedVersionOnARealDatabase(t *testing.T) {
+	m, st, _ := newRealDeleteModule(t)
+	ctx := context.Background()
+	saveRealSite(t, st, "blog")
+	site, err := st.Get(ctx, "blog")
+	if err != nil {
+		t.Fatalf("read site: %v", err)
+	}
+	site.Name = "博客二"
+	if _, _, err := m.Save(ctx, site); err != nil {
+		t.Fatalf("second save: %v", err)
+	}
+
+	res, err := m.RestoreVersion(ctx, "blog", 1, "tester", "site.restore")
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if res.Site.Version != 3 {
+		t.Fatalf("response site version = %d, want 3", res.Site.Version)
+	}
+	row, err := st.Get(ctx, "blog")
+	if err != nil {
+		t.Fatalf("read site after restore: %v", err)
+	}
+	if row.Version != 3 {
+		t.Fatalf("stored site version = %d, want 3", row.Version)
+	}
+	current, err := st.CurrentVersion(ctx, "blog")
+	if err != nil {
+		t.Fatalf("read current version: %v", err)
+	}
+	if current.Version != 3 {
+		t.Fatalf("current version = %d, want 3", current.Version)
+	}
+}

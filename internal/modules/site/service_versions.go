@@ -203,15 +203,23 @@ func (m *Module) finishRestore(ctx context.Context, st Store, versions VersionSt
 	if err != nil {
 		return RestoreResult{}, err
 	}
+	// The real store deliberately does not move sp_sites.version in Save: the
+	// commit does. Re-read after the commit so the response carries the version
+	// that is actually current, not the row Save happened to return.
+	current, err := m.Get(ctx, plan.site.ID)
+	if err != nil {
+		m.log().Warn("site.restore.read_back", "id", plan.site.ID, "err", err)
+		current = saved
+	}
 	if err := versions.PruneVersions(ctx, plan.site.ID); err != nil {
 		m.log().Error("site.restore.prune", "id", plan.site.ID, "err", err)
 	}
 	list, err := m.Versions(ctx, plan.site.ID)
 	if err != nil {
 		m.log().Warn("site.restore.versions", "id", plan.site.ID, "err", err)
-		return RestoreResult{Site: saved}, nil
+		return RestoreResult{Site: current}, nil
 	}
-	return RestoreResult{Site: saved, Versions: list.Versions}, nil
+	return RestoreResult{Site: current, Versions: list.Versions}, nil
 }
 
 // refusePending keeps a restore from stacking another change on a site whose
