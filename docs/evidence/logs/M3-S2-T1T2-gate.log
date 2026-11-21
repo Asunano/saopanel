@@ -1,0 +1,67 @@
+$ make verify-clean
+verify-clean: untracked files
+?? docs/evidence/logs/M3-S2-T1T2-gate.log
+make: *** [Makefile:67: verify-clean] Error 1
+
+$ go test ./... -count=1
+ok  	saopanel/cmd/saopanel	0.871s
+ok  	saopanel/internal/agentcore	2.804s
+ok  	saopanel/internal/ai/client	0.469s
+ok  	saopanel/internal/ai/loop	0.067s
+ok  	saopanel/internal/ai/provider	3.611s
+ok  	saopanel/internal/ai/tools	0.066s
+ok  	saopanel/internal/api	0.670s
+ok  	saopanel/internal/appstore/manifest	0.264s
+ok  	saopanel/internal/auth	2.825s
+ok  	saopanel/internal/config	0.171s
+ok  	saopanel/internal/core/approval	2.317s
+ok  	saopanel/internal/core/audit	0.163s
+ok  	saopanel/internal/core/invoke	0.065s
+ok  	saopanel/internal/core/nodehub	0.477s
+ok  	saopanel/internal/core/policy	2.369s
+ok  	saopanel/internal/core/profile	0.062s
+ok  	saopanel/internal/core/registry	0.064s
+ok  	saopanel/internal/core/rt	0.262s
+ok  	saopanel/internal/core/safety/pipeline	1.561s
+ok  	saopanel/internal/core/sse	0.066s
+ok  	saopanel/internal/core/store	1.161s
+ok  	saopanel/internal/core/supervisor	0.067s
+ok  	saopanel/internal/cron	0.060s
+ok  	saopanel/internal/cron/scheduler	0.191s
+ok  	saopanel/internal/cron/store	0.089s
+ok  	saopanel/internal/cron/system	0.093s
+ok  	saopanel/internal/gate	0.289s
+ok  	saopanel/internal/jobs	20.268s
+ok  	saopanel/internal/jobs/appinstall	0.107s
+ok  	saopanel/internal/jobs/process	0.005s
+ok  	saopanel/internal/modules	0.170s
+ok  	saopanel/internal/modules/ai	2.861s
+ok  	saopanel/internal/modules/appstore	0.045s
+ok  	saopanel/internal/modules/cron	0.915s
+ok  	saopanel/internal/modules/file	0.181s
+ok  	saopanel/internal/modules/logs	1.057s
+ok  	saopanel/internal/modules/site	0.045s
+ok  	saopanel/internal/site	14.419s
+ok  	saopanel/internal/store/writer	0.755s
+ok  	saopanel/internal/webui	0.269s
+
+$ make lint-arch
+go run ./internal/tools/lintarch
+lint-arch: 0 violation(s)
+
+$ make lint-web
+node web/scripts/lint-web.mjs
+lint-web: 0 violation(s)
+
+$ make units-check
+units-check: units match install.sh
+
+$ make build
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=fb06617-dirty -X main.BuildTime=2026-11-21T05:49:59Z' -o bin/saopanel-agent ./cmd/agent
+>> built:
+   bin/saopanel                 13M
+   bin/saopanel-agent           9.9M
+
+$ make verify-version
+verify-version: binary reports fb06617-dirty, HEAD is fb06617
+make: *** [Makefile:72: verify-version] Error 1

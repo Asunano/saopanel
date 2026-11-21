@@ -29,16 +29,24 @@ func TestNormalizeFillsTheDefaults(t *testing.T) {
 	}
 }
 
-// TestNormalizeRefusesWhatS1DoesNotRender: an accepted value that renders
+// TestNormalizeRefusesWhatItCannotRender: an accepted value that renders
 // nothing is worse than a rejection, because the operator sees "saved".
-func TestNormalizeRefusesWhatS1DoesNotRender(t *testing.T) {
+//
+// The php and proxy cases changed with S2: the runtimes are accepted now,
+// but only with the settings they need. A php site without a PHP version and
+// a proxy site without an upstream are still refused - and refused with the
+// code that says why.
+func TestNormalizeRefusesWhatItCannotRender(t *testing.T) {
 	cases := []struct {
 		name string
 		in   Site
 		code string
 	}{
-		{"php", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimePHP}, "runtime_not_supported_in_s1"},
-		{"proxy", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimeProxy}, "runtime_not_supported_in_s1"},
+		{"php without a version", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimePHP}, "runtime_unavailable"},
+		{"proxy without an upstream", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimeProxy}, "runtime_unavailable"},
+		{"php with a bad version", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimePHP, PHPVersion: "eight"}, "template_var_invalid"},
+		{"proxy with a bad upstream", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimeProxy, Upstream: "127.0.0.1:9000; deny all;"}, "template_var_invalid"},
+		{"unknown runtime", Site{ID: "a", Domains: []string{"a.example"}, Runtime: "ruby"}, "runtime_invalid"},
 		{"port", Site{ID: "a", Domains: []string{"a.example"}, Listen: 8080}, "listen_not_supported_in_s1"},
 		{"no domain", Site{ID: "a"}, "domain_required"},
 		{"bad id", Site{ID: "A B", Domains: []string{"a.example"}}, "id_invalid"},
@@ -56,6 +64,39 @@ func TestNormalizeRefusesWhatS1DoesNotRender(t *testing.T) {
 			coded, ok := err.(interface{ Code() string })
 			if !ok || coded.Code() != c.code {
 				t.Fatalf("code = %v, want %s", err, c.code)
+			}
+		})
+	}
+}
+
+// TestNormalizeAcceptsTheThreeRuntimes: S2 renders three templates, and the
+// model accepts all three. A php site gets the php template and a proxy site
+// the proxy one, at the version that template is currently at.
+func TestNormalizeAcceptsTheThreeRuntimes(t *testing.T) {
+	cases := []struct {
+		runtime  Runtime
+		extra    Site
+		template string
+		version  int
+	}{
+		{RuntimeStatic, Site{}, TemplateStatic, 1},
+		{RuntimePHP, Site{PHPVersion: "8.2"}, TemplatePHP, 1},
+		{RuntimeProxy, Site{Upstream: "127.0.0.1:9000"}, TemplateProxy, 1},
+	}
+	for _, c := range cases {
+		t.Run(string(c.runtime), func(t *testing.T) {
+			in := Site{ID: "a", Domains: []string{"a.example"}, Runtime: c.runtime}
+			in.PHPVersion = c.extra.PHPVersion
+			in.Upstream = c.extra.Upstream
+			got, err := Normalize(in, "")
+			if err != nil {
+				t.Fatalf("normalize: %v", err)
+			}
+			if got.Template != c.template {
+				t.Fatalf("template = %q, want %q", got.Template, c.template)
+			}
+			if got.TemplateVersion != c.version {
+				t.Fatalf("template_version = %d, want %d", got.TemplateVersion, c.version)
 			}
 		})
 	}

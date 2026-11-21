@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"saopanel/internal/store/writer"
@@ -21,6 +22,14 @@ type Store struct {
 	db  *sql.DB
 	w   *writer.Writer
 	now func() time.Time
+	// locks serialises the writes that touch one site. SQLite would serialise
+	// them anyway, one transaction at a time, but "one at a time" is not the
+	// same as "the second one knows what the first one did": two changes to
+	// the same site that both read version 2 would both try to write
+	// version 3, and the second one has to be told it lost rather than
+	// overwrite the first. The lock is per site, so two different sites never
+	// wait for each other.
+	locks sync.Map // site id -> *sync.Mutex
 }
 
 // NewStore builds a store.
@@ -31,23 +40,51 @@ func NewStore(db *sql.DB, w *writer.Writer, now func() time.Time) *Store {
 	return &Store{db: db, w: w, now: now}
 }
 
-const siteColumns = `id, name, domains, root, runtime, listen_port, created_at, updated_at`
+// lockSite takes the lock for one site and returns the function that releases
+// it.
+func (s *Store) lockSite(id string) func() {
+	v, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+const siteColumns = `id, name, domains, root, runtime, listen_port,
+	version, template, template_version, created_at, updated_at`
 
 // Save inserts or updates a site. The caller has already validated it.
+//
+// The version columns are the version history's business, not this method's:
+// an update never moves `version`, because the version a site is on is
+// decided by the transaction that wrote its configuration. A row that was
+// migrated in keeps the version it was migrated in with; only the template
+// follows the model, since it is a property of the site itself.
 func (s *Store) Save(ctx context.Context, v Site) (Site, error) {
 	now := s.now().UTC()
 	if v.CreatedAt.IsZero() {
 		v.CreatedAt = now
 	}
+	if v.Version == 0 {
+		v.Version = 1
+	}
+	if v.Template == "" {
+		v.Template = string(RuntimeStatic)
+	}
+	if v.TemplateVersion == 0 {
+		v.TemplateVersion = 1
+	}
 	v.UpdatedAt = now
 	err := s.w.Exec(ctx, `INSERT INTO sp_sites
-			(id, name, domains, root, runtime, listen_port, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?)
+			(id, name, domains, root, runtime, listen_port,
+			 version, template, template_version, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, domains=excluded.domains, root=excluded.root,
 			runtime=excluded.runtime, listen_port=excluded.listen_port,
+			template=excluded.template, template_version=excluded.template_version,
 			updated_at=excluded.updated_at`,
 		v.ID, v.Name, EncodeDomains(v.Domains), v.Root, string(v.Runtime), v.Listen,
+		v.Version, v.Template, v.TemplateVersion,
 		v.CreatedAt.UnixMilli(), v.UpdatedAt.UnixMilli())
 	if err != nil {
 		return Site{}, fmt.Errorf("save site: %w", err)
@@ -115,7 +152,9 @@ func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var v Site
 	var domains, runtime string
 	var created, updated int64
-	if err := row.Scan(&v.ID, &v.Name, &domains, &v.Root, &runtime, &v.Listen, &created, &updated); err != nil {
+	err := row.Scan(&v.ID, &v.Name, &domains, &v.Root, &runtime, &v.Listen,
+		&v.Version, &v.Template, &v.TemplateVersion, &created, &updated)
+	if err != nil {
 		return Site{}, err
 	}
 	d, err := DecodeDomains(domains)
