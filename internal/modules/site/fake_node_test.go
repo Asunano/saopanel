@@ -1,0 +1,130 @@
+package site
+
+// The node link fake lives apart from the store fakes so each test file stays
+// inside the repository's 400-line budget.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+)
+
+// fakeNode records the calls in order: a version has to be written down
+// before the node is asked, and the node has to be asked before the version is
+// committed.
+type fakeNode struct {
+	mu    sync.Mutex
+	calls []string
+	// confs records the configuration of each site.apply, in order.
+	confs []string
+	// applyErr makes site.apply fail.
+	applyErr error
+	// archiveErr makes site.archive fail.
+	archiveErr error
+	// unarchiveErr makes site.unarchive fail.
+	unarchiveErr error
+	// statErr makes site.stat fail, which is how "the node is offline" is
+	// set up.
+	statErr error
+	// stat is what site.stat answers.
+	stat statAnswer
+	// dump is what site.read answers.
+	dump string
+	// applyBlock, when set, makes site.apply wait for it. It is how a test
+	// holds a change inside the agent call, with the lock held, so the second
+	// change is certainly refused rather than probably.
+	applyBlock chan struct{}
+}
+
+type statAnswer struct {
+	Exists bool
+	SHA256 string
+	Size   int64
+}
+
+func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, name)
+	f.mu.Unlock()
+	switch name {
+	case "site.read":
+		raw, _ := json.Marshal(map[string]any{"ok": true, "dump": f.dump, "bin": "/usr/sbin/nginx"})
+		return "n1", raw, nil
+	case "site.stat":
+		if f.statErr != nil {
+			return "n1", nil, f.statErr
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"ok": true, "exists": f.stat.Exists, "sha256": f.stat.SHA256, "size": f.stat.Size,
+		})
+		return "n1", raw, nil
+	case "site.apply":
+		var req struct {
+			ID   string `json:"id"`
+			Conf string `json:"conf"`
+			Root string `json:"root"`
+		}
+		_ = json.Unmarshal(args, &req)
+		f.mu.Lock()
+		f.confs = append(f.confs, req.Conf)
+		f.mu.Unlock()
+		if f.applyBlock != nil {
+			<-f.applyBlock
+		}
+		if f.applyErr != nil {
+			return "n1", nil, f.applyErr
+		}
+		return "n1", json.RawMessage(`{"ok":true}`), nil
+	case "site.archive":
+		if f.archiveErr != nil {
+			return "n1", nil, f.archiveErr
+		}
+		return "n1", json.RawMessage(`{"ok":true,"trash_path":"/var/lib/saopanel/site-trash/blog.1.conf"}`), nil
+	case "site.purgeTrash":
+		return "n1", json.RawMessage(`{"ok":true,"purged":true}`), nil
+	case "site.unarchive":
+		if f.unarchiveErr != nil {
+			return "n1", nil, f.unarchiveErr
+		}
+		return "n1", json.RawMessage(`{"ok":true}`), nil
+	case "site.delete":
+		return "n1", json.RawMessage(`{"ok":true}`), nil
+	default:
+		return "n1", nil, errors.New("unexpected tool " + name)
+	}
+}
+
+// count returns how many times a tool was called.
+func (f *fakeNode) count(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == name {
+			n++
+		}
+	}
+	return n
+}
+
+// order returns the calls that change the host, in order.
+func (f *fakeNode) order() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []string{}
+	for _, c := range f.calls {
+		if c != "site.read" && c != "site.stat" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// joined renders the call order as one string, for a failure message.
+func (f *fakeNode) joined() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.calls, " ")
+}

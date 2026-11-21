@@ -12,7 +12,6 @@ package site
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -51,17 +50,6 @@ type VersionDetail struct {
 type RestoreResult struct {
 	Site     sitemodel.Site          `json:"site"`
 	Versions []sitemodel.VersionMeta `json:"versions"`
-}
-
-// TrashList is the recycle-bin response.
-type TrashList struct {
-	Trash []sitemodel.TrashMeta `json:"trash"`
-}
-
-// TrashRestoreResult is what taking a site back out of the trash returns.
-type TrashRestoreResult struct {
-	Site  sitemodel.Site      `json:"site"`
-	Trash sitemodel.TrashMeta `json:"trash"`
 }
 
 // Versions returns the history, newest first, without configuration bodies.
@@ -173,127 +161,6 @@ func (m *Module) RestoreVersion(ctx context.Context, siteID string, version int,
 	return m.finishRestore(ctx, st, versions, plan)
 }
 
-// Trash lists the recycle bin.
-func (m *Module) Trash(ctx context.Context) (TrashList, error) {
-	trash, err := m.trashStore()
-	if err != nil {
-		return TrashList{}, err
-	}
-	list, err := trash.ListTrash(ctx)
-	if err != nil {
-		return TrashList{}, trashError(err)
-	}
-	return TrashList{Trash: list}, nil
-}
-
-// RestoreTrash brings a deleted site back through the six steps, using the
-// configuration stored with the trash entry rather than a fresh rendering.
-func (m *Module) RestoreTrash(ctx context.Context, trashID, actor, tool string) (TrashRestoreResult, error) {
-	trash, err := m.trashStore()
-	if err != nil {
-		return TrashRestoreResult{}, err
-	}
-	entry, err := trash.GetTrash(ctx, trashID)
-	if err != nil {
-		return TrashRestoreResult{}, trashError(err)
-	}
-	if entry.Restored() {
-		return TrashRestoreResult{}, coded(CodeTrashNotFound, "the trash entry was already restored")
-	}
-	snap, err := sitemodel.ParseSiteSnapshot(entry.SiteJSON)
-	if err != nil {
-		return TrashRestoreResult{}, fmt.Errorf("restore trash %s: %w", trashID, err)
-	}
-
-	lock := m.lockFor(snap.ID)
-	if !lock.tryLock() {
-		return TrashRestoreResult{}, coded(CodeSiteBusy, fmt.Sprintf("another change to site %s is in progress", snap.ID))
-	}
-	defer lock.unlock()
-
-	st, err := m.store()
-	if err != nil {
-		return TrashRestoreResult{}, err
-	}
-	versions, err := m.versionStore()
-	if err != nil {
-		return TrashRestoreResult{}, err
-	}
-	if _, err := st.Get(ctx, snap.ID); err == nil {
-		return TrashRestoreResult{}, coded(CodeSiteExists, fmt.Sprintf("site %s already exists", snap.ID))
-	} else if !isNotFound(err) {
-		return TrashRestoreResult{}, err
-	}
-	if err := m.refusePending(ctx, versions, snap.ID); err != nil {
-		return TrashRestoreResult{}, err
-	}
-	if err := m.claimCheck(ctx, st, snap); err != nil {
-		return TrashRestoreResult{}, err
-	}
-
-	plan := changePlan{
-		site:            snap,
-		conf:            entry.Conf,
-		digest:          entry.SHA256,
-		template:        snap.Template,
-		templateVersion: snap.TemplateVersion,
-		prev:            sitemodel.Site{},
-		hadPrev:         false,
-		actor:           actor,
-		tool:            tool,
-		note:            "restore from trash " + entry.ID,
-	}
-	result, err := m.finishRestore(ctx, st, versions, plan)
-	if err != nil {
-		return TrashRestoreResult{}, err
-	}
-	restored, err := trash.RestoreTrash(ctx, entry.ID)
-	if err != nil {
-		// The site is back and the version is committed. The entry is left
-		// for the reconciler, which will discard it when it sees the file.
-		m.log().Warn("site.trash.restore_mark", "id", entry.ID, "err", err)
-		restored = entry
-	}
-	return TrashRestoreResult{Site: result.Site, Trash: restored.Meta()}, nil
-}
-
-// PurgeTrash removes one entry permanently: the agent's file first, the row
-// second. A failed agent call leaves the row for a later retry.
-func (m *Module) PurgeTrash(ctx context.Context, trashID string) error {
-	trash, err := m.trashStore()
-	if err != nil {
-		return err
-	}
-	list, err := trash.ListTrash(ctx)
-	if err != nil {
-		return trashError(err)
-	}
-	siteID := ""
-	for _, entry := range list {
-		if entry.ID == trashID {
-			siteID = entry.SiteID
-			break
-		}
-	}
-	if siteID == "" {
-		return coded(CodeTrashNotFound, "trash entry not found")
-	}
-
-	lock := m.lockFor(siteID)
-	if !lock.tryLock() {
-		return coded(CodeSiteBusy, fmt.Sprintf("another change to site %s is in progress", siteID))
-	}
-	defer lock.unlock()
-
-	if err := m.purgeTrashOnNode(ctx, siteID); err != nil {
-		return err
-	}
-	if err := trash.DeleteTrash(ctx, trashID); err != nil {
-		return fmt.Errorf("delete trash %s: %w", trashID, err)
-	}
-	return nil
-}
-
 // saveAs is the tool layer's save path. It keeps the actor and tool on the
 // version taught by site.create/site.update, while service.go's Save keeps
 // its original panel/site.save behaviour.
@@ -363,33 +230,6 @@ func (m *Module) refusePending(ctx context.Context, versions VersionStore, siteI
 	return nil
 }
 
-// purgeTrashOnNode asks the agent to remove the newest trashed file for a
-// site. The agent's existing contract is site-scoped; the row carries the
-// trash id.
-func (m *Module) purgeTrashOnNode(ctx context.Context, siteID string) error {
-	c, err := m.caller()
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(map[string]string{"id": siteID})
-	if err != nil {
-		return err
-	}
-	_, data, err := c.Call(ctx, "site.purgeTrash", raw)
-	if err != nil {
-		return linkError("site.purgeTrash", err)
-	}
-	var res struct {
-		OK   bool   `json:"ok"`
-		Code string `json:"code"`
-		Msg  string `json:"msg"`
-	}
-	if len(data) > 0 && json.Unmarshal(data, &res) == nil && !res.OK && res.Code != "" {
-		return coded(res.Code, res.Msg)
-	}
-	return nil
-}
-
 func coded(code, msg string) error {
 	return &sitemodel.Error{CodeName: code, Msg: msg}
 }
@@ -398,17 +238,6 @@ func versionError(err error) error {
 	switch {
 	case errors.Is(err, sitemodel.ErrVersionNotFound), errors.Is(err, sitemodel.ErrNotFound):
 		return coded(CodeVersionNotFound, err.Error())
-	default:
-		return err
-	}
-}
-
-func trashError(err error) error {
-	switch {
-	case errors.Is(err, sitemodel.ErrTrashNotFound):
-		return coded(CodeTrashNotFound, err.Error())
-	case errors.Is(err, sitemodel.ErrTrashExpired):
-		return coded(CodeTrashExpired, err.Error())
 	default:
 		return err
 	}
