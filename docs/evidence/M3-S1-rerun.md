@@ -10,6 +10,9 @@
 - nginx 制品：`nginx-1.31.9-sao-r1-linux-amd64.tar.gz`，6,167,912 B，
   sha256 `a1e4e87853d3cd071b5707ae73c7bcacb038eb3f90e3e817e93cd9a226b3e73e`。
 - 面板端口 28188（tiny 档，`MemoryHigh=64M`）。
+- 之后又在真机 `23.94.128.9`（Debian 12、1C1G、真 systemd，先升级再清空重装）上把同一套脚本
+  跑了一遍，用的是 `ca6cd2e` 打出的包（sha256
+  `b5f56cb735285ab52b8ec7da011fcba3fd7e0fbeab1572e6afd61189cbb0c177`），见 §11。
 - 口径：**M3 S1 的生产路径（从应用商店装 nginx 再建站）功能通过。** 仍未发布：官方产物
   要等 CI 出 arm64 与 push（见 `M2-release-checklist.md` §3.1）。
 
@@ -326,7 +329,8 @@ ls: cannot access '/var/log/saopanel': No such file or directory
    `nginx-v1.31.9-sao-r1` tag 都只在本地。
 3. **面板包里的 manifest 指向演练地址**（`http://127.0.0.1:9000/...`）。正式包要等 CI
    出包后，用 `apps/release.sh` 以正式 `URL_BASE` 重渲染一次再打包。
-4. **升级/回滚演练**没做（本次只做了“全新安装”和“卸载→重装”）。
+4. **回滚没演练**。升级做了（§11.1，`2760801` → `0.3.0-s1`，数据与站点都在），但“新版本
+   起不来 → 用 `saopanel.prev` 手动退回”这条只由 `install.sh` 的自动回滚代码覆盖，没有真跑过。
 5. 测试机 23.94.128.9 上的 admin 密码已在本轮开始时改掉；该机在验收完成后按计划重装。
 
 ## 13. 复跑方式
