@@ -105,13 +105,13 @@ push → CI 出双架构 → 回填正式 manifest → 用正式包在干净机�
 
 | 步骤 | 命令 | 状态 |
 |---|---|---|
-| 干净树 | `make verify-clean` | ✅ `1b214b8` |
+| 干净树 | `make verify-clean` | ✅ 历史改写前为 `1b214b8`，对应当前 `c9280c7`（对照见 `M3-S1-rerun.md` §1a） |
 | 全量门禁 | `make ci`（= test + lint-arch + lint-web + units-check + build + verify-version） | ✅ 干净树上一次跑完，0 violation |
 | 构建 | `make build` | ✅ `bin/saopanel`、`bin/saopanel-agent` |
-| 版本一致 | `make verify-version` | ✅ 面板报 `commit 1b214b8` == HEAD |
+| 版本一致 | `make verify-version` | ✅ 当时报 `commit 1b214b8` == HEAD（改写后对应 `c9280c7`） |
 | 出包 | `make release`（tar.gz + SHA256SUMS） | ✅ amd64：`saopanel_0.3.0-s1_linux_amd64.tar.gz`，sha256 `09d1224f…d8acf2` |
 | 全新机安装演练 | `install.sh` 从零装 + 建站 + 重启恢复 | ✅ 容器化 Debian 12，见 `M3-S1-rerun.md` |
-| 升级/回滚演练 | 旧版本 → 新版本 → 回滚 | ⛔ 未做 |
+| 升级/回滚演练 | 旧版本 → 新版本 → 回滚 | ✅ `M2-rollback-drill.md`：自动回滚（exit 1、旧版本恢复、探针 200）+ 手动退回（三命令全 0、探针 200）；演练抓到 install.sh 清空 PORT 的缺陷，`b2ca677` 修复 |
 | 证据归档 | 把输出落到 `docs/evidence/` 并打上 tag | ✅ 文档与日志已归档；⛔ tag 未打（等官方产物） |
 
 ## 4. 浏览器 UI 走查（cron，2026-11-20）

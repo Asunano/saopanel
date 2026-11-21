@@ -21,6 +21,28 @@
 - `docs/evidence/logs/M3-S1-rerun-accept-s1.log`
 - `docs/evidence/logs/M3-S1-rerun-accept-m2-tail.log`
 
+
+## 1a. 哈希对照（历史改写前 → 当前）
+
+两个仓的提交者统一改写为 Asunano 时哈希全部变化；正文里的短哈希是改写前写的，
+`git show` 已不可用。对照（按提交主题一一对应，原始日志不改）：
+
+| 旧 | 新 | 主题 |
+|---|---|---|
+| 1b214b8 | c9280c7 | sites: the config test runs as the account that serves |
+| bbadc26 | 6615e4a | sites: the agent repairs the log directory before any job runs |
+| ca6cd2e | 39344b5 | deploy: uninstall takes the apps' units with it |
+| d6fcb41 | 7f28e10 | docs: quote the ids and byte counts from the archived logs |
+| 93135c8 | 70abb74 | docs: the production path, re-run on a machine with nothing on it |
+| 7c3c9de | 24c7c04 | docs: the same two scripts on the real host |
+| 265cbd4 | 2a7604b | docs: which package the real host ran |
+| 95849c4 | 08116a2 | appstore: multi-arch manifest |
+| dcc00da | 74ab8c3 | deploy: manifest dir + clean-machine fixes |
+| 628986e（apps） | d85e682 | nginx: a build that runs where it is |
+| f339f9f（apps） | 3ae2004 | nginx: the build names the account the unit runs as |
+| —（apps） | ab3d8f6 | ci: cross-build arm64 under qemu, R2 opt-in（改写后新增） |
+| — | b2ca677 | deploy: a silent entrance ensure no longer blanks the port（回滚演练产物） |
+
 ## 1. 这一遍和上一遍的区别
 
 上一遍（`M3-S1.md`）用的是**发行版 nginx**：`/etc/nginx/nginx.conf` 由 dpkg 提供，站点目录

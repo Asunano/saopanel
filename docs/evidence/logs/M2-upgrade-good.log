@@ -1,0 +1,72 @@
+saopanel installer 0.1.0
+
+==> 1/12 preflight
+    os      : Debian GNU/Linux 12 (bookworm)
+    arch    : amd64
+    profile : tiny
+    data    : /var/lib/saopanel
+    disk    : 257977 MB free
+
+==> 2/12 port and entrance
+    port    : 29460 (kept from config.yaml)
+    entrance: /7Btap3Tmwr (kept from config.yaml)
+    port 29460 is held by the running panel: this is an upgrade
+
+==> 3/12 package
+    offline : /root/pkg/saopanel_0.3.0-s1_linux_amd64.tar.gz
+    sha256  : ok
+    unpacked: 13 entries
+
+==> 4/12 backup
+    kept    : /usr/local/bin/saopanel.prev
+
+==> 5/12 install binaries
+
+==> 5b/12 app manifests
+    manifest: nginx.yaml unchanged
+
+==> 6/12 user and directories
+    user    : saopanel already exists (not recreated)
+
+==> 7/12 config
+    config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)
+    entrance: /7Btap3Tmwr (config.yaml)
+
+==> 8/12 systemd unit
+    agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is
+    unit    : saopanel.service unchanged
+    unit    : saopanel-agent.service unchanged
+
+==> 9/12 start and health check
+
+==> 11/12 local node agent
+    token   : unchanged
+    node    : local agent connected
+
+==> 12/12 next steps
+    url file: /root/saopanel-url.txt (0600)
+
+  entrance  : http://172.24.0.13:29460/7Btap3Tmwr   (first visit only)
+  panel     : http://172.24.0.13:29460/                 (after the gate)
+
+  first run : open the entrance above and set the administrator account.
+              The path is used once: after login every page and API lives at /,
+              and the path disappears from the address bar.
+              It is anti-scanning, not authentication — set a real password.
+              There is no bootstrap password and no token to copy.
+
+  manage    : systemctl status saopanel
+              journalctl -u saopanel -f
+  health    : /usr/local/bin/saopanel healthcheck -addr 127.0.0.1:29460
+  urls      : /usr/local/bin/saopanel url -config /etc/saopanel/config.yaml
+  data      : /var/lib/saopanel   (kept by --uninstall; only --purge deletes it)
+
+  other nodes:
+      sudo bash install.sh --agent-only --server ws://172.24.0.13:29460/agent
+      then copy /var/lib/saopanel/agent/token from this host (0600) — it is the node credential.
+
+  firewall  : allow TCP 29460 yourself if you run one; this script never touches
+              iptables/firewalld/ufw.
+  https     : plain HTTP for now. Put a reverse proxy with TLS in front before
+              exposing this box to the internet (06 §4.4). The gate cookie is
+              marked Secure automatically once the request arrives over HTTPS.

@@ -1,0 +1,1119 @@
++ set -euo pipefail
++ umask 022
++ PROG=install.sh
++ INSTALLER_VERSION=0.1.0
++ BASE_URL=https://get.saopanel.com
++ BIN_DIR=/usr/local/bin
++ APP_MANIFEST_DIR=/usr/share/saopanel/apps
++ ETC_DIR=/etc/saopanel
++ UNIT_DIR=/etc/systemd/system
++ LOG_DIR=/var/log/saopanel
++ WEB_ROOT=/www
++ PANEL_SVC=saopanel
++ AGENT_SVC=saopanel-agent
++ SVC_USER=saopanel
++ MIN_DISK_KB=204800
++ TINY=false
++ PORT=
++ ENTRANCE_PATH=
++ NO_SECRET=false
++ DATA_DIR=/var/lib/saopanel
++ CHANNEL=stable
++ WANT_VERSION=latest
++ PROXY=
++ NO_AGENT=false
++ AGENT_ONLY=false
++ OFFLINE_PKG=
++ DRY_RUN=false
++ DO_UNINSTALL=false
++ PURGE=false
++ AGENT_SERVER=
++ WORK=
++ CONFIG_CHANGED=false
++ trap cleanup EXIT
++ '[' 3 -gt 0 ']'
++ case "$1" in
++ need_value --offline /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz --tiny
++ '[' 3 -ge 2 ']'
++ OFFLINE_PKG=/root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ shift
++ shift
++ '[' 1 -gt 0 ']'
++ case "$1" in
++ TINY=true
++ shift
++ '[' 0 -gt 0 ']'
++ '[' -n '' ']'
++ ENTRANCE_PATH=
++ ENTRANCE_PATH=
++ '[' -n '' ']'
++ case "$DATA_DIR" in
++ case "$DATA_DIR" in
++ case "$CHANNEL" in
++ false
++ false
++ '[' -n '' ']'
++ say 'saopanel installer 0.1.0'
++ printf '%s\n' 'saopanel installer 0.1.0'
+saopanel installer 0.1.0
++ false
++ false
++ false
++ install_panel
++ preflight
++ step '1/12 preflight'
++ printf '\n==> %s\n' '1/12 preflight'
+
+==> 1/12 preflight
+++ id -u
++ '[' 0 -ne 0 ']'
++ '[' '!' -d /run/systemd/system ']'
++ for bin in tar sha256sum systemctl
++ command -v tar
++ for bin in tar sha256sum systemctl
++ command -v sha256sum
++ for bin in tar sha256sum systemctl
++ command -v systemctl
++ command -v curl
++ command -v useradd
+++ arch
+++ case "$(uname -m)" in
++++ uname -m
+++ echo amd64
++ ARCH=amd64
++ '[' -r /etc/os-release ']'
++ . /etc/os-release
+++ PRETTY_NAME='Debian GNU/Linux 12 (bookworm)'
+++ NAME='Debian GNU/Linux'
+++ VERSION_ID=12
+++ VERSION='12 (bookworm)'
+++ VERSION_CODENAME=bookworm
+++ ID=debian
+++ HOME_URL=https://www.debian.org/
+++ SUPPORT_URL=https://www.debian.org/support
+++ BUG_REPORT_URL=https://bugs.debian.org/
++ note 'os      : Debian GNU/Linux 12 (bookworm)'
++ printf '    %s\n' 'os      : Debian GNU/Linux 12 (bookworm)'
+    os      : Debian GNU/Linux 12 (bookworm)
++ note 'arch    : amd64'
++ printf '    %s\n' 'arch    : amd64'
+    arch    : amd64
+++ true
+++ echo tiny
++ note 'profile : tiny'
++ printf '    %s\n' 'profile : tiny'
+    profile : tiny
++ note 'data    : /var/lib/saopanel'
++ printf '    %s\n' 'data    : /var/lib/saopanel'
+    data    : /var/lib/saopanel
++ local free_kb
+++ awk 'NR==2 {print $4}'
++++ existing_parent /var/lib/saopanel
++++ local p=/var/lib/saopanel
++++ '[' '!' -d /var/lib/saopanel ']'
++++ printf '%s\n' /var/lib/saopanel
+++ df -Pk /var/lib/saopanel
++ free_kb=264184180
++ '[' -n 264184180 ']'
++ '[' 264184180 -ge 204800 ']'
++ note 'disk    : 257992 MB free'
++ printf '    %s\n' 'disk    : 257992 MB free'
+    disk    : 257992 MB free
++ step '2/12 port and entrance'
++ printf '\n==> %s\n' '2/12 port and entrance'
+
+==> 2/12 port and entrance
++ local saved
++ '[' -z '' ']'
+++ existing_port
+++ local f=/etc/saopanel/config.yaml p
+++ '[' -f /etc/saopanel/config.yaml ']'
++++ cfg_path /etc/saopanel/config.yaml http.port
++++ awk -v want=http.port '
+		function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+		{
+			line = $0
+			sub(/#.*/, "", line)
+			if (line ~ /^[[:space:]]*$/) next
+			indent = 0
+			while (substr(line, indent + 1, 1) == " ") indent++
+			body = substr(line, indent + 1)
+			if (body !~ /^[A-Za-z_][A-Za-z0-9_.-]*:/) next
+			key = body; sub(/:.*/, "", key)
+			val = body; sub(/^[^:]*:/, "", val); val = trim(val)
+			gsub(/^"|"$/, "", val)
+			while (n > 0 && stack_indent[n] >= indent) n--
+			path = ""
+			for (i = 1; i <= n; i++) path = path stack_key[i] "."
+			path = path key
+			if (path == want) { print val; exit }
+			if (val == "") { n++; stack_indent[n] = indent; stack_key[n] = key }
+		}
+	' /etc/saopanel/config.yaml
+++ p=29460
+++ '[' -z 29460 ']'
+++ printf %s 29460
++ saved=29460
++ '[' -n 29460 ']'
++ PORT=29460
++ note 'port    : 29460 (kept from config.yaml)'
++ printf '    %s\n' 'port    : 29460 (kept from config.yaml)'
+    port    : 29460 (kept from config.yaml)
++ '[' -z 29460 ']'
++ '[' -n '' ']'
+++ existing_path
+++ local f=/etc/saopanel/config.yaml p=
+++ '[' -f /etc/saopanel/config.yaml ']'
++++ cfg_path /etc/saopanel/config.yaml security.entrance.path
++++ awk -v want=security.entrance.path '
+		function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+		{
+			line = $0
+			sub(/#.*/, "", line)
+			if (line ~ /^[[:space:]]*$/) next
+			indent = 0
+			while (substr(line, indent + 1, 1) == " ") indent++
+			body = substr(line, indent + 1)
+			if (body !~ /^[A-Za-z_][A-Za-z0-9_.-]*:/) next
+			key = body; sub(/:.*/, "", key)
+			val = body; sub(/^[^:]*:/, "", val); val = trim(val)
+			gsub(/^"|"$/, "", val)
+			while (n > 0 && stack_indent[n] >= indent) n--
+			path = ""
+			for (i = 1; i <= n; i++) path = path stack_key[i] "."
+			path = path key
+			if (path == want) { print val; exit }
+			if (val == "") { n++; stack_indent[n] = indent; stack_key[n] = key }
+		}
+	' /etc/saopanel/config.yaml
+++ p=7Btap3Tmwr
+++ '[' -n 7Btap3Tmwr ']'
+++ printf %s 7Btap3Tmwr
++ ENTRANCE_PATH=7Btap3Tmwr
++ '[' -n 7Btap3Tmwr ']'
++ note 'entrance: /7Btap3Tmwr (kept from config.yaml)'
++ printf '    %s\n' 'entrance: /7Btap3Tmwr (kept from config.yaml)'
+    entrance: /7Btap3Tmwr (kept from config.yaml)
++ false
++ port_busy 29460
++ local p=29460
++ unit_active saopanel
++ systemctl is-active --quiet saopanel
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1:29460 -quiet -timeout 1s
++ note 'port 29460 is held by the running panel: this is an upgrade'
++ printf '    %s\n' 'port 29460 is held by the running panel: this is an upgrade'
+    port 29460 is held by the running panel: this is an upgrade
++ step '3/12 package'
++ printf '\n==> %s\n' '3/12 package'
+
+==> 3/12 package
++ fetch_package
++ false
+++ mktemp -d
++ WORK=/tmp/tmp.TgOlYB9g4S
++ mkdir -p /tmp/tmp.TgOlYB9g4S/pkg
++ local name=saopanel_latest_linux_amd64.tar.gz sums
++ '[' -n /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz ']'
+++ readlink -f /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ TGZ=/root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ '[' -f /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz ']'
++ note 'offline : /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz'
++ printf '    %s\n' 'offline : /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz'
+    offline : /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ verify_sha256 /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ local tgz=/root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz dir base line want got
+++ dirname /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ dir=/root/rbpkg
+++ basename /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ base=saopanel_0.3.1-broken_linux_amd64.tar.gz
++ '[' -f /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz.sha256 ']'
++ '[' -f /root/rbpkg/SHA256SUMS ']'
+++ awk -v f=saopanel_0.3.1-broken_linux_amd64.tar.gz '{
+			n = $2; sub(/^\*/, "", n); sub(/^\.\//, "", n);
+			if (n == f) { print; exit }
+		}' /root/rbpkg/SHA256SUMS
++ line='a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6  saopanel_0.3.1-broken_linux_amd64.tar.gz'
++ '[' -n 'a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6  saopanel_0.3.1-broken_linux_amd64.tar.gz' ']'
++ want=a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6
+++ sha256sum /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
+++ awk '{print $1}'
++ got=a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6
++ '[' a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6 = a68b480231ca7bf56be8e7c6869e584c00f078e8a73d62d06406ef8a7e6dcbe6 ']'
++ return 0
++ note 'sha256  : ok'
++ printf '    %s\n' 'sha256  : ok'
+    sha256  : ok
++ unpack /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ local tgz=/root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ tar tzf /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz
++ grep -Eq '(^/|(^|/)\.\./)' /tmp/tmp.TgOlYB9g4S/manifest.txt
++ tar xzf /root/rbpkg/saopanel_0.3.1-broken_linux_amd64.tar.gz -C /tmp/tmp.TgOlYB9g4S/pkg --no-same-owner
+++ wc -l
++ note 'unpacked: 13 entries'
++ printf '    %s\n' 'unpacked: 13 entries'
+    unpacked: 13 entries
++ needed=()
++ local needed
++ false
++ needed+=("saopanel")
++ false
++ false
++ needed+=("saopanel-agent")
++ false
++ local f
++ for f in "${needed[@]}"
++ '[' -f /tmp/tmp.TgOlYB9g4S/pkg/saopanel ']'
++ for f in "${needed[@]}"
++ '[' -f /tmp/tmp.TgOlYB9g4S/pkg/saopanel-agent ']'
++ local new_panel new_agent old_ver=
++ new_panel=/tmp/tmp.TgOlYB9g4S/pkg/saopanel
++ new_agent=/tmp/tmp.TgOlYB9g4S/pkg/saopanel-agent
++ step '4/12 backup'
++ printf '\n==> %s\n' '4/12 backup'
+
+==> 4/12 backup
++ '[' -x /usr/local/bin/saopanel ']'
+++ /usr/local/bin/saopanel -version
++ old_ver='saopanel 0.3.0-s1 (commit ca6cd2e, built 2026-11-21T02:49:48Z, linux/amd64)'
++ run cp -a /usr/local/bin/saopanel /usr/local/bin/saopanel.prev
++ false
++ cp -a /usr/local/bin/saopanel /usr/local/bin/saopanel.prev
++ note 'kept    : /usr/local/bin/saopanel.prev'
++ printf '    %s\n' 'kept    : /usr/local/bin/saopanel.prev'
+    kept    : /usr/local/bin/saopanel.prev
++ false
++ false
++ '[' '!' -f /tmp/tmp.TgOlYB9g4S/pkg/saopanel-agent ']'
++ step '5/12 install binaries'
++ printf '\n==> %s\n' '5/12 install binaries'
+
+==> 5/12 install binaries
++ run install -m 0755 /tmp/tmp.TgOlYB9g4S/pkg/saopanel /usr/local/bin/saopanel
++ false
++ install -m 0755 /tmp/tmp.TgOlYB9g4S/pkg/saopanel /usr/local/bin/saopanel
++ false
++ run install -m 0755 /tmp/tmp.TgOlYB9g4S/pkg/saopanel-agent /usr/local/bin/saopanel-agent
++ false
++ install -m 0755 /tmp/tmp.TgOlYB9g4S/pkg/saopanel-agent /usr/local/bin/saopanel-agent
++ step '5b/12 app manifests'
++ printf '\n==> %s\n' '5b/12 app manifests'
+
+==> 5b/12 app manifests
++ install_manifests /tmp/tmp.TgOlYB9g4S/pkg/share/apps
++ local src=/tmp/tmp.TgOlYB9g4S/pkg/share/apps
++ local found=0
++ '[' -n /tmp/tmp.TgOlYB9g4S/pkg/share/apps ']'
++ '[' -d /tmp/tmp.TgOlYB9g4S/pkg/share/apps ']'
++ run mkdir -p /usr/share/saopanel/apps
++ false
++ mkdir -p /usr/share/saopanel/apps
++ for f in "$src"/*.yaml
++ '[' -e /tmp/tmp.TgOlYB9g4S/pkg/share/apps/nginx.yaml ']'
++ found=1
+++ basename /tmp/tmp.TgOlYB9g4S/pkg/share/apps/nginx.yaml
+++ cat /tmp/tmp.TgOlYB9g4S/pkg/share/apps/nginx.yaml
++ file_equals /usr/share/saopanel/apps/nginx.yaml '# Generated by apps/release.sh from apps/nginx/manifest.yaml.tmpl.
+# Do not edit: the next release replaces this file.
+id: nginx
+name: Nginx
+version: 1.31.9
+build: sao-r1
+runtime: systemd
+summary: 静态编译的 nginx，由面板托管配置与站点
+homepage: https://github.com/saopanel/saopanel-apps
+install:
+  type: tarball
+  artefacts:
+    - arch: amd64
+      url: http://127.0.0.1:9000/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+      sha256: "a1e4e87853d3cd071b5707ae73c7bcacb038eb3f90e3e817e93cd9a226b3e73e"
+      size: 6167912
+  # Mirrors list release directories, not files: the panel rewrites each one to
+  # this host'\''s artefact name, so one entry serves both architectures.
+  mirrors: []
+capabilities: [http_ssl, http_v2, realip, stub_status, gzip_static, stream]
+services:
+  - unit: saopanel-nginx
+    ports: [80, 443]
+uninstall:
+  remove:
+    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - /etc/systemd/system/saopanel-nginx.service
+  keep:
+    - /var/lib/saopanel/site-conf
+    - /var/www
+    - /var/lib/saopanel/certs'
++ '[' -f /usr/share/saopanel/apps/nginx.yaml ']'
+++ cat /usr/share/saopanel/apps/nginx.yaml
++ '[' '# Generated by apps/release.sh from apps/nginx/manifest.yaml.tmpl.
+# Do not edit: the next release replaces this file.
+id: nginx
+name: Nginx
+version: 1.31.9
+build: sao-r1
+runtime: systemd
+summary: 静态编译的 nginx，由面板托管配置与站点
+homepage: https://github.com/saopanel/saopanel-apps
+install:
+  type: tarball
+  artefacts:
+    - arch: amd64
+      url: http://127.0.0.1:9000/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+      sha256: "a1e4e87853d3cd071b5707ae73c7bcacb038eb3f90e3e817e93cd9a226b3e73e"
+      size: 6167912
+  # Mirrors list release directories, not files: the panel rewrites each one to
+  # this host'\''s artefact name, so one entry serves both architectures.
+  mirrors: []
+capabilities: [http_ssl, http_v2, realip, stub_status, gzip_static, stream]
+services:
+  - unit: saopanel-nginx
+    ports: [80, 443]
+uninstall:
+  remove:
+    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - /etc/systemd/system/saopanel-nginx.service
+  keep:
+    - /var/lib/saopanel/site-conf
+    - /var/www
+    - /var/lib/saopanel/certs' = '# Generated by apps/release.sh from apps/nginx/manifest.yaml.tmpl.
+# Do not edit: the next release replaces this file.
+id: nginx
+name: Nginx
+version: 1.31.9
+build: sao-r1
+runtime: systemd
+summary: 静态编译的 nginx，由面板托管配置与站点
+homepage: https://github.com/saopanel/saopanel-apps
+install:
+  type: tarball
+  artefacts:
+    - arch: amd64
+      url: http://127.0.0.1:9000/nginx-1.31.9-sao-r1-linux-amd64.tar.gz
+      sha256: "a1e4e87853d3cd071b5707ae73c7bcacb038eb3f90e3e817e93cd9a226b3e73e"
+      size: 6167912
+  # Mirrors list release directories, not files: the panel rewrites each one to
+  # this host'\''s artefact name, so one entry serves both architectures.
+  mirrors: []
+capabilities: [http_ssl, http_v2, realip, stub_status, gzip_static, stream]
+services:
+  - unit: saopanel-nginx
+    ports: [80, 443]
+uninstall:
+  remove:
+    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - /etc/systemd/system/saopanel-nginx.service
+  keep:
+    - /var/lib/saopanel/site-conf
+    - /var/www
+    - /var/lib/saopanel/certs' ']'
+++ basename /tmp/tmp.TgOlYB9g4S/pkg/share/apps/nginx.yaml
++ note 'manifest: nginx.yaml unchanged'
++ printf '    %s\n' 'manifest: nginx.yaml unchanged'
+    manifest: nginx.yaml unchanged
++ continue
++ '[' 1 -eq 0 ']'
++ step '6/12 user and directories'
++ printf '\n==> %s\n' '6/12 user and directories'
+
+==> 6/12 user and directories
++ ensure_user
++ id -u saopanel
++ note 'user    : saopanel already exists (not recreated)'
++ printf '    %s\n' 'user    : saopanel already exists (not recreated)'
+    user    : saopanel already exists (not recreated)
++ return 0
++ ensure_dirs
++ run mkdir -p /var/lib/saopanel /var/lib/saopanel/agent /var/log/saopanel /etc/saopanel /usr/share/saopanel/apps /www
++ false
++ mkdir -p /var/lib/saopanel /var/lib/saopanel/agent /var/log/saopanel /etc/saopanel /usr/share/saopanel/apps /www
++ false
++ chmod 0755 /www
++ false
++ chown saopanel:saopanel /var/lib/saopanel /var/log/saopanel
++ chmod 0750 /var/lib/saopanel /var/log/saopanel
++ chown root:root /var/lib/saopanel/agent
++ chmod 0700 /var/lib/saopanel/agent
++ chmod +t /var/lib/saopanel
++ chown root:saopanel /etc/saopanel
++ chmod 0750 /etc/saopanel
++ false
++ chown root:root /usr/share/saopanel/apps
++ chmod 0755 /usr/share/saopanel/apps
++ migrate_agent_files
++ local old new
++ for pair in "agent.yaml:agent.yaml" "agent.token:token"
++ old=/etc/saopanel/agent.yaml
++ new=/var/lib/saopanel/agent/agent.yaml
++ '[' -f /etc/saopanel/agent.yaml ']'
++ continue
++ for pair in "agent.yaml:agent.yaml" "agent.token:token"
++ old=/etc/saopanel/agent.token
++ new=/var/lib/saopanel/agent/token
++ '[' -f /etc/saopanel/agent.token ']'
++ continue
++ step '7/12 config'
++ printf '\n==> %s\n' '7/12 config'
+
+==> 7/12 config
++ write_config
++ local path=/etc/saopanel/config.yaml content enabled before= after=
++ '[' -f /etc/saopanel/config.yaml ']'
+++ sha256sum /etc/saopanel/config.yaml
+++ awk '{print $1}'
++ before=627101e6f8a82e342c58fe6f9a707daefa3f12eaa4cd51d8aac6d650365c7409
++ note 'config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)'
++ printf '    %s\n' 'config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)'
+    config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)
++ entrance_ensure /etc/saopanel/config.yaml
++ local path=/etc/saopanel/config.yaml out
++ false
++ '[' -x /usr/local/bin/saopanel ']'
++++ false
++++ echo true
+++ /usr/local/bin/saopanel entrance ensure -config /etc/saopanel/config.yaml --path 7Btap3Tmwr --port 29460 --enabled true
++ out=
+++ printf '%s\n' ''
+++ sed -n 's/^path=//p'
++ ENTRANCE_PATH=
+++ printf '%s\n' ''
+++ sed -n 's/^port=//p'
++ PORT=
++ note 'entrance: / (config.yaml)'
++ printf '    %s\n' 'entrance: / (config.yaml)'
+    entrance: / (config.yaml)
+++ sha256sum /etc/saopanel/config.yaml
+++ awk '{print $1}'
++ after=627101e6f8a82e342c58fe6f9a707daefa3f12eaa4cd51d8aac6d650365c7409
++ '[' 627101e6f8a82e342c58fe6f9a707daefa3f12eaa4cd51d8aac6d650365c7409 '!=' 627101e6f8a82e342c58fe6f9a707daefa3f12eaa4cd51d8aac6d650365c7409 ']'
++ return 0
++ step '8/12 systemd unit'
++ printf '\n==> %s\n' '8/12 systemd unit'
+
+==> 8/12 systemd unit
++ AGENT_URL=ws://127.0.0.1:/agent
++ false
++ write_agent_config
++ local path=/var/lib/saopanel/agent/agent.yaml content
++ '[' -f /var/lib/saopanel/agent/agent.yaml ']'
++ note 'agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is'
++ printf '    %s\n' 'agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is'
+    agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is
++ return 0
++ local unit_changed=false
+++ panel_unit
+++ local tiny_flag= gogc=50 mem=64MiB high=96M max=160M
+++ true
+++ tiny_flag=' -tiny'
+++ gogc=25
+++ mem=48MiB
+++ high=64M
+++ max=96M
+++ cat
++++ true
++++ echo ' (tiny)'
++++ true
++++ echo 'tiny: 64M / 96M'
++ install_unit saopanel '[Unit]
+Description=saopanel control plane (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# The control plane is unprivileged on purpose; everything that needs root is
+# done by saopanel-agent.
+User=saopanel
+Group=saopanel
+UMask=0077
+ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
+# (profile.Apply). Keeping them here means a hand-started process behaves the
+# same as the service.
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=48MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 64M / 96M
+MemoryHigh=64M
+MemoryMax=96M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# Filesystem protection
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# "-" keeps the unit startable when a managed path does not exist yet; the
+# installer creates them before enabling the service.
+# The panel rewrites its own config.yaml at runtime (reset entrance, change
+# gate_ttl), so its config directory is writable. The agent'\''s token and config
+# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
+# enter, so this does not hand the panel root'\''s node credentials.
+# The panel does not install anything, does not write units and does not write
+# site config: all of that belongs to the agent (M2-A2/A3). A process that can
+# write a unit can ask systemd to run anything as root, and a process that can
+# write a site include can serve anything — so this unit gets neither the unit
+# directory nor the nginx include directory, and never deploy/ or its own unit.
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target'
++ local path=/etc/systemd/system/saopanel.service
++ file_equals /etc/systemd/system/saopanel.service '[Unit]
+Description=saopanel control plane (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# The control plane is unprivileged on purpose; everything that needs root is
+# done by saopanel-agent.
+User=saopanel
+Group=saopanel
+UMask=0077
+ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
+# (profile.Apply). Keeping them here means a hand-started process behaves the
+# same as the service.
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=48MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 64M / 96M
+MemoryHigh=64M
+MemoryMax=96M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# Filesystem protection
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# "-" keeps the unit startable when a managed path does not exist yet; the
+# installer creates them before enabling the service.
+# The panel rewrites its own config.yaml at runtime (reset entrance, change
+# gate_ttl), so its config directory is writable. The agent'\''s token and config
+# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
+# enter, so this does not hand the panel root'\''s node credentials.
+# The panel does not install anything, does not write units and does not write
+# site config: all of that belongs to the agent (M2-A2/A3). A process that can
+# write a unit can ask systemd to run anything as root, and a process that can
+# write a site include can serve anything — so this unit gets neither the unit
+# directory nor the nginx include directory, and never deploy/ or its own unit.
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target'
++ '[' -f /etc/systemd/system/saopanel.service ']'
+++ cat /etc/systemd/system/saopanel.service
++ '[' '[Unit]
+Description=saopanel control plane (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# The control plane is unprivileged on purpose; everything that needs root is
+# done by saopanel-agent.
+User=saopanel
+Group=saopanel
+UMask=0077
+ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
+# (profile.Apply). Keeping them here means a hand-started process behaves the
+# same as the service.
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=48MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 64M / 96M
+MemoryHigh=64M
+MemoryMax=96M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# Filesystem protection
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# "-" keeps the unit startable when a managed path does not exist yet; the
+# installer creates them before enabling the service.
+# The panel rewrites its own config.yaml at runtime (reset entrance, change
+# gate_ttl), so its config directory is writable. The agent'\''s token and config
+# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
+# enter, so this does not hand the panel root'\''s node credentials.
+# The panel does not install anything, does not write units and does not write
+# site config: all of that belongs to the agent (M2-A2/A3). A process that can
+# write a unit can ask systemd to run anything as root, and a process that can
+# write a site include can serve anything — so this unit gets neither the unit
+# directory nor the nginx include directory, and never deploy/ or its own unit.
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target' = '[Unit]
+Description=saopanel control plane (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# The control plane is unprivileged on purpose; everything that needs root is
+# done by saopanel-agent.
+User=saopanel
+Group=saopanel
+UMask=0077
+ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
+# (profile.Apply). Keeping them here means a hand-started process behaves the
+# same as the service.
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=48MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 64M / 96M
+MemoryHigh=64M
+MemoryMax=96M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# Filesystem protection
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# "-" keeps the unit startable when a managed path does not exist yet; the
+# installer creates them before enabling the service.
+# The panel rewrites its own config.yaml at runtime (reset entrance, change
+# gate_ttl), so its config directory is writable. The agent'\''s token and config
+# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
+# enter, so this does not hand the panel root'\''s node credentials.
+# The panel does not install anything, does not write units and does not write
+# site config: all of that belongs to the agent (M2-A2/A3). A process that can
+# write a unit can ask systemd to run anything as root, and a process that can
+# write a site include can serve anything — so this unit gets neither the unit
+# directory nor the nginx include directory, and never deploy/ or its own unit.
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target' ']'
++ note 'unit    : saopanel.service unchanged'
++ printf '    %s\n' 'unit    : saopanel.service unchanged'
+    unit    : saopanel.service unchanged
++ return 1
++ false
+++ agent_unit
+++ local tiny_flag= gogc=40 mem=32MiB high=48M max=96M
+++ true
+++ tiny_flag=' -tiny'
+++ gogc=25
+++ mem=20MiB
+++ high=32M
+++ max=64M
+++ cat
++++ true
++++ echo ' (tiny)'
++++ true
++++ echo 'tiny: 32M / 64M'
++ install_unit saopanel-agent '[Unit]
+Description=saopanel node agent (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Root on purpose: the agent is the only component that edits host files (sites,
+# units, packages) on request from the panel.
+ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=20MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 32M / 64M
+MemoryHigh=32M
+MemoryMax=64M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   the nginx include dir  site config includes (only nginx reads them)
+#   /var/log/saopanel             the managed nginx error log (conf points at it)
+#   /run                  nginx -t creates and removes its pid file there
+#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
+#                         declares. Under strict both are read-only and -t fails
+#                         with open() EROFS before it ever reads a site file.
+#                         These are nginx'\''s own paths, not ours: the agent is
+#                         root and already writes /etc/systemd/system, which is a
+#                         far larger grant than a tmpfs and a log directory.
+# It still cannot touch /etc/shadow, /etc/ssh or the panel'\''s own unit.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target'
++ local path=/etc/systemd/system/saopanel-agent.service
++ file_equals /etc/systemd/system/saopanel-agent.service '[Unit]
+Description=saopanel node agent (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Root on purpose: the agent is the only component that edits host files (sites,
+# units, packages) on request from the panel.
+ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=20MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 32M / 64M
+MemoryHigh=32M
+MemoryMax=64M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   the nginx include dir  site config includes (only nginx reads them)
+#   /var/log/saopanel             the managed nginx error log (conf points at it)
+#   /run                  nginx -t creates and removes its pid file there
+#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
+#                         declares. Under strict both are read-only and -t fails
+#                         with open() EROFS before it ever reads a site file.
+#                         These are nginx'\''s own paths, not ours: the agent is
+#                         root and already writes /etc/systemd/system, which is a
+#                         far larger grant than a tmpfs and a log directory.
+# It still cannot touch /etc/shadow, /etc/ssh or the panel'\''s own unit.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target'
++ '[' -f /etc/systemd/system/saopanel-agent.service ']'
+++ cat /etc/systemd/system/saopanel-agent.service
++ '[' '[Unit]
+Description=saopanel node agent (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Root on purpose: the agent is the only component that edits host files (sites,
+# units, packages) on request from the panel.
+ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=20MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 32M / 64M
+MemoryHigh=32M
+MemoryMax=64M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   the nginx include dir  site config includes (only nginx reads them)
+#   /var/log/saopanel             the managed nginx error log (conf points at it)
+#   /run                  nginx -t creates and removes its pid file there
+#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
+#                         declares. Under strict both are read-only and -t fails
+#                         with open() EROFS before it ever reads a site file.
+#                         These are nginx'\''s own paths, not ours: the agent is
+#                         root and already writes /etc/systemd/system, which is a
+#                         far larger grant than a tmpfs and a log directory.
+# It still cannot touch /etc/shadow, /etc/ssh or the panel'\''s own unit.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target' = '[Unit]
+Description=saopanel node agent (tiny)
+Documentation=https://saopanel.com/docs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Root on purpose: the agent is the only component that edits host files (sites,
+# units, packages) on request from the panel.
+ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token -tiny
+Environment=SAOPANEL_GOGC=25
+Environment=SAOPANEL_GOMEMLIMIT=20MiB
+Restart=always
+RestartSec=2
+
+# Resource ceiling (06 §3.6). tiny: 32M / 64M
+MemoryHigh=32M
+MemoryMax=64M
+CPUQuota=100%
+IOWeight=100
+TasksMax=256
+LimitNOFILE=8192
+
+# The agent is the privileged half: it installs app packages, writes the units
+# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
+# strict makes /etc read-only even for root, so both directories are granted
+# explicitly here instead of widening the whole of /etc:
+#   /etc/systemd/system  the units the app store manages
+#   the nginx include dir  site config includes (only nginx reads them)
+#   /var/log/saopanel             the managed nginx error log (conf points at it)
+#   /run                  nginx -t creates and removes its pid file there
+#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
+#                         declares. Under strict both are read-only and -t fails
+#                         with open() EROFS before it ever reads a site file.
+#                         These are nginx'\''s own paths, not ours: the agent is
+#                         root and already writes /etc/systemd/system, which is a
+#                         far larger grant than a tmpfs and a log directory.
+# It still cannot touch /etc/shadow, /etc/ssh or the panel'\''s own unit.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target' ']'
++ note 'unit    : saopanel-agent.service unchanged'
++ printf '    %s\n' 'unit    : saopanel-agent.service unchanged'
+    unit    : saopanel-agent.service unchanged
++ return 1
++ step '9/12 start and health check'
++ printf '\n==> %s\n' '9/12 start and health check'
+
+==> 9/12 start and health check
++ false
++ systemctl daemon-reload
++ systemctl enable --quiet saopanel
++ local new_ver
+++ /usr/local/bin/saopanel -version
++ new_ver='saopanel 0.3.1-broken (drill, not a real build)'
++ unit_active saopanel
++ systemctl is-active --quiet saopanel
++ '[' -n 'saopanel 0.3.0-s1 (commit ca6cd2e, built 2026-11-21T02:49:48Z, linux/amd64)' ']'
++ '[' 'saopanel 0.3.0-s1 (commit ca6cd2e, built 2026-11-21T02:49:48Z, linux/amd64)' = 'saopanel 0.3.1-broken (drill, not a real build)' ']'
++ systemctl reset-failed saopanel
++ systemctl restart saopanel
++ health_wait
++ local i
+++ seq 1 20
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ return 1
++ rollback
++ warn 'saopanel did not answer /healthz within 10s'
++ printf 'warning: %s\n' 'saopanel did not answer /healthz within 10s'
+warning: saopanel did not answer /healthz within 10s
++ false
++ '[' -f /etc/systemd/system/saopanel.service.prev ']'
++ '[' -f /usr/local/bin/saopanel.prev ']'
++ note 'restoring the previous binary'
++ printf '    %s\n' 'restoring the previous binary'
+    restoring the previous binary
++ install -m 0755 /usr/local/bin/saopanel.prev /usr/local/bin/saopanel
++ systemctl reset-failed saopanel
++ systemctl restart saopanel
++ health_wait
++ local i
+++ seq 1 20
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ for i in $(seq 1 20)
++ /usr/local/bin/saopanel healthcheck -addr 127.0.0.1: -quiet -timeout 1s
++ sleep 0.5
++ return 1
++ warn 'rollback also failed to become healthy — service left stopped'
++ printf 'warning: %s\n' 'rollback also failed to become healthy — service left stopped'
+warning: rollback also failed to become healthy — service left stopped
++ systemctl stop saopanel
++ printf '\n'
+
++ warn 'diagnose with: journalctl -u saopanel -n 50 --no-pager'
++ printf 'warning: %s\n' 'diagnose with: journalctl -u saopanel -n 50 --no-pager'
+warning: diagnose with: journalctl -u saopanel -n 50 --no-pager
++ warn 'logs may also be under /var/log/saopanel'
++ printf 'warning: %s\n' 'logs may also be under /var/log/saopanel'
+warning: logs may also be under /var/log/saopanel
++ exit 1
++ cleanup
++ '[' -n /tmp/tmp.TgOlYB9g4S ']'
++ '[' -d /tmp/tmp.TgOlYB9g4S ']'
++ rm -rf /tmp/tmp.TgOlYB9g4S
