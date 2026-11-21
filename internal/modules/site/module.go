@@ -19,8 +19,10 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/rt"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/tool"
 )
@@ -228,11 +230,71 @@ func (*Module) Depends() []string { return []string{"web-server"} }
 
 func (*Module) Register(*registry.Registry) error { return nil }
 
-// Start does nothing yet.
+// Start runs the reconciler.
 //
-// The reconciler goes here: it is the thing that has to run when the panel
-// starts, because a pending version is a question the panel asks itself.
-func (*Module) Start(context.Context) error { return nil }
+// It is a loop and not a single pass because the node is very often not
+// connected when the panel starts: the agent connects when it comes up, and a
+// panel that asked its question once, too early, would leave the pending
+// version pending until the next restart. So the question is asked again and
+// again, and it costs one indexed query when there is nothing pending.
+//
+// The reconciler takes the same per-site lock a change takes, so it never
+// runs in the middle of one.
+func (m *Module) Start(ctx context.Context) error {
+	if m.deps.Versions == nil {
+		return nil
+	}
+	rt.Go("site.reconcile", func(ctx context.Context) {
+		m.reconcileLoop(ctx)
+	})
+	return nil
+}
+
+// reconcileLoop asks about pending changes until the panel stops.
+func (m *Module) reconcileLoop(ctx context.Context) {
+	ticker := time.NewTicker(reconcileEvery)
+	defer ticker.Stop()
+	for {
+		m.reconcilePending(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// reconcileEvery is how often the pending list is looked at.
+//
+// A minute is short enough that a node which comes back is picked up while
+// somebody is still watching, and long enough that a panel with nothing
+// pending asks one indexed query a minute.
+const reconcileEvery = time.Minute
+
+// reconcilePending runs one reconciliation pass and logs what it did.
+func (m *Module) reconcilePending(ctx context.Context) {
+	results, err := m.ReconcileSiteVersions(ctx)
+	if err != nil {
+		m.log().Warn("site.reconcile.error", "err", err)
+	} else {
+		for _, r := range results {
+			m.log().Info("site.reconcile.result", "id", r.SiteID, "version", r.Version,
+				"outcome", r.Outcome, "msg", r.Msg)
+		}
+	}
+	// The deletes that were interrupted are settled in the same pass: they
+	// are the other half of the same transaction, and a panel that came back
+	// from a crash has to settle both.
+	trashResults, err := m.ReconcileSiteTrash(ctx)
+	if err != nil {
+		m.log().Warn("site.reconcile.trash_error", "err", err)
+		return
+	}
+	for _, r := range trashResults {
+		m.log().Info("site.reconcile.trash_result", "id", r.SiteID, "trash", r.TrashID,
+			"outcome", r.Outcome, "msg", r.Msg)
+	}
+}
 
 func (*Module) Stop(context.Context) error { return nil }
 
