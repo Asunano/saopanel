@@ -59,24 +59,40 @@ $ MemoryCurrent ≈ 25MB
 
 ### 3.1 应用商店没有官方产物（阻塞 M3 的生产路径）
 
-`saopanel-apps` 仓库现状（`f481d8f`）：
+`saopanel-apps` 仓库现状（本地 `628986e` + tag `nginx-v1.31.9-sao-r1`）：
 
 ```
 apps/nginx/{build.sh,manifest.yaml.tmpl,test.conf,mime.types}
-.github/workflows/build-app.yml      # on: push tags ['nginx-v*']
-git tag -l                           # 空
-dist/                                # 不存在
+apps/{release.sh,publish.sh}          # 渲染 manifest / 脏树即拒的发布闸门
+.github/workflows/build-app.yml      # on: push tags ['nginx-v*']，含 qemu + manifest 校验
+git tag -l                           # nginx-v1.31.9-sao-r1（仅本地）
+dist/                                # 本地演练产物（不入库）
 ```
 
-- CI 已写好（按 tag 构建 amd64/arm64、校验 SHA256SUMS、上传 artifact），但**从未打过
-  `nginx-v*` tag**，所以没有任何官方产物；
-- `manifest.yaml.tmpl` 仍是占位符：`<org>`、`<arch>`、`<sha256>`、`<domain>`、
-  `releases/download/nginx-v1.31.9-sao-r1/...`；
-- 面板侧 `/usr/share/saopanel/apps` 因此没有可安装的包，应用商店里 nginx 装不上。
+2026-11-21 修掉的三件事：
 
-后果：M3 站点模块的生产路径是“面板装 nginx → 建站”，这条现在只能靠发行版 nginx 兜底
-（M3 S1 验收就是这么做的）。**要发 M2，这一条必须先闭环**：打 tag → CI 出包 → 回填
-manifest → 在干净机器上从面板装一次并建一个静态站点。
+1. `manifest.yaml.tmpl` 不再有 `<org>/<arch>/<sha256>/<domain>` 占位符：改成
+   `install.artefacts[]`（每架构一条 url/sha256/size），由 `apps/release.sh` 从实际产物渲染，
+   占位符未替换、架构缺失、`SHA256SUMS` 对不上都直接拒绝；面板侧
+   `internal/appstore/manifest` 用 `KnownFields(true)` 读同一份，`release.sh` 打包前还会再用
+   面板自己的 loader 跑一遍（`internal/tools/manifestcheck`）。
+2. `build.sh` 真的能出“到哪儿都能跑”的静态包：digest 固定的 Alpine 3.20 + 自建 zlib 1.3.1 /
+   OpenSSL 3.3.2，`--with-ld-opt=-static`，产物用 `file`（ET_EXEC）与 `ldd`（无 `=>`）双校验，
+   并把 `nginx -V` 原文落盘给 CI 断言。
+3. 本地 dry-run 出过一次 amd64：`nginx-1.31.9-sao-r1-linux-amd64.tar.gz`，6,167,912 B，
+   sha256 `a1e4e87853d3cd071b5707ae73c7bcacb038eb3f90e3e817e93cd9a226b3e73e`。
+
+仍然没闭环：
+
+- **arm64 没有产物**：本机没有 binfmt、docker 也无 mount 权限，x86 上出不了 arm64 静态包；
+  workflow 里的 `setup-qemu-action` 已就位，但**要 push 才跑**。
+- **apps 仓没 push**：`628986e` 与 tag 都在本地，`apps/publish.sh` 需要 `REMOTE_URL` 与凭据。
+- 面板包里的 manifest 仍是演练地址（`http://127.0.0.1:9000/...`）；正式包要等 CI 出包后用
+  正式 `URL_BASE` 重渲染。
+
+后果与下一步：M3 站点模块的生产路径本身**已经通了**——干净机上用本地打的 amd64 包从商店装
+nginx、建站、卸载重装全绿（`M3-S1-rerun.md`）。但“发 M2”要求的是**官方产物**，所以顺序仍是
+push → CI 出双架构 → 回填正式 manifest → 用正式包在干净机再跑一遍 `accept-s1.sh`。
 
 ### 3.2 system 后端（crond）继续 hold
 
@@ -89,14 +105,14 @@ manifest → 在干净机器上从面板装一次并建一个静态站点。
 
 | 步骤 | 命令 | 状态 |
 |---|---|---|
-| 干净树 | `make verify-clean` | ⛔ 未跑（需要先定 tag/branch） |
-| 全量门禁 | `make test lint-arch lint-web units-check` | ✅ 本地通过（见 §5 的环境例外） |
+| 干净树 | `make verify-clean` | ✅ `1b214b8` |
+| 全量门禁 | `make ci`（= test + lint-arch + lint-web + units-check + build + verify-version） | ✅ 干净树上一次跑完，0 violation |
 | 构建 | `make build` | ✅ `bin/saopanel`、`bin/saopanel-agent` |
-| 版本一致 | `make verify-version` | ⛔ 未跑（`COMMIT` 必须等于 HEAD，不能在 dirty 树上出包） |
-| 出包 | `make release`（tar.gz + SHA256SUMS） | ⛔ 未做 |
-| 全新机安装演练 | `install.sh` 从零装 + 建站 + 重启恢复 | ⛔ 未做（仅在既有机器上升级过） |
+| 版本一致 | `make verify-version` | ✅ 面板报 `commit 1b214b8` == HEAD |
+| 出包 | `make release`（tar.gz + SHA256SUMS） | ✅ amd64：`saopanel_0.3.0-s1_linux_amd64.tar.gz`，sha256 `09d1224f…d8acf2` |
+| 全新机安装演练 | `install.sh` 从零装 + 建站 + 重启恢复 | ✅ 容器化 Debian 12，见 `M3-S1-rerun.md` |
 | 升级/回滚演练 | 旧版本 → 新版本 → 回滚 | ⛔ 未做 |
-| 证据归档 | 把 §2 的输出落到 `docs/evidence/` 并打上 tag | ⛔ 未做 |
+| 证据归档 | 把输出落到 `docs/evidence/` 并打上 tag | ✅ 文档与日志已归档；⛔ tag 未打（等官方产物） |
 
 ## 4. 浏览器 UI 走查（cron，2026-11-20）
 
@@ -123,8 +139,8 @@ manifest → 在干净机器上从面板装一次并建一个静态站点。
 | 门禁 | 结果 | 备注 |
 |---|---|---|
 | `go build ./...` / `go vet ./...` | 通过 | |
-| `go test ./...` | 通过（1 条例外） | |
-| `internal/jobs/process: TestNewDetectsSystemdFromTheManagerDirectory` | 容器内失败 | **既有、环境相关**：用例走 `probeScope()` 真调 `systemd-run`；在 `04c26f4` 的干净 worktree 上同样失败。GitHub runner 有 systemd，不受影响 |
+| `go test ./...` | 通过 | 已无例外 |
+| `internal/jobs/process: TestNewDetectsSystemdFromTheManagerDirectory` | 通过 | 曾经在无 systemd 的机器上必失败：用例直接走 `probeScope()` 去起真进程。现在 `Options.ProbeScopes` 可注入，测试不再依赖“跑测试的机器”（`1b214b8`） |
 | `make lint-arch` | 0 violation | M3 引入 rule 13 的具名例外（`//lint:allow-exec`，仅 agentcore 可用） |
 | `make lint-web` | 0 violation | `web/src/views/cron/index.vue` 曾在 `e5cd671` 后超预算（401 行 / script 205 行），已把列定义与状态文案抽到 `views/cron/format.ts` |
 | `make units-check` | 通过 | Tiny 面板单元里的手写注释与 `gen-units.sh` 不一致，已按生成结果收敛（64M 的值本身由 install.sh 生成） |

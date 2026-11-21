@@ -1,0 +1,41 @@
+### 0. login
+OK   signed in
+saopanel uid: 996
+
+### 1. the tiny panel lives under 64M, and is not being throttled
+unit   : MemoryCurrent=10821632 MemoryHigh=67108864
+OK   MemoryHigh=64M on the unit
+cgroup : 67108864 high / 10821632 now
+OK   kernel memory.high is 64M
+OK   memory.events high 0 (never throttled)
+
+### 2. a task created without run_as runs as saopanel
+create : {"task":{"id":"tail-default","name":"tail default","expr":"@every 1h","command":"/usr/bin/id -u","backend":"internal","enabled":true,"overlap":"skip","catch_up":false,"timeout_sec":3600,"next_run_at":
+OK   stored run_as=saopanel
+job    : j28b09f6e6dab2699e8ccae51 succeeded
+output : 996
+OK   the job really ran as uid 996
+
+### 3. a root task needs an approval and its name typed
+no     : {"error":{"code":"root_task_confirm_mismatch","message":"root_task_confirm_mismatch: type the task name to confirm"},"ok":false}
+OK   refused without the gate
+nonoce : {"error":{"code":"root_task_needs_approval","message":"root_task_needs_approval: this task runs as root; confirm it in the panel first"},"ok":false}
+OK   still refused without the approval nonce
+approve: {"action":"save","approval":{"id":"a5d39fa32280618a9935efdca","nonce":"3b970e5fb6513c57ad9007d0292e00cf","tool":"cron.ro
+OK   approval minted
+create : {"task":{"id":"tail-root","name":"tail root","expr":"@every 1h","command":"/usr/bin/id -u","backend":"internal","enabled":true,"overlap":"skip","catch_up":false,"timeout_sec":3600,"next_run_at":179523
+OK   root task created with approval
+run    : j611efb3f9f056227178e3367 succeeded -> 0
+OK   the root job really ran as uid 0
+
+### 4. @reboot runs once per boot, not once per panel start
+create : {"task":{"id":"tail-reboot-7021","name":"tail reboot","expr":"@reboot","command":"/usr/bin/id -u","backend":"internal","enabled":true,"overlap":"skip","catch_up
+first  : 1 run(s) after one panel start
+OK   @reboot ran once at start
+second : 1 run(s) after a second panel start, same boot
+OK   a restart in the same boot is not a new boot
+OK   the panel says why it skipped: already ran in this boot
+boot_id: 77301b55-468e-4fd1-bb34-bcebeccb6703
+
+### summary
+fails  : 0

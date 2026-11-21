@@ -1,0 +1,57 @@
+### 0. login
+session: {"authenticated":true,"setup_required":false,"user":{"id":1,"username":"admin","role":"adm
+units  : panel=active agent=active
+
+### 1. the store installs nginx
+before : {"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"静态编译的 nginx，由面板托管配置与站点","capabilities":["http_ssl","http_v2","realip","stub_status"
+job    : jef8b1a045a316415e6782704
+job    : succeeded
+OK   install job succeeded
+after  : {"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r1","summary":"静态编译的 nginx，由面板托管配置与站点","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80,443
+OK   store reports nginx running
+
+### 2. the installed binary is the one the manifest promised
+current: /var/lib/saopanel/apps/nginx/current -> /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+OK   current points at 1.31.9-sao-r1
+nginx  : nginx version: nginx/1.31.9
+OK   nginx -V has http_v2
+OK   nginx -V has stream
+OK   nginx -V has realip
+elf    :  \0 002  \0
+OK   ldd resolves nothing (static)
+OK   default vhost answers /healthz 200
+
+### 3. create a site, read it back from nginx -T, probe it
+create : {"site":{"id":"blog","name":"博客","domains":["blog.example.com"],"root":"/www/blog","runtime":"static","listen":80,"config_path":"/var/lib/saopanel/site-conf/blog.conf","in_nginx":true,"nginx_file"
+probe  : {"probe":{"status":200,"ok":true,"took_ms":0}}
+OK   blog probe 200
+OK   nginx -T shows the generated server block
+http   : 200
+conf   : blog.conf
+
+### 4. a broken neighbour file is refused, and the old site keeps serving
+apply  : HTTP body {"error":{"code":"rollback_invalid","message":"setpriv --reuid=996 --regid=996 --init-groups --inh-caps +net_bind_service --ambient-caps +net_bind_service --bounding-set +net_bind_service /var/lib/sao
+OK   apply refused with rollback_invalid
+OK   blog.conf is byte-identical after the rollback
+OK   no half-written wiki.conf
+OK   blog still probes 200 after the rollback
+
+### 5. create a second site, delete it: the config goes, the files stay
+delete : {"deleted":"docs"}
+OK   docs.conf removed
+OK   the web root survived the delete
+OK   docs is gone from the model
+OK   blog still serves after the delete
+
+### 6. uninstall and reinstall: the sites come back
+state  : not_installed after the uninstall
+OK   the version directory is gone
+OK   the unit is gone
+OK   site-conf survived the uninstall
+OK   the web root survived the uninstall
+job    : succeeded
+OK   blog serves again after the reinstall
+OK   the site list survived the reinstall
+
+### summary
+fails  : 0
