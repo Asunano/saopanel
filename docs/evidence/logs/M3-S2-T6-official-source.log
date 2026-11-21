@@ -1,0 +1,4 @@
+# The panel appstore has no GitHub token. Probe from the Linux test host:
+# curl -sS -o /dev/null -w '%{http_code}' https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r2/nginx-1.31.9-sao-r2-linux-amd64.tar.gz
+official_url_http=404
+note=private release; the official URL was not downloaded in the guest

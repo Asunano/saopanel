@@ -1,0 +1,1573 @@
+M3 S2 / T6 full test log
+========================
+
+commit: 180e24d
+host: Debian 12 linux/amd64 test host
+method: test binaries cross-compiled on Windows with GOOS=linux GOARCH=amd64 CGO_ENABLED=0; executed on Linux.
+note: one test was skipped because the host does not grant CAP_SYS_NICE; see the package output.
+
+===== make verify-clean =====
+
+verify-clean: tree matches HEAD (180e24d)
+
+===== lint-arch (linux/amd64) =====
+
+lint-arch: 0 violation(s)
+
+===== GOOS=linux go vet ./... =====
+
+GOVET_LINUX_OK
+
+===== lint-web =====
+
+lint-web: 0 violation(s)
+
+===== go test binaries =====
+linux/amd64 go test binaries
+source: /root/t6-test-src
+binaries: /root/t6-test-bin
+
+=== saopanel/cmd/saopanel ===
+=== RUN   TestGateStateIsOneTruth
+=== RUN   TestGateStateIsOneTruth/disabled
+=== RUN   TestGateStateIsOneTruth/on
+=== RUN   TestGateStateIsOneTruth/on_without_a_door
+--- PASS: TestGateStateIsOneTruth (0.00s)
+    --- PASS: TestGateStateIsOneTruth/disabled (0.00s)
+    --- PASS: TestGateStateIsOneTruth/on (0.00s)
+    --- PASS: TestGateStateIsOneTruth/on_without_a_door (0.00s)
+=== RUN   TestGateStateNeverLeaksThePath
+--- PASS: TestGateStateNeverLeaksThePath (0.00s)
+=== RUN   TestHealthcheckExitCodes
+=== RUN   TestHealthcheckExitCodes/healthy
+=== RUN   TestHealthcheckExitCodes/unhealthy
+=== RUN   TestHealthcheckExitCodes/down
+=== RUN   TestHealthcheckExitCodes/bad_timeout
+=== RUN   TestHealthcheckExitCodes/timeout
+--- PASS: TestHealthcheckExitCodes (0.20s)
+    --- PASS: TestHealthcheckExitCodes/healthy (0.00s)
+    --- PASS: TestHealthcheckExitCodes/unhealthy (0.00s)
+    --- PASS: TestHealthcheckExitCodes/down (0.00s)
+    --- PASS: TestHealthcheckExitCodes/bad_timeout (0.00s)
+    --- PASS: TestHealthcheckExitCodes/timeout (0.20s)
+PASS
+PASS saopanel/cmd/saopanel
+
+=== saopanel/internal/agentcore ===
+=== RUN   TestAgentHandshake
+2026/11/21 18:40:34 INFO link up node_id=b210a6e9fd27e47e heartbeat=50ms sample_every=50ms server=ws://127.0.0.1:37073
+--- PASS: TestAgentHandshake (0.00s)
+=== RUN   TestAgentAnswersHostInfo
+2026/11/21 18:40:34 INFO link up node_id=f2718c2fd6c11faf heartbeat=50ms sample_every=50ms server=ws://127.0.0.1:38039
+--- PASS: TestAgentAnswersHostInfo (0.00s)
+=== RUN   TestAgentReconnectsWithBackoff
+2026/11/21 18:40:34 WARN link down err="welcome: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=524ms server=ws://127.0.0.1:41639
+--- PASS: TestAgentReconnectsWithBackoff (0.53s)
+=== RUN   TestCollectorSnapshotFromProc
+--- PASS: TestCollectorSnapshotFromProc (0.00s)
+=== RUN   TestCollectorCPUWindow
+--- PASS: TestCollectorCPUWindow (0.01s)
+=== RUN   TestCollectorMissingProcDegrades
+--- PASS: TestCollectorMissingProcDegrades (0.00s)
+=== RUN   TestMemGuardReleasesOnlyOverBudget
+--- PASS: TestMemGuardReleasesOnlyOverBudget (0.00s)
+=== RUN   TestUnknownAppIsRefused
+--- PASS: TestUnknownAppIsRefused (0.00s)
+=== RUN   TestUnknownKindIsRefused
+--- PASS: TestUnknownKindIsRefused (0.00s)
+=== RUN   TestCancelUnknownJobIsHarmless
+--- PASS: TestCancelUnknownJobIsHarmless (0.00s)
+=== RUN   TestSecondJobForTheSameAppIsRefused
+--- PASS: TestSecondJobForTheSameAppIsRefused (0.00s)
+=== RUN   TestClaimReleasedBeforeResult
+--- PASS: TestClaimReleasedBeforeResult (0.00s)
+=== RUN   TestScopeRelayKeepsEveryLogLine
+--- PASS: TestScopeRelayKeepsEveryLogLine (0.00s)
+=== RUN   TestCancelAllReachesEveryRunningJob
+--- PASS: TestCancelAllReachesEveryRunningJob (0.00s)
+=== RUN   TestJitterStaysInsideEnvelope
+--- PASS: TestJitterStaysInsideEnvelope (0.00s)
+=== RUN   TestPingKeepsQuietLinkAlive
+2026/11/21 18:40:34 INFO link up node_id=9c8cf41175c12d8a heartbeat=1h0m0s sample_every=1h0m0s server=ws://127.0.0.1:38259
+--- PASS: TestPingKeepsQuietLinkAlive (1.00s)
+=== RUN   TestStatReportsWhatIsOnDisk
+--- PASS: TestStatReportsWhatIsOnDisk (0.00s)
+=== RUN   TestStatOnAMissingFile
+--- PASS: TestStatOnAMissingFile (0.00s)
+=== RUN   TestArchiveMovesTheFileAndReloads
+--- PASS: TestArchiveMovesTheFileAndReloads (0.00s)
+=== RUN   TestArchiveRestoresTheFileWhenNginxRefusesIt
+--- PASS: TestArchiveRestoresTheFileWhenNginxRefusesIt (0.03s)
+=== RUN   TestArchiveKeepsTheWebRoot
+--- PASS: TestArchiveKeepsTheWebRoot (0.00s)
+=== RUN   TestUnarchivePutsTheFileBack
+--- PASS: TestUnarchivePutsTheFileBack (0.01s)
+=== RUN   TestUnarchiveOnAnEmptyTrash
+--- PASS: TestUnarchiveOnAnEmptyTrash (0.00s)
+=== RUN   TestPurgeTrashRemovesTheFileAndNothingElse
+--- PASS: TestPurgeTrashRemovesTheFileAndNothingElse (0.00s)
+=== RUN   TestPurgeTrashOnNothing
+--- PASS: TestPurgeTrashOnNothing (0.00s)
+=== RUN   TestApplyReportsTheDigest
+--- PASS: TestApplyReportsTheDigest (0.05s)
+=== RUN   TestArchiveOnAMissingFile
+--- PASS: TestArchiveOnAMissingFile (0.00s)
+=== RUN   TestBadSiteIDsAreRefused
+--- PASS: TestBadSiteIDsAreRefused (0.00s)
+=== RUN   TestMoveFileFailsWithoutLosingTheOriginal
+--- PASS: TestMoveFileFailsWithoutLosingTheOriginal (0.00s)
+=== RUN   TestMoveFileMovesTheBytes
+--- PASS: TestMoveFileMovesTheBytes (0.00s)
+=== RUN   TestLatestTrashFilePicksTheNewest
+--- PASS: TestLatestTrashFilePicksTheNewest (0.00s)
+=== RUN   TestLatestTrashFileOnAnEmptyTrash
+--- PASS: TestLatestTrashFileOnAnEmptyTrash (0.00s)
+=== RUN   TestFirstProxyWritesCommon
+--- PASS: TestFirstProxyWritesCommon (0.41s)
+=== RUN   TestProxyCommonSurvivesDeletingOneOfTwo
+--- PASS: TestProxyCommonSurvivesDeletingOneOfTwo (0.06s)
+=== RUN   TestProxyCommonRemovedWithLastProxy
+--- PASS: TestProxyCommonRemovedWithLastProxy (0.06s)
+=== RUN   TestStaticOnlyDoesNotWriteCommon
+--- PASS: TestStaticOnlyDoesNotWriteCommon (0.05s)
+=== RUN   TestArchiveAndUnarchiveSyncProxyCommon
+--- PASS: TestArchiveAndUnarchiveSyncProxyCommon (0.07s)
+=== RUN   TestProxyCommonRestoredWhenDeleteRollsBack
+--- PASS: TestProxyCommonRestoredWhenDeleteRollsBack (0.07s)
+=== RUN   TestProxyCommonIgnoresItsOwnMarker
+--- PASS: TestProxyCommonIgnoresItsOwnMarker (0.02s)
+=== RUN   TestProxyCommonDetectionUsesTheActualSiteFiles
+--- PASS: TestProxyCommonDetectionUsesTheActualSiteFiles (0.01s)
+=== RUN   TestProxyCommonMarkerIsTheConnectionVariable
+--- PASS: TestProxyCommonMarkerIsTheConnectionVariable (0.00s)
+=== RUN   TestAppNginxRunsWithItsOwnConfig
+--- PASS: TestAppNginxRunsWithItsOwnConfig (0.03s)
+=== RUN   TestConfigTestRunsAsTheServingAccount
+--- PASS: TestConfigTestRunsAsTheServingAccount (0.01s)
+=== RUN   TestApplyReownsLogsLeftByARootRun
+--- PASS: TestApplyReownsLogsLeftByARootRun (0.02s)
+=== RUN   TestPrepareCreatesTheLogDirAtStart
+--- PASS: TestPrepareCreatesTheLogDirAtStart (0.00s)
+=== RUN   TestApplyWritesTheFileAndReloads
+--- PASS: TestApplyWritesTheFileAndReloads (0.03s)
+=== RUN   TestApplyRefusesToClobberAForeignInclude
+--- PASS: TestApplyRefusesToClobberAForeignInclude (0.00s)
+=== RUN   TestApplyRollsBackABadConfig
+--- PASS: TestApplyRollsBackABadConfig (0.04s)
+=== RUN   TestFailedFirstCreateLeavesNoFile
+--- PASS: TestFailedFirstCreateLeavesNoFile (0.02s)
+=== RUN   TestRollbackInvalidIsNotSilent
+--- PASS: TestRollbackInvalidIsNotSilent (0.05s)
+=== RUN   TestReloadFailureAlsoRollsBack
+--- PASS: TestReloadFailureAlsoRollsBack (0.04s)
+=== RUN   TestDeleteKeepsTheWebRoot
+--- PASS: TestDeleteKeepsTheWebRoot (0.03s)
+=== RUN   TestDeleteOfAMissingFileIsFine
+--- PASS: TestDeleteOfAMissingFileIsFine (0.00s)
+=== RUN   TestApplyRejectsARootOutsideTheWebRoot
+--- PASS: TestApplyRejectsARootOutsideTheWebRoot (0.00s)
+=== RUN   TestApplyRejectsABadID
+--- PASS: TestApplyRejectsABadID (0.00s)
+=== RUN   TestReadReportsAMissingNginx
+--- PASS: TestReadReportsAMissingNginx (0.00s)
+PASS
+PASS saopanel/internal/agentcore
+
+=== saopanel/internal/ai/client ===
+=== RUN   TestStreamDeltasAndUsage
+--- PASS: TestStreamDeltasAndUsage (0.00s)
+=== RUN   TestToolCallIsAssembledFromFragments
+--- PASS: TestToolCallIsAssembledFromFragments (0.00s)
+=== RUN   TestStatusClassification
+--- PASS: TestStatusClassification (0.00s)
+=== RUN   TestUnreachableIsRetryable
+--- PASS: TestUnreachableIsRetryable (0.00s)
+=== RUN   TestTimeoutIsClassifiedAndRetryable
+--- PASS: TestTimeoutIsClassifiedAndRetryable (0.16s)
+=== RUN   TestCancelStopsTheUpstream
+--- PASS: TestCancelStopsTheUpstream (0.10s)
+=== RUN   TestNoKeyMeansNoAuthorizationHeader
+--- PASS: TestNoKeyMeansNoAuthorizationHeader (0.00s)
+=== RUN   TestBadFrameIsReported
+--- PASS: TestBadFrameIsReported (0.00s)
+PASS
+PASS saopanel/internal/ai/client
+
+=== saopanel/internal/ai/loop ===
+=== RUN   TestTrimKeepsGroupsWhole
+--- PASS: TestTrimKeepsGroupsWhole (0.00s)
+=== RUN   TestTrimKeepsSystemAndNewest
+--- PASS: TestTrimKeepsSystemAndNewest (0.00s)
+=== RUN   TestTrimLeavesSmallContextsAlone
+--- PASS: TestTrimLeavesSmallContextsAlone (0.00s)
+=== RUN   TestSessionExpiresAfterTTL
+--- PASS: TestSessionExpiresAfterTTL (0.00s)
+=== RUN   TestPendingApprovalIsFindable
+--- PASS: TestPendingApprovalIsFindable (0.00s)
+=== RUN   TestSweepDropsOnlyExpired
+--- PASS: TestSweepDropsOnlyExpired (0.00s)
+=== RUN   TestCapEvictsOldest
+--- PASS: TestCapEvictsOldest (0.00s)
+=== RUN   TestCatalogueFitsTheTier
+    catalog_test.go:61: 36 tools: block=3020B catalogue=6661B total=9681B budget=12288B
+--- PASS: TestCatalogueFitsTheTier (0.00s)
+=== RUN   TestCatalogueFitsThirtyToolTier
+    catalog_test.go:80: 36 tools: block=3020B catalogue=6661B total=9681B budget=12288B
+--- PASS: TestCatalogueFitsThirtyToolTier (0.00s)
+=== RUN   TestSixtyToolsStayUnderSixKB
+    catalog_test.go:110: 60 tools: block=4724B catalogue=6382B total=11106B
+--- PASS: TestSixtyToolsStayUnderSixKB (0.00s)
+=== RUN   TestCompactSchemaDropsEverythingButType
+--- PASS: TestCompactSchemaDropsEverythingButType (0.00s)
+PASS
+PASS saopanel/internal/ai/loop
+
+=== saopanel/internal/ai/provider ===
+=== RUN   TestMasterKeyIsNotOverwritten
+--- PASS: TestMasterKeyIsNotOverwritten (0.00s)
+=== RUN   TestMasterKeyRefusesSymlink
+--- PASS: TestMasterKeyRefusesSymlink (0.00s)
+=== RUN   TestCredentialWriteLivesInOneFile
+--- PASS: TestCredentialWriteLivesInOneFile (0.00s)
+=== RUN   TestMissingKeyWithStoredCiphertextFails
+2026/11/21 18:40:37 INFO audit audit_ts=2026-11-21T18:40:37.22722974Z audit_event=ai.provider_saved module=ai model=gpt-4o-mini key_last4=1234 key=*** provider_id=aip_21b4c639425b kind=openai
+--- PASS: TestMissingKeyWithStoredCiphertextFails (0.17s)
+=== RUN   TestSaveStoresCiphertext
+2026/11/21 18:40:37 INFO audit audit_ts=2026-11-21T18:40:37.401593911Z audit_event=ai.provider_saved module=ai key_last4=1234 key=*** provider_id=aip_5c04ea128f3c kind=openai model=gpt-4o-mini
+--- PASS: TestSaveStoresCiphertext (0.17s)
+=== RUN   TestPlaintextIsNowhereInTheDatabase
+2026/11/21 18:40:37 INFO audit audit_ts=2026-11-21T18:40:37.575672806Z audit_event=ai.provider_saved module=ai kind=openai model=gpt-4o-mini key_last4=1234 key=*** provider_id=aip_0b73896f3a14
+--- PASS: TestPlaintextIsNowhereInTheDatabase (0.17s)
+=== RUN   TestRestartDecrypts
+2026/11/21 18:40:37 INFO audit audit_ts=2026-11-21T18:40:37.752005139Z audit_event=ai.provider_saved module=ai key=*** provider_id=aip_09d83c7e08cd kind=openai model=gpt-4o-mini key_last4=1234
+--- PASS: TestRestartDecrypts (0.18s)
+=== RUN   TestWrongMasterKeyFailsLoudly
+2026/11/21 18:40:37 INFO audit audit_ts=2026-11-21T18:40:37.926673203Z audit_event=ai.provider_saved module=ai provider_id=aip_035ca23ff9b5 kind=openai model=gpt-4o-mini key_last4=1234 key=***
+--- PASS: TestWrongMasterKeyFailsLoudly (0.17s)
+=== RUN   TestMasterKeyPermissions
+--- PASS: TestMasterKeyPermissions (0.00s)
+=== RUN   TestSaveWithoutKeyKeepsTheStoredOne
+2026/11/21 18:40:38 INFO audit audit_ts=2026-11-21T18:40:38.094389289Z audit_event=ai.provider_saved module=ai model=gpt-4o-mini key_last4=1234 key=*** provider_id=aip_0a85f4e39c22 kind=openai
+2026/11/21 18:40:38 INFO audit audit_ts=2026-11-21T18:40:38.19520734Z audit_event=ai.provider_saved module=ai provider_id=aip_0a85f4e39c22 kind=openai model=gpt-4o-mini key_last4=1234 key=***
+--- PASS: TestSaveWithoutKeyKeepsTheStoredOne (0.27s)
+=== RUN   TestAuditNeverCarriesTheKey
+--- PASS: TestAuditNeverCarriesTheKey (0.17s)
+=== RUN   TestListAndGetAreMasked
+2026/11/21 18:40:38 INFO audit audit_ts=2026-11-21T18:40:38.542250812Z audit_event=ai.provider_saved module=ai provider_id=aip_b46a08a0b174 kind=openai model=gpt-4o-mini key_last4=1234 key=***
+--- PASS: TestListAndGetAreMasked (0.17s)
+=== RUN   TestKeylessProviderStoresNothing
+2026/11/21 18:40:38 INFO audit audit_ts=2026-11-21T18:40:38.713962961Z audit_event=ai.provider_saved module=ai model=llama3 key_last4="" key=*** provider_id=aip_583c48f97c35 kind=ollama
+--- PASS: TestKeylessProviderStoresNothing (0.17s)
+=== RUN   TestValidationRejectsNonsense
+--- PASS: TestValidationRejectsNonsense (0.07s)
+PASS
+PASS saopanel/internal/ai/provider
+
+=== saopanel/internal/ai/tools ===
+=== RUN   TestListVisibility
+--- PASS: TestListVisibility (0.00s)
+=== RUN   TestPlaceholdersExpandToLiveRoots
+--- PASS: TestPlaceholdersExpandToLiveRoots (0.00s)
+=== RUN   TestRootsFollowConfig
+--- PASS: TestRootsFollowConfig (0.00s)
+=== RUN   TestUnknownPlaceholderFailsLoud
+--- PASS: TestUnknownPlaceholderFailsLoud (0.00s)
+=== RUN   TestRootsWithoutExpanderFailLoud
+--- PASS: TestRootsWithoutExpanderFailLoud (0.00s)
+=== RUN   TestHighRiskWithoutRootsIsVisible
+--- PASS: TestHighRiskWithoutRootsIsVisible (0.00s)
+=== RUN   TestDisabledAndUnhealthyModulesAreHidden
+--- PASS: TestDisabledAndUnhealthyModulesAreHidden (0.00s)
+=== RUN   TestProjectionCarriesResourcesAndRisk
+--- PASS: TestProjectionCarriesResourcesAndRisk (0.00s)
+=== RUN   TestLogsAreReadOnly
+--- PASS: TestLogsAreReadOnly (0.00s)
+=== RUN   TestListIsOrderedAndStable
+--- PASS: TestListIsOrderedAndStable (0.00s)
+=== RUN   TestNilRegistryIsEmpty
+--- PASS: TestNilRegistryIsEmpty (0.00s)
+=== RUN   TestExpanderErrorNamesTheModule
+--- PASS: TestExpanderErrorNamesTheModule (0.00s)
+PASS
+PASS saopanel/internal/ai/tools
+
+=== saopanel/internal/api ===
+=== RUN   TestProtectedAPIsRequireSession
+--- PASS: TestProtectedAPIsRequireSession (0.00s)
+=== RUN   TestSessionEndpointReportsSetupAndLogin
+--- PASS: TestSessionEndpointReportsSetupAndLogin (0.00s)
+=== RUN   TestLoginSetsHttpOnlyCookieAndUnlocksModules
+--- PASS: TestLoginSetsHttpOnlyCookieAndUnlocksModules (0.00s)
+=== RUN   TestLoginRejectsBadPassword
+--- PASS: TestLoginRejectsBadPassword (0.00s)
+=== RUN   TestDevModeBypassesAuth
+--- PASS: TestDevModeBypassesAuth (0.00s)
+=== RUN   TestCircuitBreakerDisablesOnlyTheBrokenModule
+2026/11/21 18:40:38 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 34 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x37d3af97510, 0xa}, 0x37d38eba720)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0xa10880?, 0xaf08f0?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/api.TestCircuitBreakerDisablesOnlyTheBrokenModule.func1({0xf3a2c0?, 0x37d38f5b0e0?})\n\tsaopanel/internal/api/circuit_test.go:48 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 33\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:38 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 35 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x37d3af97540, 0xa}, 0x37d38eba720)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0xa10880?, 0xaf08f0?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/api.TestCircuitBreakerDisablesOnlyTheBrokenModule.func1({0xf3a2c0?, 0x37d38f5b0e0?})\n\tsaopanel/internal/api/circuit_test.go:48 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 33\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:38 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 36 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x37d3af97550, 0xa}, 0x37d38eba720)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0xa10880?, 0xaf08f0?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/api.TestCircuitBreakerDisablesOnlyTheBrokenModule.func1({0xf3a2c0?, 0x37d38f5b0e0?})\n\tsaopanel/internal/api/circuit_test.go:48 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 33\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:38 INFO audit audit_ts=2026-11-21T18:40:38.979176849Z audit_event=module.circuit_open module=flaky panics=3 window_sec=300 last_panic=boom
+2026/11/21 18:40:38 ERROR module circuit open module=flaky panics=3
+2026/11/21 18:40:38 INFO http method=GET path=/api/modules status=200 bytes=305 dur_ms=0
+2026/11/21 18:40:38 INFO http method=GET path=/healthz status=200 bytes=149 dur_ms=0
+--- PASS: TestCircuitBreakerDisablesOnlyTheBrokenModule (0.00s)
+=== RUN   TestGateHidesRootUntilPassed
+--- PASS: TestGateHidesRootUntilPassed (0.00s)
+=== RUN   TestGateLoginOpensRoot
+--- PASS: TestGateLoginOpensRoot (0.00s)
+=== RUN   TestGateInvalidatedByEpoch
+--- PASS: TestGateInvalidatedByEpoch (0.00s)
+=== RUN   TestGateExpiredWithSessionRedirects
+--- PASS: TestGateExpiredWithSessionRedirects (0.00s)
+=== RUN   TestGateExemptions
+--- PASS: TestGateExemptions (0.00s)
+=== RUN   TestGateDisabled
+--- PASS: TestGateDisabled (0.00s)
+=== RUN   TestLogoutClearsBothCookies
+--- PASS: TestLogoutClearsBothCookies (0.00s)
+=== RUN   TestResetInvalidatesOldGate
+--- PASS: TestResetInvalidatesOldGate (0.00s)
+=== RUN   TestAccessLogScrubsEntrance
+--- PASS: TestAccessLogScrubsEntrance (0.00s)
+=== RUN   TestEntrancePageSetupWhenNoUsers
+--- PASS: TestEntrancePageSetupWhenNoUsers (0.00s)
+=== RUN   TestEntranceRejectsBadCSRFAndCrossOrigin
+--- PASS: TestEntranceRejectsBadCSRFAndCrossOrigin (0.00s)
+=== RUN   TestEntranceEscapesUsername
+--- PASS: TestEntranceEscapesUsername (0.00s)
+=== RUN   TestSetupErrorMapping
+--- PASS: TestSetupErrorMapping (0.00s)
+=== RUN   TestSafeNext
+--- PASS: TestSafeNext (0.00s)
+=== RUN   TestEntranceSettingsAPI
+--- PASS: TestEntranceSettingsAPI (0.00s)
+=== RUN   TestEntranceResetAPI
+--- PASS: TestEntranceResetAPI (0.00s)
+=== RUN   TestJobCreateAndIdempotentReplay
+2026/11/21 18:40:38 INFO http method=POST path=/api/jobs status=202 bytes=285 dur_ms=0
+2026/11/21 18:40:38 INFO http method=POST path=/api/jobs status=200 bytes=286 dur_ms=0
+--- PASS: TestJobCreateAndIdempotentReplay (0.00s)
+=== RUN   TestJobCreateRejectsBadSpec
+2026/11/21 18:40:38 INFO http method=POST path=/api/jobs status=422 bytes=94 dur_ms=0
+--- PASS: TestJobCreateRejectsBadSpec (0.00s)
+=== RUN   TestJobCancelMapsErrors
+2026/11/21 18:40:38 INFO http method=POST path=/api/jobs/missing/cancel status=404 bytes=68 dur_ms=0
+2026/11/21 18:40:38 INFO http method=POST path=/api/jobs/done/cancel status=409 bytes=81 dur_ms=0
+--- PASS: TestJobCancelMapsErrors (0.00s)
+=== RUN   TestJobGetAndList
+2026/11/21 18:40:38 INFO http method=GET path=/api/jobs/a status=200 bytes=238 dur_ms=0
+2026/11/21 18:40:38 INFO http method=GET path=/api/jobs status=200 bytes=259 dur_ms=0
+--- PASS: TestJobGetAndList (0.00s)
+=== RUN   TestJobLogsEndpointIsMounted
+2026/11/21 18:40:38 INFO http method=GET path=/api/jobs/j1/logs status=200 bytes=209 dur_ms=0
+--- PASS: TestJobLogsEndpointIsMounted (0.00s)
+=== RUN   TestNodesEndpoint
+2026/11/21 18:40:38 INFO http method=GET path=/api/nodes status=200 bytes=421 dur_ms=0
+--- PASS: TestNodesEndpoint (0.00s)
+=== RUN   TestAgentRouteUpgrades
+2026/11/21 18:40:38 INFO agent connected node=n1 name=web-1 version="" remote=127.0.0.1:35868
+--- PASS: TestAgentRouteUpgrades (0.00s)
+=== RUN   TestHealth
+2026/11/21 18:40:38 INFO agent disconnected node=n1
+--- PASS: TestHealth (0.00s)
+2026/11/21 18:40:38 INFO http method=GET path=/agent status=101 bytes=0 dur_ms=0
+=== RUN   TestHealthReportsDBFailure
+--- PASS: TestHealthReportsDBFailure (0.00s)
+=== RUN   TestUnknownPathIsJSON
+--- PASS: TestUnknownPathIsJSON (0.00s)
+=== RUN   TestSecurityHeaders
+--- PASS: TestSecurityHeaders (0.00s)
+PASS
+PASS saopanel/internal/api
+
+=== saopanel/internal/appstore/manifest ===
+=== RUN   TestLoadKeepsEveryField
+--- PASS: TestLoadKeepsEveryField (0.00s)
+=== RUN   TestSourcesOrderAndDedupe
+--- PASS: TestSourcesOrderAndDedupe (0.00s)
+=== RUN   TestCompatibleRejectsAnotherArch
+--- PASS: TestCompatibleRejectsAnotherArch (0.00s)
+=== RUN   TestValidateRejectsUnfinishedReleases
+--- PASS: TestValidateRejectsUnfinishedReleases (0.00s)
+=== RUN   TestLoadRejectsUnknownField
+--- PASS: TestLoadRejectsUnknownField (0.00s)
+=== RUN   TestLoadDirMissingIsEmpty
+--- PASS: TestLoadDirMissingIsEmpty (0.00s)
+=== RUN   TestMultiArtefactRelease
+--- PASS: TestMultiArtefactRelease (0.00s)
+=== RUN   TestMultiArtefactRejectsHalfFinished
+--- PASS: TestMultiArtefactRejectsHalfFinished (0.00s)
+=== RUN   TestManifestParsesUninstall
+--- PASS: TestManifestParsesUninstall (0.00s)
+=== RUN   TestLoadRejectsAnUnusablePlan
+--- PASS: TestLoadRejectsAnUnusablePlan (0.00s)
+PASS
+PASS saopanel/internal/appstore/manifest
+
+=== saopanel/internal/auth ===
+=== RUN   TestSetupCreatesExactlyOneAdmin
+--- PASS: TestSetupCreatesExactlyOneAdmin (0.18s)
+=== RUN   TestPasswordHashIsSaltedArgon2id
+--- PASS: TestPasswordHashIsSaltedArgon2id (0.46s)
+=== RUN   TestLoginSessionLogout
+--- PASS: TestLoginSessionLogout (0.53s)
+=== RUN   TestSessionExpiresAndRolls
+--- PASS: TestSessionExpiresAndRolls (0.30s)
+=== RUN   TestLimiterLocksAfterFiveFailures
+--- PASS: TestLimiterLocksAfterFiveFailures (0.00s)
+PASS
+PASS saopanel/internal/auth
+
+=== saopanel/internal/config ===
+=== RUN   TestLoadMissingFileIsNotAnError
+--- PASS: TestLoadMissingFileIsNotAnError (0.00s)
+=== RUN   TestLoadParsesKeys
+--- PASS: TestLoadParsesKeys (0.00s)
+=== RUN   TestLoadParsesEntrance
+--- PASS: TestLoadParsesEntrance (0.00s)
+=== RUN   TestLoadLegacyEntranceKeys
+--- PASS: TestLoadLegacyEntranceKeys (0.00s)
+=== RUN   TestLoadNewEntranceKeyWins
+--- PASS: TestLoadNewEntranceKeyWins (0.00s)
+=== RUN   TestLoadRejectsNegativeEpoch
+--- PASS: TestLoadRejectsNegativeEpoch (0.00s)
+=== RUN   TestEntranceEnv
+--- PASS: TestEntranceEnv (0.00s)
+=== RUN   TestLoadRejectsUnknownKey
+--- PASS: TestLoadRejectsUnknownKey (0.00s)
+=== RUN   TestLoadRejectsMalformedYAML
+--- PASS: TestLoadRejectsMalformedYAML (0.00s)
+=== RUN   TestLoadEmptyFile
+--- PASS: TestLoadEmptyFile (0.00s)
+=== RUN   TestEnvOverridesFile
+--- PASS: TestEnvOverridesFile (0.00s)
+=== RUN   TestEmptyEnvIsIgnored
+--- PASS: TestEmptyEnvIsIgnored (0.00s)
+=== RUN   TestAIEnabledDefaultsOnAndFoldsIntoDisabled
+--- PASS: TestAIEnabledDefaultsOnAndFoldsIntoDisabled (0.00s)
+PASS
+PASS saopanel/internal/config
+
+=== saopanel/internal/core/approval ===
+=== RUN   TestConsumeIsSingleUse
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.721607324Z actor=alice audit_event=approval.created tool=file.write approval_id=aea17c69ef857de09bef65e4e
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.727442614Z actor=bob audit_event=approval.decided approval_id=aea17c69ef857de09bef65e4e status=approved
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.733259326Z audit_event=approval.consumed tool=file.write approval_id=aea17c69ef857de09bef65e4e
+--- PASS: TestConsumeIsSingleUse (0.11s)
+=== RUN   TestRejectedNonceStaysDead
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.825039086Z audit_event=approval.created tool=file.write approval_id=a7c4fd5576d9296c0923a1306
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.830748636Z actor=bob audit_event=approval.decided approval_id=a7c4fd5576d9296c0923a1306 status=rejected
+--- PASS: TestRejectedNonceStaysDead (0.09s)
+=== RUN   TestExpiresAfterFiveMinutes
+2026/11/21 18:40:40 INFO audit audit_ts=2026-11-21T18:40:40.919324357Z audit_event=approval.created tool=file.write approval_id=aecd5970db8969759201090e4
+    approval_test.go:90: created=2023-11-14 22:13:20 +0000 UTC expires=2023-11-14 22:18:20 +0000 UTC checked=2023-11-14 22:18:21 +0000 UTC
+--- PASS: TestExpiresAfterFiveMinutes (0.09s)
+=== RUN   TestApprovalIsBoundToToolAndArgs
+2026/11/21 18:40:41 INFO audit audit_ts=2026-11-21T18:40:41.012257834Z audit_event=approval.created tool=file.write approval_id=a72a0fdbc6ffc4522b88db663
+2026/11/21 18:40:41 INFO audit audit_ts=2026-11-21T18:40:41.017928093Z actor=bob audit_event=approval.decided approval_id=a72a0fdbc6ffc4522b88db663 status=approved
+2026/11/21 18:40:41 INFO audit audit_ts=2026-11-21T18:40:41.023648696Z audit_event=approval.consumed tool=file.write approval_id=a72a0fdbc6ffc4522b88db663
+--- PASS: TestApprovalIsBoundToToolAndArgs (0.10s)
+=== RUN   TestSweepExpiresPending
+2026/11/21 18:40:41 INFO audit audit_ts=2026-11-21T18:40:41.120636259Z audit_event=approval.created tool=file.write approval_id=ae9c884e37e728c75d8d0d073
+--- PASS: TestSweepExpiresPending (0.10s)
+PASS
+PASS saopanel/internal/core/approval
+
+=== saopanel/internal/core/audit ===
+=== RUN   TestEventCarriesEveryField
+--- PASS: TestEventCarriesEveryField (0.00s)
+=== RUN   TestSecretNeverReachesTheTrail
+--- PASS: TestSecretNeverReachesTheTrail (0.00s)
+=== RUN   TestTokensAreNotRedacted
+--- PASS: TestTokensAreNotRedacted (0.00s)
+=== RUN   TestConcurrentEmitLosesNothing
+--- PASS: TestConcurrentEmitLosesNothing (0.01s)
+=== RUN   TestSetSinkRoutesEmit
+2026/11/21 18:40:41 INFO audit audit_ts=2026-11-21T18:40:41.180317854Z audit_event=test.after_reset
+--- PASS: TestSetSinkRoutesEmit (0.00s)
+PASS
+PASS saopanel/internal/core/audit
+
+=== saopanel/internal/core/invoke ===
+=== RUN   TestInvokeSuccessEnvelope
+--- PASS: TestInvokeSuccessEnvelope (0.00s)
+=== RUN   TestInvokeToolNotFound
+--- PASS: TestInvokeToolNotFound (0.00s)
+=== RUN   TestInvokeEmptyToolIsArgsInvalid
+--- PASS: TestInvokeEmptyToolIsArgsInvalid (0.00s)
+=== RUN   TestInvokeValidateFailure
+--- PASS: TestInvokeValidateFailure (0.00s)
+=== RUN   TestInvokeMapsCodedError
+2026/11/21 18:40:41 WARN tool failed tool=file.remove module=file code=permission_denied err="denied for test"
+--- PASS: TestInvokeMapsCodedError (0.00s)
+=== RUN   TestInvokeGatesWriteTools
+--- PASS: TestInvokeGatesWriteTools (0.00s)
+=== RUN   TestStatusForMatchesDocTable
+--- PASS: TestStatusForMatchesDocTable (0.00s)
+=== RUN   TestInsideDeclaredRootsPasses
+--- PASS: TestInsideDeclaredRootsPasses (0.00s)
+=== RUN   TestOutsideDeclaredRootsIsDenied
+--- PASS: TestOutsideDeclaredRootsIsDenied (0.00s)
+=== RUN   TestDeclaredKeyOnly
+--- PASS: TestDeclaredKeyOnly (0.00s)
+=== RUN   TestUndeclaredPathKeyIsIgnored
+--- PASS: TestUndeclaredPathKeyIsIgnored (0.00s)
+=== RUN   TestPathToolWithoutDeclaredRootsIsRefused
+--- PASS: TestPathToolWithoutDeclaredRootsIsRefused (0.00s)
+=== RUN   TestDeclarationWithoutExpanderFailsClosed
+--- PASS: TestDeclarationWithoutExpanderFailsClosed (0.00s)
+=== RUN   TestSecondPathParamIsChecked
+--- PASS: TestSecondPathParamIsChecked (0.00s)
+PASS
+PASS saopanel/internal/core/invoke
+
+=== saopanel/internal/core/nodehub ===
+=== RUN   TestHubRejectsBadTokens
+=== RUN   TestHubRejectsBadTokens/no_token
+2026/11/21 18:40:41 WARN agent rejected remote=127.0.0.1:59310 reason="missing or wrong token"
+=== RUN   TestHubRejectsBadTokens/query_only
+2026/11/21 18:40:41 WARN agent rejected remote=127.0.0.1:59322 reason="missing or wrong token"
+=== RUN   TestHubRejectsBadTokens/wrong_header
+2026/11/21 18:40:41 WARN agent rejected remote=127.0.0.1:59324 reason="missing or wrong token"
+=== RUN   TestHubRejectsBadTokens/basic_auth
+2026/11/21 18:40:41 WARN agent rejected remote=127.0.0.1:59330 reason="missing or wrong token"
+--- PASS: TestHubRejectsBadTokens (0.00s)
+    --- PASS: TestHubRejectsBadTokens/no_token (0.00s)
+    --- PASS: TestHubRejectsBadTokens/query_only (0.00s)
+    --- PASS: TestHubRejectsBadTokens/wrong_header (0.00s)
+    --- PASS: TestHubRejectsBadTokens/basic_auth (0.00s)
+=== RUN   TestHubLifecycle
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:47760
+--- PASS: TestHubLifecycle (0.01s)
+=== RUN   TestHubToolCallRoundTrip
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:58876
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+--- PASS: TestHubToolCallRoundTrip (0.00s)
+=== RUN   TestHubGoesOfflineOnSilence
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:33504
+--- PASS: TestHubGoesOfflineOnSilence (0.00s)
+=== RUN   TestHubReplacesStaleSession
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:58286
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:58288
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+--- PASS: TestHubReplacesStaleSession (0.01s)
+=== RUN   TestHubRunJobStreamsProgress
+2026/11/21 18:40:41 INFO agent connected node=node-1 name=web-1 version=0.1.0-test remote=127.0.0.1:58362
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+--- PASS: TestHubRunJobStreamsProgress (0.30s)
+2026/11/21 18:40:41 INFO agent disconnected node=node-1
+=== RUN   TestHubRunJobFailsWithoutAnAgent
+--- PASS: TestHubRunJobFailsWithoutAnAgent (0.00s)
+=== RUN   TestSnapshotRingKeepsNewestPoints
+--- PASS: TestSnapshotRingKeepsNewestPoints (0.00s)
+=== RUN   TestSnapshotRingPartialWindowIsOldestFirst
+--- PASS: TestSnapshotRingPartialWindowIsOldestFirst (0.00s)
+=== RUN   TestSnapshotRingDisabled
+--- PASS: TestSnapshotRingDisabled (0.00s)
+PASS
+PASS saopanel/internal/core/nodehub
+
+=== saopanel/internal/core/policy ===
+=== RUN   TestPolicyBindMount
+--- PASS: TestPolicyBindMount (0.01s)
+=== RUN   TestPolicyOpenRefusesSymlinkEscape
+--- PASS: TestPolicyOpenRefusesSymlinkEscape (0.00s)
+=== RUN   TestPolicySymlinkLeafReadEscape
+--- PASS: TestPolicySymlinkLeafReadEscape (0.00s)
+=== RUN   TestPolicyMountInfoCache
+--- PASS: TestPolicyMountInfoCache (0.00s)
+=== RUN   TestPolicyMountInfoCacheExpiry
+--- PASS: TestPolicyMountInfoCacheExpiry (0.00s)
+=== RUN   TestPolicyMountInfoUnavailable
+--- PASS: TestPolicyMountInfoUnavailable (0.00s)
+=== RUN   TestPolicyBypassSet
+=== RUN   TestPolicyBypassSet/dotdot
+=== RUN   TestPolicyBypassSet/proc_self_root
+=== RUN   TestPolicyBypassSet/case_fold
+=== RUN   TestPolicyBypassSet/url_encoded
+=== RUN   TestPolicyBypassSet/unicode_homoglyph
+=== RUN   TestPolicyBypassSet/absolute_escape
+=== RUN   TestPolicyBypassSet/prefix_trap
+=== RUN   TestPolicyBypassSet/symlink_parent
+=== RUN   TestPolicyBypassSet/symlink_leaf_write
+=== RUN   TestPolicyBypassSet/symlink_leaf_read_escape
+=== RUN   TestPolicyBypassSet/dot_entry
+--- PASS: TestPolicyBypassSet (0.00s)
+    --- PASS: TestPolicyBypassSet/dotdot (0.00s)
+    --- PASS: TestPolicyBypassSet/proc_self_root (0.00s)
+    --- PASS: TestPolicyBypassSet/case_fold (0.00s)
+    --- PASS: TestPolicyBypassSet/url_encoded (0.00s)
+    --- PASS: TestPolicyBypassSet/unicode_homoglyph (0.00s)
+    --- PASS: TestPolicyBypassSet/absolute_escape (0.00s)
+    --- PASS: TestPolicyBypassSet/prefix_trap (0.00s)
+    --- PASS: TestPolicyBypassSet/symlink_parent (0.00s)
+    --- PASS: TestPolicyBypassSet/symlink_leaf_write (0.00s)
+    --- PASS: TestPolicyBypassSet/symlink_leaf_read_escape (0.00s)
+    --- PASS: TestPolicyBypassSet/dot_entry (0.00s)
+=== RUN   TestPolicyAllowsInsideGrant
+--- PASS: TestPolicyAllowsInsideGrant (0.00s)
+=== RUN   TestPolicyManagedZoneIsWritable
+--- PASS: TestPolicyManagedZoneIsWritable (0.00s)
+=== RUN   TestPolicyWorkspaceDefaultsToReadOnly
+--- PASS: TestPolicyWorkspaceDefaultsToReadOnly (0.00s)
+=== RUN   TestPolicySystemReadOnlyGroup
+--- PASS: TestPolicySystemReadOnlyGroup (0.00s)
+=== RUN   TestPolicyFloorBeatsGrants
+--- PASS: TestPolicyFloorBeatsGrants (0.00s)
+=== RUN   TestPolicyRequiresAbsolutePath
+--- PASS: TestPolicyRequiresAbsolutePath (0.00s)
+=== RUN   TestPolicyRejectsDotDotComponent
+--- PASS: TestPolicyRejectsDotDotComponent (0.00s)
+=== RUN   TestPolicyGrantExpiry
+--- PASS: TestPolicyGrantExpiry (0.00s)
+=== RUN   TestPolicyDecideDoesNotMutateInput
+--- PASS: TestPolicyDecideDoesNotMutateInput (0.00s)
+=== RUN   TestNoWritesToDeployOrUnits
+--- PASS: TestNoWritesToDeployOrUnits (0.00s)
+=== RUN   TestConcurrentReadAndGrantAreRaceFree
+--- PASS: TestConcurrentReadAndGrantAreRaceFree (0.98s)
+=== RUN   TestExpandPlaceholders
+--- PASS: TestExpandPlaceholders (0.00s)
+=== RUN   TestExpandFollowsGrants
+--- PASS: TestExpandFollowsGrants (0.00s)
+=== RUN   TestExpandUnknownPlaceholderFails
+--- PASS: TestExpandUnknownPlaceholderFails (0.00s)
+=== RUN   TestExpandKeepsAbsolutePassthroughAndDedupes
+--- PASS: TestExpandKeepsAbsolutePassthroughAndDedupes (0.00s)
+=== RUN   TestWithinRootIsComponentWise
+--- PASS: TestWithinRootIsComponentWise (0.00s)
+PASS
+PASS saopanel/internal/core/policy
+
+=== saopanel/internal/core/profile ===
+=== RUN   TestTinyIsAlwaysTheSmallerBudget
+--- PASS: TestTinyIsAlwaysTheSmallerBudget (0.00s)
+=== RUN   TestParseBytes
+--- PASS: TestParseBytes (0.00s)
+PASS
+PASS saopanel/internal/core/profile
+
+=== saopanel/internal/core/registry ===
+=== RUN   TestRegisterKeepsOrderAndRejectsDuplicates
+--- PASS: TestRegisterKeepsOrderAndRejectsDuplicates (0.00s)
+=== RUN   TestRegisterRejectsBadNames
+--- PASS: TestRegisterRejectsBadNames (0.00s)
+=== RUN   TestToolsMustBeNamespaced
+--- PASS: TestToolsMustBeNamespaced (0.00s)
+=== RUN   TestToolNeedsImplementation
+--- PASS: TestToolNeedsImplementation (0.00s)
+=== RUN   TestPermsMustBeNamespaced
+--- PASS: TestPermsMustBeNamespaced (0.00s)
+=== RUN   TestMenusDeriveFromMeta
+--- PASS: TestMenusDeriveFromMeta (0.00s)
+=== RUN   TestDisableHidesMenuAndUnknownIsAnError
+--- PASS: TestDisableHidesMenuAndUnknownIsAnError (0.00s)
+PASS
+PASS saopanel/internal/core/registry
+
+=== saopanel/internal/core/rt ===
+=== RUN   TestGoRecoversAndReportsPanic
+2026/11/21 18:40:42 ERROR background task panicked task=test.panic panic=boom stack="goroutine 7 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x5bb679, 0xa}, 0xe26125b00c0)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x5809a0?, 0x5ca790?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/rt.TestGoRecoversAndReportsPanic.func2({0x0?, 0x0?})\n\tsaopanel/internal/core/rt/rt_test.go:35 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 6\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+--- PASS: TestGoRecoversAndReportsPanic (0.00s)
+=== RUN   TestGoTimeoutCountsOverrun
+2026/11/21 18:40:42 WARN background task exceeded its budget task=test.slow budget=20ms
+--- PASS: TestGoTimeoutCountsOverrun (0.03s)
+=== RUN   TestDoTurnsPanicIntoError
+2026/11/21 18:40:42 ERROR task panicked task=test.do panic=bad stack="goroutine 10 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.Do.func2()\n\tsaopanel/internal/core/rt/rt.go:181 +0x145\npanic({0x5809a0?, 0x5ca7c0?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/rt.TestDoTurnsPanicIntoError.func1({0x5cc3a0?, 0x74a740?})\n\tsaopanel/internal/core/rt/rt_test.go:66 +0x25\nsaopanel/internal/core/rt.Do({0x5cc3a0, 0x74a740}, {0x5ba961, 0x7}, 0x3b9aca00, 0x5c8e00)\n\tsaopanel/internal/core/rt/rt.go:192 +0x1c9\nsaopanel/internal/core/rt.TestDoTurnsPanicIntoError(0xe26126486c8)\n\tsaopanel/internal/core/rt/rt_test.go:65 +0x4d\ntesting.tRunner(0xe26126486c8, 0x5c8d38)\n\ttesting/testing.go:2036 +0xea\ncreated by testing.(*T).Run in goroutine 1\n\ttesting/testing.go:2101 +0x4c5\n"
+--- PASS: TestDoTurnsPanicIntoError (0.00s)
+=== RUN   TestDoHonoursBudget
+--- PASS: TestDoHonoursBudget (0.02s)
+=== RUN   TestSnapshotHasTotalRow
+--- PASS: TestSnapshotHasTotalRow (0.00s)
+PASS
+PASS saopanel/internal/core/rt
+
+=== saopanel/internal/core/safety/pipeline ===
+=== RUN   TestWriteVerifiesAndAudits
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.676037121Z actor=alice audit_event=safety.write tool=file.write path=/tmp/TestWriteVerifiesAndAudits452531894/001/note.txt sha256=2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 path_before=/tmp/TestWriteVerifiesAndAudits452531894/001/note.txt path_after=/tmp/TestWriteVerifiesAndAudits452531894/001/note.txt sha256_before="" snapshot_id=s662060380bc6fa38 bytes=5
+--- PASS: TestWriteVerifiesAndAudits (0.01s)
+=== RUN   TestRollbackRestoresTheOldBytes
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.6916373Z audit_event=safety.write tool=file.write path=/tmp/TestRollbackRestoresTheOldBytes3522771475/001/keep.txt sha256=80d8f975e768eecac59d22a788bf8e811e51ca85e309ee47f1e821e3e58280f2 path_after=/tmp/TestRollbackRestoresTheOldBytes3522771475/001/keep.txt sha256_before="" snapshot_id=sc8743fcc102c9703 bytes=13 path_before=/tmp/TestRollbackRestoresTheOldBytes3522771475/001/keep.txt
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.715660731Z audit_event=safety.rollback tool=file.write snapshot_id=s840079811662de4b cause="pipeline: post-write verification failed: /tmp/TestRollbackRestoresTheOldBytes3522771475/001/keep.txt sha256 ff3727276784ada3f6d609a19ed541d9e888759559d81a4045e3c790aa40f276, want b960b172c6e2005753391ee29d59afbf45102b871fe63e84cc645eeaee447d7e"
+    pipeline_test.go:86: sha_before=80d8f975e768eecac59d22a788bf8e811e51ca85e309ee47f1e821e3e58280f2 sha_after_failed_write_plus_rollback=80d8f975e768eecac59d22a788bf8e811e51ca85e309ee47f1e821e3e58280f2 bytes=13
+--- PASS: TestRollbackRestoresTheOldBytes (0.04s)
+=== RUN   TestRollbackDeletesCreatedFiles
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.734996857Z audit_event=safety.rollback tool=file.write snapshot_id=s4e598e2a19d5b7a0 cause="remove /tmp/TestRollbackDeletesCreatedFiles2704013304/001/does-not-exist: no such file or directory"
+--- PASS: TestRollbackDeletesCreatedFiles (0.02s)
+=== RUN   TestPathEscapesAreDenied
+=== RUN   TestPathEscapesAreDenied/dotdot
+=== RUN   TestPathEscapesAreDenied/relative
+=== RUN   TestPathEscapesAreDenied/absolute-outside
+=== RUN   TestPathEscapesAreDenied/symlink
+=== RUN   TestPathEscapesAreDenied/dot-entry
+--- PASS: TestPathEscapesAreDenied (0.00s)
+    --- PASS: TestPathEscapesAreDenied/dotdot (0.00s)
+    --- PASS: TestPathEscapesAreDenied/relative (0.00s)
+    --- PASS: TestPathEscapesAreDenied/absolute-outside (0.00s)
+    --- PASS: TestPathEscapesAreDenied/symlink (0.00s)
+    --- PASS: TestPathEscapesAreDenied/dot-entry (0.00s)
+=== RUN   TestMkdirCopyRenameRemove
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.748254733Z audit_event=safety.write tool=file.mkdir path=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b sha256_before="" snapshot_id=sdbd91b2b7d22e325 bytes=0 path_before=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b path_after=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.763216929Z audit_event=safety.write tool=file.write path=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/src.txt sha256=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5 sha256_before="" snapshot_id=s21c36f9b560c1c54 bytes=7 path_before=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/src.txt path_after=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/src.txt
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.779276876Z audit_event=safety.write tool=file.copy path=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/dst.txt sha256=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5 path_after=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/dst.txt sha256_before=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5 snapshot_id=s0562c26315e7c00c bytes=7 path_before=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/src.txt
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.792452126Z audit_event=safety.write tool=file.rename path=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/moved.txt snapshot_id=s5eac0a84e45fac27 bytes=0 path_before=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/dst.txt path_after=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/moved.txt sha256_before=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.800198564Z audit_event=safety.write tool=file.delete path=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/moved.txt sha256_before=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5 snapshot_id=sb82df851a5c4b615 bytes=0 path_before=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/moved.txt path_after=/tmp/TestMkdirCopyRenameRemove1080292322/001/a/b/moved.txt
+--- PASS: TestMkdirCopyRenameRemove (0.06s)
+=== RUN   TestBigFileIsMarkedNoRollback
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.859726959Z audit_event=safety.write tool=file.write path=/tmp/TestBigFileIsMarkedNoRollback620464915/001/big.bin sha256=ad0e353e5bc0f2857f634474cd7f9c8cefd795496dfc2a81fb51468e0b450809 path_before=/tmp/TestBigFileIsMarkedNoRollback620464915/001/big.bin path_after=/tmp/TestBigFileIsMarkedNoRollback620464915/001/big.bin sha256_before="" snapshot_id=s1b28f21b2a710170 bytes=4195328
+2026/11/21 18:40:42 INFO audit audit_ts=2026-11-21T18:40:42.874179481Z audit_event=safety.rollback_failed tool=file.write snapshot_id=s5b73a2226e26bbc3 cause="pipeline: post-write verification failed: /tmp/TestBigFileIsMarkedNoRollback620464915/001/big.bin sha256 043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89, want 81db8ebbbbc69c6c6ad4a6aa92b76e0c08af547da236b9e2c9dbe1d8285a8130" err="pipeline: snapshot cannot be rolled back: /tmp/TestBigFileIsMarkedNoRollback620464915/001/big.bin (4195328 bytes, metadata only)"
+--- PASS: TestBigFileIsMarkedNoRollback (0.07s)
+PASS
+PASS saopanel/internal/core/safety/pipeline
+
+=== saopanel/internal/core/sse ===
+=== RUN   TestMetricsQueueDropsOldest
+--- PASS: TestMetricsQueueDropsOldest (0.00s)
+=== RUN   TestChatQueueRefusesAndSignals
+--- PASS: TestChatQueueRefusesAndSignals (0.00s)
+=== RUN   TestHubCapsPerNode
+--- PASS: TestHubCapsPerNode (0.00s)
+=== RUN   TestServeStreamsEvents
+--- PASS: TestServeStreamsEvents (0.00s)
+=== RUN   TestServeRejectsWhenFull
+--- PASS: TestServeRejectsWhenFull (0.00s)
+=== RUN   TestEncodeSplitsLines
+--- PASS: TestEncodeSplitsLines (0.00s)
+PASS
+PASS saopanel/internal/core/sse
+
+=== saopanel/internal/core/store ===
+=== RUN   TestOpenAppliesMigrationsIdempotently
+--- PASS: TestOpenAppliesMigrationsIdempotently (0.08s)
+=== RUN   TestOpenSetsWAL
+--- PASS: TestOpenSetsWAL (0.08s)
+PASS
+PASS saopanel/internal/core/store
+
+=== saopanel/internal/core/supervisor ===
+=== RUN   TestCircuitOpensAfterThreePanics
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 8 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa64270, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x6ad710?, 0xd5a5fb040f0?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 7\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 9 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa642d0, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x6ad710?, 0xd5a5fb040f0?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 7\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 10 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa642e0, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x6ad710?, 0xd5a5fb040f0?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 7\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+    supervisor_test.go:89: audit: time=2026-11-21T18:40:43.074Z level=INFO msg=audit audit_ts=2026-11-21T18:40:43.07447526Z audit_event=module.circuit_open module=flaky panics=3 window_sec=300 last_panic=boom
+        time=2026-11-21T18:40:43.074Z level=ERROR msg="module circuit open" module=flaky panics=3
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 12 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa64310, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x6b2b88?, 0x8e7140?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 7\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+--- PASS: TestCircuitOpensAfterThreePanics (0.00s)
+=== RUN   TestPanicsOutsideWindowDoNotTrip
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 14 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa64360, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x86e2c0?, 0xd5a5fac7b00?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 13\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 15 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa64370, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x86e2c0?, 0xd5a5fac7b00?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 13\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 16 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa64380, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x86e2c0?, 0xd5a5fac7b00?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 13\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+--- PASS: TestPanicsOutsideWindowDoNotTrip (0.00s)
+=== RUN   TestResetReenablesAndStarts
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.work panic=boom stack="goroutine 18 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0xd5a5fa643d0, 0xa}, 0xd5a5fa6a300)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa80?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.panicOnce.func1({0x86e2c0?, 0xd5a5fa8cec0?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:55 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 17\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+--- PASS: TestResetReenablesAndStarts (0.00s)
+=== RUN   TestBackgroundRtPanicTripsBreaker
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.worker panic="background boom" stack="goroutine 21 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x69904d, 0xc}, 0xd5a5fa6a390)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa70?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.TestBackgroundRtPanicTripsBreaker.func1({0x6b2d10?, 0xd5a5faaeb60?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:139 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 20\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.worker panic="background boom" stack="goroutine 22 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x69904d, 0xc}, 0xd5a5fa6a390)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa70?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.TestBackgroundRtPanicTripsBreaker.func1({0x6b2d10?, 0xd5a5faaeb60?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:139 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 20\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+2026/11/21 18:40:43 ERROR background task panicked task=flaky.worker panic="background boom" stack="goroutine 23 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\nsaopanel/internal/core/rt.recoverTask({0x69904d, 0xc}, 0xd5a5fa6a390)\n\tsaopanel/internal/core/rt/rt.go:164 +0x6c\npanic({0x63cee0?, 0x6afa70?})\n\truntime/panic.go:860 +0x13a\nsaopanel/internal/core/supervisor.TestBackgroundRtPanicTripsBreaker.func1({0x6b2d10?, 0xd5a5faaeb60?})\n\tsaopanel/internal/core/supervisor/supervisor_test.go:139 +0x25\nsaopanel/internal/core/rt.GoTimeout.func1()\n\tsaopanel/internal/core/rt/rt.go:147 +0x202\ncreated by saopanel/internal/core/rt.GoTimeout in goroutine 20\n\tsaopanel/internal/core/rt/rt.go:133 +0xde\n"
+--- PASS: TestBackgroundRtPanicTripsBreaker (0.00s)
+PASS
+PASS saopanel/internal/core/supervisor
+
+=== saopanel/internal/cron ===
+=== RUN   TestParseAcceptsTheUsualShapes
+--- PASS: TestParseAcceptsTheUsualShapes (0.00s)
+=== RUN   TestParseRejectsZeroStep
+--- PASS: TestParseRejectsZeroStep (0.00s)
+=== RUN   TestParseRejectsOutOfRangeAndShape
+--- PASS: TestParseRejectsOutOfRangeAndShape (0.00s)
+=== RUN   TestNextEveryMinute
+--- PASS: TestNextEveryMinute (0.00s)
+=== RUN   TestNextHandlesTheDayAndMonthFields
+--- PASS: TestNextHandlesTheDayAndMonthFields (0.00s)
+=== RUN   TestBothDayFieldsRestrictedMeansEither
+--- PASS: TestBothDayFieldsRestrictedMeansEither (0.00s)
+=== RUN   TestMatchesIsMinuteExact
+--- PASS: TestMatchesIsMinuteExact (0.00s)
+=== RUN   TestMacrosExpand
+--- PASS: TestMacrosExpand (0.00s)
+PASS
+PASS saopanel/internal/cron
+
+=== saopanel/internal/cron/scheduler ===
+=== RUN   TestTickSubmitsADueTask
+2026/11/21 18:40:43 INFO cron.submitted task=hello job=j1
+--- PASS: TestTickSubmitsADueTask (0.00s)
+=== RUN   TestOverlapIsSkippedAndRecorded
+2026/11/21 18:40:43 INFO cron.skipped_overlap task=slow
+--- PASS: TestOverlapIsSkippedAndRecorded (0.00s)
+=== RUN   TestOverlapAllowStartsAnyway
+2026/11/21 18:40:43 INFO cron.submitted task=slow job=j1
+--- PASS: TestOverlapAllowStartsAnyway (0.00s)
+=== RUN   TestAnUnrunnableCommandIsRecorded
+2026/11/21 18:40:43 WARN cron task is not runnable task=broken err="command has an unterminated quote"
+--- PASS: TestAnUnrunnableCommandIsRecorded (0.00s)
+=== RUN   TestSplitCommand
+--- PASS: TestSplitCommand (0.00s)
+=== RUN   TestRebootTasksRunOnceWhenTheSchedulerStarts
+2026/11/21 18:40:43 INFO cron.submitted task=boot job=j1
+--- PASS: TestRebootTasksRunOnceWhenTheSchedulerStarts (0.00s)
+=== RUN   TestAMissedWindowIsRecordedNotReplayed
+2026/11/21 18:40:43 INFO cron.missed task=old due_at=1795168200000
+2026/11/21 18:40:43 INFO cron.submitted task=old job=j1
+--- PASS: TestAMissedWindowIsRecordedNotReplayed (0.00s)
+=== RUN   TestRebootRunsOncePerBoot
+2026/11/21 18:40:43 INFO cron.submitted task=boot job=j1
+2026/11/21 18:40:43 INFO cron.reboot task=boot skipped="already ran in this boot"
+2026/11/21 18:40:43 INFO cron.submitted task=boot job=j2
+--- PASS: TestRebootRunsOncePerBoot (0.00s)
+=== RUN   TestRunAsReachesTheJob
+2026/11/21 18:40:43 INFO cron.submitted task=root-task job=j1
+--- PASS: TestRunAsReachesTheJob (0.00s)
+=== RUN   TestRebootWaitsForAnExecutor
+2026/11/21 18:40:43 WARN cron.reboot skipped="no executor became ready; will retry on the next panel start"
+2026/11/21 18:40:43 INFO cron.submitted task=boot job=j1
+--- PASS: TestRebootWaitsForAnExecutor (0.08s)
+PASS
+PASS saopanel/internal/cron/scheduler
+
+=== saopanel/internal/cron/store ===
+=== RUN   TestRunAsDefaultsToTheServiceUser
+--- PASS: TestRunAsDefaultsToTheServiceUser (0.00s)
+=== RUN   TestRootTaskNeedsAName
+--- PASS: TestRootTaskNeedsAName (0.00s)
+=== RUN   TestRunAsIsAClosedSet
+--- PASS: TestRunAsIsAClosedSet (0.00s)
+PASS
+PASS saopanel/internal/cron/store
+
+=== saopanel/internal/cron/system ===
+=== RUN   TestAvailableNeedsCrondAndCrontab
+--- PASS: TestAvailableNeedsCrondAndCrontab (0.00s)
+=== RUN   TestMergeKeepsTheOperatorsLines
+--- PASS: TestMergeKeepsTheOperatorsLines (0.00s)
+=== RUN   TestSystemBackendRejectsEvery
+--- PASS: TestSystemBackendRejectsEvery (0.00s)
+=== RUN   TestCrontabSanitizesPercentAndNewline
+--- PASS: TestCrontabSanitizesPercentAndNewline (0.00s)
+=== RUN   TestSystemBackendUsesRunWrapper
+--- PASS: TestSystemBackendUsesRunWrapper (0.00s)
+=== RUN   TestBackendSwitchRemovesFence
+--- PASS: TestBackendSwitchRemovesFence (0.00s)
+=== RUN   TestSyncWithoutCrondToleratesAnEmptyList
+--- PASS: TestSyncWithoutCrondToleratesAnEmptyList (0.00s)
+PASS
+PASS saopanel/internal/cron/system
+
+=== saopanel/internal/gate ===
+=== RUN   TestGateNewPathShape
+--- PASS: TestGateNewPathShape (0.00s)
+=== RUN   TestGateTokenValidAndResetInvalidates
+--- PASS: TestGateTokenValidAndResetInvalidates (0.00s)
+=== RUN   TestGateTokenExpires
+--- PASS: TestGateTokenExpires (0.00s)
+=== RUN   TestGateTTLChangeOnlyAffectsNewCookies
+--- PASS: TestGateTTLChangeOnlyAffectsNewCookies (0.00s)
+=== RUN   TestGateResetPersistsKeepsComments
+--- PASS: TestGateResetPersistsKeepsComments (0.01s)
+=== RUN   TestGateEnabledPersisted
+--- PASS: TestGateEnabledPersisted (0.01s)
+=== RUN   TestGateSetEnabledRefusesEmptyPath
+--- PASS: TestGateSetEnabledRefusesEmptyPath (0.00s)
+=== RUN   TestGateNewRequiresPathWhenEnabled
+--- PASS: TestGateNewRequiresPathWhenEnabled (0.00s)
+=== RUN   TestGateTTL
+--- PASS: TestGateTTL (0.00s)
+PASS
+PASS saopanel/internal/gate
+
+=== saopanel/internal/jobs ===
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/link_dropped_mid-run
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/no_agent_at_all
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/user_pressed_cancel
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/context_died_without_a_cancel_request
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/install_failed
+=== RUN   TestAgentVerdictKeepsTheThreeEndingsApart/install_ok
+--- PASS: TestAgentVerdictKeepsTheThreeEndingsApart (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/link_dropped_mid-run (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/no_agent_at_all (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/user_pressed_cancel (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/context_died_without_a_cancel_request (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/install_failed (0.00s)
+    --- PASS: TestAgentVerdictKeepsTheThreeEndingsApart/install_ok (0.00s)
+=== RUN   TestNoAgentFailsTheJobInsteadOfRunningItHere
+2026/11/21 18:40:43 ERROR write batch failed statements=1 consecutive=1 err="context canceled"
+2026/11/21 18:40:43 WARN mark job failed job=j78f4e18a4795a3ee7646ba40 err="context canceled"
+--- PASS: TestNoAgentFailsTheJobInsteadOfRunningItHere (0.10s)
+=== RUN   TestChildArgvShape
+--- PASS: TestChildArgvShape (0.00s)
+=== RUN   TestRunCommandRunsArgvWithoutAShell
+--- PASS: TestRunCommandRunsArgvWithoutAShell (0.01s)
+=== RUN   TestRunCommandReportsAFailure
+--- PASS: TestRunCommandReportsAFailure (0.00s)
+=== RUN   TestCronRunKeepsItsCommandOnTheRow
+--- PASS: TestCronRunKeepsItsCommandOnTheRow (0.24s)
+=== RUN   TestChildLogCarriesTheCommandsOutput
+--- PASS: TestChildLogCarriesTheCommandsOutput (0.00s)
+=== RUN   TestFinishedJobDoesNotAbsorbANewSubmission
+--- PASS: TestFinishedJobDoesNotAbsorbANewSubmission (0.13s)
+=== RUN   TestRunningJobAbsorbsASecondSubmission
+--- PASS: TestRunningJobAbsorbsASecondSubmission (3.13s)
+=== RUN   TestManualJobsGetTheirOwnKey
+2026/11/21 18:40:46 ERROR write batch failed statements=1 consecutive=1 err="sql: database is closed"
+2026/11/21 18:40:46 WARN mark job running job=je785e10cb725e43b8b8afbd1 err="writer is closed"
+--- PASS: TestManualJobsGetTheirOwnKey (0.09s)
+=== RUN   TestInstallAfterUninstallGetsNewJob
+--- PASS: TestInstallAfterUninstallGetsNewJob (0.40s)
+=== RUN   TestIdempotentSubmitReturnsOneJob
+--- PASS: TestIdempotentSubmitReturnsOneJob (0.07s)
+=== RUN   TestGlobalConcurrencyLimit
+2026/11/21 18:40:47 WARN claim job err="context canceled"
+--- PASS: TestGlobalConcurrencyLimit (3.45s)
+=== RUN   TestCancelRunningJob
+--- PASS: TestCancelRunningJob (0.12s)
+=== RUN   TestRetryBumpsAttempt
+--- PASS: TestRetryBumpsAttempt (0.13s)
+=== RUN   TestCancelQueuedJob
+--- PASS: TestCancelQueuedJob (3.33s)
+=== RUN   TestRejectsRelativePaths
+--- PASS: TestRejectsRelativePaths (0.07s)
+=== RUN   TestVerdictMapsOutcomes
+--- PASS: TestVerdictMapsOutcomes (0.00s)
+=== RUN   TestSubmitDefaultsNode
+--- PASS: TestSubmitDefaultsNode (0.08s)
+=== RUN   TestConcurrentSameKeyStartsOneProcess
+--- PASS: TestConcurrentSameKeyStartsOneProcess (3.12s)
+=== RUN   TestLargeBackupIsAcceptedForTheAgentScope
+--- PASS: TestLargeBackupIsAcceptedForTheAgentScope (0.22s)
+=== RUN   TestLogBatchIsWrittenInOneGo
+--- PASS: TestLogBatchIsWrittenInOneGo (0.10s)
+=== RUN   TestLogPagesBySequence
+--- PASS: TestLogPagesBySequence (0.19s)
+=== RUN   TestLogTruncatesALineToOneLine
+--- PASS: TestLogTruncatesALineToOneLine (0.00s)
+=== RUN   TestLogRingDropsTheOldestAndSaysSo
+--- PASS: TestLogRingDropsTheOldestAndSaysSo (2.21s)
+=== RUN   TestLogRingRespectsTheByteBudget
+--- PASS: TestLogRingRespectsTheByteBudget (0.23s)
+=== RUN   TestBatcherAssignsSequenceAndFlushes
+--- PASS: TestBatcherAssignsSequenceAndFlushes (0.11s)
+=== RUN   TestPurgeTakesTheLogWithTheJob
+--- PASS: TestPurgeTakesTheLogWithTheJob (0.20s)
+=== RUN   TestLogCapPlusTenPercent
+--- PASS: TestLogCapPlusTenPercent (1.91s)
+=== RUN   TestReconcileJobLogsFollowsTheTable
+--- PASS: TestReconcileJobLogsFollowsTheTable (0.11s)
+=== RUN   TestScopeUnitCarriesTheEnvelope
+--- PASS: TestScopeUnitCarriesTheEnvelope (0.00s)
+=== RUN   TestDetachedTimeoutIsCappedAtTwoHours
+--- PASS: TestDetachedTimeoutIsCappedAtTwoHours (0.00s)
+=== RUN   TestWireRunCarriesArgsForNonAppKinds
+--- PASS: TestWireRunCarriesArgsForNonAppKinds (0.00s)
+=== RUN   TestAScopeForAnotherUserDropsPrivilegesFirst
+--- PASS: TestAScopeForAnotherUserDropsPrivilegesFirst (0.00s)
+=== RUN   TestARootScopeKeepsTheAgentIdentity
+--- PASS: TestARootScopeKeepsTheAgentIdentity (0.00s)
+=== RUN   TestAnUnknownRunAsIsRefusedBeforeSystemd
+--- PASS: TestAnUnknownRunAsIsRefusedBeforeSystemd (0.00s)
+=== RUN   TestAppInstallSpecNeedsItsPaths
+--- PASS: TestAppInstallSpecNeedsItsPaths (0.00s)
+=== RUN   TestBackupCopiesFile
+backup /tmp/TestBackupCopiesFile531602937/001/src.bin -> /tmp/TestBackupCopiesFile531602937/001/out.bin (1048576 bytes)
+--- PASS: TestBackupCopiesFile (0.05s)
+=== RUN   TestBackupCopiesTree
+backup /tmp/TestBackupCopiesTree2544786861/001/src -> /tmp/TestBackupCopiesTree2544786861/001/dst (29 bytes)
+--- PASS: TestBackupCopiesTree (0.02s)
+=== RUN   TestProbeStopsOnCancel
+--- PASS: TestProbeStopsOnCancel (0.03s)
+=== RUN   TestReporterThrottlesByPercentAndTime
+--- PASS: TestReporterThrottlesByPercentAndTime (0.00s)
+=== RUN   TestLogRotationKeepsThreeFiles
+--- PASS: TestLogRotationKeepsThreeFiles (0.00s)
+=== RUN   TestScanHandlesFiveThousandFiles
+--- PASS: TestScanHandlesFiveThousandFiles (0.47s)
+PASS
+PASS saopanel/internal/jobs
+
+=== saopanel/internal/jobs/appinstall ===
+=== RUN   TestCancelFreshInstallLeavesNoDanglingCurrent
+--- PASS: TestCancelFreshInstallLeavesNoDanglingCurrent (0.00s)
+=== RUN   TestCancelReinstallRestoresPreviousCurrentAndStarts
+--- PASS: TestCancelReinstallRestoresPreviousCurrentAndStarts (0.00s)
+=== RUN   TestInstallPutsEverythingInPlace
+--- PASS: TestInstallPutsEverythingInPlace (0.00s)
+=== RUN   TestMirrorFallback
+--- PASS: TestMirrorFallback (0.00s)
+=== RUN   TestChecksumMismatchLeavesNothing
+--- PASS: TestChecksumMismatchLeavesNothing (0.00s)
+=== RUN   TestUninstallRemovesOnlyListed
+--- PASS: TestUninstallRemovesOnlyListed (0.00s)
+=== RUN   TestUpgradeRollsBackWhenTheNewBinaryIsBad
+--- PASS: TestUpgradeRollsBackWhenTheNewBinaryIsBad (0.00s)
+=== RUN   TestBusyAppRefusesASecondInstall
+--- PASS: TestBusyAppRefusesASecondInstall (0.00s)
+=== RUN   TestCleanupRemovesAHalfFinishedAttempt
+--- PASS: TestCleanupRemovesAHalfFinishedAttempt (0.00s)
+=== RUN   TestFindManifestRejectsAnUnknownID
+--- PASS: TestFindManifestRejectsAnUnknownID (0.00s)
+=== RUN   TestUninstallOfAnOldVersionDoesNotStopTheNewUnit
+--- PASS: TestUninstallOfAnOldVersionDoesNotStopTheNewUnit (0.00s)
+=== RUN   TestUninstallRejectsEmptyRemove
+--- PASS: TestUninstallRejectsEmptyRemove (0.00s)
+=== RUN   TestUninstallRejectsRelativePath
+--- PASS: TestUninstallRejectsRelativePath (0.00s)
+=== RUN   TestUninstallRejectsAPathOutsideTheApp
+--- PASS: TestUninstallRejectsAPathOutsideTheApp (0.00s)
+=== RUN   TestUninstallIncompleteWhenUnitStillPresent
+--- PASS: TestUninstallIncompleteWhenUnitStillPresent (0.00s)
+=== RUN   TestUninstallRemovesAndVerifies
+--- PASS: TestUninstallRemovesAndVerifies (0.00s)
+=== RUN   TestUnitRunsAsTheServiceAccount
+--- PASS: TestUnitRunsAsTheServiceAccount (0.00s)
+=== RUN   TestOnlySaopanelUnitsAreWritable
+--- PASS: TestOnlySaopanelUnitsAreWritable (0.00s)
+=== RUN   TestWriteUnitRefusesAForeignUnit
+--- PASS: TestWriteUnitRefusesAForeignUnit (0.00s)
+PASS
+PASS saopanel/internal/jobs/appinstall
+
+=== saopanel/internal/jobs/process ===
+=== RUN   TestBuildSystemdArgsCarriesTheEnvelope
+--- PASS: TestBuildSystemdArgsCarriesTheEnvelope (0.00s)
+=== RUN   TestDegradedRunnerRunsAndTerminates
+--- PASS: TestDegradedRunnerRunsAndTerminates (0.00s)
+=== RUN   TestRunnerReportsExitCode
+--- PASS: TestRunnerReportsExitCode (0.00s)
+=== RUN   TestRunnerRejectsEmptyPath
+--- PASS: TestRunnerRejectsEmptyPath (0.00s)
+=== RUN   TestNewDetectsSystemdFromTheManagerDirectory
+--- PASS: TestNewDetectsSystemdFromTheManagerDirectory (0.00s)
+=== RUN   TestApplyLimitsSetsNiceOnEveryThread
+    rlimit_linux_test.go:24: current nice 20 > 7: raising priority needs CAP_SYS_NICE
+--- SKIP: TestApplyLimitsSetsNiceOnEveryThread (0.00s)
+=== RUN   TestApplyLimitsCapsFileDescriptors
+--- PASS: TestApplyLimitsCapsFileDescriptors (0.00s)
+PASS
+PASS saopanel/internal/jobs/process
+
+=== saopanel/internal/modules ===
+=== RUN   TestModuleHTTPEndpointsAreMounted
+    http_mount_test.go:66: POST /api/file/upload?path=/tmp/x.txt -> 500 (mounted)
+    http_mount_test.go:66: GET /api/file/download?path=/tmp/x.txt -> 503 (mounted)
+    http_mount_test.go:66: GET /api/logs/sources -> 200 (mounted)
+    http_mount_test.go:66: GET /api/logs/tail -> 422 (mounted)
+    http_mount_test.go:66: POST /api/ai/chat -> 503 (mounted)
+    http_mount_test.go:66: GET /api/appstore/apps -> 200 (mounted)
+    http_mount_test.go:66: GET /api/site/sites -> 500 (mounted)
+--- PASS: TestModuleHTTPEndpointsAreMounted (0.00s)
+PASS
+PASS saopanel/internal/modules
+
+=== saopanel/internal/modules/ai ===
+=== RUN   TestChatAnswersWithDeltas
+2026/11/21 18:41:03 INFO audit audit_ts=2026-11-21T18:41:03.985515937Z audit_event=ai.provider_saved module=ai provider_id=aip_6a0c4e736aa0 kind=openai model=fake key_last4=5678 key=***
+2026/11/21 18:41:03 INFO audit audit_ts=2026-11-21T18:41:03.987252764Z audit_event=ai.turn module=ai session_id=sess_0df9fc21503e6288 calls_total=0
+2026/11/21 18:41:03 INFO audit audit_ts=2026-11-21T18:41:03.989777399Z audit_event=ai.session module=ai session_id=sess_0df9fc21503e6288 model=fake tokens=12 tool_calls=0 tool_calls_total=0 approval_ids=[] error=""
+--- PASS: TestChatAnswersWithDeltas (0.21s)
+=== RUN   TestWriteSuspendsForApprovalThenExecutes
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.17001476Z audit_event=ai.provider_saved module=ai provider_id=aip_daa5ef2be159 kind=openai model=fake key_last4=5678 key=***
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.170832895Z audit_event=ai.turn module=ai session_id=sess_b7619332e0a2062e calls_total=0
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.172700826Z audit_event=ai.tool_call module=ai tool=file.write session_id=sess_b7619332e0a2062e turn_calls=1 session_calls=1
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.273897938Z actor=ai audit_event=approval.created tool=file.write approval_id=aa9e6546810e585fa298afce3
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.273951516Z audit_event=ai.approval_requested module=ai tool=file.write approval_id=aa9e6546810e585fa298afce3 session_id=sess_b7619332e0a2062e
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.274015877Z audit_event=ai.session module=ai session_id=sess_b7619332e0a2062e model=fake tool_calls=1 tool_calls_total=1 approval_ids=[aa9e6546810e585fa298afce3] error=""
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.376188253Z actor=user audit_event=approval.decided approval_id=aa9e6546810e585fa298afce3 status=approved
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.376262585Z actor=user audit_event=ai.approval_decision module=ai tool=file.write approval_id=aa9e6546810e585fa298afce3 session_id=sess_b7619332e0a2062e decision=approved
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.477471286Z audit_event=approval.consumed tool=file.write approval_id=aa9e6546810e585fa298afce3
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.477568387Z audit_event=ai.tool_result module=ai tool=file.write session_id=sess_b7619332e0a2062e ok=true bytes=88 truncated=false
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.478765918Z audit_event=ai.session module=ai session_id=sess_b7619332e0a2062e model=fake tokens=12 approval_ids=[aa9e6546810e585fa298afce3] error="" tool_calls=1 tool_calls_total=1
+--- PASS: TestWriteSuspendsForApprovalThenExecutes (0.49s)
+=== RUN   TestSecondApproveIsRejected
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.659565847Z audit_event=ai.provider_saved module=ai kind=openai model=fake key_last4=5678 key=*** provider_id=aip_204782179d5b
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.660712704Z audit_event=ai.turn module=ai session_id=sess_a25351dce5edae29 calls_total=0
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.662879794Z audit_event=ai.tool_call module=ai tool=file.write session_id=sess_a25351dce5edae29 session_calls=1 turn_calls=1
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.76407395Z actor=ai audit_event=approval.created tool=file.write approval_id=ab214f242a6c0470168fdd3cf
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.764141181Z audit_event=ai.approval_requested module=ai tool=file.write approval_id=ab214f242a6c0470168fdd3cf session_id=sess_a25351dce5edae29
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.764209968Z audit_event=ai.session module=ai session_id=sess_a25351dce5edae29 model=fake approval_ids=[ab214f242a6c0470168fdd3cf] error="" tool_calls=1 tool_calls_total=1
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.866576172Z actor=user audit_event=approval.decided approval_id=ab214f242a6c0470168fdd3cf status=approved
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.866639206Z actor=user audit_event=ai.approval_decision module=ai tool=file.write approval_id=ab214f242a6c0470168fdd3cf session_id=sess_a25351dce5edae29 decision=approved
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.967902424Z audit_event=approval.consumed tool=file.write approval_id=ab214f242a6c0470168fdd3cf
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.968060815Z audit_event=ai.tool_result module=ai tool=file.write session_id=sess_a25351dce5edae29 ok=true bytes=75 truncated=false
+2026/11/21 18:41:04 INFO audit audit_ts=2026-11-21T18:41:04.969498453Z audit_event=ai.session module=ai session_id=sess_a25351dce5edae29 model=fake tokens=12 tool_calls_total=1 approval_ids=[ab214f242a6c0470168fdd3cf] error="" tool_calls=1
+--- PASS: TestSecondApproveIsRejected (0.50s)
+=== RUN   TestDenyTellsTheModelAndWritesNothing
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.17644319Z audit_event=ai.provider_saved module=ai model=fake key_last4=5678 key=*** provider_id=aip_3ccb6a239801 kind=openai
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.177557894Z audit_event=ai.turn module=ai session_id=sess_3b0100dcf5dd3db0 calls_total=0
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.179193123Z audit_event=ai.tool_call module=ai tool=file.write session_id=sess_3b0100dcf5dd3db0 session_calls=1 turn_calls=1
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.280379789Z actor=ai audit_event=approval.created tool=file.write approval_id=a4803173204585e36cdf6563a
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.280440362Z audit_event=ai.approval_requested module=ai tool=file.write approval_id=a4803173204585e36cdf6563a session_id=sess_3b0100dcf5dd3db0
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.280498817Z audit_event=ai.session module=ai session_id=sess_3b0100dcf5dd3db0 model=fake error="" tool_calls=1 tool_calls_total=1 approval_ids=[a4803173204585e36cdf6563a]
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.382799823Z actor=user audit_event=approval.decided approval_id=a4803173204585e36cdf6563a status=rejected
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.382858254Z actor=user audit_event=ai.approval_decision module=ai tool=file.write approval_id=a4803173204585e36cdf6563a session_id=sess_3b0100dcf5dd3db0 decision=denied
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.382904025Z audit_event=ai.tool_result module=ai tool=file.write session_id=sess_3b0100dcf5dd3db0 ok=false bytes=25 truncated=false
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.384565152Z audit_event=ai.session module=ai session_id=sess_3b0100dcf5dd3db0 model=fake tokens=12 tool_calls=1 tool_calls_total=1 approval_ids=[a4803173204585e36cdf6563a] error=""
+--- PASS: TestDenyTellsTheModelAndWritesNothing (0.41s)
+=== RUN   TestUnknownToolIsRefusedNotFatal
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.570406288Z audit_event=ai.provider_saved module=ai kind=openai model=fake key_last4=5678 key=*** provider_id=aip_7375417b8e85
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.572013969Z audit_event=ai.turn module=ai session_id=sess_c60edbefea27512d calls_total=0
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.575731924Z audit_event=ai.tool_call module=ai tool=drop_database session_id=sess_c60edbefea27512d turn_calls=1 session_calls=1
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.575784231Z audit_event=ai.tool_result module=ai tool=drop_database session_id=sess_c60edbefea27512d bytes=60 truncated=false ok=false
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.576491897Z audit_event=ai.session module=ai session_id=sess_c60edbefea27512d model=fake tokens=12 tool_calls=1 tool_calls_total=1 approval_ids=[] error=""
+--- PASS: TestUnknownToolIsRefusedNotFatal (0.19s)
+=== RUN   TestFourthCallHitsTheTurnLimit
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.771364043Z audit_event=ai.provider_saved module=ai provider_id=aip_c4ae9b1c4870 kind=openai model=fake key_last4=5678 key=***
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.772383906Z audit_event=ai.turn module=ai session_id=sess_43f1d749c6169ae4 calls_total=0
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.774060038Z audit_event=ai.tool_call module=ai tool=file.read session_id=sess_43f1d749c6169ae4 session_calls=1 turn_calls=1
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.774303966Z audit_event=ai.tool_result module=ai tool=file.read session_id=sess_43f1d749c6169ae4 ok=true bytes=85 truncated=false
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.775010479Z audit_event=ai.tool_call module=ai tool=file.read session_id=sess_43f1d749c6169ae4 turn_calls=2 session_calls=2
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.77526169Z audit_event=ai.tool_result module=ai tool=file.read session_id=sess_43f1d749c6169ae4 truncated=false ok=true bytes=85
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.776256781Z audit_event=ai.tool_call module=ai tool=file.read session_id=sess_43f1d749c6169ae4 turn_calls=3 session_calls=3
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.776461989Z audit_event=ai.tool_result module=ai tool=file.read session_id=sess_43f1d749c6169ae4 bytes=85 truncated=false ok=true
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.777461404Z audit_event=ai.session module=ai session_id=sess_43f1d749c6169ae4 model=fake approval_ids=[] error=single_turn_tool_limit tool_calls=4 tool_calls_total=4
+--- PASS: TestFourthCallHitsTheTurnLimit (0.20s)
+=== RUN   TestSystemPromptCarriesTheCatalogueAndTheWrapperRule
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.965496586Z audit_event=ai.provider_saved module=ai provider_id=aip_2536700c825d kind=openai model=fake key_last4=5678 key=***
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.966737649Z audit_event=ai.turn module=ai session_id=sess_d94fc714a09be4bd calls_total=0
+2026/11/21 18:41:05 INFO audit audit_ts=2026-11-21T18:41:05.968884387Z audit_event=ai.session module=ai session_id=sess_d94fc714a09be4bd model=fake tokens=12 approval_ids=[] error="" tool_calls=0 tool_calls_total=0
+--- PASS: TestSystemPromptCarriesTheCatalogueAndTheWrapperRule (0.19s)
+=== RUN   TestTurnTimeout
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.148304816Z audit_event=ai.provider_saved module=ai model=fake key_last4=5678 key=*** provider_id=aip_ed0ea7a7ee68 kind=openai
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.149668564Z audit_event=ai.turn module=ai session_id=sess_b2a994d71fc68557 calls_total=0
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.150896057Z audit_event=ai.session module=ai session_id=sess_b2a994d71fc68557 model=fake approval_ids=[] error=turn_timeout tool_calls=0 tool_calls_total=0
+--- PASS: TestTurnTimeout (0.18s)
+=== RUN   TestApproveUnknownIdFails
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.3306657Z audit_event=ai.provider_saved module=ai key_last4=5678 key=*** provider_id=aip_36e0accd8ad6 kind=openai model=fake
+--- PASS: TestApproveUnknownIdFails (0.18s)
+=== RUN   TestUnavailableIs503
+--- PASS: TestUnavailableIs503 (0.00s)
+=== RUN   TestNoLoopIs503
+--- PASS: TestNoLoopIs503 (0.00s)
+=== RUN   TestAIDisabledRemovesEndpointAndMenu
+--- PASS: TestAIDisabledRemovesEndpointAndMenu (0.00s)
+PASS
+PASS saopanel/internal/modules/ai
+
+=== saopanel/internal/modules/appstore ===
+=== RUN   TestModuleHoldsNoPerAppState
+--- PASS: TestModuleHoldsNoPerAppState (0.00s)
+=== RUN   TestSubmitJobRecordsInstallingWhenCreated
+--- PASS: TestSubmitJobRecordsInstallingWhenCreated (0.00s)
+=== RUN   TestSubmitJobLeavesStateAloneForADuplicate
+--- PASS: TestSubmitJobLeavesStateAloneForADuplicate (0.00s)
+=== RUN   TestCancelledInstallProjectedFromTheFilesystem
+--- PASS: TestCancelledInstallProjectedFromTheFilesystem (0.00s)
+=== RUN   TestListSettlesASuccessfulInstallOnTheSamePoll
+--- PASS: TestListSettlesASuccessfulInstallOnTheSamePoll (0.00s)
+PASS
+PASS saopanel/internal/modules/appstore
+
+=== saopanel/internal/modules/cron ===
+=== RUN   TestAServiceTaskIsTheDefaultAndNeedsNoCeremony
+--- PASS: TestAServiceTaskIsTheDefaultAndNeedsNoCeremony (0.08s)
+=== RUN   TestARootSaveNeedsTheNameTyped
+--- PASS: TestARootSaveNeedsTheNameTyped (0.06s)
+=== RUN   TestARootSaveNeedsAnApproval
+--- PASS: TestARootSaveNeedsAnApproval (0.08s)
+=== RUN   TestARootSaveWithApprovalSucceedsAndIsBound
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.672445511Z actor=panel audit_event=approval.created tool=cron.root approval_id=a9fdef593e31f5aac4f812ed2
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.678283537Z actor=panel audit_event=approval.decided approval_id=a9fdef593e31f5aac4f812ed2 status=approved
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.684338718Z audit_event=approval.consumed tool=cron.root approval_id=a9fdef593e31f5aac4f812ed2
+--- PASS: TestARootSaveWithApprovalSucceedsAndIsBound (0.10s)
+=== RUN   TestARootRunNeedsItsOwnApproval
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.764371507Z actor=panel audit_event=approval.created tool=cron.root approval_id=ac538cbf99dfb0db4f477ca2c
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.770121513Z actor=panel audit_event=approval.decided approval_id=ac538cbf99dfb0db4f477ca2c status=approved
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.776147701Z audit_event=approval.consumed tool=cron.root approval_id=ac538cbf99dfb0db4f477ca2c
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.789231453Z actor=panel audit_event=approval.created tool=cron.root.run approval_id=a8cb4bad986af7094ea93b5e3
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.795274619Z actor=panel audit_event=approval.decided approval_id=a8cb4bad986af7094ea93b5e3 status=approved
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.801542756Z audit_event=approval.consumed tool=cron.root.run approval_id=a8cb4bad986af7094ea93b5e3
+--- PASS: TestARootRunNeedsItsOwnApproval (0.12s)
+=== RUN   TestTaskIDComesFromTheServeMux
+--- PASS: TestTaskIDComesFromTheServeMux (0.00s)
+=== RUN   TestHistoryFindsRunsOfOneTask
+--- PASS: TestHistoryFindsRunsOfOneTask (0.00s)
+=== RUN   TestCronWriteToolsVisible
+--- PASS: TestCronWriteToolsVisible (0.00s)
+PASS
+PASS saopanel/internal/modules/cron
+
+=== saopanel/internal/modules/file ===
+=== RUN   TestReadTools
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.8639994Z actor=panel audit_event=safety.write tool=file.write path=/tmp/TestReadTools516139282/001/hello.txt sha256=b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9 path_after=/tmp/TestReadTools516139282/001/hello.txt sha256_before="" snapshot_id=sd037163748840a8f bytes=11 path_before=/tmp/TestReadTools516139282/001/hello.txt
+--- PASS: TestReadTools (0.02s)
+=== RUN   TestWriteToolGoesThroughPipeline
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.878915455Z actor=panel audit_event=safety.write tool=file.write path=/tmp/TestWriteToolGoesThroughPipeline557117881/001/out.bin sha256=239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5 path_before=/tmp/TestWriteToolGoesThroughPipeline557117881/001/out.bin path_after=/tmp/TestWriteToolGoesThroughPipeline557117881/001/out.bin sha256_before="" snapshot_id=s90df757f2fb19782 bytes=7
+--- PASS: TestWriteToolGoesThroughPipeline (0.01s)
+=== RUN   TestUploadStreamsAndChecksApproval
+2026/11/21 18:41:06 INFO audit audit_ts=2026-11-21T18:41:06.93031671Z actor=panel audit_event=safety.write tool=file.upload path=/tmp/TestUploadStreamsAndChecksApproval2674762112/001/upload.bin sha256=8f990ba0b577b51cf009ea049368c16bbda1b21e1b93be07a824758bb253c39b approval_id=a-test snapshot_id=see1411f667e3986e bytes=1048576 path_before=/tmp/TestUploadStreamsAndChecksApproval2674762112/001/upload.bin path_after=/tmp/TestUploadStreamsAndChecksApproval2674762112/001/upload.bin sha256_before=""
+--- PASS: TestUploadStreamsAndChecksApproval (0.06s)
+=== RUN   TestUploadRefusesOutsidePaths
+--- PASS: TestUploadRefusesOutsidePaths (0.00s)
+PASS
+PASS saopanel/internal/modules/file
+
+=== saopanel/internal/modules/logs ===
+=== RUN   TestTailFileReadsOnlyTheTail
+--- PASS: TestTailFileReadsOnlyTheTail (0.01s)
+=== RUN   TestReadFromIsIncremental
+--- PASS: TestReadFromIsIncremental (0.00s)
+=== RUN   TestAggregateGroupsByFingerprint
+--- PASS: TestAggregateGroupsByFingerprint (0.00s)
+=== RUN   TestJournalArgsAreFixed
+--- PASS: TestJournalArgsAreFixed (0.00s)
+=== RUN   TestTailStreamsIncrementally
+--- PASS: TestTailStreamsIncrementally (1.00s)
+PASS
+PASS saopanel/internal/modules/logs
+
+=== saopanel/internal/modules/site ===
+=== RUN   TestDeleteOnARealDatabaseWritesOneTrashEntry
+--- PASS: TestDeleteOnARealDatabaseWritesOneTrashEntry (0.61s)
+=== RUN   TestDeleteRestoreDeleteAgainOnARealDatabase
+--- PASS: TestDeleteRestoreDeleteAgainOnARealDatabase (1.20s)
+=== RUN   TestTwoTrashEntriesForOneSiteHaveDifferentIds
+--- PASS: TestTwoTrashEntriesForOneSiteHaveDifferentIds (0.06s)
+=== RUN   TestChangeWalksTheSixSteps
+--- PASS: TestChangeWalksTheSixSteps (0.00s)
+=== RUN   TestChangeRecordsThePendingBeforeAskingTheNode
+--- PASS: TestChangeRecordsThePendingBeforeAskingTheNode (0.00s)
+=== RUN   TestChangeRefusesBeforeTouchingTheHost
+--- PASS: TestChangeRefusesBeforeTouchingTheHost (0.00s)
+=== RUN   TestChangeRefusesABadConfigurationBeforeTouchingTheHost
+--- PASS: TestChangeRefusesABadConfigurationBeforeTouchingTheHost (0.00s)
+=== RUN   TestChangeRollsBackWhenTheNodeRefuses
+--- PASS: TestChangeRollsBackWhenTheNodeRefuses (0.00s)
+=== RUN   TestChangeLeavesTheVersionPendingWhenTheCommitFails
+--- PASS: TestChangeLeavesTheVersionPendingWhenTheCommitFails (0.00s)
+=== RUN   TestSaveGoesThroughTheVersionHistory
+--- PASS: TestSaveGoesThroughTheVersionHistory (0.00s)
+=== RUN   TestConcurrentChangesToOneSiteGiveOneCurrent
+--- PASS: TestConcurrentChangesToOneSiteGiveOneCurrent (0.00s)
+=== RUN   TestConcurrentChangesToDifferentSitesBothGo
+--- PASS: TestConcurrentChangesToDifferentSitesBothGo (0.00s)
+=== RUN   TestDeletePutsTheSiteInTheTrashAndKeepsTheWebRoot
+--- PASS: TestDeletePutsTheSiteInTheTrashAndKeepsTheWebRoot (0.00s)
+=== RUN   TestDeletePutsTheConfigurationBackWhenTheRowRemovalFails
+--- PASS: TestDeletePutsTheConfigurationBackWhenTheRowRemovalFails (0.00s)
+=== RUN   TestDeleteRemovesTheTrashEntryWhenTheArchiveFails
+--- PASS: TestDeleteRemovesTheTrashEntryWhenTheArchiveFails (0.00s)
+=== RUN   TestTheConfigurationIsNotAskedForTwice
+--- PASS: TestTheConfigurationIsNotAskedForTwice (0.00s)
+=== RUN   TestStatusForTheBusySiteIsAConflict
+--- PASS: TestStatusForTheBusySiteIsAConflict (0.00s)
+=== RUN   TestStatusForTheOtherCodesDidNotMove
+--- PASS: TestStatusForTheOtherCodesDidNotMove (0.00s)
+=== RUN   TestVersionsListsTheHistory
+--- PASS: TestVersionsListsTheHistory (0.00s)
+=== RUN   TestOneVersionIsReadable
+--- PASS: TestOneVersionIsReadable (0.00s)
+=== RUN   TestAnUnknownVersionIs404
+--- PASS: TestAnUnknownVersionIs404 (0.00s)
+=== RUN   TestRestoreAVersionPutsItBack
+--- PASS: TestRestoreAVersionPutsItBack (0.00s)
+=== RUN   TestTrashListsTheEntries
+--- PASS: TestTrashListsTheEntries (0.00s)
+=== RUN   TestRestoreFromTheTrash
+--- PASS: TestRestoreFromTheTrash (0.00s)
+=== RUN   TestDeleteFromTheTrashIsFinal
+--- PASS: TestDeleteFromTheTrashIsFinal (0.00s)
+=== RUN   TestAnUnknownTrashEntryIs404
+--- PASS: TestAnUnknownTrashEntryIs404 (0.00s)
+=== RUN   TestAnExpiredEntryIsGone
+--- PASS: TestAnExpiredEntryIsGone (0.00s)
+=== RUN   TestDeleteWithoutConfirmIs422
+--- PASS: TestDeleteWithoutConfirmIs422 (0.00s)
+=== RUN   TestDeleteWithTheWrongConfirmIs422
+--- PASS: TestDeleteWithTheWrongConfirmIs422 (0.00s)
+=== RUN   TestDeleteWithConfirmWorks
+--- PASS: TestDeleteWithConfirmWorks (0.00s)
+=== RUN   TestReconcileCommitsAfterApplyingAndReloading
+--- PASS: TestReconcileCommitsAfterApplyingAndReloading (0.00s)
+=== RUN   TestReconcileRollsBackWhenTheBaseIsOnDisk
+--- PASS: TestReconcileRollsBackWhenTheBaseIsOnDisk (0.00s)
+=== RUN   TestReconcileFailsWhenTheFileIsNeither
+--- PASS: TestReconcileFailsWhenTheFileIsNeither (0.00s)
+=== RUN   TestReconcileKeepsThePendingWhenTheNodeIsOffline
+--- PASS: TestReconcileKeepsThePendingWhenTheNodeIsOffline (0.00s)
+=== RUN   TestReconcileFailsWhenTheTargetCannotBeApplied
+--- PASS: TestReconcileFailsWhenTheTargetCannotBeApplied (0.00s)
+=== RUN   TestReconcileDoesNothingWhenThereIsNothingPending
+--- PASS: TestReconcileDoesNothingWhenThereIsNothingPending (0.00s)
+=== RUN   TestReconcileDoesNotTouchAnotherSite
+--- PASS: TestReconcileDoesNotTouchAnotherSite (0.00s)
+=== RUN   TestReconcileTrashDiscardsOnARealDatabase
+--- PASS: TestReconcileTrashDiscardsOnARealDatabase (0.59s)
+=== RUN   TestReconcileTrashPutsTheConfigurationBack
+--- PASS: TestReconcileTrashPutsTheConfigurationBack (0.00s)
+=== RUN   TestReconcileTrashRemovesAnEntryForADeleteThatNeverHappened
+--- PASS: TestReconcileTrashRemovesAnEntryForADeleteThatNeverHappened (0.00s)
+=== RUN   TestReconcileTrashDoesNotOverwriteAFileSomebodyEdited
+--- PASS: TestReconcileTrashDoesNotOverwriteAFileSomebodyEdited (0.00s)
+=== RUN   TestReconcileTrashKeepsTheEntryWhenTheNodeIsOffline
+--- PASS: TestReconcileTrashKeepsTheEntryWhenTheNodeIsOffline (0.00s)
+=== RUN   TestReconcileTrashLeavesAFinishedDeleteAlone
+--- PASS: TestReconcileTrashLeavesAFinishedDeleteAlone (0.00s)
+=== RUN   TestReconcileTrashDoesNothingWhenThereIsNothing
+--- PASS: TestReconcileTrashDoesNothingWhenThereIsNothing (0.00s)
+=== RUN   TestSaveAppliesThenPersists
+--- PASS: TestSaveAppliesThenPersists (0.00s)
+=== RUN   TestSaveRefusedByNginxLeavesNoRow
+--- PASS: TestSaveRefusedByNginxLeavesNoRow (0.00s)
+=== RUN   TestSaveThatCannotPersistPutsTheFileBack
+=== RUN   TestSaveThatCannotPersistPutsTheFileBack/create
+=== RUN   TestSaveThatCannotPersistPutsTheFileBack/update
+--- PASS: TestSaveThatCannotPersistPutsTheFileBack (0.00s)
+    --- PASS: TestSaveThatCannotPersistPutsTheFileBack/create (0.00s)
+    --- PASS: TestSaveThatCannotPersistPutsTheFileBack/update (0.00s)
+=== RUN   TestSaveRefusesATakenDomain
+--- PASS: TestSaveRefusesATakenDomain (0.00s)
+=== RUN   TestSaveWarnsAboutAForeignServerName
+--- PASS: TestSaveWarnsAboutAForeignServerName (0.00s)
+=== RUN   TestDeleteKeepsTheRoot
+--- PASS: TestDeleteKeepsTheRoot (0.00s)
+=== RUN   TestDeleteStopsWhenTheHostRefuses
+--- PASS: TestDeleteStopsWhenTheHostRefuses (0.00s)
+=== RUN   TestRestoreAVersionGoesThroughTheSixSteps
+--- PASS: TestRestoreAVersionGoesThroughTheSixSteps (0.00s)
+=== RUN   TestRestoreTheCurrentVersionIsRefused
+--- PASS: TestRestoreTheCurrentVersionIsRefused (0.00s)
+=== RUN   TestRestoreKeepsTheNewerVersions
+--- PASS: TestRestoreKeepsTheNewerVersions (0.00s)
+=== RUN   TestRestoreFromTheTrashBringsTheSiteBack
+--- PASS: TestRestoreFromTheTrashBringsTheSiteBack (0.00s)
+=== RUN   TestPurgeRemovesTheEntryAndNothingElse
+--- PASS: TestPurgeRemovesTheEntryAndNothingElse (0.00s)
+=== RUN   TestAnExpiredEntryCannotBeRestored
+--- PASS: TestAnExpiredEntryCannotBeRestored (0.00s)
+=== RUN   TestRestoreReturnsTheCommittedVersionOnARealDatabase
+--- PASS: TestRestoreReturnsTheCommittedVersionOnARealDatabase (1.01s)
+=== RUN   TestTheToolListHasTheWriteTools
+--- PASS: TestTheToolListHasTheWriteTools (0.00s)
+=== RUN   TestTheToolRisksAreRight
+--- PASS: TestTheToolRisksAreRight (0.00s)
+=== RUN   TestTheOldApplyToolStillWorks
+--- PASS: TestTheOldApplyToolStillWorks (0.00s)
+=== RUN   TestTheApplyAliasAndCreateAgree
+--- PASS: TestTheApplyAliasAndCreateAgree (0.00s)
+=== RUN   TestTheToolSchemasAreWithinBudget
+--- PASS: TestTheToolSchemasAreWithinBudget (0.00s)
+=== RUN   TestToolChangesCarryTheApprovalID
+--- PASS: TestToolChangesCarryTheApprovalID (0.00s)
+=== RUN   TestListAnnotatesAgainstTheDump
+--- PASS: TestListAnnotatesAgainstTheDump (0.00s)
+=== RUN   TestListWithoutANodeStillLists
+--- PASS: TestListWithoutANodeStillLists (0.00s)
+=== RUN   TestProbeUsesTheSitesOwnHost
+--- PASS: TestProbeUsesTheSitesOwnHost (0.00s)
+=== RUN   TestProbeReportsARefusal
+--- PASS: TestProbeReportsARefusal (0.00s)
+=== RUN   TestPreviewDoesNotTouchTheHost
+--- PASS: TestPreviewDoesNotTouchTheHost (0.00s)
+PASS
+PASS saopanel/internal/modules/site
+
+=== saopanel/internal/site ===
+=== RUN   TestArchiveSiteAfterTheEntryIsWritten
+--- PASS: TestArchiveSiteAfterTheEntryIsWritten (0.58s)
+=== RUN   TestArchiveSiteWithoutTheEntryRefuses
+--- PASS: TestArchiveSiteWithoutTheEntryRefuses (0.17s)
+=== RUN   TestDeleteRestoreDeleteAgain
+--- PASS: TestDeleteRestoreDeleteAgain (0.98s)
+=== RUN   TestTheSameEntryCannotBeWrittenTwice
+2026/11/21 18:41:13 ERROR write batch failed statements=1 consecutive=1 err="constraint failed: UNIQUE constraint failed: sp_site_trash.id (1555)"
+--- PASS: TestTheSameEntryCannotBeWrittenTwice (0.28s)
+=== RUN   TestListUnrestoredTrashSkipsTheRestoredOnes
+--- PASS: TestListUnrestoredTrashSkipsTheRestoredOnes (0.38s)
+=== RUN   TestMarkTrashFailedKeepsTheEntry
+--- PASS: TestMarkTrashFailedKeepsTheEntry (0.30s)
+=== RUN   TestUpgradeKeepsTheOldSites
+--- PASS: TestUpgradeKeepsTheOldSites (0.15s)
+=== RUN   TestUpgradeThenBackfillGivesTheOldSitesAVersion
+--- PASS: TestUpgradeThenBackfillGivesTheOldSitesAVersion (0.24s)
+=== RUN   TestNormalizeFillsTheDefaults
+--- PASS: TestNormalizeFillsTheDefaults (0.00s)
+=== RUN   TestNormalizeRefusesWhatItCannotRender
+=== RUN   TestNormalizeRefusesWhatItCannotRender/php_without_a_version
+=== RUN   TestNormalizeRefusesWhatItCannotRender/proxy_without_an_upstream
+=== RUN   TestNormalizeRefusesWhatItCannotRender/php_with_a_bad_version
+=== RUN   TestNormalizeRefusesWhatItCannotRender/proxy_with_a_bad_upstream
+=== RUN   TestNormalizeRefusesWhatItCannotRender/unknown_runtime
+=== RUN   TestNormalizeRefusesWhatItCannotRender/port
+=== RUN   TestNormalizeRefusesWhatItCannotRender/no_domain
+=== RUN   TestNormalizeRefusesWhatItCannotRender/bad_id
+=== RUN   TestNormalizeRefusesWhatItCannotRender/bad_domain
+=== RUN   TestNormalizeRefusesWhatItCannotRender/root_outside
+=== RUN   TestNormalizeRefusesWhatItCannotRender/root_is_web_root
+=== RUN   TestNormalizeRefusesWhatItCannotRender/dot_dot
+--- PASS: TestNormalizeRefusesWhatItCannotRender (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/php_without_a_version (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/proxy_without_an_upstream (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/php_with_a_bad_version (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/proxy_with_a_bad_upstream (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/unknown_runtime (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/port (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/no_domain (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/bad_id (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/bad_domain (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/root_outside (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/root_is_web_root (0.00s)
+    --- PASS: TestNormalizeRefusesWhatItCannotRender/dot_dot (0.00s)
+=== RUN   TestNormalizeAcceptsTheThreeRuntimes
+=== RUN   TestNormalizeAcceptsTheThreeRuntimes/static
+=== RUN   TestNormalizeAcceptsTheThreeRuntimes/php
+=== RUN   TestNormalizeAcceptsTheThreeRuntimes/proxy
+--- PASS: TestNormalizeAcceptsTheThreeRuntimes (0.00s)
+    --- PASS: TestNormalizeAcceptsTheThreeRuntimes/static (0.00s)
+    --- PASS: TestNormalizeAcceptsTheThreeRuntimes/php (0.00s)
+    --- PASS: TestNormalizeAcceptsTheThreeRuntimes/proxy (0.00s)
+=== RUN   TestNormalizeAcceptsVarWww
+--- PASS: TestNormalizeAcceptsVarWww (0.00s)
+=== RUN   TestRenderCarriesTheContract
+--- PASS: TestRenderCarriesTheContract (0.00s)
+=== RUN   TestParseDumpReadsOnlyTopLevelDirectives
+--- PASS: TestParseDumpReadsOnlyTopLevelDirectives (0.00s)
+=== RUN   TestParseDumpKeepsAServerInsideHttp
+--- PASS: TestParseDumpKeepsAServerInsideHttp (0.00s)
+=== RUN   TestSaveAndGet
+--- PASS: TestSaveAndGet (0.17s)
+=== RUN   TestSaveIsAnUpsert
+--- PASS: TestSaveIsAnUpsert (0.28s)
+=== RUN   TestDomainOwnerSkipsItself
+--- PASS: TestDomainOwnerSkipsItself (0.18s)
+=== RUN   TestGetUnknownIsErrNotFound
+--- PASS: TestGetUnknownIsErrNotFound (0.10s)
+=== RUN   TestDeleteRemovesTheRowOnly
+--- PASS: TestDeleteRemovesTheRowOnly (0.29s)
+=== RUN   TestStaticTemplateMatchesS1
+--- PASS: TestStaticTemplateMatchesS1 (0.00s)
+=== RUN   TestStaticTemplateMatchesS1Render
+--- PASS: TestStaticTemplateMatchesS1Render (0.00s)
+=== RUN   TestPHPTemplateCarriesTheSocket
+--- PASS: TestPHPTemplateCarriesTheSocket (0.00s)
+=== RUN   TestPHPTemplateNeedsAVersion
+--- PASS: TestPHPTemplateNeedsAVersion (0.00s)
+=== RUN   TestProxyTemplateCarriesTheUpstream
+--- PASS: TestProxyTemplateCarriesTheUpstream (0.00s)
+=== RUN   TestProxyTargetForTCP
+--- PASS: TestProxyTargetForTCP (0.00s)
+=== RUN   TestProxyTargetForUnix
+--- PASS: TestProxyTargetForUnix (0.00s)
+=== RUN   TestProxyTemplateCarriesTheUnixUpstream
+--- PASS: TestProxyTemplateCarriesTheUnixUpstream (0.00s)
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_tcp_upstream
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_named_host
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_unix_socket
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/no_port
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/an_injected_directive
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_trailing_comment
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_relative_socket_path
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/empty
+=== RUN   TestUpstreamAcceptsOnlyTwoShapes/a_url
+--- PASS: TestUpstreamAcceptsOnlyTwoShapes (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_tcp_upstream (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_named_host (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_unix_socket (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/no_port (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/an_injected_directive (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_trailing_comment (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_relative_socket_path (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/empty (0.00s)
+    --- PASS: TestUpstreamAcceptsOnlyTwoShapes/a_url (0.00s)
+=== RUN   TestUpstreamInjectionNeverReachesTheFile
+--- PASS: TestUpstreamInjectionNeverReachesTheFile (0.00s)
+=== RUN   TestRenderedConfigHasExactlyOneServerBlock
+--- PASS: TestRenderedConfigHasExactlyOneServerBlock (0.00s)
+=== RUN   TestRenderedConfigIsNotTooBig
+--- PASS: TestRenderedConfigIsNotTooBig (0.00s)
+=== RUN   TestLookupRefusesAnUnknownVersion
+--- PASS: TestLookupRefusesAnUnknownVersion (0.00s)
+=== RUN   TestLookupRefusesAnUnknownTemplate
+--- PASS: TestLookupRefusesAnUnknownTemplate (0.00s)
+=== RUN   TestTheThreeTemplatesAreRegistered
+--- PASS: TestTheThreeTemplatesAreRegistered (0.00s)
+=== RUN   TestPHPSocketPathIsBuiltFromTheVersion
+--- PASS: TestPHPSocketPathIsBuiltFromTheVersion (0.00s)
+=== RUN   TestTemplateDataNeedsItsBasics
+=== RUN   TestTemplateDataNeedsItsBasics/no_id
+=== RUN   TestTemplateDataNeedsItsBasics/no_domain
+=== RUN   TestTemplateDataNeedsItsBasics/no_root
+=== RUN   TestTemplateDataNeedsItsBasics/no_port
+=== RUN   TestTemplateDataNeedsItsBasics/no_log_dir
+--- PASS: TestTemplateDataNeedsItsBasics (0.00s)
+    --- PASS: TestTemplateDataNeedsItsBasics/no_id (0.00s)
+    --- PASS: TestTemplateDataNeedsItsBasics/no_domain (0.00s)
+    --- PASS: TestTemplateDataNeedsItsBasics/no_root (0.00s)
+    --- PASS: TestTemplateDataNeedsItsBasics/no_port (0.00s)
+    --- PASS: TestTemplateDataNeedsItsBasics/no_log_dir (0.00s)
+=== RUN   TestProxyCommonConfIsStable
+--- PASS: TestProxyCommonConfIsStable (0.00s)
+=== RUN   TestInsertTrashSetsTheExpiry
+--- PASS: TestInsertTrashSetsTheExpiry (0.16s)
+=== RUN   TestGetTrashReportsExpirySeparately
+--- PASS: TestGetTrashReportsExpirySeparately (0.27s)
+=== RUN   TestRestoreTrashMarksTheEntry
+--- PASS: TestRestoreTrashMarksTheEntry (0.28s)
+=== RUN   TestPurgeTrashOnlyRemovesExpiredUnrestored
+--- PASS: TestPurgeTrashOnlyRemovesExpiredUnrestored (0.68s)
+=== RUN   TestRestoreRefusesAnExpiredEntry
+--- PASS: TestRestoreRefusesAnExpiredEntry (0.18s)
+=== RUN   TestListTrashHidesTheConfiguration
+--- PASS: TestListTrashHidesTheConfiguration (0.17s)
+=== RUN   TestSiteSnapshotRoundTrip
+--- PASS: TestSiteSnapshotRoundTrip (0.00s)
+=== RUN   TestPruneVersionsKeepsTheCurrent
+--- PASS: TestPruneVersionsKeepsTheCurrent (5.79s)
+=== RUN   TestBackfillGivesEveryOldSiteAVersion
+--- PASS: TestBackfillGivesEveryOldSiteAVersion (0.47s)
+=== RUN   TestBackfillSkipsSitesThatAlreadyHaveAVersion
+--- PASS: TestBackfillSkipsSitesThatAlreadyHaveAVersion (0.37s)
+=== RUN   TestGetVersionUnknownIsErrVersionNotFound
+--- PASS: TestGetVersionUnknownIsErrVersionNotFound (0.06s)
+=== RUN   TestCreatePendingAllocatesTheNextVersion
+--- PASS: TestCreatePendingAllocatesTheNextVersion (0.58s)
+=== RUN   TestCommitVersionMovesTheCurrent
+--- PASS: TestCommitVersionMovesTheCurrent (0.58s)
+=== RUN   TestOnlyOneCurrentPerSite
+--- PASS: TestOnlyOneCurrentPerSite (0.39s)
+=== RUN   TestCommitOfAMissingVersionKeepsTheCurrentServing
+--- PASS: TestCommitOfAMissingVersionKeepsTheCurrentServing (0.48s)
+=== RUN   TestCommitIsOneTransaction
+2026/11/21 18:41:26 ERROR write batch failed statements=1 consecutive=1 err="constraint failed: injected failure (1811)"
+--- PASS: TestCommitIsOneTransaction (0.58s)
+=== RUN   TestRollbackVersion
+--- PASS: TestRollbackVersion (0.57s)
+=== RUN   TestListVersionsHidesTheConfiguration
+--- PASS: TestListVersionsHidesTheConfiguration (0.48s)
+PASS
+PASS saopanel/internal/site
+
+=== saopanel/internal/store/writer ===
+=== RUN   TestBatchesManyWrites
+--- PASS: TestBatchesManyWrites (0.09s)
+=== RUN   TestRepeatedFailuresGoReadOnly
+2026/11/21 18:41:27 ERROR write batch failed statements=1 consecutive=1 err="SQL logic error: no such table: missing_table (1)"
+2026/11/21 18:41:27 ERROR write batch failed statements=1 consecutive=2 err="SQL logic error: no such table: missing_table (1)"
+2026/11/21 18:41:27 ERROR write batch failed statements=1 consecutive=3 err="SQL logic error: no such table: missing_table (1)"
+2026/11/21 18:41:27 INFO audit audit_ts=2026-11-21T18:41:27.836551362Z audit_event=store.read_only err="SQL logic error: no such table: missing_table (1)" failed_batches=3
+--- PASS: TestRepeatedFailuresGoReadOnly (0.03s)
+=== RUN   TestRefusesWithoutBusyTimeout
+--- PASS: TestRefusesWithoutBusyTimeout (0.00s)
+=== RUN   TestCloseDrainsQueuedWrites
+--- PASS: TestCloseDrainsQueuedWrites (0.09s)
+=== RUN   TestExecGroupIsAllOrNothing
+2026/11/21 18:41:27 ERROR write batch failed statements=1 consecutive=1 err="SQL logic error: no such table: missing_table (1)"
+--- PASS: TestExecGroupIsAllOrNothing (0.04s)
+PASS
+PASS saopanel/internal/store/writer
+
+=== saopanel/internal/webui ===
+=== RUN   TestServesIndex
+--- PASS: TestServesIndex (0.05s)
+=== RUN   TestGzipWhenAccepted
+--- PASS: TestGzipWhenAccepted (0.05s)
+=== RUN   TestSPAFallbackAndAsset404
+--- PASS: TestSPAFallbackAndAsset404 (0.04s)
+=== RUN   TestHeadAndMethodNotAllowed
+--- PASS: TestHeadAndMethodNotAllowed (0.04s)
+PASS
+PASS saopanel/internal/webui
+
+ALL_TESTS_PASS

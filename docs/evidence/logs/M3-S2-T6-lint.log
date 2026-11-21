@@ -1,4 +1,6 @@
-lint-arch (linux/amd64 binary, source HEAD 497952d):
+verify-clean: tree matches HEAD (180e24d)
+
+lint-arch (linux/amd64 binary, source HEAD 180e24d):
 lint-arch: 0 violation(s)
 
 GOVET_LINUX_OK
