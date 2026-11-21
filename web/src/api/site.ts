@@ -159,9 +159,9 @@ export async function saveSite(
   )
 }
 
-// The confirmation is an HTTP-boundary rule. The default keeps the current
-// page working until T5 replaces it with the id the operator typed.
-export async function deleteSite(id: string, confirm: string = id): Promise<void> {
+// The confirmation is an HTTP-boundary rule. The caller must pass the id the
+// operator typed; there is no default that could make the check a formality.
+export async function deleteSite(id: string, confirm: string): Promise<void> {
   const query = new URLSearchParams({ confirm })
   await read<unknown>(
     await fetch(`/api/site/sites/${encodeURIComponent(id)}?${query}`, { method: 'DELETE' }),
