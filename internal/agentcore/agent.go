@@ -124,6 +124,13 @@ func New(o Options) (*Agent, error) {
 	if o.RSS != nil {
 		mem.rss = o.RSS
 	}
+	site := NewSiteManager(o.Site, o.Logger)
+	// One repair at start, before any job: an older build left the site logs
+	// owned by root, and the store's install test opens them before a site save
+	// would get the chance to fix them.
+	if err := site.Prepare(); err != nil {
+		o.Logger.Warn("site log dir", "err", err)
+	}
 	return &Agent{
 		opts:     o,
 		log:      o.Logger,
@@ -134,7 +141,7 @@ func New(o Options) (*Agent, error) {
 		mem:      mem,
 		jobs:     newJobRegistry(),
 		appPaths: pathsFromOptions(o),
-		site:     NewSiteManager(o.Site, o.Logger),
+		site:     site,
 	}, nil
 }
 

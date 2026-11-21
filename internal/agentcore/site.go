@@ -123,6 +123,16 @@ func (m *SiteManager) Read(ctx context.Context) SiteReadResult {
 	return res
 }
 
+// Prepare repairs what an older build left behind, before anything else runs.
+//
+// The site log directory has to belong to the account nginx serves under; a
+// machine that ran an older build has root-owned files there, and the store's
+// next install runs `nginx -t` over configs that name them *before* any site save
+// could repair anything. Called once at agent start, where we are certainly root.
+func (m *SiteManager) Prepare() error {
+	return ensureLogDir(m.opts.LogDir)
+}
+
 // Apply writes the site file and makes nginx accept it.
 func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApplyResult {
 	if err := m.validate(req.ID, req.Root, req.Conf); err != nil {

@@ -165,3 +165,18 @@ func TestApplyReownsLogsLeftByARootRun(t *testing.T) {
 		t.Fatalf("log file owner = %d:%d, want %d:%d", st.Uid, st.Gid, service, service)
 	}
 }
+
+// TestPrepareCreatesTheLogDirAtStart: the agent repairs the site log directory
+// once at start. On an upgraded machine that is the difference between "the
+// store's install test opens logs an older build left as root" and a working
+// install, and on a fresh one it costs a mkdir.
+func TestPrepareCreatesTheLogDirAtStart(t *testing.T) {
+	m, _, _ := newTestSite(t)
+	if err := m.Prepare(); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	fi, err := os.Stat(m.opts.LogDir)
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("log dir after prepare: %v (%v)", fi, err)
+	}
+}
