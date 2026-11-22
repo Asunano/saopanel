@@ -92,6 +92,7 @@ function chooseRuntime(value: string) {
   form.value.runtime = runtime
   form.value.template = runtime
   form.value.template_version = 2
+  if (runtime === 'php' && !form.value.php_version) form.value.php_version = '8.3'
   previewConf.value = ''
 }
 
@@ -195,7 +196,7 @@ async function submit() {
         <label v-if="form.runtime === 'php'">
           PHP 版本
           <UiInput v-model="form.php_version" placeholder="8.3" />
-          <span class="hint">S2 只生成 fastcgi 配置；FPM 运行时由 S4 安装</span>
+          <span class="hint">需先在应用商店安装 PHP-FPM；未安装时站点保留，请求返回 502</span>
         </label>
         <label v-if="form.runtime === 'proxy'">
           上游地址

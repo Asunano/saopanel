@@ -119,6 +119,9 @@ func TestUpgradeKeepsTheOldSites(t *testing.T) {
 	if blog.TemplateVersion != 1 {
 		t.Fatalf("template_version = %d, want 1", blog.TemplateVersion)
 	}
+	if blog.PHPVersion != "" {
+		t.Fatalf("php_version = %q, want empty", blog.PHPVersion)
+	}
 }
 
 // TestUpgradeThenBackfillGivesTheOldSitesAVersion: the migration adds the

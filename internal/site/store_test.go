@@ -67,6 +67,30 @@ func TestSaveAndGet(t *testing.T) {
 	}
 }
 
+// TestSaveAndGetPHPVersion pins the S4 fix: php_version is part of the row,
+// not a value that exists only for the request that created the site.
+func TestSaveAndGetPHPVersion(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	v, err := Normalize(Site{
+		ID: "app", Domains: []string{"app.example"},
+		Runtime: RuntimePHP, PHPVersion: "8.3",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Save(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Get(ctx, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Runtime != RuntimePHP || got.PHPVersion != "8.3" {
+		t.Fatalf("runtime=%q php_version=%q", got.Runtime, got.PHPVersion)
+	}
+}
+
 // TestSaveIsAnUpsert: the second save of the same id must not fail, and must
 // keep created_at where it was.
 func TestSaveIsAnUpsert(t *testing.T) {

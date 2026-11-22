@@ -29,7 +29,9 @@ const siteSchema = `{"type":"object","required":["id","domains"],"properties":{
 	"name":{"type":"string"},
 	"domains":{"type":"array","items":{"type":"string"},"description":"at most 16 hostnames"},
 	"root":{"type":"string","description":"defaults to <web root>/<id>"},
-	"runtime":{"type":"string","enum":["static"]}}}`
+	"runtime":{"type":"string","enum":["static","php","proxy"]},
+	"php_version":{"type":"string","description":"required for a php site, for example 8.3"},
+	"upstream":{"type":"string","description":"required for a proxy site: host:port or unix:/path"}}}`
 
 const siteIDSchema = `{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`
 
@@ -108,7 +110,7 @@ func (m *Module) versionsTool() tool.Tool {
 func (m *Module) applyTool() tool.Tool {
 	return tool.Tool{
 		Name: "site.apply", Title: "新建或修改站点", Risk: tool.RiskWrite, Idempotent: false,
-		Desc:   "新建或修改一个静态站点：渲染 site-conf、nginx -t 校验、reload；失败自动回滚",
+		Desc:   "新建或修改一个站点：渲染 site-conf、nginx -t 校验、reload；失败自动回滚",
 		Schema: json.RawMessage(siteSchema),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var in sitemodel.Site

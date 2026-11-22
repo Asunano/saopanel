@@ -14,6 +14,7 @@ import { deleteSite, listSites, probeSite, SiteError, type Site } from '../../ap
 import { formatDate, runtimeText } from './format'
 import CertTab from './components/CertTab.vue'
 import ConfigTab from './components/ConfigTab.vue'
+import RuntimeTab from './components/RuntimeTab.vue'
 import TrashList from './components/TrashList.vue'
 import VersionList from './components/VersionList.vue'
 
@@ -36,6 +37,7 @@ const deleteError = ref('')
 const tabs = [
   { key: 'overview', title: '概览' },
   { key: 'config', title: '配置' },
+  { key: 'runtime', title: '运行时' },
   { key: 'cert', title: '证书' },
   { key: 'versions', title: '版本' },
   { key: 'trash', title: '回收站' },
@@ -158,6 +160,10 @@ async function remove() {
 
     <template #tab-config>
       <ConfigTab :site="current" @restored="onRestored" />
+    </template>
+
+    <template #tab-runtime>
+      <RuntimeTab :site="current" />
     </template>
 
     <template #tab-cert>
