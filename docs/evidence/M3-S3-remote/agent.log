@@ -1,0 +1,74 @@
+time=2026-11-22T07:19:11.798Z level=INFO msg="saopanel-agent started" version=0.1.0-dev server=ws://127.0.0.1:18091/agent data=/data/agent node_id=8a2f0afd4daa7951 tiny=false profile=standard sample_every=10s
+time=2026-11-22T07:19:11.808Z level=INFO msg="link up" node_id=8a2f0afd4daa7951 heartbeat=10s sample_every=10s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:19:21.821Z level=INFO msg="released heap" rss_kb=11972 reason=budget
+time=2026-11-22T07:22:19.286Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=601ms server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:22:19.888Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18091: connect: connection refused" retry_in=1.105s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:22:20.997Z level=INFO msg="link up" node_id=8a2f0afd4daa7951 heartbeat=10s sample_every=10s server=ws://127.0.0.1:18091/agent
+2026/11/22 07:24:29 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:24:29 [INFO] [s3.test] acme: Obtaining bundled SAN certificate
+2026/11/22 07:24:29 [INFO] [s3.test] AuthURL: https://127.0.0.1:14000/authZ/GweA6LMMy9MP-BTsVGmguWZpzxeTpjlh80CMPA9JTh8
+2026/11/22 07:24:29 [INFO] [s3.test] acme: Could not find solver for: tls-alpn-01
+2026/11/22 07:24:29 [INFO] [s3.test] acme: use http-01 solver
+2026/11/22 07:24:29 [INFO] [s3.test] acme: Trying to solve HTTP-01
+time=2026-11-22T07:24:31.006Z level=INFO msg="released heap" rss_kb=16696 reason=budget
+2026/11/22 07:24:32 [INFO] retry due to: acme: error: 400 :: POST :: https://127.0.0.1:14000/authZ/GweA6LMMy9MP-BTsVGmguWZpzxeTpjlh80CMPA9JTh8 :: urn:ietf:params:acme:error:badNonce :: JWS has an invalid anti-replay nonce: -wHBx2yZTjs4x6x0NksEZw
+2026/11/22 07:24:32 [INFO] Deactivating auth: https://127.0.0.1:14000/authZ/GweA6LMMy9MP-BTsVGmguWZpzxeTpjlh80CMPA9JTh8
+2026/11/22 07:25:22 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:25:22 [INFO] [s3.test] acme: Obtaining bundled SAN certificate
+2026/11/22 07:25:22 [INFO] [s3.test] AuthURL: https://127.0.0.1:14000/authZ/L66dq4hhnl_QUq0-A98o3fsPkF3OU0wrO-EE3xz16AE
+2026/11/22 07:25:22 [INFO] [s3.test] acme: Could not find solver for: tls-alpn-01
+2026/11/22 07:25:22 [INFO] [s3.test] acme: use http-01 solver
+2026/11/22 07:25:22 [INFO] [s3.test] acme: Trying to solve HTTP-01
+2026/11/22 07:25:27 [INFO] [s3.test] The server validated our request
+2026/11/22 07:25:27 [INFO] [s3.test] acme: Validations succeeded; requesting certificates
+2026/11/22 07:25:27 [INFO] retry due to: acme: error: 400 :: POST :: https://127.0.0.1:14000/finalize-order/Ns2_5HkOQhPY7Vp6vHEVhCfwBbQow-hmyjgT-L4icjs :: urn:ietf:params:acme:error:badNonce :: JWS has an invalid anti-replay nonce: T1hHQcvMFf2rbqEwZDXPZg
+2026/11/22 07:25:28 [INFO] Wait for certificate [timeout: 30s, interval: 500ms]
+2026/11/22 07:25:28 [INFO] [s3.test] Server responded with a certificate.
+time=2026-11-22T07:28:50.975Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=998ms server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:28:51.973Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18091: connect: connection refused" retry_in=1.97s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:28:53.947Z level=INFO msg="link up" node_id=8a2f0afd4daa7951 heartbeat=10s sample_every=10s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:29:33.955Z level=INFO msg="released heap" rss_kb=17228 reason=budget
+2026/11/22 07:30:40 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:30:40 [INFO] [saopanel.losn.cc] acme: Obtaining bundled SAN certificate
+2026/11/22 07:30:40 [INFO] [saopanel.losn.cc] AuthURL: https://acme-staging-v02.api.letsencrypt.org/acme/authz/375897694/7187486744
+2026/11/22 07:30:40 [INFO] [saopanel.losn.cc] acme: Could not find solver for: tls-alpn-01
+2026/11/22 07:30:40 [INFO] [saopanel.losn.cc] acme: use http-01 solver
+2026/11/22 07:30:40 [INFO] [saopanel.losn.cc] acme: Trying to solve HTTP-01
+2026/11/22 07:30:47 [INFO] [saopanel.losn.cc] The server validated our request
+2026/11/22 07:30:47 [INFO] [saopanel.losn.cc] acme: Validations succeeded; requesting certificates
+2026/11/22 07:30:47 [INFO] Wait for certificate [timeout: 30s, interval: 500ms]
+2026/11/22 07:30:49 [INFO] [saopanel.losn.cc] Server responded with a certificate.
+2026/11/22 07:34:00 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:34:00 [INFO] [s3.test] acme: Obtaining bundled SAN certificate
+time=2026-11-22T07:34:33.953Z level=INFO msg="released heap" rss_kb=18720 reason=budget
+time=2026-11-22T07:35:20.663Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=871ms server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:35:21.536Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18091: connect: connection refused" retry_in=1.348s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:35:22.888Z level=INFO msg="link up" node_id=8a2f0afd4daa7951 heartbeat=10s sample_every=10s server=ws://127.0.0.1:18091/agent
+2026/11/22 07:35:42 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:35:42 [INFO] [s3.test] acme: Obtaining bundled SAN certificate
+2026/11/22 07:35:42 [INFO] [s3.test] AuthURL: https://127.0.0.1:14000/authZ/kAHeOM5HsGwUtsMXeXsSgGVOqs0ms9gh3Cj9MPVTLk4
+2026/11/22 07:35:42 [INFO] [s3.test] acme: Could not find solver for: tls-alpn-01
+2026/11/22 07:35:42 [INFO] [s3.test] acme: use http-01 solver
+2026/11/22 07:35:42 [INFO] [s3.test] acme: Trying to solve HTTP-01
+2026/11/22 07:35:42 [INFO] retry due to: acme: error: 400 :: POST :: https://127.0.0.1:14000/chalZ/aEXWtjH9OZrb0_6HblnMchzW_Lr_Ht_Q3SDFp4v0JoA :: urn:ietf:params:acme:error:badNonce :: JWS has an invalid anti-replay nonce: vGkfTeYmSewN8pzRMm4xzQ
+2026/11/22 07:35:46 [INFO] [s3.test] The server validated our request
+2026/11/22 07:35:46 [INFO] [s3.test] acme: Validations succeeded; requesting certificates
+2026/11/22 07:35:46 [INFO] Wait for certificate [timeout: 30s, interval: 500ms]
+2026/11/22 07:35:46 [INFO] [s3.test] Server responded with a certificate.
+time=2026-11-22T07:37:53.561Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=951ms server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:37:54.515Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18091: connect: connection refused" retry_in=1.926s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:37:56.447Z level=INFO msg="link up" node_id=8a2f0afd4daa7951 heartbeat=10s sample_every=10s server=ws://127.0.0.1:18091/agent
+time=2026-11-22T07:39:36.452Z level=INFO msg="released heap" rss_kb=18760 reason=budget
+2026/11/22 07:42:38 [INFO] acme: Registering account for acme@losn.cc
+2026/11/22 07:42:38 [INFO] [saopanel.losn.cc] acme: Obtaining bundled SAN certificate
+2026/11/22 07:42:39 [INFO] [saopanel.losn.cc] AuthURL: https://acme-v02.api.letsencrypt.org/acme/authz/4028528472/824446208302
+2026/11/22 07:42:39 [INFO] [saopanel.losn.cc] acme: Could not find solver for: tls-alpn-01
+2026/11/22 07:42:39 [INFO] [saopanel.losn.cc] acme: use http-01 solver
+2026/11/22 07:42:39 [INFO] [saopanel.losn.cc] acme: Trying to solve HTTP-01
+2026/11/22 07:42:45 [INFO] [saopanel.losn.cc] The server validated our request
+2026/11/22 07:42:45 [INFO] [saopanel.losn.cc] acme: Validations succeeded; requesting certificates
+2026/11/22 07:42:46 [INFO] [saopanel.losn.cc] Server responded with a certificate.
+time=2026-11-22T07:44:46.452Z level=INFO msg="released heap" rss_kb=18580 reason=budget
+time=2026-11-22T07:49:46.452Z level=INFO msg="released heap" rss_kb=18904 reason=budget
+time=2026-11-22T07:54:46.451Z level=INFO msg="released heap" rss_kb=19128 reason=budget
+time=2026-11-22T07:59:46.450Z level=INFO msg="released heap" rss_kb=18936 reason=budget

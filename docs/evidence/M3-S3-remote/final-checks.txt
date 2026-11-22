@@ -1,0 +1,79 @@
+=== 2026-11-22T08:03:04Z ===
+--- docker ---
+server=29.10.0 client=29.10.0
+saopanel-s3|debian:12|Up 45 minutes|
+--- listeners ---
+LISTEN 0      511          0.0.0.0:8443       0.0.0.0:*    users:(("nginx",pid=1024879,fd=14),("nginx",pid=1010734,fd=14))                        
+LISTEN 0      511          0.0.0.0:80         0.0.0.0:*    users:(("nginx",pid=1024785,fd=7),("nginx",pid=1024784,fd=7),("nginx",pid=236035,fd=7))
+LISTEN 0      511          0.0.0.0:443        0.0.0.0:*    users:(("nginx",pid=1024879,fd=19),("nginx",pid=1010734,fd=19))                        
+LISTEN 0      4096       127.0.0.1:18091      0.0.0.0:*    users:(("saopanel",pid=1021425,fd=8))                                                  
+LISTEN 0      511          0.0.0.0:5002       0.0.0.0:*    users:(("nginx",pid=1024879,fd=11),("nginx",pid=1010734,fd=11))                        
+LISTEN 0      4096               *:15000            *:*    users:(("pebble",pid=1020562,fd=7))                                                    
+LISTEN 0      4096               *:14000            *:*    users:(("pebble",pid=1020562,fd=6))                                                    
+LISTEN 0      4096               *:8053             *:*    users:(("pebble-challtes",pid=1014214,fd=9))                                           
+--- panel sites ---
+{"sites":[{"id":"s3-test","name":"S3 Pebble Test","domains":["s3.test"],"root":"/www/s3-test","runtime":"static","listen":80,"version":3,"template":"static","template_version":2,"tls":true,"config_path":"/data/site-conf/s3-test.conf","in_nginx":true,"nginx_file":"/data/site-conf/s3-test.conf","nginx_state":"managed","created_at":"2026-11-22T07:23:09.566Z","updated_at":"2026-11-22T07:25:28.499Z"},{"id":"saopanel-intro","name":"SAOPanel Intro","domains":["saopanel.losn.cc"],"root":"/www/saopanel-intro","runtime":"static","listen":80,"version":4,"template":"static","template_version":2,"tls":true,"force_https":true,"config_path":"/data/site-conf/saopanel-intro.conf","in_nginx":true,"nginx_file":"/data/site-conf/saopanel-intro.conf","nginx_state":"managed","created_at":"2026-11-22T07:30:29.496Z","updated_at":"2026-11-22T07:44:27.857Z"}],"count":2,"nginx":{"ok":true,"bin":"/s3/nginx-apps/nginx/current/sbin/nginx"},"conf_dir":"/data/site-conf","web_root":"/www"}
+
+--- intro cert ---
+{"cert":{"site_id":"saopanel-intro","primary_domain":"saopanel.losn.cc","domains":["saopanel.losn.cc"],"status":"valid","not_before":"2026-11-22T06:44:15Z","not_after":"2027-02-20T06:44:14Z","serial":"68a52bb0a90028bc49bd8c139a8d534d156","fingerprint_sha256":"13f925a014d4a99b5f2ee53fbdad333473ba383fc2c2bc50654d8e8abc610a33","issued_at":"2026-11-22T07:30:49.777Z","updated_at":"2026-11-22T07:42:46.259Z","renew_in_days":89}}
+
+--- s3-test cert ---
+{"cert":{"site_id":"s3-test","primary_domain":"s3.test","domains":["s3.test"],"status":"error","not_before":"2026-11-22T07:35:46Z","not_after":"2027-02-20T07:35:45Z","serial":"57d2eb157604ac36","fingerprint_sha256":"dddadbc8b916012234b0d5914737a218cc046ca6a8c4977bcc7361471e5cb92f","last_error":"get directory at 'https://127.0.0.1:14000/dir': Get \"https://127.0.0.1:14000/dir\": dial tcp 127.0.0.1:14000: connect: connection refused","issued_at":"2026-11-22T07:25:28.132Z","renewed_at":"2026-11-22T07:35:46.95Z","updated_at":"2026-11-22T07:36:05.756Z","renew_in_days":89}}
+
+--- https headers ---
+HTTP/2 200 
+date: Sun, 22 Nov 2026 08:03:04 GMT
+content-type: text/html
+server: cloudflare
+last-modified: Sun, 22 Nov 2026 07:17:15 GMT
+x-xss-protection: 1; mode=block
+x-frame-options: SAMEORIGIN
+accept-ranges: bytes
+cf-cache-status: DYNAMIC
+speculation-rules: "/cdn-cgi/speculation"
+report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=FQovz5hCL4ybhsdCUN9ck9sx6om0KNyB8LRvxu44djpE%2FQ%2BGqdxAIOCE6Yg2FjQaf8Az4V4YrJNp4x6vdEdQxB0pEMj9Vo6ilAyBdoKCejU%2BAm2kGEVh%2Bl4J9hPRlE5xCHCT"}]}
+nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+--- https title ---
+<title>SAOPanel · 面向 AI 时代的轻量 Linux 服务器管理面板
+--- http redirect ---
+HTTP/1.1 301 Moved Permanently
+Date: Sun, 22 Nov 2026 08:03:04 GMT
+Content-Type: text/html; charset=UTF-8
+Transfer-Encoding: chunked
+Connection: keep-alive
+Location: https://saopanel.losn.cc/
+Speculation-Rules: "/cdn-cgi/speculation"
+Report-To: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=%2FeVqDx3Y7gmgpaYnBSIBjghE3JklN2z78SOE3qyKIDk7fxUu8gkmM4lNCekf1Lf%2FsthBjcq79lEiVDhWDPQF4%2FHcWRwxppfpXTP%2BjNFzDE5REhu63kXbtCgODv3%2Fm7DmnDcA"}]}
+Nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+expect-ct: max-age=86400, enforce
+--- challenge after redirect ---
+HTTP/1.1 200 OK
+Date: Sun, 22 Nov 2026 08:03:04 GMT
+Content-Type: application/octet-stream
+Content-Length: 9
+Connection: keep-alive
+Server: cloudflare
+x-xss-protection: 1; mode=block
+Last-Modified: Sun, 22 Nov 2026 07:27:19 GMT
+ETag: "6b029957-9"
+Accept-Ranges: bytes
+cf-cache-status: DYNAMIC
+Speculation-Rules: "/cdn-cgi/speculation"
+--- production cert ---
+issuer=C = US, O = Let's Encrypt, CN = YE1
+subject=CN = saopanel.losn.cc
+notBefore=Nov 22 06:44:15 2026 GMT
+notAfter=Feb 20 06:44:14 2027 GMT
+sha256 Fingerprint=13:F9:25:A0:14:D4:A9:9B:5F:2E:E5:3F:BD:AD:33:34:73:BA:38:3F:C2:C2:BC:50:65:4D:8E:8A:BC:61:0A:33
+--- key mode ---
+600 saopanel:systemd-journal /var/lib/saopanel-s3/certs/saopanel.losn.cc/privkey.pem
+644 saopanel:systemd-journal /var/lib/saopanel-s3/certs/saopanel.losn.cc/fullchain.pem
+--- hsts ---
+HSTS_OFF
+--- existing hashes ---
+BLOG_FILES_UNCHANGED
+SITECONF_UNCHANGED
+SPEEDTEST_FILES_UNCHANGED
+--- existing sites http ---
+blog=200
+speedtest=200

@@ -1,0 +1,95 @@
+=== go test ./... ===
+go: downloading github.com/go-acme/lego/v4 v4.24.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading github.com/go-chi/chi/v5 v5.1.0
+go: downloading gopkg.in/yaml.v3 v3.0.1
+go: downloading modernc.org/sqlite v1.34.5
+go: downloading golang.org/x/crypto v0.36.0
+go: downloading golang.org/x/net v0.37.0
+go: downloading golang.org/x/sys v0.31.0
+go: downloading github.com/cenkalti/backoff/v4 v4.3.0
+go: downloading golang.org/x/text v0.23.0
+go: downloading github.com/go-jose/go-jose/v4 v4.0.5
+go: downloading github.com/miekg/dns v1.1.64
+go: downloading modernc.org/libc v1.55.3
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/dustin/go-humanize v1.0.1
+go: downloading modernc.org/mathutil v1.6.0
+go: downloading modernc.org/memory v1.8.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+?   	saopanel/cmd/agent	[no test files]
+?   	saopanel/docs/evidence/m1a	[no test files]
+ok  	saopanel/cmd/saopanel	0.338s
+ok  	saopanel/internal/agentcore	2.855s
+ok  	saopanel/internal/ai/client	0.284s
+ok  	saopanel/internal/ai/loop	0.014s
+ok  	saopanel/internal/ai/provider	1.967s
+ok  	saopanel/internal/ai/tools	0.006s
+?   	saopanel/internal/appstore/state	[no test files]
+ok  	saopanel/internal/api	0.120s
+ok  	saopanel/internal/appstore/manifest	0.010s
+ok  	saopanel/internal/auth	1.456s
+ok  	saopanel/internal/config	0.008s
+ok  	saopanel/internal/core/approval	0.479s
+ok  	saopanel/internal/core/audit	0.014s
+ok  	saopanel/internal/core/invoke	0.004s
+ok  	saopanel/internal/core/nodehub	0.337s
+ok  	saopanel/internal/core/policy	1.449s
+ok  	saopanel/internal/core/profile	0.003s
+ok  	saopanel/internal/core/registry	0.005s
+ok  	saopanel/internal/core/rt	0.053s
+?   	saopanel/internal/core/safety/snapshot	[no test files]
+ok  	saopanel/internal/core/safety/pipeline	0.203s
+ok  	saopanel/internal/core/sse	0.007s
+ok  	saopanel/internal/core/store	0.163s
+ok  	saopanel/internal/core/supervisor	0.005s
+ok  	saopanel/internal/cron	0.003s
+ok  	saopanel/internal/cron/scheduler	0.085s
+ok  	saopanel/internal/cron/store	0.005s
+?   	saopanel/internal/envpaths	[no test files]
+ok  	saopanel/internal/cron/system	0.007s
+ok  	saopanel/internal/gate	0.045s
+?   	saopanel/internal/modules/dashboard	[no test files]
+?   	saopanel/internal/modules/database	[no test files]
+?   	saopanel/internal/modules/docker	[no test files]
+?   	saopanel/internal/modules/monitor	[no test files]
+?   	saopanel/internal/modules/security	[no test files]
+?   	saopanel/internal/modules/settings	[no test files]
+?   	saopanel/internal/modules/system	[no test files]
+?   	saopanel/internal/modules/terminal	[no test files]
+ok  	saopanel/internal/jobs	20.641s
+ok  	saopanel/internal/jobs/appinstall	0.037s
+ok  	saopanel/internal/jobs/process	0.006s
+ok  	saopanel/internal/modules	0.119s
+ok  	saopanel/internal/modules/ai	2.588s
+ok  	saopanel/internal/modules/appstore	0.007s
+ok  	saopanel/internal/modules/cron	0.535s
+ok  	saopanel/internal/modules/file	0.123s
+ok  	saopanel/internal/modules/logs	1.031s
+ok  	saopanel/internal/modules/site	3.508s
+?   	saopanel/internal/tools/lintarch	[no test files]
+?   	saopanel/internal/tools/manifestcheck	[no test files]
+?   	saopanel/migrations	[no test files]
+?   	saopanel/pkg/protocol	[no test files]
+?   	saopanel/pkg/tool	[no test files]
+?   	saopanel/web	[no test files]
+ok  	saopanel/internal/site	16.948s
+ok  	saopanel/internal/store/writer	0.276s
+ok  	saopanel/internal/webui	0.204s
+=== make units-check ===
+units-check: units match install.sh
+=== make lint-arch ===
+go run ./internal/tools/lintarch
+lint-arch: 0 violation(s)
+=== go vet ./... ===
+=== make verify-clean ===
+verify-clean: tree matches HEAD (999abc3)
+=== GOOS=linux make build ===
+>> [release] bin/saopanel
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=999abc3 -X main.BuildTime=2026-11-22T09:06:04Z' -o bin/saopanel ./cmd/saopanel
+>> [release] bin/saopanel-agent
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=999abc3 -X main.BuildTime=2026-11-22T09:06:04Z' -o bin/saopanel-agent ./cmd/agent
+>> built:
+   bin/saopanel                 14M
+   bin/saopanel-agent           11M
+=== GATE PASS ===

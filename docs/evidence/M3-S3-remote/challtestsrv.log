@@ -1,0 +1,4 @@
+pebble-challtestsrv - 2026/11/22 07:24:45 Creating TCP and UDP DNS server on :8053
+pebble-challtestsrv - 2026/11/22 07:24:45 Answering A queries with 127.0.0.1 by default
+pebble-challtestsrv - 2026/11/22 07:24:45 Starting challenge servers
+pebble-challtestsrv - 2026/11/22 07:24:45 Starting management server on :8055

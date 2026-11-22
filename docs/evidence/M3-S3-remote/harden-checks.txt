@@ -1,0 +1,27 @@
+=== 2026-11-22T09:21:14Z ===
+--- relay path ---
+-rw-r--r-- 1 root root 457 Nov 22 09:20 /etc/nginx/conf.d/zz-saopanel-losn.conf
+total 8
+-rw-r--r-- 1 root root 577 Nov 21 02:51 blog.conf
+-rw-r--r-- 1 root root 592 Nov 21 19:29 speedtest.conf
+--- include ---
+19:  include /etc/nginx/conf.d/zz-saopanel-losn.conf;
+--- restart policy ---
+unless-stopped
+--- mounts ---
+/var/lib/saopanel-s3=>/data /root/s3=>/s3 /www/saopanel-intro=>/www/saopanel-intro 
+--- panel bind ---
+LISTEN 0      4096       127.0.0.1:18091      0.0.0.0:*    users:(("saopanel",pid=1021425,fd=8))                                                  
+--- https ---
+200
+--- http ---
+301 https://saopanel.losn.cc/
+--- blog/speedtest ---
+blog=200
+speedtest=200
+--- hashes ---
+0f867c2421309accfdeb3aaf199b034840bfcd500c057d386a6e8e92086cf94f  /var/lib/saopanel/site-conf/blog.conf
+e2a900b42f788e96511400cb1936719434235c15e29aac658e514255ff2d31f5  /var/lib/saopanel/site-conf/speedtest.conf
+BLOG_FILES_UNCHANGED
+SITECONF_UNCHANGED
+SPEEDTEST_FILES_UNCHANGED

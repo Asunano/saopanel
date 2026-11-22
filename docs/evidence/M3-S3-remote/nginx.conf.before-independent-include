@@ -1,0 +1,29 @@
+# Managed configuration. The panel always starts nginx with -c pointing here and
+# -p pointing at the version directory, so nothing in /etc/nginx is read or
+# written and every relative path below lives inside that directory.
+daemon off;
+worker_processes auto;
+pid run/nginx.pid;
+error_log /var/log/saopanel/nginx-error.log warn;
+events { worker_connections 1024; }
+http {
+  include mime.types;
+  default_type application/octet-stream;
+  access_log off;
+  client_body_temp_path tmp/client_body;
+  proxy_temp_path tmp/proxy;
+  fastcgi_temp_path tmp/fastcgi;
+  uwsgi_temp_path tmp/uwsgi;
+  scgi_temp_path tmp/scgi;
+  include /var/lib/saopanel/site-conf/*.conf;
+
+  # A fresh install has no site config yet, so the binary has to answer for
+  # itself or the panel's probe would fail on a machine that is working.
+  server {
+    listen 80 default_server;
+    server_name _;
+    location = /healthz { return 200 "ok\n"; }
+    location = /nginx_status { stub_status; }
+    location / { return 404; }
+  }
+}

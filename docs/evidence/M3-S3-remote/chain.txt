@@ -1,0 +1,10 @@
+chain_certs=4
+fullchain_certs=4
+ 0 s:CN = saopanel.losn.cc
+   i:C = US, O = Let's Encrypt, CN = YE1
+ 1 s:C = US, O = Let's Encrypt, CN = YE1
+   i:C = US, O = ISRG, CN = Root YE
+ 2 s:C = US, O = ISRG, CN = Root YE
+   i:C = US, O = Internet Security Research Group, CN = ISRG Root X2
+ 3 s:C = US, O = Internet Security Research Group, CN = ISRG Root X2
+   i:C = US, O = Internet Security Research Group, CN = ISRG Root X1

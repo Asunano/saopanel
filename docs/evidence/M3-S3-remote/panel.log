@@ -1,0 +1,98 @@
+/s3/scripts/start-panel.sh: line 3: /s3/bin/saopanel: Permission denied
+time=2026-11-22T07:19:02.057Z level=INFO msg="generated node token" path=/data/panel/agent.token
+time=2026-11-22T07:19:02.161Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-22T07:19:02.220Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18091 data=/data/panel modules=14 disabled=0 tools=41 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-22T07:19:11.807Z level=INFO msg="agent connected" node=8a2f0afd4daa7951 name=serv version=0.1.0-dev remote=127.0.0.1:51466
+time=2026-11-22T07:20:42.786Z level=INFO msg=http method=POST path=/api/auth/setup status=200 bytes=52 dur_ms=267
+time=2026-11-22T07:20:51.304Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=822 dur_ms=17
+time=2026-11-22T07:22:09.894Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=138 dur_ms=8
+time=2026-11-22T07:22:19.272Z level=INFO msg="shutdown signal received"
+time=2026-11-22T07:22:20.628Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-22T07:22:20.680Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18091 data=/data/panel modules=14 disabled=0 tools=41 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-22T07:22:20.996Z level=INFO msg="agent connected" node=8a2f0afd4daa7951 name=serv version=0.1.0-dev remote=127.0.0.1:34666
+time=2026-11-22T07:22:41.224Z level=WARN msg=site.change.failed id=s3-test version=1 err="setpriv --reuid=999 --regid=999 --init-groups --inh-caps +net_bind_service --ambient-caps +net_bind_service --bounding-set +net_bind_service /s3/nginx-apps/nginx/current/sbin/nginx -c /s3/nginx-apps/nginx/current/conf/nginx.conf -p /s3/nginx-apps/nginx/current -t: exit status 1: nginx: the configuration file /s3/nginx-apps/nginx/current/conf/nginx.conf syntax is ok\nnginx: [emerg] open() \"/data/logs/s3-test.access.log\" failed (13: Permission denied)\nnginx: configuration file /s3/nginx-apps/nginx/current/conf/nginx.conf test failed"
+time=2026-11-22T07:22:41.224Z level=INFO msg=http method=POST path=/api/site/sites status=422 bytes=602 dur_ms=264
+time=2026-11-22T07:23:09.783Z level=INFO msg=site.change id=s3-test version=2 domains=s3.test sha256=1bdc81407b82dd7a8fae2c80e20b7acdc70a3d175546ce4c1eb548bcbd61a6ff
+time=2026-11-22T07:23:09.793Z level=INFO msg=http method=POST path=/api/site/sites status=200 bytes=403 dur_ms=362
+time=2026-11-22T07:24:32.855Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:24:32.855236637Z actor=panel audit_event=site.cert.issue.failed module=site tool=site.ssl.issue id=s3-test err=\"error: one or more domains had a problem:\\n[s3.test] invalid authorization: acme: error: 400 :: urn:ietf:params:acme:error:connection :: Get \\\"http://s3.test:5002/.well-known/acme-challenge/SNyA5NfkmCkvNbktWk1vaqe-5uqs7sW7d-SbbYOV5VA\\\": dial tcp [::1]:5002: connect: connection refused\\n\""
+time=2026-11-22T07:24:32.857Z level=INFO msg=http method=POST path=/api/site/sites/s3-test/cert/issue status=422 bytes=344 dur_ms=3284
+time=2026-11-22T07:25:28.623Z level=INFO msg=site.change id=s3-test version=3 domains=s3.test sha256=92d720edccddd9666c1f15847b8eccec5f78c1b73acaffd4db0bab0748390494
+time=2026-11-22T07:25:28.623Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:25:28.623783646Z actor=panel audit_event=site.cert.issued module=site tool=site.ssl.issue id=s3-test"
+time=2026-11-22T07:25:28.624Z level=INFO msg=http method=POST path=/api/site/sites/s3-test/cert/issue status=200 bytes=382 dur_ms=6095
+time=2026-11-22T07:28:50.960Z level=INFO msg="shutdown signal received"
+time=2026-11-22T07:28:52.321Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-22T07:28:52.381Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18091 data=/data/panel modules=14 disabled=0 tools=41 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-22T07:28:53.946Z level=INFO msg="agent connected" node=8a2f0afd4daa7951 name=serv version=0.1.0-dev remote=127.0.0.1:46284
+time=2026-11-22T07:30:29.720Z level=INFO msg=site.change id=saopanel-intro version=1 domains=saopanel.losn.cc sha256=d35a8cc21e92ca3340c02da4669e16d4fe3732ea4187be2adbfba44f60a03df1
+time=2026-11-22T07:30:29.742Z level=INFO msg=http method=POST path=/api/site/sites status=200 bytes=440 dur_ms=402
+time=2026-11-22T07:30:50.262Z level=INFO msg=site.change id=saopanel-intro version=2 domains=saopanel.losn.cc sha256=4a39726de60bbf25d099ab7d5f2d2528a8de7d1efff7ec47e695a381c0df72fc
+time=2026-11-22T07:30:50.262Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:30:50.26280933Z actor=panel audit_event=site.cert.issued module=site tool=site.ssl.issue id=saopanel-intro"
+time=2026-11-22T07:30:50.263Z level=INFO msg=http method=POST path=/api/site/sites/saopanel-intro/cert/issue status=200 bytes=427 dur_ms=9836
+time=2026-11-22T07:34:00.549Z level=INFO msg=http method=GET path=/api/site/sites/s3-test status=405 bytes=19 dur_ms=0
+time=2026-11-22T07:34:00.618Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=20
+time=2026-11-22T07:34:00.636Z level=INFO msg=http method=GET path=/api/site/sites/s3-test/cert status=200 bytes=382 dur_ms=1
+time=2026-11-22T07:34:01.113Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:34:01.113566096Z actor=panel audit_event=site.cert.renew.failed module=site tool=site.ssl.renew id=s3-test err=\"acme: error: 400 :: POST :: https://acme-staging-v02.api.letsencrypt.org/acme/new-order :: urn:ietf:params:acme:error:rejectedIdentifier :: Invalid identifiers requested :: Cannot issue for \\\"s3.test\\\": Domain name does not end with a valid public suffix (TLD)\""
+time=2026-11-22T07:34:01.114Z level=INFO msg=http method=POST path=/api/site/sites/s3-test/cert/renew status=422 bytes=317 dur_ms=466
+time=2026-11-22T07:35:20.645Z level=INFO msg="shutdown signal received"
+time=2026-11-22T07:35:22.002Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-22T07:35:22.059Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18091 data=/data/panel modules=14 disabled=0 tools=41 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-22T07:35:22.886Z level=INFO msg="agent connected" node=8a2f0afd4daa7951 name=serv version=0.1.0-dev remote=127.0.0.1:53564
+time=2026-11-22T07:35:42.369Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=17
+time=2026-11-22T07:35:47.058Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:35:47.058868589Z actor=panel audit_event=site.cert.renewed module=site tool=site.ssl.renew id=s3-test"
+time=2026-11-22T07:35:47.059Z level=INFO msg=http method=POST path=/api/site/sites/s3-test/cert/renew status=200 bytes=420 dur_ms=4675
+time=2026-11-22T07:35:47.094Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=18
+time=2026-11-22T07:36:04.591Z level=INFO msg=http method=GET path=/api/site/sites/s3-test/cert status=200 bytes=420 dur_ms=0
+time=2026-11-22T07:36:05.857Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:36:05.857807425Z actor=panel audit_event=site.cert.renew.failed module=site tool=site.ssl.renew id=s3-test err=\"get directory at 'https://127.0.0.1:14000/dir': Get \\\"https://127.0.0.1:14000/dir\\\": dial tcp 127.0.0.1:14000: connect: connection refused\""
+time=2026-11-22T07:36:05.858Z level=INFO msg=http method=POST path=/api/site/sites/s3-test/cert/renew status=422 bytes=195 dur_ms=103
+time=2026-11-22T07:36:05.880Z level=INFO msg=http method=GET path=/api/site/sites/s3-test/cert status=200 bytes=575 dur_ms=0
+time=2026-11-22T07:37:53.542Z level=INFO msg="shutdown signal received"
+time=2026-11-22T07:37:54.913Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-22T07:37:54.983Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18091 data=/data/panel modules=14 disabled=0 tools=41 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-22T07:37:56.446Z level=INFO msg="agent connected" node=8a2f0afd4daa7951 name=serv version=0.1.0-dev remote=127.0.0.1:39920
+time=2026-11-22T07:40:13.762Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=19
+time=2026-11-22T07:40:14.197Z level=INFO msg=site.change id=saopanel-intro version=3 domains=saopanel.losn.cc sha256=75c185efdfa36a69ac33d69e72ee6d9b1817eee1eefed8a1a71502c005028193
+time=2026-11-22T07:40:14.209Z level=INFO msg=http method=PUT path=/api/site/sites/saopanel-intro status=200 bytes=451 dur_ms=402
+time=2026-11-22T07:42:38.515Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=17
+time=2026-11-22T07:42:46.362Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:42:46.362159506Z actor=panel audit_event=site.cert.issued module=site tool=site.ssl.issue id=saopanel-intro"
+time=2026-11-22T07:42:46.363Z level=INFO msg=http method=POST path=/api/site/sites/saopanel-intro/cert/issue status=200 bytes=426 dur_ms=7833
+time=2026-11-22T07:42:46.397Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=952 dur_ms=14
+time=2026-11-22T07:44:27.983Z level=INFO msg=site.change id=saopanel-intro version=4 domains=saopanel.losn.cc sha256=3bc950c992ae8856ca7cbfa0ed7636304b9f87f6e1f03344b220c0dd148c10ba
+time=2026-11-22T07:44:27.983Z level=INFO msg="INFO audit audit_ts=2026-11-22T07:44:27.983586993Z actor=panel audit_event=site.cert.settings module=site tool=site.ssl.settings id=saopanel-intro"
+time=2026-11-22T07:44:27.984Z level=INFO msg=http method=PUT path=/api/site/sites/saopanel-intro/cert/settings status=200 bytes=426 dur_ms=383
+time=2026-11-22T07:51:41.260Z level=INFO msg=http method=HEAD path=/ status=200 bytes=0 dur_ms=0
+time=2026-11-22T07:57:36.442Z level=INFO msg=http method=GET path=/ status=200 bytes=379 dur_ms=0
+time=2026-11-22T07:57:36.694Z level=INFO msg=http method=GET path=/assets/index-AShNSdIy.js status=200 bytes=41013 dur_ms=0
+time=2026-11-22T07:57:36.919Z level=INFO msg=http method=GET path=/assets/style-CSSCuUwY.css status=200 bytes=32889 dur_ms=0
+time=2026-11-22T07:57:37.378Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=47 dur_ms=0
+time=2026-11-22T07:57:37.386Z level=INFO msg=http method=GET path=/favicon.ico status=404 bytes=19 dur_ms=0
+time=2026-11-22T07:57:37.603Z level=INFO msg=http method=GET path=/assets/LoginView-CCoIWWoy.js status=200 bytes=1137 dur_ms=0
+time=2026-11-22T07:57:37.827Z level=INFO msg=http method=GET path=/assets/UiInputPassword.vue_vue_type_script_setup_true_lang-Bwema9NN.js status=200 bytes=316 dur_ms=0
+time=2026-11-22T07:57:38.053Z level=INFO msg=http method=GET path=/assets/index-B3z4cY-J.js status=200 bytes=1537 dur_ms=0
+time=2026-11-22T07:57:38.054Z level=INFO msg=http method=GET path=/assets/UiInput.vue_vue_type_script_setup_true_lang-CV8bjN2t.js status=200 bytes=9843 dur_ms=0
+time=2026-11-22T07:57:38.054Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-Ys1GiVlO.js status=200 bytes=9463 dur_ms=0
+time=2026-11-22T07:57:38.054Z level=INFO msg=http method=GET path=/assets/index-CWbB_v-r.js status=200 bytes=11874 dur_ms=0
+time=2026-11-22T07:57:39.460Z level=INFO msg=http method=POST path=/api/auth/login status=200 bytes=52 dur_ms=128
+time=2026-11-22T07:57:39.692Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+time=2026-11-22T07:57:39.922Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2121 dur_ms=0
+time=2026-11-22T07:57:40.152Z level=INFO msg=http method=GET path=/assets/AppShell-9inpufWY.js status=200 bytes=8284 dur_ms=0
+time=2026-11-22T07:57:40.156Z level=INFO msg=http method=GET path=/assets/HomeView-BQ2Wmwja.js status=200 bytes=184 dur_ms=0
+time=2026-11-22T07:57:40.157Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-DdeQd5Nf.js status=200 bytes=3804 dur_ms=0
+time=2026-11-22T07:57:40.159Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-BfS3qcwf.js status=200 bytes=46870 dur_ms=0
+time=2026-11-22T07:57:40.773Z level=INFO msg=http method=GET path=/api/nodes status=200 bytes=711 dur_ms=1
+time=2026-11-22T07:57:40.773Z level=INFO msg=http method=GET path=/api/health status=200 bytes=188 dur_ms=1
+time=2026-11-22T07:57:41.004Z level=INFO msg=http method=GET path=/api/health status=200 bytes=188 dur_ms=0
+time=2026-11-22T07:57:41.189Z level=INFO msg=http method=GET path=/site status=200 bytes=379 dur_ms=0
+time=2026-11-22T07:57:41.547Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+time=2026-11-22T07:57:41.774Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2121 dur_ms=0
+time=2026-11-22T07:57:42.004Z level=INFO msg=http method=GET path=/assets/ModuleView-CmAoE9GD.js status=200 bytes=30170 dur_ms=0
+time=2026-11-22T07:57:42.530Z level=INFO msg=http method=GET path=/api/health status=200 bytes=188 dur_ms=1
+time=2026-11-22T07:57:42.550Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=971 dur_ms=20
+time=2026-11-22T07:57:45.078Z level=INFO msg=http method=GET path=/api/site/trash status=200 bytes=13 dur_ms=1
+time=2026-11-22T07:57:45.079Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/cert status=200 bytes=426 dur_ms=1
+time=2026-11-22T07:57:45.080Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/versions status=200 bytes=1350 dur_ms=3
+time=2026-11-22T07:57:45.523Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/versions status=200 bytes=1350 dur_ms=1
+time=2026-11-22T07:57:45.528Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/versions/4 status=200 bytes=1881 dur_ms=1
+time=2026-11-22T07:57:46.028Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/versions/3 status=200 bytes=1832 dur_ms=0
+time=2026-11-22T08:03:04.208Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=971 dur_ms=18
+time=2026-11-22T08:03:04.221Z level=INFO msg=http method=GET path=/api/site/sites/saopanel-intro/cert status=200 bytes=426 dur_ms=0
+time=2026-11-22T08:03:04.232Z level=INFO msg=http method=GET path=/api/site/sites/s3-test/cert status=200 bytes=575 dur_ms=0
