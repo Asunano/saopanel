@@ -31,6 +31,9 @@ type Runtime struct {
 	TestArgs []string `yaml:"test_args,omitempty"`
 	// ReloadSignal becomes ExecReload=/bin/kill -<signal> $MAINPID.
 	ReloadSignal string `yaml:"reload_signal,omitempty"`
+	// RuntimeDirectory is a path under /run that systemd creates for the
+	// service, owned by the service account. PHP-FPM uses it for its socket.
+	RuntimeDirectory string `yaml:"runtime_directory,omitempty"`
 	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
 	Capabilities []string `yaml:"capabilities,omitempty"`
 }
@@ -57,7 +60,7 @@ func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
 	}
 	allowed := map[string]bool{
 		"kind": true, "executable": true, "args": true, "test_args": true,
-		"reload_signal": true, "capabilities": true,
+		"reload_signal": true, "runtime_directory": true, "capabilities": true,
 	}
 	for i := 0; i+1 < len(value.Content); i += 2 {
 		if key := value.Content[i].Value; !allowed[key] {
@@ -82,6 +85,11 @@ func (r Runtime) Validate() error {
 	}
 	if r.Executable != "" {
 		if err := validateRuntimeExecutable(r.Executable); err != nil {
+			return err
+		}
+	}
+	if r.RuntimeDirectory != "" {
+		if err := validateRuntimeRelativePath("runtime.runtime_directory", r.RuntimeDirectory); err != nil {
 			return err
 		}
 	}
@@ -125,16 +133,20 @@ func (r Runtime) SystemdCapabilities() []string {
 }
 
 func validateRuntimeExecutable(p string) error {
+	return validateRuntimeRelativePath("runtime.executable", p)
+}
+
+func validateRuntimeRelativePath(field, p string) error {
 	if strings.HasPrefix(p, "/") || strings.Contains(p, ":") ||
 		strings.ContainsAny(p, "\\\x00\r\n") {
-		return fmt.Errorf("runtime.executable %q must be a clean relative path", p)
+		return fmt.Errorf("%s %q must be a clean relative path", field, p)
 	}
 	if clean := path.Clean(p); clean != p || clean == "." || strings.HasPrefix(clean, "../") {
-		return fmt.Errorf("runtime.executable %q must be a clean relative path", p)
+		return fmt.Errorf("%s %q must be a clean relative path", field, p)
 	}
 	for _, part := range strings.Split(p, "/") {
 		if part == "" || part == "." || part == ".." {
-			return fmt.Errorf("runtime.executable %q must not contain ., .. or empty segments", p)
+			return fmt.Errorf("%s %q must not contain ., .. or empty segments", field, p)
 		}
 	}
 	return nil

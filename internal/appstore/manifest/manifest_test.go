@@ -89,6 +89,7 @@ func TestRuntimeMappingParses(t *testing.T) {
   args: ["-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"]
   test_args: ["-t", "-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"]
   reload_signal: HUP
+  runtime_directory: saopanel/php
   capabilities: [net_bind_service]`, 1)
 	m := load(t, body)
 	if m.Runtime.Executable != "sbin/nginx" || m.Runtime.ReloadSignal != "HUP" {
@@ -100,6 +101,9 @@ func TestRuntimeMappingParses(t *testing.T) {
 	}
 	if got := m.Runtime.SystemdCapabilities(); len(got) != 1 || got[0] != "CAP_NET_BIND_SERVICE" {
 		t.Fatalf("capabilities = %v", got)
+	}
+	if m.Runtime.RuntimeDirectory != "saopanel/php" {
+		t.Fatalf("runtime_directory = %q", m.Runtime.RuntimeDirectory)
 	}
 	if err := m.Runtime.ValidateForInstall(); err != nil {
 		t.Fatalf("mapped runtime refused: %v", err)
@@ -132,6 +136,7 @@ func TestRuntimeRejectsUnsafeFields(t *testing.T) {
 		"signal": "runtime:\n  executable: sbin/nginx\n  reload_signal: FROB",
 		"cap":    "runtime:\n  executable: sbin/nginx\n  capabilities: [sys_admin]",
 		"arg":    "runtime:\n  executable: sbin/nginx\n  args: [\"{unknown}\"]",
+		"dir":    "runtime:\n  executable: sbin/nginx\n  runtime_directory: ../run",
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := strings.Replace(sample, "runtime: systemd", runtime, 1)

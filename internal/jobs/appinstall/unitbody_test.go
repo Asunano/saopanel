@@ -54,11 +54,12 @@ func TestUnitBodyRendersManifestRuntime(t *testing.T) {
 	app := manifest.Manifest{
 		ID: "php-fpm", Name: "PHP-FPM", Version: "8.3.0", Build: "sao-r1",
 		Runtime: manifest.Runtime{
-			Kind:         "systemd",
-			Executable:   "sbin/php-fpm",
-			Args:         []string{"-F", "-y", "{prefix}/etc/php83/php-fpm.conf"},
-			TestArgs:     []string{"-t", "-y", "{prefix}/etc/php83/php-fpm.conf"},
-			ReloadSignal: "USR2",
+			Kind:             "systemd",
+			Executable:       "sbin/php-fpm",
+			Args:             []string{"-F", "-y", "{prefix}/etc/php83/php-fpm.conf"},
+			TestArgs:         []string{"-t", "-y", "{prefix}/etc/php83/php-fpm.conf"},
+			ReloadSignal:     "USR2",
+			RuntimeDirectory: "saopanel/php",
 		},
 		Services: []manifest.Service{{Unit: "saopanel-php-fpm"}},
 	}
@@ -71,6 +72,7 @@ func TestUnitBodyRendersManifestRuntime(t *testing.T) {
 		"ExecStartPre=" + prefix + "/sbin/php-fpm -t -y " + prefix + "/etc/php83/php-fpm.conf\n",
 		"ExecStart=" + prefix + "/sbin/php-fpm -F -y " + prefix + "/etc/php83/php-fpm.conf\n",
 		"ExecReload=/bin/kill -USR2 $MAINPID\n",
+		"RuntimeDirectory=saopanel/php\n",
 		"WorkingDirectory=" + prefix + "\n",
 	} {
 		if !strings.Contains(body, want) {

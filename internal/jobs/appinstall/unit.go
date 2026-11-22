@@ -64,6 +64,9 @@ func (i *Installer) unitBody(m manifest.Manifest) (string, error) {
 		b.WriteString("AmbientCapabilities=" + strings.Join(caps, " ") + "\n")
 		b.WriteString("CapabilityBoundingSet=" + strings.Join(caps, " ") + "\n")
 	}
+	if m.Runtime.RuntimeDirectory != "" {
+		b.WriteString("RuntimeDirectory=" + m.Runtime.RuntimeDirectory + "\n")
+	}
 	b.WriteString("WorkingDirectory=" + prefix + "\n")
 	if len(m.Runtime.TestArgs) > 0 {
 		b.WriteString("ExecStartPre=" + pre + "\n")

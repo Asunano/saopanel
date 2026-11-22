@@ -35,6 +35,7 @@ runtime:
 - `ExecStart=<prefix>/<executable> <args>`
 - `ExecStartPre=<prefix>/<executable> <test_args>`（有 test_args 时）
 - `ExecReload=/bin/kill -<signal> $MAINPID`（有 reload_signal 时）
+- `RuntimeDirectory=<path>`（有 runtime_directory 时；systemd 创建 `/run/<path>` 并交给服务账号）
 - `WorkingDirectory=<prefix>`
 - `AmbientCapabilities` / `CapabilityBoundingSet` 只来自 runtime capabilities
 - `User=saopanel`、`Group=saopanel`、`Type=simple`、无 PIDFile
