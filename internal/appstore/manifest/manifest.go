@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -24,7 +25,7 @@ type Manifest struct {
 	Name         string    `yaml:"name"`
 	Version      string    `yaml:"version"`
 	Build        string    `yaml:"build"`
-	Runtime      string    `yaml:"runtime"`
+	Runtime      Runtime   `yaml:"runtime"`
 	Summary      string    `yaml:"summary"`
 	Homepage     string    `yaml:"homepage"`
 	Install      Install   `yaml:"install"`
@@ -142,10 +143,10 @@ func (m Manifest) ValidateUninstallPlan() error {
 		return fmt.Errorf("uninstall.remove is empty: an uninstall that removes nothing is a lie")
 	}
 	for _, p := range m.Uninstall.Remove {
-		if !filepath.IsAbs(p) {
+		if !path.IsAbs(p) {
 			return fmt.Errorf("uninstall.remove %q is not absolute", p)
 		}
-		clean := filepath.Clean(p)
+		clean := path.Clean(p)
 		if clean != p {
 			return fmt.Errorf("uninstall.remove %q is not clean (%s)", p, clean)
 		}
@@ -172,17 +173,20 @@ func (m Manifest) Validate() error {
 	if err := m.Install.validate(); err != nil {
 		return err
 	}
+	if err := m.Runtime.Validate(); err != nil {
+		return err
+	}
 	for _, s := range m.Services {
 		if !strings.HasPrefix(s.Unit, "saopanel-") {
 			return fmt.Errorf("unit %q must start with saopanel- (never nginx.service)", s.Unit)
 		}
 	}
-	for _, path := range m.Uninstall.Remove {
-		if !strings.HasPrefix(path, "/") {
-			return fmt.Errorf("uninstall.remove %q must be absolute", path)
+	for _, p := range m.Uninstall.Remove {
+		if !path.IsAbs(p) {
+			return fmt.Errorf("uninstall.remove %q must be absolute", p)
 		}
-		if path == "/" || path == "/var" || path == "/var/www" {
-			return fmt.Errorf("uninstall.remove %q is too broad", path)
+		if p == "/" || p == "/var" || p == "/var/www" {
+			return fmt.Errorf("uninstall.remove %q is too broad", p)
 		}
 	}
 	return nil

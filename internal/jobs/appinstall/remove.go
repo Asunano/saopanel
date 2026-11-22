@@ -47,7 +47,7 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 
 	// current/ is not in the manifest's remove list - it is not a version - but a
 	// full uninstall must not leave a symlink into the tree it just deleted.
-	if !i.hasVersion(app.ID) {
+	if !i.hasVersion(app) {
 		if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
 			i.log.Warn("remove current after uninstall", "app", app.ID, "err", err)
 		}
@@ -126,7 +126,10 @@ func (i *Installer) Upgrade(ctx context.Context, app manifest.Manifest, p Progre
 
 // Start and Stop operate the unit without touching files.
 func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
-	if _, err := os.Stat(filepath.Join(i.Current(app.ID), "sbin/nginx")); err != nil {
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
+	if _, err := os.Stat(filepath.Join(i.Current(app.ID), app.Runtime.Executable)); err != nil {
 		return coded(CodeNotInstalled, app.ID+" is not installed", err)
 	}
 	_, err := i.env.Systemctl(ctx, "start", unitName(app))
@@ -194,18 +197,27 @@ func progress(p Progress, pct int, step string) {
 	}
 }
 
-// testConfig runs the freshly unpacked binary against the managed config,
+// testConfig runs the freshly unpacked binary with the manifest's test args,
 // before systemd ever sees it.
-func (i *Installer) testConfig(ctx context.Context, dir string) error {
-	bin := filepath.Join(dir, "sbin/nginx")
-	conf := filepath.Join(dir, "conf/nginx.conf")
+func (i *Installer) testConfig(ctx context.Context, app manifest.Manifest, dir string) error {
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
+	bin := filepath.Join(dir, app.Runtime.Executable)
+	if _, err := os.Stat(bin); err != nil {
+		return coded(CodeConfigTest, "runtime executable is missing: "+app.Runtime.Executable, err)
+	}
+	if len(app.Runtime.TestArgs) == 0 {
+		return nil
+	}
+	args := expandRuntimeArgs(app.Runtime.TestArgs, dir)
 	// Same account the unit runs as, so a config that is only valid for root
 	// (an unreadable include, a directory only root may write) fails here rather
 	// than at the first restart at 3am. setpriv is part of util-linux, present on
 	// every Debian/Ubuntu base.
-	out, err := i.env.RunAs(ctx, i.serviceUser, bin, "-t", "-c", conf, "-p", dir)
+	out, err := i.env.RunAs(ctx, i.serviceUser, bin, args...)
 	if err != nil {
-		return coded(CodeConfigTest, "nginx -t refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
+		return coded(CodeConfigTest, "runtime test refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
 	}
 	return nil
 }

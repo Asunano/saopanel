@@ -109,7 +109,15 @@ func tarball(t *testing.T, bin string) []byte {
 func app(artefact []byte, url string) manifest.Manifest {
 	sum := sha256.Sum256(artefact)
 	return manifest.Manifest{
-		ID: "nginx", Name: "Nginx", Version: "1.31.9", Build: "sao-r1", Runtime: "systemd",
+		ID: "nginx", Name: "Nginx", Version: "1.31.9", Build: "sao-r1",
+		Runtime: manifest.Runtime{
+			Kind:         "systemd",
+			Executable:   "sbin/nginx",
+			Args:         []string{"-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"},
+			TestArgs:     []string{"-t", "-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"},
+			ReloadSignal: "HUP",
+			Capabilities: []string{"net_bind_service"},
+		},
 		Install: manifest.Install{
 			Type: "tarball", URL: url,
 			SHA256: hex.EncodeToString(sum[:]), Size: int64(len(artefact)),

@@ -67,6 +67,85 @@ func TestLoadKeepsEveryField(t *testing.T) {
 	}
 }
 
+// TestRuntimeScalarIsReadableButNotInstallable pins the migration policy: an
+// old manifest keeps loading, but the installer refuses it until the app is
+// re-rendered with runtime.executable.
+func TestRuntimeScalarIsReadableButNotInstallable(t *testing.T) {
+	m := load(t, sample)
+	if m.Runtime.Executable != "" {
+		t.Fatalf("legacy runtime gained an executable: %+v", m.Runtime)
+	}
+	if err := m.Runtime.ValidateForInstall(); err == nil {
+		t.Fatal("a legacy scalar runtime was accepted for install")
+	}
+}
+
+// TestRuntimeMappingParses: the new form carries the executable, test command,
+// reload signal and Linux capabilities.
+func TestRuntimeMappingParses(t *testing.T) {
+	body := strings.Replace(sample, "runtime: systemd", `runtime:
+  kind: systemd
+  executable: sbin/nginx
+  args: ["-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"]
+  test_args: ["-t", "-c", "{prefix}/conf/nginx.conf", "-p", "{prefix}"]
+  reload_signal: HUP
+  capabilities: [net_bind_service]`, 1)
+	m := load(t, body)
+	if m.Runtime.Executable != "sbin/nginx" || m.Runtime.ReloadSignal != "HUP" {
+		t.Fatalf("runtime = %+v", m.Runtime)
+	}
+	if len(m.Runtime.Args) != 4 || len(m.Runtime.TestArgs) != 5 {
+		t.Fatalf("args(%d) = %+v test(%d) = %+v", len(m.Runtime.Args), m.Runtime.Args,
+			len(m.Runtime.TestArgs), m.Runtime.TestArgs)
+	}
+	if got := m.Runtime.SystemdCapabilities(); len(got) != 1 || got[0] != "CAP_NET_BIND_SERVICE" {
+		t.Fatalf("capabilities = %v", got)
+	}
+	if err := m.Runtime.ValidateForInstall(); err != nil {
+		t.Fatalf("mapped runtime refused: %v", err)
+	}
+}
+
+// TestRuntimeRejectsUnsafeFields: a manifest is root-owned, but an executable
+// path or signal is still not allowed to escape the app tree or name an
+// arbitrary signal.
+func TestRuntimeRejectsUnsafeFields(t *testing.T) {
+	cases := map[string]string{
+		"absolute": "/sbin/nginx",
+		"dot dot":  "../nginx",
+		"inner ..": "sbin/../nginx",
+		"colon":    "C:/nginx",
+	}
+	for name, executable := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Replace(sample, "runtime: systemd", "runtime:\n  executable: "+executable, 1)
+			path := t.TempDir() + "/nginx.yaml"
+			if err := writeFile(path, body); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatalf("unsafe executable %q was accepted", executable)
+			}
+		})
+	}
+	for name, runtime := range map[string]string{
+		"signal": "runtime:\n  executable: sbin/nginx\n  reload_signal: FROB",
+		"cap":    "runtime:\n  executable: sbin/nginx\n  capabilities: [sys_admin]",
+		"arg":    "runtime:\n  executable: sbin/nginx\n  args: [\"{unknown}\"]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Replace(sample, "runtime: systemd", runtime, 1)
+			path := t.TempDir() + "/nginx.yaml"
+			if err := writeFile(path, body); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatalf("invalid runtime %q was accepted", runtime)
+			}
+		})
+	}
+}
+
 // TestSourcesOrderAndDedupe: GitHub first, then the mirrors, and a mirror that
 // repeats the canonical URL is not visited twice.
 func TestSourcesOrderAndDedupe(t *testing.T) {

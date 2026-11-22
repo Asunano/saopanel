@@ -1,0 +1,152 @@
+package manifest
+
+// Runtime is how an app's binary is started and tested.
+//
+// The old form was the scalar `runtime: systemd`; it carried no executable,
+// because the only app was nginx and the installer had nginx paths written into
+// the unit. The mapping form names the executable and its arguments, so the
+// installer no longer has an app-specific branch. The scalar form still parses
+// (old manifests must not break the store) but ValidateForInstall refuses it:
+// an old manifest has to be re-rendered before it can be installed or upgraded.
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Runtime is the service-manager contract of one app.
+type Runtime struct {
+	// Kind is the service manager. Only systemd is supported today.
+	Kind string `yaml:"kind,omitempty"`
+	// Executable is a clean path relative to the app's version prefix.
+	Executable string `yaml:"executable,omitempty"`
+	// Args are passed to the executable by ExecStart. {prefix} is replaced
+	// with the absolute version prefix.
+	Args []string `yaml:"args,omitempty"`
+	// TestArgs are passed by ExecStartPre and by the pre-install config test.
+	TestArgs []string `yaml:"test_args,omitempty"`
+	// ReloadSignal becomes ExecReload=/bin/kill -<signal> $MAINPID.
+	ReloadSignal string `yaml:"reload_signal,omitempty"`
+	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
+	Capabilities []string `yaml:"capabilities,omitempty"`
+}
+
+var (
+	runtimeReloadSignals = map[string]bool{
+		"HUP": true, "USR1": true, "USR2": true, "QUIT": true, "TERM": true,
+	}
+	runtimeCapabilities = map[string]string{
+		"net_bind_service": "CAP_NET_BIND_SERVICE",
+	}
+)
+
+// UnmarshalYAML accepts both the legacy scalar and the mapping form. Keeping
+// the scalar readable is what lets a panel upgrade still load an old nginx
+// manifest; the install path then tells the operator to migrate it.
+func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.ScalarNode {
+		r.Kind = strings.TrimSpace(value.Value)
+		return nil
+	}
+	if value.Kind != yaml.MappingNode {
+		return fmt.Errorf("runtime must be systemd or a mapping")
+	}
+	allowed := map[string]bool{
+		"kind": true, "executable": true, "args": true, "test_args": true,
+		"reload_signal": true, "capabilities": true,
+	}
+	for i := 0; i+1 < len(value.Content); i += 2 {
+		if key := value.Content[i].Value; !allowed[key] {
+			return fmt.Errorf("runtime has an unknown field %q", key)
+		}
+	}
+	type raw Runtime
+	var x raw
+	if err := value.Decode(&x); err != nil {
+		return err
+	}
+	*r = Runtime(x)
+	return nil
+}
+
+// Validate checks the fields that are present. It deliberately does not
+// require Executable: legacy manifests have to remain readable so the store
+// still lists them and installed apps keep running.
+func (r Runtime) Validate() error {
+	if r.Kind != "" && r.Kind != "systemd" {
+		return fmt.Errorf("runtime.kind %q: only systemd is supported", r.Kind)
+	}
+	if r.Executable != "" {
+		if err := validateRuntimeExecutable(r.Executable); err != nil {
+			return err
+		}
+	}
+	for _, args := range [][]string{r.Args, r.TestArgs} {
+		for _, arg := range args {
+			if err := validateRuntimeArg(arg); err != nil {
+				return err
+			}
+		}
+	}
+	if r.ReloadSignal != "" && !runtimeReloadSignals[r.ReloadSignal] {
+		return fmt.Errorf("runtime.reload_signal %q is not one of HUP, USR1, USR2, QUIT, TERM", r.ReloadSignal)
+	}
+	for _, cap := range r.Capabilities {
+		if _, ok := runtimeCapabilities[cap]; !ok {
+			return fmt.Errorf("runtime.capabilities %q is not a supported capability", cap)
+		}
+	}
+	return nil
+}
+
+// ValidateForInstall is the stricter contract used by the installer. A legacy
+// scalar runtime has no executable and is refused here, not at Load time.
+func (r Runtime) ValidateForInstall() error {
+	if strings.TrimSpace(r.Executable) == "" {
+		return errors.New("runtime.executable is required; legacy manifests must be re-rendered")
+	}
+	return r.Validate()
+}
+
+// SystemdCapabilities maps the manifest's names onto systemd's CAP_* names.
+// Validate rejects unknown names, so this is called after validation.
+func (r Runtime) SystemdCapabilities() []string {
+	out := make([]string, 0, len(r.Capabilities))
+	for _, cap := range r.Capabilities {
+		if name := runtimeCapabilities[cap]; name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func validateRuntimeExecutable(p string) error {
+	if strings.HasPrefix(p, "/") || strings.Contains(p, ":") ||
+		strings.ContainsAny(p, "\\\x00\r\n") {
+		return fmt.Errorf("runtime.executable %q must be a clean relative path", p)
+	}
+	if clean := path.Clean(p); clean != p || clean == "." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("runtime.executable %q must be a clean relative path", p)
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." {
+			return fmt.Errorf("runtime.executable %q must not contain ., .. or empty segments", p)
+		}
+	}
+	return nil
+}
+
+func validateRuntimeArg(arg string) error {
+	if strings.ContainsAny(arg, "\x00\r\n") {
+		return errors.New("runtime args must not contain NUL or newlines")
+	}
+	rest := strings.ReplaceAll(arg, "{prefix}", "")
+	if strings.ContainsAny(rest, "{}") {
+		return fmt.Errorf("runtime arg %q has an unknown placeholder", arg)
+	}
+	return nil
+}

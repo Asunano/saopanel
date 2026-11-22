@@ -56,21 +56,22 @@ func (i *Installer) readPrevious(id string) (string, bool) {
 	return strings.TrimSpace(string(raw)), true
 }
 
-// usable checks that a directory really holds a runnable nginx: a symlink to a
-// tree that was already deleted is not a version to go back to.
-func usable(dir string) bool {
-	if dir == "" {
+// usable checks that a directory really holds the manifest's runtime
+// executable: a symlink to a tree that was already deleted is not a version to
+// go back to.
+func usable(app manifest.Manifest, dir string) bool {
+	if dir == "" || app.Runtime.Executable == "" {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(dir, "sbin/nginx")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, app.Runtime.Executable)); err != nil {
 		return false
 	}
 	return true
 }
 
 // hasVersion reports whether the app has any version tree left on disk.
-func (i *Installer) hasVersion(id string) bool {
-	entries, err := os.ReadDir(filepath.Join(i.root, id))
+func (i *Installer) hasVersion(app manifest.Manifest) bool {
+	entries, err := os.ReadDir(filepath.Join(i.root, app.ID))
 	if err != nil {
 		return false
 	}
@@ -78,7 +79,7 @@ func (i *Installer) hasVersion(id string) bool {
 		if !e.IsDir() {
 			continue
 		}
-		if usable(filepath.Join(i.root, id, e.Name())) {
+		if usable(app, filepath.Join(i.root, app.ID, e.Name())) {
 			return true
 		}
 	}
@@ -102,8 +103,8 @@ func (i *Installer) verifyCurrent(app manifest.Manifest) error {
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(filepath.Dir(link), target)
 	}
-	if !usable(abs) {
-		return coded(CodeCurrentDangling, fmt.Sprintf("current -> %s has no sbin/nginx", abs), nil)
+	if !usable(app, abs) {
+		return coded(CodeCurrentDangling, fmt.Sprintf("current -> %s has no %s", abs, app.Runtime.Executable), nil)
 	}
 	return nil
 }

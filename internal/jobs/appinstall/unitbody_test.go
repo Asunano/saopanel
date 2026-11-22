@@ -3,6 +3,8 @@ package appinstall
 import (
 	"strings"
 	"testing"
+
+	"saopanel/internal/appstore/manifest"
 )
 
 // TestUnitRunsAsTheServiceAccount: the unit must not run nginx as root, must
@@ -11,7 +13,10 @@ import (
 func TestUnitRunsAsTheServiceAccount(t *testing.T) {
 	h := newHarness(t, &fakeEnv{arch: "amd64"})
 	app := appFor(h, tarball(t, "ok"), "https://example.invalid/a.tar.gz")
-	body := h.inst.unitBody(app)
+	body, err := h.inst.unitBody(app)
+	if err != nil {
+		t.Fatalf("unitBody: %v", err)
+	}
 
 	for _, want := range []string{
 		"Type=simple\n",
@@ -38,5 +43,70 @@ func TestUnitRunsAsTheServiceAccount(t *testing.T) {
 		if strings.HasPrefix(line, "Exec") && strings.Contains(line, " .") {
 			t.Fatalf("relative argument in %q", line)
 		}
+	}
+}
+
+// TestUnitBodyRendersManifestRuntime: a second app with a different executable,
+// test command, reload signal and no capabilities is rendered without any
+// nginx branch.
+func TestUnitBodyRendersManifestRuntime(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	app := manifest.Manifest{
+		ID: "php-fpm", Name: "PHP-FPM", Version: "8.3.0", Build: "sao-r1",
+		Runtime: manifest.Runtime{
+			Kind:         "systemd",
+			Executable:   "sbin/php-fpm",
+			Args:         []string{"-F", "-y", "{prefix}/etc/php83/php-fpm.conf"},
+			TestArgs:     []string{"-t", "-y", "{prefix}/etc/php83/php-fpm.conf"},
+			ReloadSignal: "USR2",
+		},
+		Services: []manifest.Service{{Unit: "saopanel-php-fpm"}},
+	}
+	body, err := h.inst.unitBody(app)
+	if err != nil {
+		t.Fatalf("unitBody: %v", err)
+	}
+	prefix := h.inst.Current("php-fpm")
+	for _, want := range []string{
+		"ExecStartPre=" + prefix + "/sbin/php-fpm -t -y " + prefix + "/etc/php83/php-fpm.conf\n",
+		"ExecStart=" + prefix + "/sbin/php-fpm -F -y " + prefix + "/etc/php83/php-fpm.conf\n",
+		"ExecReload=/bin/kill -USR2 $MAINPID\n",
+		"WorkingDirectory=" + prefix + "\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unit is missing %q:\n%s", want, body)
+		}
+	}
+	for _, forbidden := range []string{"nginx", "CAP_NET_BIND_SERVICE", "AmbientCapabilities"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("unit still contains %q:\n%s", forbidden, body)
+		}
+	}
+}
+
+// TestUnitBodyRejectsInvalidRuntime: the manifest is the only place an app can
+// name a binary, so every bad shape is refused before a unit is written.
+func TestUnitBodyRejectsInvalidRuntime(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	base := manifest.Manifest{
+		ID: "bad", Name: "Bad", Version: "1.0.0", Build: "sao-r1",
+		Runtime: manifest.Runtime{Kind: "systemd", Executable: "sbin/app"},
+	}
+	cases := map[string]func(*manifest.Manifest){
+		"absolute":         func(m *manifest.Manifest) { m.Runtime.Executable = "/sbin/app" },
+		"dot dot":          func(m *manifest.Manifest) { m.Runtime.Executable = "../app" },
+		"inner dot dot":    func(m *manifest.Manifest) { m.Runtime.Executable = "sbin/../app" },
+		"empty executable": func(m *manifest.Manifest) { m.Runtime.Executable = "" },
+		"unknown signal":   func(m *manifest.Manifest) { m.Runtime.ReloadSignal = "FROB" },
+		"unknown cap":      func(m *manifest.Manifest) { m.Runtime.Capabilities = []string{"sys_admin"} },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			app := base
+			mutate(&app)
+			if _, err := h.inst.unitBody(app); err == nil {
+				t.Fatal("invalid runtime was rendered")
+			}
+		})
 	}
 }

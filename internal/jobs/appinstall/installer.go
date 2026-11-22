@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,8 +39,11 @@ const (
 	// CodeUninstallIncomplete is "the removal reported success but the unit or
 	// the tree is still there".
 	CodeUninstallIncomplete = "uninstall_incomplete"
-	// CodeCurrentDangling is current/ pointing at a tree that has no sbin/nginx:
-	// a unit that can never start, wearing the label of an installed app.
+	// CodeRuntimeMissing is an old manifest that has no runtime executable.
+	CodeRuntimeMissing = "runtime_missing"
+	// CodeCurrentDangling is current/ pointing at a tree that has no runtime
+	// executable: a unit that can never start, wearing the label of an
+	// installed app.
 	CodeCurrentDangling = "current_dangling"
 )
 
@@ -164,12 +168,19 @@ func (i *Installer) Install(ctx context.Context, app manifest.Manifest, p Progre
 	if _, err := i.uninstallPlan(app); err != nil {
 		return err
 	}
+	if strings.TrimSpace(app.Runtime.Executable) == "" {
+		return coded(CodeRuntimeMissing,
+			"manifest has no runtime.executable; re-render the app manifest", nil)
+	}
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
 	dir := i.VersionDir(app.ID, app.Dir())
 	progress(p, 5, "检查架构")
 	if err := app.Compatible(i.env.Arch()); err != nil {
 		return coded(CodeIncompatible, err.Error(), nil)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "sbin/nginx")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, app.Runtime.Executable)); err == nil {
 		return i.activate(ctx, app, dir, p) // a retry after a failed start must not redownload
 	}
 	if err := i.stage(ctx, app, dir, p); err != nil {
@@ -212,7 +223,7 @@ func (i *Installer) stage(ctx context.Context, app manifest.Manifest, dir string
 	}
 
 	progress(p, 65, "校验配置")
-	if err := i.testConfig(ctx, dir); err != nil {
+	if err := i.testConfig(ctx, app, dir); err != nil {
 		os.RemoveAll(dir)
 		return err
 	}
@@ -226,7 +237,7 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 	// before anything starts. Doing this last meant a first install exec'd a
 	// dangling symlink (203/EXEC) and an upgrade restarted the old binary.
 	previous, hadPrevious := i.currentTarget(app.ID)
-	if hadPrevious && !usable(previous) {
+	if hadPrevious && !usable(app, previous) {
 		// Pointing back at a tree that is gone would only move the breakage.
 		hadPrevious = false
 	}
@@ -295,7 +306,7 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	previous, recorded := i.readPrevious(app.ID)
 	i.forgetPrevious(app.ID)
 
-	if recorded && usable(previous) && previous != dir {
+	if recorded && usable(app, previous) && previous != dir {
 		// There was a working version before this attempt: it is the version that
 		// has to be running when the dust settles.
 		i.log.Info("cleanup.restore", "app", app.ID, "previous", previous)

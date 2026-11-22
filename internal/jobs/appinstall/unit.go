@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"saopanel/internal/appstore/manifest"
@@ -29,19 +30,26 @@ func ports(m manifest.Manifest) []int {
 	return m.Services[0].Ports
 }
 
-// unitBody renders a minimal, hardened unit. ExecStart points at the current
-// symlink, so an upgrade switches the binary without rewriting the unit.
+// unitBody renders a minimal, hardened unit from the manifest's runtime block.
+// ExecStart points at the current symlink, so an upgrade switches the binary
+// without rewriting the unit.
 //
-// Type=simple and no PIDFile: the managed config runs nginx in the foreground
-// (daemon off), so systemd's main process *is* nginx. The old Type=forking +
-// PIDFile pairing had two literals — one in this template, one in the config —
-// that must agree; they did not, and the unit hung for 90s on "Can't open PID
-// file" on a real machine.
-//
-// User=saopanel with only CAP_NET_BIND_SERVICE: nginx never runs as root, and
-// the one privilege it needs (binding 80) is granted as a capability instead.
-func (i *Installer) unitBody(m manifest.Manifest) string {
+// Type=simple and no PIDFile: the app has to run in the foreground. The old
+// Type=forking + PIDFile pairing had two literals — one in this template, one
+// in the config — that must agree; they did not, and the unit hung for 90s on
+// "Can't open PID file" on a real machine.
+func (i *Installer) unitBody(m manifest.Manifest) (string, error) {
+	if err := m.Runtime.ValidateForInstall(); err != nil {
+		return "", err
+	}
 	prefix := i.Current(m.ID)
+	if !filepath.IsAbs(prefix) {
+		return "", fmt.Errorf("app prefix %q is not absolute", prefix)
+	}
+	executable := filepath.Join(prefix, m.Runtime.Executable)
+	start := commandLine(executable, m.Runtime.Args, prefix)
+	pre := commandLine(executable, m.Runtime.TestArgs, prefix)
+	caps := m.Runtime.SystemdCapabilities()
 	var b strings.Builder
 	b.WriteString("[Unit]\n")
 	b.WriteString("Description=saopanel managed " + m.Name + " " + m.Version + "-" + m.Build + "\n")
@@ -52,17 +60,54 @@ func (i *Installer) unitBody(m manifest.Manifest) string {
 	b.WriteString("Type=simple\n")
 	b.WriteString("User=" + i.serviceUser + "\n")
 	b.WriteString("Group=" + i.serviceUser + "\n")
-	b.WriteString("AmbientCapabilities=CAP_NET_BIND_SERVICE\n")
-	b.WriteString("CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n")
-	b.WriteString("ExecStartPre=" + prefix + "/sbin/nginx -t -c " + prefix + "/conf/nginx.conf -p " + prefix + "\n")
-	b.WriteString("ExecStart=" + prefix + "/sbin/nginx -c " + prefix + "/conf/nginx.conf -p " + prefix + "\n")
-	b.WriteString("ExecReload=/bin/kill -HUP $MAINPID\n")
+	if len(caps) > 0 {
+		b.WriteString("AmbientCapabilities=" + strings.Join(caps, " ") + "\n")
+		b.WriteString("CapabilityBoundingSet=" + strings.Join(caps, " ") + "\n")
+	}
+	b.WriteString("WorkingDirectory=" + prefix + "\n")
+	if len(m.Runtime.TestArgs) > 0 {
+		b.WriteString("ExecStartPre=" + pre + "\n")
+	}
+	b.WriteString("ExecStart=" + start + "\n")
+	if m.Runtime.ReloadSignal != "" {
+		b.WriteString("ExecReload=/bin/kill -" + m.Runtime.ReloadSignal + " $MAINPID\n")
+	}
 	b.WriteString("Restart=on-failure\nRestartSec=2\n")
 	b.WriteString("LimitNOFILE=8192\n")
 	b.WriteString("PrivateTmp=true\n")
 	b.WriteString("NoNewPrivileges=true\n\n")
 	b.WriteString("[Install]\nWantedBy=multi-user.target\n")
-	return b.String()
+	return b.String(), nil
+}
+
+func commandLine(executable string, args []string, prefix string) string {
+	parts := []string{executable}
+	for _, arg := range expandRuntimeArgs(args, prefix) {
+		parts = append(parts, systemdArg(arg))
+	}
+	return strings.Join(parts, " ")
+}
+
+func expandRuntimeArgs(args []string, prefix string) []string {
+	out := make([]string, 0, len(args))
+	for _, arg := range args {
+		out = append(out, strings.ReplaceAll(arg, "{prefix}", prefix))
+	}
+	return out
+}
+
+// systemdArg quotes one Exec argument. Manifest args are root-owned data, but
+// systemd still parses spaces and quotes, so a path with a space must not split
+// into two arguments. % is escaped because systemd would otherwise expand it as
+// a specifier.
+func systemdArg(arg string) string {
+	arg = strings.ReplaceAll(arg, "%", "%%")
+	if arg != "" && !strings.ContainsAny(arg, " \t\"'\\") {
+		return arg
+	}
+	arg = strings.ReplaceAll(arg, "\\", "\\\\")
+	arg = strings.ReplaceAll(arg, "\"", "\\\"")
+	return "\"" + arg + "\""
 }
 
 // writeUnit writes the unit atomically and asks systemd to reload.
@@ -81,7 +126,11 @@ func (i *Installer) writeUnit(m manifest.Manifest) error {
 	}
 	path := i.UnitPath(unitName(m))
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(i.unitBody(m)), 0o644); err != nil {
+	body, err := i.unitBody(m)
+	if err != nil {
+		return coded(CodeManifest, "unit: "+err.Error(), nil)
+	}
+	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 		return coded(CodeUnit, "write unit", err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
