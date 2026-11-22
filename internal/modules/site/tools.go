@@ -20,6 +20,7 @@ func (m *Module) Tools() []tool.Tool {
 		m.listTool(), m.getTool(), m.previewTool(), m.versionsTool(),
 		m.applyTool(), m.createTool(), m.updateTool(), m.deleteTool(),
 		m.restoreTool(), m.trashListTool(), m.trashRestoreTool(),
+		m.sslStatusTool(), m.sslIssueTool(), m.sslRenewTool(), m.sslSettingsTool(),
 	}
 }
 

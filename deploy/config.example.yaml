@@ -6,6 +6,7 @@
 # Precedence: defaults < flags < this file < environment.
 # Environment: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
 #              SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE,
+#              SAOPANEL_ACME_EMAIL, SAOPANEL_ACME_DIRECTORY,
 #              SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 #
 # Unknown keys are rejected at startup: a typo fails loudly instead of being
@@ -33,6 +34,12 @@ security:
     path: ""
     gate_ttl: 24h   # 1h | 24h | 7d | 30d
     path_epoch: 1   # bumped by "reset entrance"; invalidates every gate cookie
+  # ACME. Email is required before a certificate can be issued; an empty
+  # value keeps the panel running and makes site.ssl.issue refuse. Directory
+  # empty means Let's Encrypt production; set staging or Pebble for tests.
+  acme:
+    email: ""
+    directory: ""
 
 # Modules are compiled in; this list only hides them at deployment time.
 # A name that does not exist fails startup, so a typo cannot leave a module

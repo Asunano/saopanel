@@ -55,6 +55,11 @@ type SiteOptions struct {
 	// that is the only tree the agent's unit grants for writing besides the
 	// web roots it created.
 	TrashDir string
+	// CertDir and AcmeRoot are where certificates and HTTP-01 tokens are
+	// written. They are defaults for the certificate surface; a request can
+	// not point them at another tree.
+	CertDir  string
+	AcmeRoot string
 }
 
 // SiteManager performs the four site operations.
@@ -78,6 +83,8 @@ const (
 	defaultIncludePath = "/etc/nginx/conf.d/saopanel.conf"
 	defaultSiteWebRoot = "/www"
 	defaultAppsRoot    = "/var/lib/saopanel/apps"
+	defaultCertDir     = "/var/lib/saopanel/certs"
+	defaultAcmeRoot    = "/var/lib/saopanel/acme"
 	// defaultServiceUser is the account install.sh creates and the store's
 	// units run as.
 	defaultServiceUser = "saopanel"
@@ -114,6 +121,12 @@ func NewSiteManager(o SiteOptions, lg *slog.Logger) *SiteManager {
 	}
 	if o.TrashDir == "" {
 		o.TrashDir = defaultTrashDir
+	}
+	if o.CertDir == "" {
+		o.CertDir = defaultCertDir
+	}
+	if o.AcmeRoot == "" {
+		o.AcmeRoot = defaultAcmeRoot
 	}
 	return &SiteManager{opts: o, log: lg, run: runNginx, lookupUser: user.Lookup}
 }

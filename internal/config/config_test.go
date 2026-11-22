@@ -193,6 +193,50 @@ func TestEnvOverridesFile(t *testing.T) {
 	}
 }
 
+func TestACMEAndSiteTestEnv(t *testing.T) {
+	path := writeTemp(t, `
+security:
+  acme:
+    email: "file@example.com"
+    directory: "https://acme.example/dir"
+site:
+  http_port: 80
+  tls_port: 443
+`)
+	t.Setenv("SAOPANEL_ACME_EMAIL", "env@example.com")
+	t.Setenv("SAOPANEL_ACME_DIRECTORY", "https://127.0.0.1:14000/dir")
+	t.Setenv("SAOPANEL_SITE_HTTP_PORT", "5002")
+	t.Setenv("SAOPANEL_SITE_TLS_PORT", "8443")
+	t.Setenv("SAOPANEL_SITE_ACME_ROOT", "/tmp/acme")
+	t.Setenv("SAOPANEL_SITE_CERT_DIR", "/tmp/certs")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Security.ACME.Email != "env@example.com" {
+		t.Fatalf("acme email = %q", cfg.Security.ACME.Email)
+	}
+	if cfg.Security.ACME.Directory != "https://127.0.0.1:14000/dir" {
+		t.Fatalf("acme directory = %q", cfg.Security.ACME.Directory)
+	}
+	if cfg.Site.HTTPPort != 5002 || cfg.Site.TLSPort != 8443 {
+		t.Fatalf("ports = %d/%d", cfg.Site.HTTPPort, cfg.Site.TLSPort)
+	}
+	if cfg.Site.AcmeRoot != "/tmp/acme" || cfg.Site.CertDir != "/tmp/certs" {
+		t.Fatalf("paths = %q/%q", cfg.Site.AcmeRoot, cfg.Site.CertDir)
+	}
+
+	t.Setenv("SAOPANEL_SITE_HTTP_PORT", "not-a-port")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("load with bad port: %v", err)
+	}
+	if cfg.Site.HTTPPort != 80 {
+		t.Fatalf("a bad env port changed the value: %d", cfg.Site.HTTPPort)
+	}
+}
+
 // An exported empty variable must not override anything: `SAOPANEL_LISTEN=`
 // would otherwise blank the address and make the panel unreachable.
 func TestEmptyEnvIsIgnored(t *testing.T) {

@@ -54,18 +54,60 @@ func checkRuntimeConfig(s *Site) error {
 // one place that has to be right: every value here was checked by
 // Normalize, and nothing reaches a template that was not.
 func TemplateDataFor(s Site, logDir string) TemplateData {
+	return TemplateDataForPorts(s, logDir, DefaultPort, 443, "/var/lib/saopanel/acme")
+}
+
+// TemplateDataForPorts is TemplateDataFor with the deployment's HTTP/TLS
+// ports and challenge root. Production leaves the defaults; the test panel
+// injects its isolated ports here, never into the site row.
+func TemplateDataForPorts(s Site, logDir string, httpPort, tlsPort int, challengeRoot string) TemplateData {
+	return TemplateDataForDeployment(s, logDir, httpPort, tlsPort, challengeRoot, DefaultCertDir)
+}
+
+// DefaultCertDir is where issued certificates live on the node.
+const DefaultCertDir = "/var/lib/saopanel/certs"
+
+// TemplateDataForDeployment is the full form: ports, challenge root and
+// certificate root. The test panel overrides all three; production leaves
+// them at the defaults.
+func TemplateDataForDeployment(s Site, logDir string, httpPort, tlsPort int, challengeRoot, certRoot string) TemplateData {
 	if logDir == "" {
 		logDir = DefaultLogDir
 	}
+	if httpPort == 0 {
+		httpPort = DefaultPort
+	}
+	if tlsPort == 0 {
+		tlsPort = 443
+	}
+	if challengeRoot == "" {
+		challengeRoot = "/var/lib/saopanel/acme"
+	}
+	if certRoot == "" {
+		certRoot = DefaultCertDir
+	}
+	domain := ""
+	if len(s.Domains) > 0 {
+		domain = s.Domains[0]
+	}
+	certDir := strings.TrimSuffix(certRoot, "/") + "/" + domain
 	return TemplateData{
-		ID:         s.ID,
-		Domains:    s.Domains,
-		Root:       s.Root,
-		Listen:     s.Listen,
-		LogBase:    strings.TrimSuffix(logDir, "/") + "/" + s.ID,
-		PHPVersion: s.PHPVersion,
-		PHPSocket:  PHPSocketForOrEmpty(s.PHPVersion),
-		Upstream:   s.Upstream,
+		ID:            s.ID,
+		Domains:       s.Domains,
+		Root:          s.Root,
+		Listen:        s.Listen,
+		HTTPListen:    httpPort,
+		TLSListen:     tlsPort,
+		LogBase:       strings.TrimSuffix(logDir, "/") + "/" + s.ID,
+		PHPVersion:    s.PHPVersion,
+		PHPSocket:     PHPSocketForOrEmpty(s.PHPVersion),
+		Upstream:      s.Upstream,
+		TLS:           s.TLS,
+		ForceHTTPS:    s.ForceHTTPS,
+		HSTS:          s.HSTS,
+		CertPath:      certDir + "/fullchain.pem",
+		KeyPath:       certDir + "/privkey.pem",
+		ChallengeRoot: challengeRoot,
 	}
 }
 

@@ -82,6 +82,58 @@ func TestListWithoutANodeStillLists(t *testing.T) {
 	}
 }
 
+// TestListDifferentPortIsNotAConflict: two vhosts may share a name on
+// different ports. A site published on 80 is not taken over by a block that
+// only listens on 8080.
+func TestListDifferentPortIsNotAConflict(t *testing.T) {
+	st := newFakeStore()
+	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, "/www")
+	st.rows["blog"] = v
+	c := &fakeCaller{dump: `# configuration file /etc/nginx/conf.d/other.conf:
+server {
+    listen 8080;
+    server_name example.com;
+}
+`}
+	m := newTestModule(t, st, c)
+	res, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Sites[0]
+	if got.NginxState != "missing" || got.Conflict != "" {
+		t.Fatalf("a different port was treated as a conflict: %+v", got)
+	}
+}
+
+// TestListSameFileTwoBlocksIsOneSite: an HTTP+TLS site is one file with two
+// server blocks, not two sites.
+func TestListSameFileTwoBlocksIsOneSite(t *testing.T) {
+	st := newFakeStore()
+	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, "/www")
+	v.TLS = true
+	st.rows["blog"] = v
+	c := &fakeCaller{dump: `# configuration file /var/lib/saopanel/site-conf/blog.conf:
+server {
+    listen 80;
+    server_name example.com;
+}
+server {
+    listen 443 ssl;
+    server_name example.com;
+}
+`}
+	m := newTestModule(t, st, c)
+	res, err := m.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Sites[0]
+	if got.NginxState != "managed" || !got.InNginx || got.Conflict != "" {
+		t.Fatalf("the two-block site was misread: %+v", got)
+	}
+}
+
 // TestProbeUsesTheSitesOwnHost: the probe answers "did nginx pick my file up",
 // so it must send the site's Host, and it must not follow a redirect.
 func TestProbeUsesTheSitesOwnHost(t *testing.T) {

@@ -308,7 +308,7 @@ func (m *Module) revertFile(ctx context.Context, siteID string, baseVersion int,
 	}
 	// The version history does not have the old bytes. The row does, and
 	// rendering it is what S1 did.
-	conf, err := sitemodel.Render(prev, m.deps.LogDir)
+	conf, err := m.renderSite(prev)
 	if err != nil {
 		m.log().Error("site.change.revert.render", "id", siteID, "err", err)
 		return

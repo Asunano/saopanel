@@ -17,6 +17,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -49,12 +50,13 @@ type Config struct {
 	HTTP HTTP `yaml:"http"`
 	// Security holds the entrance gate (06 §3.2.1).
 	Security Security `yaml:"security"`
-	// Site is the agent's nginx surface (M3 S1). The panel ignores it; the
-	// agent uses it to find the binary and the one directory it owns.
+	// Site is the nginx surface shared by the panel and the agent. The panel
+	// uses the deployment ports and certificate paths; the agent uses the
+	// binary and the directories it writes.
 	Site Site `yaml:"site"`
 }
 
-// Site is the nginx location set for the agent. Empty fields keep the
+// Site is the nginx location set shared by both sides. Empty fields keep the
 // documented defaults, so an existing agent.yaml keeps working.
 type Site struct {
 	// NginxBin is the executable to run. A bare name is resolved through PATH
@@ -74,6 +76,15 @@ type Site struct {
 	// a directory under the agent's own data directory, which is the only
 	// tree the agent's unit grants for writing besides the web roots.
 	TrashDir string `yaml:"site_trash_dir"`
+	// HTTPPort and TLSPort are the deployment's site listeners. Production
+	// keeps 80/443; an isolated test panel sets 5002/8443 here. They are
+	// never written into sp_sites.
+	HTTPPort int `yaml:"http_port"`
+	TLSPort  int `yaml:"tls_port"`
+	// CertDir and AcmeRoot are where certificates and HTTP-01 tokens live.
+	// Production uses /var/lib/saopanel/certs and /var/lib/saopanel/acme.
+	CertDir  string `yaml:"cert_dir"`
+	AcmeRoot string `yaml:"acme_root"`
 }
 
 // HTTP is the persisted listen surface.
@@ -89,9 +100,19 @@ type HTTP struct {
 // goes to security.entrance.*.
 type Security struct {
 	Entrance  Entrance `yaml:"entrance"`
+	ACME      ACME     `yaml:"acme"`
 	Enabled   *bool    `yaml:"enabled"`
 	GateTTL   string   `yaml:"gate_ttl"`
 	PathEpoch int      `yaml:"path_epoch"`
+}
+
+// ACME is the certificate authority configuration. Email is required before
+// any certificate is issued; an empty email refuses the operation instead of
+// registering an account with a placeholder address. Directory defaults to
+// Let's Encrypt production and is overridden for staging or Pebble.
+type ACME struct {
+	Email     string `yaml:"email"`
+	Directory string `yaml:"directory"`
 }
 
 // Entrance is the documented shape (06 §3.2.1 后台设置项). Enabled is a
@@ -150,6 +171,12 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 	override("SAOPANEL_DATA", &c.DataDir)
 	override("SAOPANEL_LISTEN", &c.Listen)
 	override("SAOPANEL_LOG_LEVEL", &c.LogLevel)
+	override("SAOPANEL_ACME_DIRECTORY", &c.Security.ACME.Directory)
+	override("SAOPANEL_ACME_EMAIL", &c.Security.ACME.Email)
+	override("SAOPANEL_SITE_CERT_DIR", &c.Site.CertDir)
+	override("SAOPANEL_SITE_ACME_ROOT", &c.Site.AcmeRoot)
+	overrideInt(lookup, "SAOPANEL_SITE_HTTP_PORT", &c.Site.HTTPPort)
+	overrideInt(lookup, "SAOPANEL_SITE_TLS_PORT", &c.Site.TLSPort)
 	// The container has no install.sh, so the entrance is configured from the
 	// environment there. SAOPANEL_ENTRANCE_PATH is the documented name
 	// (06 §3.2.1); SAOPANEL_ENTRANCE=off is the reverse-proxy equivalent of
@@ -196,6 +223,10 @@ func loadFile(path string) (Config, error) {
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
 	cfg.LogLevel = strings.TrimSpace(cfg.LogLevel)
 	cfg.Server = strings.TrimSpace(cfg.Server)
+	cfg.Security.ACME.Email = strings.TrimSpace(cfg.Security.ACME.Email)
+	cfg.Security.ACME.Directory = strings.TrimSpace(cfg.Security.ACME.Directory)
+	cfg.Site.CertDir = strings.TrimSpace(cfg.Site.CertDir)
+	cfg.Site.AcmeRoot = strings.TrimSpace(cfg.Site.AcmeRoot)
 	cfg.HTTP.Path = strings.TrimSpace(cfg.HTTP.Path)
 	cfg.Security.GateTTL = strings.TrimSpace(cfg.Security.GateTTL)
 	cfg.Security.Entrance.Path = strings.TrimSpace(cfg.Security.Entrance.Path)
@@ -206,6 +237,25 @@ func loadFile(path string) (Config, error) {
 		return cfg, fmt.Errorf("security.entrance.path_epoch must not be negative")
 	}
 	return cfg, nil
+}
+
+// overrideInt applies a positive integer environment override. A blank,
+// non-numeric or non-positive value is ignored rather than turning a typo
+// into port 0.
+func overrideInt(lookup func(string) (string, bool), key string, dst *int) {
+	raw, ok := lookup(key)
+	if !ok {
+		return
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 || n > 65535 {
+		return
+	}
+	*dst = n
 }
 
 // migrateEntranceKeys resolves the M0-6b spellings (http.path,

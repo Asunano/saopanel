@@ -636,7 +636,8 @@ write_config() {
 # Written once by install.sh; upgrades never rewrite it (06 §3.3 step 7).
 # http.port and security.entrance.* are persisted here so a reinstall keeps the
 # same random port and the same entrance (06 §3.2.1). Environment overrides:
-# SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL.
+# SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL,
+# SAOPANEL_ACME_EMAIL, SAOPANEL_ACME_DIRECTORY.
 data_dir: \"$DATA_DIR\"
 log_level: info
 http:
@@ -646,7 +647,10 @@ security:
     enabled: $enabled
     path: \"$ENTRANCE_PATH\"
     gate_ttl: 24h
-    path_epoch: 1"
+    path_epoch: 1
+  acme:
+    email: \"\"
+    directory: \"\""
 	write_file "$path" 0600 "$SVC_USER:$SVC_USER" "$content"
 	CONFIG_CHANGED=true
 	note "config  : $path created (0600, port $PORT, entrance /$ENTRANCE_PATH)"

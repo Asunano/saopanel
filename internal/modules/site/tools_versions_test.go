@@ -48,8 +48,8 @@ func TestTheToolListHasTheWriteTools(t *testing.T) {
 			t.Fatalf("tool %q is missing from %v", want, names)
 		}
 	}
-	if len(list) != 11 {
-		t.Fatalf("tools = %d, want 10 capabilities plus the apply alias", len(list))
+	if len(list) != 15 {
+		t.Fatalf("tools = %d, want the site, version, trash and SSL capabilities", len(list))
 	}
 }
 
@@ -67,6 +67,10 @@ func TestTheToolRisksAreRight(t *testing.T) {
 		"site.restore":       tool.RiskWrite,
 		"site.trash.restore": tool.RiskWrite,
 		"site.delete":        tool.RiskDestructive,
+		"site.ssl.status":    tool.RiskRead,
+		"site.ssl.issue":     tool.RiskWrite,
+		"site.ssl.renew":     tool.RiskWrite,
+		"site.ssl.settings":  tool.RiskWrite,
 	}
 	for name, risk := range want {
 		if got := toolByName(t, m, name).Risk; got != risk {

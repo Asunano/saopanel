@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 )
 
 // fakeNode records the calls in order: a version has to be written down
@@ -36,6 +37,11 @@ type fakeNode struct {
 	// holds a change inside the agent call, with the lock held, so the second
 	// change is certainly refused rather than probably.
 	applyBlock chan struct{}
+	// certIssueErr and certRenewErr make the certificate tools fail.
+	certIssueErr error
+	certRenewErr error
+	// certResult overrides the certificate metadata answer.
+	certResult map[string]any
 }
 
 type statAnswer struct {
@@ -91,9 +97,48 @@ func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (s
 		return "n1", json.RawMessage(`{"ok":true}`), nil
 	case "site.delete":
 		return "n1", json.RawMessage(`{"ok":true}`), nil
+	case "site.certIssue":
+		return f.certCall(f.certIssueErr, args)
+	case "site.certRenew":
+		return f.certCall(f.certRenewErr, args)
 	default:
 		return "n1", nil, errors.New("unexpected tool " + name)
 	}
+}
+
+func (f *fakeNode) certCall(err error, args json.RawMessage) (string, json.RawMessage, error) {
+	if err != nil {
+		return "n1", nil, err
+	}
+	return "n1", f.certAnswer(args), nil
+}
+
+func (f *fakeNode) certAnswer(args json.RawMessage) json.RawMessage {
+	if f.certResult != nil {
+		raw, _ := json.Marshal(f.certResult)
+		return raw
+	}
+	var req struct {
+		Domains []string `json:"domains"`
+	}
+	_ = json.Unmarshal(args, &req)
+	raw, _ := json.Marshal(map[string]any{
+		"ok":                 true,
+		"primary_domain":     first(req.Domains),
+		"domains":            req.Domains,
+		"not_before":         time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
+		"not_after":          time.Now().Add(90 * 24 * time.Hour).UTC().Format(time.RFC3339),
+		"serial":             "abc123",
+		"fingerprint_sha256": "f00d",
+	})
+	return raw
+}
+
+func first(list []string) string {
+	if len(list) == 0 {
+		return ""
+	}
+	return list[0]
 }
 
 // count returns how many times a tool was called.

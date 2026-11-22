@@ -66,8 +66,23 @@ func (a *Agent) execSiteTool(ctx context.Context, id string, call *protocol.Tool
 		}
 		res := a.site.PurgeTrash(ctx, req.ID)
 		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
+	case "site.certIssue", "site.certRenew", "site.reload":
+		return a.execCertTool(ctx, id, call), true
 	}
 	return protocol.Frame{}, false
+}
+
+func (a *Agent) execCertTool(ctx context.Context, id string, call *protocol.ToolCall) protocol.Frame {
+	if call.Tool == "site.reload" {
+		res := a.site.Reload(ctx)
+		return siteFrame(id, res.OK, res.Code, res.Msg, res)
+	}
+	var req SiteCertRequest
+	if err := json.Unmarshal(call.Args, &req); err != nil {
+		return siteFrame(id, false, "args_invalid", err.Error(), nil)
+	}
+	res := a.site.IssueCertificate(ctx, req)
+	return siteFrame(id, res.OK, res.Code, res.Msg, res)
 }
 
 // siteFrame wraps a site result in the tool envelope.

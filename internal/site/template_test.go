@@ -74,6 +74,10 @@ func TestStaticTemplateMatchesS1Render(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Normalize chooses the current version, which is v2 once the TLS
+	// templates are registered. This test is about the v1 bytes, so ask for
+	// v1 explicitly.
+	site.TemplateVersion = 1
 	want, err := Render(site, "")
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +313,7 @@ func TestTheThreeTemplatesAreRegistered(t *testing.T) {
 	if len(refs) != 3 {
 		t.Fatalf("templates = %d, want 3: %+v", len(refs), refs)
 	}
-	want := map[string]int{TemplateStatic: 1, TemplatePHP: 1, TemplateProxy: 1}
+	want := map[string]int{TemplateStatic: 2, TemplatePHP: 2, TemplateProxy: 2}
 	for _, r := range refs {
 		if want[r.ID] != r.Version {
 			t.Fatalf("template %s is version %d, want %d", r.ID, r.Version, want[r.ID])

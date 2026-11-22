@@ -56,17 +56,9 @@ func renderPHP(d TemplateData) (string, error) {
 	if err := checkCommon(d); err != nil {
 		return "", err
 	}
-	if d.PHPVersion == "" {
-		return "", &Error{CodeName: "template_var_missing",
-			Msg: "a PHP site needs a PHP version"}
-	}
-	socket := d.PHPSocket
-	if socket == "" {
-		s, err := PHPSocketFor(d.PHPVersion)
-		if err != nil {
-			return "", err
-		}
-		socket = s
+	socket, err := phpSocket(d)
+	if err != nil {
+		return "", err
 	}
 	name := strings.Join(d.Domains, " ")
 	var b strings.Builder
@@ -105,4 +97,22 @@ server {
 }
 `, d.ID, d.PHPVersion, socket, d.Listen, name, d.Root, d.LogBase, d.LogBase, socket)
 	return b.String(), nil
+}
+
+// phpSocket resolves the fastcgi socket a PHP site renders against. The
+// version is checked before it becomes a path.
+func phpSocket(d TemplateData) (string, error) {
+	if d.PHPVersion == "" {
+		return "", &Error{CodeName: "template_var_missing",
+			Msg: "a PHP site needs a PHP version"}
+	}
+	socket := d.PHPSocket
+	if socket == "" {
+		s, err := PHPSocketFor(d.PHPVersion)
+		if err != nil {
+			return "", err
+		}
+		socket = s
+	}
+	return socket, nil
 }

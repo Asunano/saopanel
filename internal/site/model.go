@@ -50,6 +50,16 @@ type Site struct {
 	// Upstream is the address a proxy site forwards to: host:port or
 	// unix:/path. Nothing else is accepted.
 	Upstream string `json:"upstream,omitempty"`
+	// TLS says the site has a certificate and renders the HTTPS server
+	// block. The certificate bytes live outside the row; this flag only says
+	// whether the current configuration uses them.
+	TLS bool `json:"tls,omitempty"`
+	// ForceHTTPS makes the HTTP block redirect everything except the ACME
+	// challenge to HTTPS.
+	ForceHTTPS bool `json:"force_https,omitempty"`
+	// HSTS is the HTTP Strict-Transport-Security switch. It is off unless
+	// the operator explicitly turns it on.
+	HSTS bool `json:"hsts,omitempty"`
 	// ConfigPath is derived, never stored: <conf dir>/<id>.conf.
 	ConfigPath string `json:"config_path,omitempty"`
 	// View fields, filled from `nginx -T`:
@@ -138,21 +148,13 @@ func Normalize(s Site, webRoot string) (Site, error) {
 	default:
 		return Site{}, invalid("runtime_invalid", "runtime must be static, php or proxy")
 	}
-	// The template follows the runtime: a static site is rendered by the
-	// static template, a PHP site by the PHP one. The template version is
-	// the current one for that template, and the template's own version -
-	// not the site's - is what changes when the template does.
-	if s.Template == "" {
-		s.Template = string(s.Runtime)
-	}
-	if s.TemplateVersion == 0 {
-		v, err := CurrentVersion(s.Template)
-		if err != nil {
-			return Site{}, err
-		}
-		s.TemplateVersion = v
+	if err := normalizeTemplate(&s); err != nil {
+		return Site{}, err
 	}
 	if err := checkRuntimeConfig(&s); err != nil {
+		return Site{}, err
+	}
+	if err := checkSiteShape(&s); err != nil {
 		return Site{}, err
 	}
 	if s.Listen == 0 {
@@ -167,6 +169,37 @@ func Normalize(s Site, webRoot string) (Site, error) {
 	}
 	s.Root = root
 	return s, nil
+}
+
+// The template follows the runtime: a static site is rendered by the static
+// template, a PHP site by the PHP one. The template version is the current
+// one for that template, and the template's own version - not the site's - is
+// what changes when the template does.
+func normalizeTemplate(s *Site) error {
+	if s.Template == "" {
+		s.Template = string(s.Runtime)
+	}
+	if s.TemplateVersion == 0 {
+		v, err := CurrentVersion(s.Template)
+		if err != nil {
+			return err
+		}
+		s.TemplateVersion = v
+	}
+	return nil
+}
+
+func checkSiteShape(s *Site) error {
+	if s.TLS && s.TemplateVersion < 2 {
+		return invalid("template_version_invalid", "a TLS site needs template version 2")
+	}
+	if s.ForceHTTPS && !s.TLS {
+		return invalid("tls_required", "force HTTPS needs a TLS certificate")
+	}
+	if s.HSTS && !s.TLS {
+		return invalid("tls_required", "HSTS needs a TLS certificate")
+	}
+	return nil
 }
 
 // normalizeDomains lowercases, de-duplicates and validates the hostname list.

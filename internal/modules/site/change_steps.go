@@ -70,6 +70,17 @@ func (p changePlan) versionRow() sitemodel.Version {
 // renders the bytes and computes their digest, so the pending row can say
 // what was meant to happen before anything is written down.
 func (m *Module) planChange(ctx context.Context, st Store, in ChangeInput) (changePlan, error) {
+	// A request that does not name a template version keeps the version the
+	// site already uses. Without this, a name-only edit of a v1 site would
+	// silently render v2 and add a configuration change nobody asked for.
+	prev, hadPrev, err := m.previousRow(ctx, st, in.Site.ID)
+	if err != nil {
+		return changePlan{}, err
+	}
+	if hadPrev && in.Site.TemplateVersion == 0 {
+		in.Site.Template = prev.Template
+		in.Site.TemplateVersion = prev.TemplateVersion
+	}
 	v, err := sitemodel.Normalize(in.Site, m.deps.WebRoot)
 	if err != nil {
 		return changePlan{}, err
@@ -81,7 +92,7 @@ func (m *Module) planChange(ctx context.Context, st Store, in ChangeInput) (chan
 	if err != nil {
 		return changePlan{}, err
 	}
-	conf, digest, err := sitemodel.RenderTemplate(tpl, sitemodel.TemplateDataFor(v, m.deps.LogDir))
+	conf, digest, err := sitemodel.RenderTemplate(tpl, m.templateData(v))
 	if err != nil {
 		return changePlan{}, err
 	}
@@ -92,10 +103,6 @@ func (m *Module) planChange(ctx context.Context, st Store, in ChangeInput) (chan
 	// site should look like afterwards, and the row says what it looks like
 	// now. A caller that left the version out is not asking to reset the
 	// site's history.
-	prev, hadPrev, err := m.previousRow(ctx, st, v.ID)
-	if err != nil {
-		return changePlan{}, err
-	}
 	base := 0
 	if hadPrev {
 		base = prev.Version

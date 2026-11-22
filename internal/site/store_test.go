@@ -42,6 +42,8 @@ func TestSaveAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	v.TLS = true
+	v.ForceHTTPS = true
 	saved, err := st.Save(ctx, v)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +60,10 @@ func TestSaveAndGet(t *testing.T) {
 	}
 	if got.Runtime != RuntimeStatic {
 		t.Fatalf("runtime = %q", got.Runtime)
+	}
+	if !got.TLS || !got.ForceHTTPS || got.HSTS {
+		t.Fatalf("TLS switches did not round-trip: tls=%v force_https=%v hsts=%v",
+			got.TLS, got.ForceHTTPS, got.HSTS)
 	}
 }
 

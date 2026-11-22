@@ -23,9 +23,16 @@ import (
 //
 // A panel that only said "saved" would leave the operator staring at a 404 with
 // no way to tell which of the three it is.
-func annotate(rows []sitemodel.Site, blocks []sitemodel.ServerBlock, confDir string) {
+func annotate(rows []sitemodel.Site, blocks []sitemodel.ServerBlock, confDir string, httpPort, tlsPort int) {
+	if tlsPort == 0 {
+		tlsPort = 443
+	}
 	for i := range rows {
 		v := &rows[i]
+		siteHTTP := httpPort
+		if siteHTTP == 0 {
+			siteHTTP = v.Listen
+		}
 		v.ConfigPath = strings.TrimSuffix(confDir, "/") + "/" + sitemodel.ConfigFileName(v.ID)
 		v.InNginx, v.NginxFile, v.NginxState, v.Conflict = false, "", "", ""
 		if len(blocks) == 0 {
@@ -39,6 +46,12 @@ func annotate(rows []sitemodel.Site, blocks []sitemodel.ServerBlock, confDir str
 				break
 			}
 			if foreign == nil {
+				// Same domain on a different port is a different site. Only a
+				// block that listens where this site is published can take its
+				// traffic away.
+				if !b.ListensOn(siteHTTP) && !(v.TLS && b.ListensOn(tlsPort)) {
+					continue
+				}
 				if d := firstShared(*b, v.Domains); d != "" {
 					foreign = b
 					v.Conflict = d

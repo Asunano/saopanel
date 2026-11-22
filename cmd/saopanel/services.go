@@ -84,15 +84,23 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 	// a test of the site's own rules does not have to implement a version
 	// table; in production there is one database and one writer.
 	st := sitemodel.NewStore(c.db.SQL(), c.w, nil)
+	certs := sitemodel.NewCertificateStore(c.db.SQL(), c.w, nil)
 	return sitepkg.Deps{
-		Store:    st,
-		Versions: st,
-		Trash:    st,
-		Archiver: st,
-		ConfDir:  confDir,
-		WebRoot:  b.cfg.Site.WebRoot,
-		LogDir:   b.cfg.Site.LogDir,
-		Logger:   b.logger,
+		Store:         st,
+		Versions:      st,
+		Trash:         st,
+		Archiver:      st,
+		Certificates:  certs,
+		ConfDir:       confDir,
+		WebRoot:       b.cfg.Site.WebRoot,
+		LogDir:        b.cfg.Site.LogDir,
+		HTTPPort:      b.cfg.Site.HTTPPort,
+		TLSPort:       b.cfg.Site.TLSPort,
+		AcmeRoot:      b.cfg.Site.AcmeRoot,
+		CertDir:       b.cfg.Site.CertDir,
+		AcmeEmail:     b.cfg.Security.ACME.Email,
+		AcmeDirectory: b.cfg.Security.ACME.Directory,
+		Logger:        b.logger,
 	}
 }
 

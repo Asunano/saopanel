@@ -61,7 +61,7 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 		return ListResult{}, err
 	}
 	blocks, state := m.nginx(ctx)
-	annotate(rows, blocks, m.confDir())
+	annotate(rows, blocks, m.confDir(), m.deps.HTTPPort, m.deps.TLSPort)
 	return ListResult{Sites: rows, Count: len(rows), Nginx: state,
 		ConfDir: m.confDir(), WebRoot: m.webRoot()}, nil
 }
@@ -78,7 +78,7 @@ func (m *Module) Get(ctx context.Context, id string) (sitemodel.Site, error) {
 	}
 	blocks, _ := m.nginx(ctx)
 	rows := []sitemodel.Site{v}
-	annotate(rows, blocks, m.confDir())
+	annotate(rows, blocks, m.confDir(), m.deps.HTTPPort, m.deps.TLSPort)
 	return rows[0], nil
 }
 
@@ -128,7 +128,11 @@ func (m *Module) Probe(ctx context.Context, id string) (sitemodel.Probe, error) 
 	if domain == "" {
 		return sitemodel.Probe{Error: "the site has no domain"}, nil
 	}
-	url := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(v.Listen)) + "/"
+	port := m.deps.HTTPPort
+	if port == 0 {
+		port = v.Listen
+	}
+	url := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "/"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return sitemodel.Probe{}, err
@@ -155,7 +159,7 @@ func (m *Module) Preview(_ context.Context, id string, in sitemodel.Site) (strin
 	if err != nil {
 		return "", err
 	}
-	return sitemodel.Render(normalized, m.deps.LogDir)
+	return m.renderSite(normalized)
 }
 
 // claimCheck refuses two rows for one domain. nginx would accept it with a
@@ -183,10 +187,21 @@ func (m *Module) conflicts(ctx context.Context, v sitemodel.Site) []string {
 	if !state.OK {
 		return nil
 	}
+	httpPort := m.deps.HTTPPort
+	if httpPort == 0 {
+		httpPort = v.Listen
+	}
+	tlsPort := m.deps.TLSPort
+	if tlsPort == 0 {
+		tlsPort = 443
+	}
 	own := m.confPath(v.ID)
 	var out []string
 	for _, b := range blocks {
 		if b.File == own {
+			continue
+		}
+		if !b.ListensOn(httpPort) && !(v.TLS && b.ListensOn(tlsPort)) {
 			continue
 		}
 		for _, d := range v.Domains {

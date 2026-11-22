@@ -136,6 +136,15 @@ type Archiver interface {
 	ArchiveSite(ctx context.Context, siteID, trashID string) error
 }
 
+// CertificateStore is the certificate metadata table. It is separate from
+// the site row because a certificate has its own lifecycle: absent, pending,
+// valid, expired or failed.
+type CertificateStore interface {
+	SaveCertificate(ctx context.Context, c sitemodel.Certificate) error
+	GetCertificate(ctx context.Context, siteID string) (sitemodel.Certificate, error)
+	ListCertificates(ctx context.Context) ([]sitemodel.Certificate, error)
+}
+
 // The production store is one value behind both narrow interfaces. These
 // assertions keep the next signature change from drifting them apart.
 var (
@@ -156,6 +165,9 @@ type Deps struct {
 	// they are the same store as well.
 	Trash    TrashStore
 	Archiver Archiver
+	// Certificates is the certificate metadata. Nil means the SSL surface is
+	// unavailable rather than silently pretending there is no certificate.
+	Certificates CertificateStore
 	// ConfDir is where the agent keeps site files. The panel only needs it to
 	// recognise its own blocks in `nginx -T`.
 	ConfDir string
@@ -165,6 +177,20 @@ type Deps struct {
 	// LogDir is rendered into each site file; the agent creates it. Empty
 	// means sitemodel.DefaultLogDir, which is also the agent's default.
 	LogDir string
+	// HTTPPort and TLSPort are the deployment's listeners. Production uses
+	// 80/443; an isolated test panel injects 5002/8443. They are not stored
+	// in the site row.
+	HTTPPort int
+	TLSPort  int
+	// AcmeRoot is where HTTP-01 challenge files are written, and CertDir is
+	// where issued certificates live. Both are rendered into v2 site files.
+	AcmeRoot string
+	CertDir  string
+	// AcmeEmail and AcmeDirectory are the certificate authority settings.
+	// Email is required before issuing; Directory defaults to Let's Encrypt
+	// production when empty.
+	AcmeEmail     string
+	AcmeDirectory string
 	// Client probes a site. Nil means a 3-second client that does not follow
 	// redirects.
 	Client *http.Client
@@ -204,6 +230,12 @@ func New(d Deps) *Module {
 	}
 	if d.WebRoot == "" {
 		d.WebRoot = sitemodel.DefaultWebRoot
+	}
+	if d.AcmeRoot == "" {
+		d.AcmeRoot = "/var/lib/saopanel/acme"
+	}
+	if d.CertDir == "" {
+		d.CertDir = "/var/lib/saopanel/certs"
 	}
 	if d.Client == nil {
 		d.Client = probeClient()
@@ -268,6 +300,7 @@ func (m *Module) Start(ctx context.Context) error {
 			m.trashCleanupLoop(ctx)
 		})
 	}
+	m.startCertRenewal(ctx)
 	return nil
 }
 
@@ -334,6 +367,10 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /sites/{id}/versions", m.handleVersions)
 	mux.HandleFunc("GET /sites/{id}/versions/{version}", m.handleVersion)
 	mux.HandleFunc("POST /sites/{id}/restore", m.handleVersionRestore)
+	mux.HandleFunc("GET /sites/{id}/cert", m.handleCertStatus)
+	mux.HandleFunc("POST /sites/{id}/cert/issue", m.handleCertIssue)
+	mux.HandleFunc("POST /sites/{id}/cert/renew", m.handleCertRenew)
+	mux.HandleFunc("PUT /sites/{id}/cert/settings", m.handleCertSettings)
 	mux.HandleFunc("GET /trash", m.handleTrashList)
 	mux.HandleFunc("POST /trash/{id}/restore", m.handleTrashRestore)
 	mux.HandleFunc("DELETE /trash/{id}", m.handleTrashDelete)

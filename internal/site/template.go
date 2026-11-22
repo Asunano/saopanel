@@ -51,6 +51,11 @@ type TemplateData struct {
 	Root string
 	// Listen is the port nginx binds.
 	Listen int
+	// HTTPListen and TLSListen are the ports used by the current deployment.
+	// Production uses 80/443; the test panel can inject 5002/8443 without
+	// storing those values in sp_sites.
+	HTTPListen int
+	TLSListen  int
 	// LogBase is the prefix of the site's log files.
 	LogBase string
 	// PHPVersion is the PHP version the fastcgi socket belongs to. It is
@@ -62,6 +67,17 @@ type TemplateData struct {
 	// Upstream is the address the proxy template forwards to. Empty for a
 	// template that does not proxy.
 	Upstream string
+	// TLS renders a second server block when true.
+	TLS bool
+	// ForceHTTPS redirects the HTTP block except for ACME challenges.
+	ForceHTTPS bool
+	// HSTS adds the Strict-Transport-Security header to the TLS block.
+	HSTS bool
+	// CertPath and KeyPath are the certificate files used by the TLS block.
+	CertPath string
+	KeyPath  string
+	// ChallengeRoot is the directory ACME HTTP-01 tokens are written under.
+	ChallengeRoot string
 }
 
 // Template is one entry in the registry.
@@ -88,7 +104,7 @@ func (t TemplateRef) String() string {
 }
 
 // registry holds the templates, by id.
-var registry = map[string]Template{}
+var registry = map[string]map[int]Template{}
 
 // Register adds a template to the registry.
 //
@@ -96,10 +112,13 @@ var registry = map[string]Template{}
 // mistake, and a registry that silently picked one of them would be a
 // configuration that changes depending on load order.
 func Register(t Template) {
-	if _, dup := registry[t.ID]; dup {
-		panic("site: template " + t.ID + " is registered twice")
+	if registry[t.ID] == nil {
+		registry[t.ID] = map[int]Template{}
 	}
-	registry[t.ID] = t
+	if _, dup := registry[t.ID][t.Version]; dup {
+		panic(fmt.Sprintf("site: template %s@%d is registered twice", t.ID, t.Version))
+	}
+	registry[t.ID][t.Version] = t
 }
 
 // Lookup returns a template by id and version.
@@ -108,36 +127,47 @@ func Register(t Template) {
 // written must not silently render version 1's bytes under a version 2
 // label, because the version row would then claim the wrong thing.
 func Lookup(id string, version int) (Template, error) {
-	t, ok := registry[id]
+	versions, ok := registry[id]
 	if !ok {
 		return Template{}, &Error{CodeName: "template_not_found",
 			Msg: fmt.Sprintf("there is no template called %q", id)}
 	}
 	if version == 0 {
-		version = t.Version
+		version = latestVersion(versions)
 	}
-	if version != t.Version {
+	t, ok := versions[version]
+	if !ok {
 		return Template{}, &Error{CodeName: "template_version_not_found",
-			Msg: fmt.Sprintf("template %s has no version %d (the current one is %d)", id, version, t.Version)}
+			Msg: fmt.Sprintf("template %s has no version %d (the current one is %d)", id, version, latestVersion(versions))}
 	}
 	return t, nil
 }
 
 // CurrentVersion returns the current version of a template.
 func CurrentVersion(id string) (int, error) {
-	t, ok := registry[id]
+	versions, ok := registry[id]
 	if !ok {
 		return 0, &Error{CodeName: "template_not_found",
 			Msg: fmt.Sprintf("there is no template called %q", id)}
 	}
-	return t.Version, nil
+	return latestVersion(versions), nil
+}
+
+func latestVersion(versions map[int]Template) int {
+	current := 0
+	for version := range versions {
+		if version > current {
+			current = version
+		}
+	}
+	return current
 }
 
 // Templates lists the registered templates, in a stable order.
 func Templates() []TemplateRef {
 	out := make([]TemplateRef, 0, len(registry))
-	for _, t := range registry {
-		out = append(out, TemplateRef{ID: t.ID, Version: t.Version})
+	for id, versions := range registry {
+		out = append(out, TemplateRef{ID: id, Version: latestVersion(versions)})
 	}
 	sortTemplateRefs(out)
 	return out
@@ -199,11 +229,49 @@ func CheckRendered(conf string) error {
 		return &Error{CodeName: "template_output_too_large",
 			Msg: fmt.Sprintf("the configuration is %d bytes, over the %d byte limit", len(conf), MaxConfBytes)}
 	}
-	if n := strings.Count(conf, "server {"); n != 1 {
+	blocks := serverBlocks(conf)
+	switch len(blocks) {
+	case 1:
+		if serverBlockIsTLS(blocks[0]) {
+			return &Error{CodeName: "template_invalid",
+				Msg: "a single server block cannot be TLS-only; HTTP and TLS are a pair"}
+		}
+	case 2:
+		httpBlocks, tlsBlocks := 0, 0
+		for _, block := range blocks {
+			if serverBlockIsTLS(block) {
+				tlsBlocks++
+			} else {
+				httpBlocks++
+			}
+		}
+		if httpBlocks != 1 || tlsBlocks != 1 {
+			return &Error{CodeName: "template_invalid",
+				Msg: "two server blocks must be one HTTP and one TLS block"}
+		}
+	default:
 		return &Error{CodeName: "template_invalid",
-			Msg: fmt.Sprintf("the configuration has %d server blocks, want exactly 1", n)}
+			Msg: fmt.Sprintf("the configuration has %d server blocks; want 1 HTTP or 1 HTTP + 1 TLS", len(blocks))}
 	}
 	return nil
+}
+
+// serverBlockIsTLS reports whether a server block listens with nginx's ssl
+// flag. The listen directive is inspected instead of searching the whole
+// block, so a comment that happens to contain "ssl;" is not mistaken for a
+// TLS listener.
+func serverBlockIsTLS(block string) bool {
+	for _, d := range topDirectives(block) {
+		if d.name != "listen" {
+			continue
+		}
+		for _, field := range strings.Fields(d.value) {
+			if field == "ssl" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TemplateDigest is the digest of a rendered configuration. It is the same

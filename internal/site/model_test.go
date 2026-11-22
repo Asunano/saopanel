@@ -48,6 +48,9 @@ func TestNormalizeRefusesWhatItCannotRender(t *testing.T) {
 		{"proxy with a bad upstream", Site{ID: "a", Domains: []string{"a.example"}, Runtime: RuntimeProxy, Upstream: "127.0.0.1:9000; deny all;"}, "template_var_invalid"},
 		{"unknown runtime", Site{ID: "a", Domains: []string{"a.example"}, Runtime: "ruby"}, "runtime_invalid"},
 		{"port", Site{ID: "a", Domains: []string{"a.example"}, Listen: 8080}, "listen_not_supported_in_s1"},
+		{"force HTTPS without TLS", Site{ID: "a", Domains: []string{"a.example"}, ForceHTTPS: true}, "tls_required"},
+		{"HSTS without TLS", Site{ID: "a", Domains: []string{"a.example"}, HSTS: true}, "tls_required"},
+		{"TLS on template v1", Site{ID: "a", Domains: []string{"a.example"}, TLS: true, TemplateVersion: 1}, "template_version_invalid"},
 		{"no domain", Site{ID: "a"}, "domain_required"},
 		{"bad id", Site{ID: "A B", Domains: []string{"a.example"}}, "id_invalid"},
 		{"bad domain", Site{ID: "a", Domains: []string{"not a host"}}, "domain_invalid"},
@@ -79,9 +82,9 @@ func TestNormalizeAcceptsTheThreeRuntimes(t *testing.T) {
 		template string
 		version  int
 	}{
-		{RuntimeStatic, Site{}, TemplateStatic, 1},
-		{RuntimePHP, Site{PHPVersion: "8.2"}, TemplatePHP, 1},
-		{RuntimeProxy, Site{Upstream: "127.0.0.1:9000"}, TemplateProxy, 1},
+		{RuntimeStatic, Site{}, TemplateStatic, 2},
+		{RuntimePHP, Site{PHPVersion: "8.2"}, TemplatePHP, 2},
+		{RuntimeProxy, Site{Upstream: "127.0.0.1:9000"}, TemplateProxy, 2},
 	}
 	for _, c := range cases {
 		t.Run(string(c.runtime), func(t *testing.T) {
