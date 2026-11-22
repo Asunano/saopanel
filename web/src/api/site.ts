@@ -23,6 +23,9 @@ export interface Site {
   template_version: number
   php_version?: string
   upstream?: string
+  tls?: boolean
+  force_https?: boolean
+  hsts?: boolean
   config_path?: string
   // What `nginx -T` says: managed means our file is loaded, unmanaged means
   // another file claims the domain, missing means nothing does.
@@ -111,6 +114,24 @@ export interface RestoreVersionResult {
 export interface RestoreTrashResult {
   site: Site
   trash: SiteTrashMeta
+}
+
+export type CertificateStatus = 'absent' | 'pending' | 'valid' | 'expired' | 'error'
+
+export interface SiteCertificate {
+  site_id: string
+  primary_domain: string
+  domains: string[]
+  status: CertificateStatus
+  not_before?: string
+  not_after?: string
+  serial?: string
+  fingerprint_sha256?: string
+  last_error?: string
+  issued_at?: string
+  renewed_at?: string
+  updated_at: string
+  renew_in_days: number
 }
 
 export class SiteError extends Error {
@@ -227,4 +248,40 @@ export async function purgeSiteTrash(id: string): Promise<void> {
   await read<unknown>(
     await fetch(`/api/site/trash/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   )
+}
+
+export async function getSiteCertificate(id: string): Promise<SiteCertificate> {
+  const body = await read<{ cert: SiteCertificate }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/cert`),
+  )
+  return body.cert
+}
+
+export async function issueSiteCertificate(id: string): Promise<SiteCertificate> {
+  const body = await read<{ cert: SiteCertificate }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/cert/issue`, { method: 'POST' }),
+  )
+  return body.cert
+}
+
+export async function renewSiteCertificate(id: string): Promise<SiteCertificate> {
+  const body = await read<{ cert: SiteCertificate }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/cert/renew`, { method: 'POST' }),
+  )
+  return body.cert
+}
+
+export async function saveSiteCertificateSettings(
+  id: string,
+  forceHTTPS: boolean,
+  hsts: boolean,
+): Promise<SiteCertificate> {
+  const body = await read<{ cert: SiteCertificate }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/cert/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force_https: forceHTTPS, hsts }),
+    }),
+  )
+  return body.cert
 }

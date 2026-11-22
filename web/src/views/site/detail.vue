@@ -12,6 +12,7 @@ import {
 } from '../../components/ui'
 import { deleteSite, listSites, probeSite, SiteError, type Site } from '../../api/site'
 import { formatDate, runtimeText } from './format'
+import CertTab from './components/CertTab.vue'
 import ConfigTab from './components/ConfigTab.vue'
 import TrashList from './components/TrashList.vue'
 import VersionList from './components/VersionList.vue'
@@ -35,6 +36,7 @@ const deleteError = ref('')
 const tabs = [
   { key: 'overview', title: '概览' },
   { key: 'config', title: '配置' },
+  { key: 'cert', title: '证书' },
   { key: 'versions', title: '版本' },
   { key: 'trash', title: '回收站' },
 ]
@@ -156,6 +158,10 @@ async function remove() {
 
     <template #tab-config>
       <ConfigTab :site="current" @restored="onRestored" />
+    </template>
+
+    <template #tab-cert>
+      <CertTab :site="current" @changed="refresh" />
     </template>
 
     <template #tab-versions>

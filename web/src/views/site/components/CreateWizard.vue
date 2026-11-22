@@ -32,7 +32,7 @@ const saving = ref(false)
 const previewOpen = ref(false)
 
 const isEdit = computed(() => !!props.site?.created_at)
-const templateVersion = computed(() => form.value.template_version || 1)
+const templateVersion = computed(() => form.value.template_version || 2)
 const templateOptions = [
   { label: '静态站点 static', value: 'static' },
   { label: 'PHP 站点 php', value: 'php' },
@@ -58,7 +58,7 @@ watch(
     const s = props.site
     form.value = s
       ? { ...s, domains: [...s.domains], template_version: s.template_version || 1 }
-      : { runtime: 'static', template: 'static', template_version: 1, listen: 80 }
+      : { runtime: 'static', template: 'static', template_version: 2, listen: 80 }
     domainsText.value = (s?.domains ?? []).join('\n')
     step.value = 1
     previewConf.value = ''
@@ -78,7 +78,7 @@ function payload(): Partial<Site> {
     domains,
     runtime,
     template: form.value.template || runtime,
-    template_version: form.value.template_version || 1,
+    template_version: form.value.template_version || 2,
     listen: 80,
   }
 }
@@ -91,7 +91,7 @@ function chooseRuntime(value: string) {
   const runtime = value as SiteRuntime
   form.value.runtime = runtime
   form.value.template = runtime
-  form.value.template_version = 1
+  form.value.template_version = 2
   previewConf.value = ''
 }
 
