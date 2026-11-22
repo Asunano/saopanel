@@ -64,6 +64,9 @@
 
 - lego ACME 客户端；
 - HTTP-01 为默认挑战；DNS-01 只保留接口，不在 S3 实现；
+- `security.acme.email` 必填；空 email 不启动签发；
+- 默认使用 production directory；测试用 staging 或 Pebble，可通过
+  `SAOPANEL_ACME_DIRECTORY` 覆盖 directory URL；
 - Let's Encrypt staging 或 pebble 验收，不使用生产证书做测试；
 - 证书落盘 `/var/lib/saopanel/certs/<domain>/`，私钥 `0600`；
 - 续期检查、到期提醒；
@@ -151,7 +154,7 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 ### 4.1 范围
 
 - `saopanel-apps` 增加官方 `php-fpm` app 包；
-- 站点级 PHP 版本和 pool；
+- 站点级 PHP 版本 + 共享 PHP 8.3 FPM pool；
 - socket 路径与 PHP 模板的 `fastcgi_pass` 对接；
 - 卸载 PHP 不删除站点数据；站点返回 502，而不是产生坏配置；
 - `site.runtime` 工具和 UI；
@@ -162,19 +165,20 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 - `saopanel-apps/apps/php-fpm/`：manifest 模板、构建、unit、pool 目录；
 - `internal/site/runtime_config.go`：版本、pool、socket；
 - `internal/site/model.go`：持久化字段；
-- `internal/site/templates_php.go`：使用站点 pool socket；
+- `internal/site/templates_php.go`：使用共享 PHP 8.3 socket；
 - `internal/agentcore/php*.go`：pool 文件、`php-fpm -t`、启动/停止；
 - `internal/modules/site/runtime*.go`、`tools_runtime.go`；
 - `web/src/views/site/components/RuntimeTab.vue`、`web/src/api/site.ts`；
 - migration `0017_site_php_runtime.sql`。
 
-面板只保存版本/pool 标识；socket 和 pool 文件由 agent 创建。
+面板只保存 PHP 版本和共享 pool 标识；socket 和 pool 文件由 agent 创建。
 
 ### 4.3 运行时语义
 
-- 站点行保存 `php_version` 和 pool id；
-- 每个站点一个 pool 和 socket；不共享可变 pool；
-- 切换版本只改 `fastcgi_pass` 的 socket 和 pool 目标，不改站点根/域名；
+- 站点行保存 `php_version`；
+- **首版只做 PHP 8.3 单版本**，所有 PHP 站点共享一个 FPM pool；多版本切换后续再做；
+- 首版 socket 固定为 `/var/run/saopanel/php/php-fpm83.sock`；
+- PHP 站点只改 `fastcgi_pass` 到共享 socket，不改站点根/域名；
 - PHP app 未安装或停止时，站点仍可渲染，请求返回 502；
 - 卸载 PHP 不删 `sp_sites`、`/www` 或站点配置；重装后恢复可用；
 - pool 配置变更走 agent `php.apply`，`nginx -t`/reload 仍由站点六步统一控制。
@@ -183,7 +187,7 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 
 - 商店安装 php-fpm；
 - 真实 PHP 页面返回 200；
-- 切换 8.2/8.3 后只有 socket/pool 改变；
+- PHP 8.3 站点使用共享 socket；多版本切换留后续；
 - 卸载/重装后站点和 `/www` 文件仍在；
 - PHP 不在时站点请求 502，nginx 配置仍通过；
 - 并发版本切换有站点锁；
@@ -219,10 +223,11 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 
 ### 5.4 备份、恢复、克隆
 
-- 备份内容：站点配置、版本元数据、可选 `/www/<id>`（用户显式选择）；
+- 备份默认包含 `site-conf` 与 `/www/<id>`；数据库默认不包含，可由用户显式选择；
 - 备份 manifest 记录站点 id、配置 sha、文件树 sha、创建时间、节点；
 - 恢复先校验 manifest 和 sha，再走 agent/站点锁；
-- 克隆只允许同一节点，目标 id/域名必须重新确认；
+- 克隆只允许同一节点，目标 id 和域名必须重新输入确认；
+- 存储提供者首版只实现本地；接口为后续 S3/WebDAV 等 provider 留位；
 - 备份失败不修改原站点；恢复失败保留当前站点；
 - 磁盘水位低于阈值拒绝新备份；复制限速；保留策略最后执行。
 
@@ -267,7 +272,7 @@ make build
 S3/S4/S5 合并后，再用真实测试机回归：
 
 - 证书：HTTP-01 staging/pebble、nginx -t/reload、失败保留旧证书；
-- PHP：真实 PHP 页面 200、版本切换、卸载/重装；
+- PHP：真实 PHP 页面 200、共享 8.3 pool、卸载/重装；
 - 日志/备份：20 站点 RSS、备份/恢复/克隆；
 - 现有 blog、SpeedTest 和 `/www` 内容不受影响。
 
@@ -280,10 +285,13 @@ S3/S4/S5 合并后，再用真实测试机回归：
 - 不把 nginx 1.24 兼容性当成本轮门槛；
 - 不开 M4/M5。
 
-## 9. 待确认
+## 9. 已定决策
 
-1. S3 的 ACME 联系邮箱、默认目录（staging/生产）和证书域名策略；
-2. S4 的 PHP 版本矩阵与 `saopanel-apps` 发布架构；
-3. S5 的备份是否默认包含 `/www/<id>`，以及克隆的域名确认流程；
-4. release 版本号与发布窗口；
-5. nginx 1.24 是否作为后续独立兼容矩阵。
+1. S3：HTTP-01 先行，DNS-01 后续；ACME email 必填；默认 production
+   directory，测试用 staging/Pebble；不签 IP 证书。
+2. S4：首版只做 PHP 8.3，共享 FPM pool，socket 为
+   `/var/run/saopanel/php/php-fpm83.sock`；多版本后续。
+3. S5：备份默认包含 `site-conf` 和 `/www/<id>`，DB 可选；克隆必须输入新
+   ID/域名；首版只实现本地 provider。
+4. 合并顺序固定为 S3 → S4 → S5。
+5. nginx 1.24 兼容性仍不作为当前门槛，另开验证。
