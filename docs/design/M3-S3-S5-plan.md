@@ -42,7 +42,7 @@
 | 1 | `feat/m3-s3-cert` | `0016_site_certificates.sql` | 证书元数据、域名、到期时间、ACME 状态 |
 | 2 | `feat/m3-s4-php-runtime` | `0017_site_php_runtime.sql` | 持久化站点 PHP 版本和 pool 标识 |
 | 3 | `feat/m3-s5-logs-backup` | `0018_backup_catalog.sql` | 备份目录、来源、大小、状态、保留策略 |
-| 3a | `feat/m3-s5-logs-backup` | `0019_log_rollups.sql`（仅当需要持久化聚合） | 小时 rollup / 索引；若不需要则不加 |
+| 3a | `feat/m3-s5-logs-backup` | `0019_site_upstream.sql` | 持久化 proxy 站点的 `upstream`，并由启动回填补齐旧行 |
 
 每个 migration 必须有：
 
@@ -211,7 +211,7 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 - `internal/jobs/backup*.go`、`restore*.go`、`clone*.go`；
 - `internal/modules/site/backup*.go`、`tools_backup.go`；
 - `web/src/views/site/components/LogsTab.vue`、`BackupTab.vue`；
-- migration `0018_backup_catalog.sql`、可选 `0019_log_rollups.sql`。
+- migration `0018_backup_catalog.sql`、`0019_site_upstream.sql`。S5 第一版不持久化日志 rollup。
 
 ### 5.3 日志解析
 
@@ -239,6 +239,29 @@ UI tab 显示域名、签发状态、到期时间、最近错误、强制 HTTPS/
 - 备份失败不破坏原站点；
 - 恢复中断可重试，不覆盖正在使用的站点；
 - 本地 provider 通过接口测试，未来对象存储只新增实现。
+
+### 5.6 升级与回填
+
+启动顺序固定为：
+
+```text
+migrations → BackfillSiteVersions → BackfillSiteUpstream → reconcile
+```
+
+- `BackfillSiteVersions` 只处理没有版本行的站点。本地面板从
+  `site-conf/<id>.conf` 读取当前字节；文件读不到时写一条 `missing` 版本，
+  不阻塞启动；已有版本不重复插入。
+- 本地 `site-conf` 目录不存在时视为远程/agent-backed 节点，明确记录
+  `skip_versions`，不把每个站点误标为 missing。
+- 旧库的 `template` 列由 0015 统一默认为 `static`；回填时
+  `runtime=php/proxy` 的旧行按 runtime 选择模板，避免版本行写成
+  `static`。
+- `BackfillSiteUpstream` 只处理 `runtime=proxy AND upstream=''` 的行，
+  从当前版本 `conf` 解析唯一的 `proxy_pass`；支持
+  `http://host:port` 和 `http://unix:/path:/`。它只更新索引行，
+  不渲染配置、不新增版本；第二次启动应为 0 更新。
+- proxy 站点在 upstream 仍为空时拒绝创建备份：
+  `backup_site_incomplete`，不写 catalog，不产生半成品。
 
 ## 6. 正式 release 与 mirror
 
