@@ -1,0 +1,143 @@
+Nov 23 13:18:13 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:14 upgradem3 saopanel[229]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:14 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:14 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:16 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 1.
+Nov 23 13:18:16 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:16 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:16 upgradem3 saopanel[264]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:16 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:16 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:18 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 2.
+Nov 23 13:18:18 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:18 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:18 upgradem3 saopanel[294]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:18 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:18 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:20 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 3.
+Nov 23 13:18:20 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:20 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:20 upgradem3 saopanel[320]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:20 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:20 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:23 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 4.
+Nov 23 13:18:23 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:23 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:23 upgradem3 saopanel[350]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:23 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:23 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:25 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 5.
+Nov 23 13:18:25 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:25 upgradem3 systemd[1]: saopanel.service: Start request repeated too quickly.
+Nov 23 13:18:25 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:25 upgradem3 systemd[1]: Failed to start saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:26 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:26 upgradem3 saopanel[391]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:26 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:26 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:29 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 1.
+Nov 23 13:18:29 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:29 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:29 upgradem3 saopanel[423]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:29 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:29 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:31 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 2.
+Nov 23 13:18:31 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:31 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:31 upgradem3 saopanel[453]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:31 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:31 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:33 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 3.
+Nov 23 13:18:33 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:33 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:33 upgradem3 saopanel[480]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:33 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:33 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:35 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 4.
+Nov 23 13:18:35 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:35 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:35 upgradem3 saopanel[505]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:18:35 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:18:35 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:38 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 5.
+Nov 23 13:18:38 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:18:38 upgradem3 systemd[1]: saopanel.service: Start request repeated too quickly.
+Nov 23 13:18:38 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:18:38 upgradem3 systemd[1]: Failed to start saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:19 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:19 upgradem3 saopanel[610]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:19:19 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:19:19 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:21 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 1.
+Nov 23 13:19:21 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:21 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:21 upgradem3 saopanel[624]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:19:21 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:19:21 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:24 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 2.
+Nov 23 13:19:24 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:24 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:24 upgradem3 saopanel[636]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:19:24 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:19:24 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:26 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 3.
+Nov 23 13:19:26 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:26 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:26 upgradem3 saopanel[643]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:19:26 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:19:26 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:28 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 4.
+Nov 23 13:19:28 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:28 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:28 upgradem3 saopanel[650]: saopanel: config /etc/saopanel/config.yaml: open /etc/saopanel/config.yaml: permission denied
+Nov 23 13:19:28 upgradem3 systemd[1]: saopanel.service: Main process exited, code=exited, status=1/FAILURE
+Nov 23 13:19:28 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:30 upgradem3 systemd[1]: saopanel.service: Scheduled restart job, restart counter is at 5.
+Nov 23 13:19:30 upgradem3 systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 13:19:30 upgradem3 systemd[1]: saopanel.service: Start request repeated too quickly.
+Nov 23 13:19:30 upgradem3 systemd[1]: saopanel.service: Failed with result 'exit-code'.
+Nov 23 13:19:30 upgradem3 systemd[1]: Failed to start saopanel.service - saopanel control plane (tiny).
+Nov 23 13:27:02 upgradem3 systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 13:27:03 upgradem3 saopanel[697]: time=2026-11-23T13:27:03.403Z level=INFO msg=site.backfill.versions count=3
+Nov 23 13:27:03 upgradem3 saopanel[697]: time=2026-11-23T13:27:03.403Z level=INFO msg=site.backfill.upstreams count=1
+Nov 23 13:27:03 upgradem3 saopanel[697]: time=2026-11-23T13:27:03.428Z level=WARN msg="systemd scopes are not permitted; jobs run directly with rlimits" hint="this is the degraded path: no cgroup memory cap"
+Nov 23 13:27:03 upgradem3 saopanel[697]: time=2026-11-23T13:27:03.534Z level=INFO msg=cron.scheduler tick_every=30s
+Nov 23 13:27:03 upgradem3 saopanel[697]: time=2026-11-23T13:27:03.595Z level=INFO msg="saopanel started" version=0.7.0-m3 listen=:18097 data=/var/lib/saopanel modules=14 disabled=0 tools=42 heartbeat=10s offline_after=30s profile=tiny sample_every=1m0s ring_points=720 gate=off jobs_isolation=agent
+Nov 23 13:27:06 upgradem3 saopanel[697]: time=2026-11-23T13:27:06.876Z level=INFO msg=http method=GET path=/healthz status=200 bytes=184 dur_ms=0
+Nov 23 13:27:06 upgradem3 saopanel[697]: time=2026-11-23T13:27:06.964Z level=INFO msg="agent connected" node=2b420cb077d85b68 name=upgradem3 version=0.7.0-m3 remote=127.0.0.1:34728
+Nov 23 13:27:07 upgradem3 saopanel[697]: time=2026-11-23T13:27:07.036Z level=INFO msg=cron.reboot task=tail-reboot-236070 skipped="already ran in this boot"
+Nov 23 13:27:34 upgradem3 saopanel[697]: time=2026-11-23T13:27:34.062Z level=INFO msg=http method=POST path=/api/auth/login status=200 bytes=52 dur_ms=83
+Nov 23 13:27:34 upgradem3 saopanel[697]: time=2026-11-23T13:27:34.080Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=1186 dur_ms=2
+Nov 23 13:27:34 upgradem3 saopanel[697]: time=2026-11-23T13:27:34.146Z level=INFO msg=http method=GET path=/api/site/sites/blog/versions status=200 bytes=384 dur_ms=1
+Nov 23 13:27:34 upgradem3 saopanel[697]: time=2026-11-23T13:27:34.161Z level=INFO msg=http method=GET path=/api/site/sites/speedtest/versions status=200 bytes=389 dur_ms=0
+Nov 23 13:27:34 upgradem3 saopanel[697]: time=2026-11-23T13:27:34.174Z level=INFO msg=http method=GET path=/api/site/sites/legacy-proxy/versions status=200 bytes=391 dur_ms=0
+Nov 23 13:27:51 upgradem3 saopanel[697]: time=2026-11-23T13:27:51.016Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=511 dur_ms=8
+Nov 23 13:27:51 upgradem3 saopanel[697]: time=2026-11-23T13:27:51.135Z level=INFO msg=app.submit app=nginx job=j2abb2392264783c125f2276d created=true
+Nov 23 13:27:51 upgradem3 saopanel[697]: time=2026-11-23T13:27:51.237Z level=INFO msg=app.state app=nginx state=installing job=j2abb2392264783c125f2276d
+Nov 23 13:27:51 upgradem3 saopanel[697]: time=2026-11-23T13:27:51.253Z level=INFO msg=http method=POST path=/api/appstore/install status=200 bytes=948 dur_ms=221
+Nov 23 13:27:51 upgradem3 saopanel[697]: time=2026-11-23T13:27:51.310Z level=INFO msg=http method=GET path=/api/jobs/j2abb2392264783c125f2276d status=200 bytes=348 dur_ms=0
+Nov 23 13:27:53 upgradem3 saopanel[697]: time=2026-11-23T13:27:53.374Z level=INFO msg=http method=GET path=/api/jobs/j2abb2392264783c125f2276d status=200 bytes=391 dur_ms=1
+Nov 23 13:27:55 upgradem3 saopanel[697]: time=2026-11-23T13:27:55.428Z level=INFO msg=http method=GET path=/api/jobs/j2abb2392264783c125f2276d status=200 bytes=375 dur_ms=1
+Nov 23 13:28:31 upgradem3 saopanel[697]: time=2026-11-23T13:28:31.843Z level=INFO msg=http method=POST path=/api/site/sites/blog/backups status=200 bytes=547 dur_ms=871
+Nov 23 13:28:33 upgradem3 saopanel[697]: time=2026-11-23T13:28:33.207Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T13283037a42bf2a2cd/restore status=200 bytes=945 dur_ms=1246
+Nov 23 13:39:02 upgradem3 saopanel[697]: time=2026-11-23T13:39:02.976Z level=INFO msg="idle heap released" idle=10m31s
+Nov 23 13:50:02 upgradem3 saopanel[697]: time=2026-11-23T13:50:02.976Z level=INFO msg="idle heap released" idle=21m31s
+Nov 23 13:52:03 upgradem3 saopanel[697]: time=2026-11-23T13:52:03.640Z level=INFO msg=cron.submitted task=tail-default job=j4b76c15e1e4f4f8f2d02d487
+Nov 23 13:52:03 upgradem3 saopanel[697]: time=2026-11-23T13:52:03.844Z level=INFO msg=cron.submitted task=tail-root job=j42d39f4683d75436753eeb9e
+Nov 23 13:57:42 upgradem3 saopanel[697]: time=2026-11-23T13:57:42.644Z level=INFO msg=http method=POST path=/api/site/sites/legacy-proxy/backups status=200 bytes=554 dur_ms=881
+Nov 23 14:01:55 upgradem3 saopanel[697]: time=2026-11-23T14:01:55.286Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T1357410b0320768e73/restore status=200 bytes=1015 dur_ms=1244
+Nov 23 14:12:02 upgradem3 saopanel[697]: time=2026-11-23T14:12:02.976Z level=INFO msg="idle heap released" idle=10m9s
+Nov 23 14:23:02 upgradem3 saopanel[697]: time=2026-11-23T14:23:02.976Z level=INFO msg="idle heap released" idle=21m9s
+Nov 23 14:34:02 upgradem3 saopanel[697]: time=2026-11-23T14:34:02.975Z level=INFO msg="idle heap released" idle=32m9s
+Nov 23 14:44:02 upgradem3 saopanel[697]: time=2026-11-23T14:44:02.977Z level=INFO msg="idle heap released" idle=42m9s
+Nov 23 14:52:03 upgradem3 saopanel[697]: time=2026-11-23T14:52:03.644Z level=INFO msg=cron.submitted task=tail-default job=j0277b436c185cc793b3ede42
+Nov 23 14:52:03 upgradem3 saopanel[697]: time=2026-11-23T14:52:03.849Z level=INFO msg=cron.submitted task=tail-root job=j5f114961c773d091700bcbc3
+Nov 23 14:55:02 upgradem3 saopanel[697]: time=2026-11-23T14:55:02.978Z level=INFO msg="idle heap released" idle=53m9s
+Nov 23 15:05:02 upgradem3 saopanel[697]: time=2026-11-23T15:05:02.975Z level=INFO msg="idle heap released" idle=1h3m9s
+Nov 23 15:16:02 upgradem3 saopanel[697]: time=2026-11-23T15:16:02.976Z level=INFO msg="idle heap released" idle=1h14m9s
+Nov 23 15:26:02 upgradem3 saopanel[697]: time=2026-11-23T15:26:02.975Z level=INFO msg="idle heap released" idle=1h24m9s
+Nov 23 15:32:31 upgradem3 saopanel[697]: time=2026-11-23T15:32:31.107Z level=INFO msg=http method=GET path=/ status=200 bytes=610 dur_ms=0
+Nov 23 15:32:31 upgradem3 saopanel[697]: time=2026-11-23T15:32:31.125Z level=INFO msg=http method=GET path=/healthz status=200 bytes=187 dur_ms=0
+Nov 23 15:36:02 upgradem3 saopanel[697]: time=2026-11-23T15:36:02.026Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=541 dur_ms=116
+Nov 23 15:36:02 upgradem3 saopanel[697]: time=2026-11-23T15:36:02.102Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=1412 dur_ms=58
+Nov 23 15:36:02 upgradem3 saopanel[697]: time=2026-11-23T15:36:02.123Z level=INFO msg=http method=GET path=/api/jobs status=200 bytes=52862 dur_ms=6

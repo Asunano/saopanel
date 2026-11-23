@@ -1,0 +1,68 @@
+saopanel installer 0.1.0
+
+==> 1/12 preflight
+    os      : Debian GNU/Linux 12 (bookworm)
+    arch    : amd64
+    profile : tiny
+    data    : /var/lib/saopanel
+    disk    : 5204 MB free
+
+==> 2/12 port and entrance
+    entrance: /[redacted] (random)
+    gate    : disabled (--no-secret)
+    port 18100 is free
+
+==> 3/12 package
+    offline : /mirror/stable/saopanel_0.7.0-m3_linux_amd64.tar.gz
+    sha256  : ok
+    unpacked: 14 entries
+
+==> 4/12 backup
+    fresh install: nothing to back up
+
+==> 5/12 install binaries
+
+==> 5b/12 app manifests
+
+==> 6/12 user and directories
+    user    : saopanel created (control plane only)
+
+==> 7/12 config
+    config  : /etc/saopanel/config.yaml created (0600, port 18100, entrance /[redacted])
+
+==> 8/12 systemd unit
+    agent cfg: /var/lib/saopanel/agent/agent.yaml created (agent data dir /var/lib/saopanel/agent)
+    unit    : saopanel.service written
+    unit    : saopanel-agent.service written
+
+==> 9/12 start and health check
+
+==> 11/12 local node agent
+    token   : installed at /var/lib/saopanel/agent/token (0600, value not printed)
+    node    : local agent connected
+
+==> 12/12 next steps
+    url file: /root/saopanel-url.txt (0600)
+
+  panel     : http://172.17.0.3:18100/
+  entrance  : disabled (--no-secret)
+
+  first run : open the panel above and set the administrator account.
+              The gate is OFF: anyone who can reach this port can create the
+              first account, so do it now, before exposing the port.
+
+  manage    : systemctl status saopanel
+              journalctl -u saopanel -f
+  health    : /usr/local/bin/saopanel healthcheck -addr 127.0.0.1:18100
+  urls      : /usr/local/bin/saopanel url -config /etc/saopanel/config.yaml
+  data      : /var/lib/saopanel   (kept by --uninstall; only --purge deletes it)
+
+  other nodes:
+      sudo bash install.sh --agent-only --server ws://172.17.0.3:18100/agent
+      then copy /var/lib/saopanel/agent/token from this host (0600) — it is the node credential.
+
+  firewall  : allow TCP 18100 yourself if you run one; this script never touches
+              iptables/firewalld/ufw.
+  https     : plain HTTP for now. Put a reverse proxy with TLS in front before
+              exposing this box to the internet (06 §4.4). The gate cookie is
+              marked Secure automatically once the request arrives over HTTPS.

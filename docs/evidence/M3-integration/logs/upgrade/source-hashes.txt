@@ -1,0 +1,14 @@
+4fbeacf28f00f6de2738e26ff713dcb861e42303f1569db5b0da55e2b9a9be39  /var/lib/saopanel/saopanel.db
+0f867c2421309accfdeb3aaf199b034840bfcd500c057d386a6e8e92086cf94f  /var/lib/saopanel/site-conf/blog.conf
+e2a900b42f788e96511400cb1936719434235c15e29aac658e514255ff2d31f5  /var/lib/saopanel/site-conf/speedtest.conf
+0d3325c556d34722c759507b2cdd339ef720804f18d032481a3a0b20b4cea715  /www/blog/index.html
+a970d86ee16d2fd16a2591e2f1562ab9b13d36c6435e36b34de999bfa3ad04c9  /www/speedtest/index.html
+/var/lib/saopanel/saopanel.db 2026-11-23 08:52:05.899548756 +0000 204800
+/var/lib/saopanel/site-conf/blog.conf 2026-11-21 02:51:51.758392971 +0000 577
+/var/lib/saopanel/site-conf/speedtest.conf 2026-11-21 19:29:26.019442870 +0000 592
+/www/blog 2026-11-21 02:51:51.754392988 +0000 4096
+/www/speedtest 2026-11-21 19:27:56.000000000 +0000 4096
+0f867c2421309accfdeb3aaf199b034840bfcd500c057d386a6e8e92086cf94f  /root/s1-upgrade-m3/data/site-conf/blog.conf
+aeb10a1491c608a5bee5a64c627e4f802566e9c2c8d6d92d79df4e7b710611fe  /root/s1-upgrade-m3/data/site-conf/legacy-proxy.conf
+0d3325c556d34722c759507b2cdd339ef720804f18d032481a3a0b20b4cea715  /root/s1-upgrade-m3/www/blog/index.html
+766323446e806fd1eab13d0d9e67e5e89eb29abce7914d42a0ab973918e3d060  /root/s1-upgrade-m3/www/legacy-proxy/index.html

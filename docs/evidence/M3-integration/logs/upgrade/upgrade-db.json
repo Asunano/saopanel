@@ -1,0 +1,46 @@
+{
+ "migrations": [
+  "0001_init.sql",
+  "0002_auth.sql",
+  "0003_jobs.sql",
+  "0004_approvals.sql",
+  "0005_ai_providers.sql",
+  "0006_appstore.sql",
+  "0007_job_logs.sql",
+  "0008_cron.sql",
+  "0009_job_command.sql",
+  "0010_cron_catch_up.sql",
+  "0011_cron_boot.sql",
+  "0012_cron_run_as.sql",
+  "0013_job_run_as.sql",
+  "0014_sites.sql",
+  "0015_site_versions.sql",
+  "0016_site_certificates.sql",
+  "0017_site_php_runtime.sql",
+  "0018_backup_catalog.sql",
+  "0019_site_upstream.sql"
+ ],
+ "sites": [
+  {
+   "id": "blog",
+   "domains": "[\"blog.example.com\"]",
+   "root": "/www/blog",
+   "runtime": "static",
+   "listen_port": 80
+  },
+  {
+   "id": "legacy-proxy",
+   "domains": "[\"legacy-proxy.test\"]",
+   "root": "/www/legacy-proxy",
+   "runtime": "proxy",
+   "listen_port": 80
+  },
+  {
+   "id": "speedtest",
+   "domains": "[\"23.94.128.9\"]",
+   "root": "/www/speedtest",
+   "runtime": "static",
+   "listen_port": 80
+  }
+ ]
+}

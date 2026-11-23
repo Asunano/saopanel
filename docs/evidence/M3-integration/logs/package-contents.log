@@ -1,0 +1,6 @@
+saopanel
+saopanel-agent
+install.sh
+VERSION
+share/apps/nginx.yaml
+share/apps/php-fpm.yaml

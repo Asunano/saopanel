@@ -1,0 +1,4 @@
+2 succeeded, app_install
+1 succeeded, site_backup
+1 succeeded, site_clone
+1 succeeded, site_restore
