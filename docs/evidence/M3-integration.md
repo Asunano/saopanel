@@ -426,6 +426,9 @@ toolchain output; no web source changed, and the release used the committed
   covered the certificate, runtime, logs and backup tabs.
 - Remote-agent/multi-node backup: not in M3 scope.
 - nginx 1.24 compatibility: not tested.
+- The systemd containers do not permit systemd scopes; jobs ran on the
+  documented rlimit fallback instead of a cgroup memory cap. This is an
+  environment limitation, not a functional failure.
 - The M3 test panel was exposed for the browser run through a temporary
   socat; it was stopped. The panel container itself remains on loopback for
   inspection.
