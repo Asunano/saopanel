@@ -1,0 +1,26 @@
+== stable/SHA256SUMS
+a1779bddd19425dc62242008c0bcdf90e73a530f9d2e0315f1a8de247654cd4e  saopanel_0.7.0-m3_linux_amd64.tar.gz
+f9b7b1440ee319964645cd89dd016a4cab1f4488f20943e82d585be6fc56b60d  saopanel_0.7.0-m3_linux_arm64.tar.gz
+bce13da184a63cf47b95dee8b8f5ef2003b624cfc967e1f77f5934e6d49f221b  saopanel_0.7.0-m3_linux_armv7.tar.gz
+== latest.txt
+0.7.0-m3
+== package VERSION
+0.7.0-m3
+== package manifests
+81c502a9256544e1340bada97ca34f551294bc4421aa5f6c02e1f7d31b8f0809  -
+a92f1982bc128be20a0012288d23cf6271f02f5f4f5bdc9420f1e59efee04a20  -
+== package contents
+VERSION
+config.example.yaml
+install.sh
+saopanel
+saopanel-agent
+share/
+share/apps/
+share/apps/nginx.yaml
+share/apps/php-fpm.yaml
+systemd/
+systemd/saopanel-agent-tiny.service
+systemd/saopanel-agent.service
+systemd/saopanel-tiny.service
+systemd/saopanel.service

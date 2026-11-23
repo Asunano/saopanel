@@ -1,29 +1,42 @@
 # M3 integration acceptance: 0.7.0-m3
 
 Status: functional acceptance passed in a clean Debian 12 + systemd container.
-The release and mirror artifacts were built on the Linux test host. This is
-not a merge approval and `master` was not changed by this run.
+The public app mirror is live and was used to install both apps without a
+test-only mirror. The RuntimeTab loading state is fixed in a post-tag commit.
 
-The release commit is `924bcd0` (`logs: discover site logs created after
-boot`), which is on `fix/m3-logs-discovery` and in PR #15. It is based on
-`origin/master` `20335e1` and was not merged at the time of this run. This
-matters because the release package embeds that commit; the PR must be merged
-for the release commit to become part of `master`.
+Release tag `v0.7.0-m3` points at `924bcd0` (`logs: discover site logs created
+after boot`). PR #15 was fast-forward merged; PR #16 (this evidence) was
+rebase-merged. The final `0.7.0-m3` package was built from `924bcd0` with the
+public-mirror app manifests and its checksums supersede the initial
+official-only package.
 
 ## 1. Release identity
 
-The final mirror was built from a clean clone of `924bcd0`:
-
 ```text
-VERSION=0.7.0-m3 COMMIT=924bcd0
-BUILD_TIME=2026-11-23T12:53:55Z
+tag:        v0.7.0-m3
+commit:     924bcd0
+package:    0.7.0-m3
+build time: 2026-11-23T16:44:23Z
 ```
 
-`saopanel -version` in both acceptance containers:
+The package binary is:
 
 ```text
-saopanel 0.7.0-m3 (commit 924bcd0, built 2026-11-23T12:53:55Z, linux/amd64)
+saopanel 0.7.0-m3 (commit 924bcd0, built 2026-11-23T16:44:23Z, linux/amd64)
 ```
+
+[`public-mirror/package-version.txt`](M3-integration/public-mirror/package-version.txt)
+
+The final package was built from a clean clone of `924bcd0` with
+`APPS_MANIFEST_DIR=/root/m3-public-apps`, so its `share/apps` manifests include
+the public mirror described in section 3a.
+
+| Item | Value |
+|---|---|
+| tag | `v0.7.0-m3` -> `924bcd0` |
+| app manifest input | `/root/m3-public-apps` (official + public mirror) |
+| release package | `0.7.0-m3` (checksums in section 3) |
+| mirror | `dist/mirror/stable`, `latest.txt` = `0.7.0-m3` |
 
 The package contents are:
 
@@ -44,16 +57,33 @@ systemd/...
 
 The manifests were downloaded from the official `saopanel-apps` releases and
 checked against `SHA256SUMS`; no manifest was hand-written and no checksum was
-hand-edited.
+hand-edited. The final package adds exactly one public-mirror line to each
+manifest; the rest of the file, including every tarball URL, size and SHA-256,
+is unchanged.
 
 | App | Release | Manifest SHA-256 |
 |---|---|---|
 | nginx | `nginx-v1.31.9-sao-r3` | `348113f73b88bbcd82235905492f0f43847c11138295981f987ad79951d1e044` |
 | php-fpm | `php-fpm-v8.3.36-sao-r1` | `91484d7d69d08e52bc30ea4fbe3d4be7d4467d98fbd1b2ed4b0407ef69c6efb4` |
 
-The package's embedded manifests have exactly those hashes:
+The upstream official manifests have exactly those hashes:
 
 [`logs/package-manifests.sha`](M3-integration/logs/package-manifests.sha)
+
+That file records the initial official-only package. The final package's
+embedded manifests are listed below.
+
+With the public-mirror line, the packaged manifests are:
+
+| App | Public-mirror manifest SHA-256 |
+|---|---|
+| nginx | `81c502a9256544e1340bada97ca34f551294bc4421aa5f6c02e1f7d31b8f0809` |
+| php-fpm | `a92f1982bc128be20a0012288d23cf6271f02f5f4f5bdc9420f1e59efee04a20` |
+
+The complete diff and hashes are:
+
+[`public-mirror/manifest-diff.txt`](M3-integration/public-mirror/manifest-diff.txt)
+[`public-mirror/manifest-sha256.txt`](M3-integration/public-mirror/manifest-sha256.txt)
 
 The official tarballs were checked with `sha256sum -c`:
 
@@ -62,17 +92,15 @@ The official tarballs were checked with `sha256sum -c`:
 
 ## 3. Release and mirror
 
-Build log:
+The initial official-only mirror is documented in
+[`logs/release-final.log`](M3-integration/logs/release-final.log) and
+[`logs/mirror-final.log`](M3-integration/logs/mirror-final.log). It was
+superseded by the public-mirror package; the old artifact is kept on the test
+host at `/root/m3-release-0.7.0-m3-official-only` for audit.
 
-[`logs/release-final.log`](M3-integration/logs/release-final.log)
+The final `dist/mirror/stable` is the authoritative artifact:
 
-Mirror log:
-
-[`logs/mirror-final.log`](M3-integration/logs/mirror-final.log)
-
-The final `dist/mirror/stable` is the authoritative artifact. `make mirror`
-runs `make release` again, so the earlier `release-final.log` checksums are not
-the mirror checksums.
+[`public-mirror/package.txt`](M3-integration/public-mirror/package.txt)
 
 `latest.txt`:
 
@@ -84,9 +112,9 @@ the mirror checksums.
 directory):
 
 ```text
-3ace3100ccc48c0b9e865f47df2ad60ee53ecb4266d7b5c7c129bfdf357dcd76  saopanel_0.7.0-m3_linux_amd64.tar.gz
-818561c56740ad897e4b1311aa154651e58abcff1461fb302c91e749667b0694  saopanel_0.7.0-m3_linux_arm64.tar.gz
-4ab8ed96eeacb9fb90f4434a754abf12cccec52b96467f47c4fb6aa600392170  saopanel_0.7.0-m3_linux_armv7.tar.gz
+a1779bddd19425dc62242008c0bcdf90e73a530f9d2e0315f1a8de247654cd4e  saopanel_0.7.0-m3_linux_amd64.tar.gz
+f9b7b1440ee319964645cd89dd016a4cab1f4488f20943e82d585be6fc56b60d  saopanel_0.7.0-m3_linux_arm64.tar.gz
+bce13da184a63cf47b95dee8b8f5ef2003b624cfc967e1f77f5934e6d49f221b  saopanel_0.7.0-m3_linux_armv7.tar.gz
 ```
 
 The mirror's `install.sh` is byte-identical to the `install.sh` in all three
@@ -101,6 +129,94 @@ the installer reached step 12/12 and started the panel and agent units:
 
 `arm64` and `armv7` were only checked as files and checksums. No arm runtime
 was available.
+
+## 3a. Public app mirror
+
+The public mirror base is:
+
+```text
+https://saopanel.losn.cc/apps/
+```
+
+The directory is `/www/saopanel-intro/apps/` on the test host and is served by
+the existing `saopanel.losn.cc` 443 site; no new nginx server block was added.
+
+It contains:
+
+```text
+nginx.yaml
+php-fpm.yaml
+SHA256SUMS
+nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-amd64.tar.gz
+nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-arm64.tar.gz
+php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-amd64.tar.gz
+php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-arm64.tar.gz
+```
+
+The six files were downloaded again from the public URL and checked with
+`sha256sum -c`; all passed:
+
+[`public-mirror/public-verify.txt`](M3-integration/public-mirror/public-verify.txt)
+[`public-mirror/public-url.txt`](M3-integration/public-mirror/public-url.txt)
+
+The public manifests are the official manifests plus one mirror entry. The
+only diff is:
+
+```text
++    - https://saopanel.losn.cc/apps/nginx-v1.31.9-sao-r3/
++    - https://saopanel.losn.cc/apps/php-fpm-v8.3.36-sao-r1/
+```
+
+The public manifest hashes, the official manifest hashes and the unchanged
+tarball hashes are in:
+
+[`public-mirror/manifest-sha256.txt`](M3-integration/public-mirror/manifest-sha256.txt)
+[`public-mirror/manifest-diff.txt`](M3-integration/public-mirror/manifest-diff.txt)
+
+### Public-URL installation
+
+A fresh Debian 12 + systemd container `saopanel-m3-public` installed the
+`0.7.0-m3` package:
+
+[`public-mirror/container.txt`](M3-integration/public-mirror/container.txt)
+
+To prove the public mirror, `github.com` and `gh-proxy.com` were pointed at
+`127.0.0.1` in the container's `/etc/hosts`:
+
+[`public-mirror/hosts.txt`](M3-integration/public-mirror/hosts.txt)
+
+The canonical GitHub URL failed and the app store then used the public mirror.
+The job logs show the canonical failure; the installs succeeded and both units
+are active:
+
+[`public-mirror/job-logs.txt`](M3-integration/public-mirror/job-logs.txt)
+
+The container's `/usr/share/saopanel/apps` has no test-only mirror:
+
+[`public-mirror/panel-manifests.txt`](M3-integration/public-mirror/panel-manifests.txt)
+
+Both apps are running:
+
+[`public-mirror/apps-after.json`](M3-integration/public-mirror/apps-after.json)
+
+```text
+nginx   1.31.9-sao-r3   running
+php-fpm 8.3.36-sao-r1   running
+```
+
+The static, PHP and proxy sites all return 200 through the managed nginx:
+
+[`public-mirror/http-checks.txt`](M3-integration/public-mirror/http-checks.txt)
+
+```text
+M3-PUBLIC-STATIC        200
+M3-PUBLIC-PHP 8.3.36    200
+proxy                   200 (panel upstream)
+```
+
+This test used the public mirror, not `172.17.0.1:19001` or any other
+test-only mirror. The canonical GitHub/gh-proxy URL path was deliberately
+blocked in this test and is not re-verified here.
 
 ## 4. Clean integration environment
 
@@ -123,6 +239,9 @@ used as the T6/M3 data source. The container has its own
 `/var/lib/saopanel`, and the only bind mount is the read-only release mirror.
 
 ## 5. App store installation
+
+This section records the initial integration run. The public-mirror
+acceptance is section 3a and does not use the test-only mirror described here.
 
 Both apps were installed through the app store and are running:
 
@@ -148,10 +267,10 @@ mirrors:
   - https://gh-proxy.com/https://github.com/...
 ```
 
-The package-embedded manifests are the official ones and were checked by
-SHA-256. The **official URL download path was not exercised**; the app store
-installation used the test-only local mirror. This must not be written as
-"official URL verified".
+The package-embedded manifests in this initial package were the official ones
+and were checked by SHA-256. The app store installation used the test-only
+local mirror. The public mirror was exercised separately in section 3a; the
+canonical GitHub/gh-proxy URL path remains unverified.
 
 ## 6. Site runtimes
 
@@ -296,13 +415,28 @@ removed, and static asset bodies are trimmed. It contains 101 entries and the
 API responses for `/api/site`, `/api/appstore/apps`, `/api/logs`,
 `/api/site/trash` and the site tabs.
 
-### Known UI issue observed while capturing evidence
+### RuntimeTab loading-state fix
 
-While `RuntimeTab` is loading the app list (about 1.3-1.7 s on this 1C test
-box), it renders `清单未加载` and a false warning "PHP-FPM 未运行". The final
-state is correct once `/api/appstore/apps` returns, and the screenshot above
-waits for `运行中`. This is a transient UI defect; it is not fixed in this
-release branch.
+The initial run exposed a transient UI defect: while `RuntimeTab` was loading
+the app list (about 1.3-1.7 s on this 1C test box), it rendered `清单未加载`
+and a false warning "PHP-FPM 未运行". It is fixed in commit `ebadf5c`
+(`web: keep the runtime tab honest while it loads`):
+
+- `loading` starts true;
+- the tab shows `正在检查运行时状态…` and `正在检查…` facts;
+- the "PHP-FPM 未运行" warning is gated on `!loading && !error`;
+- a missing manifest gets its own warning after loading.
+
+The fix was verified with `/api/appstore/apps` delayed by 5 s:
+
+- [Loading screenshot](M3-integration/runtime-loading.png)
+- [Loaded screenshot](M3-integration/runtime-loaded.png)
+
+The check reported `loadingOK=true`, `loadedOK=true`, `errors=[]` and the
+page title shows `v0.7.0-m3-ui`.
+
+This fix is **post-tag**: `v0.7.0-m3` still points at `924bcd0` and does not
+include `ebadf5c`. It is a separate non-blocking patch.
 
 `BackupTab` also shows the empty state until its list request returns. The
 screenshot waits for `可恢复`.
@@ -414,18 +548,26 @@ rebuild produced different Vite chunk names from the committed `web/dist`
 toolchain output; no web source changed, and the release used the committed
 `web/dist` in the clean Linux clone.
 
+The post-tag RuntimeTab fix was checked with `pnpm typecheck`, `pnpm build`
+and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
+`loadingOK=true`, `loadedOK=true`, `errors=[]`.
+
 ## 13. Explicitly unverified
 
 - Official GitHub/gh-proxy app download: the container used the test-only
-  local mirror. Only the official manifest files and tarball checksums were
-  verified.
-- `arm64` and `armv7` runtime: assets and checksums exist; no arm runtime was
-  available.
+  local mirror in the initial run. The public mirror was verified separately
+  in section 3a; the canonical GitHub/gh-proxy path was blocked there and is
+  not re-verified.
+- The public mirror is hosted on the test host's existing HTTPS site, not a
+  CDN or an HA production mirror.
+- `arm64` and `armv7` runtime: the panel packages and app arm64 tarballs exist;
+  no arm runtime was available.
 - Public Let's Encrypt staging/production: only Pebble was used.
 - Browser create/edit/delete walkthrough: T5 covered site CRUD; this run
   covered the certificate, runtime, logs and backup tabs.
 - Remote-agent/multi-node backup: not in M3 scope.
 - nginx 1.24 compatibility: not tested.
+- The RuntimeTab fix is post-tag: `v0.7.0-m3` does not include `ebadf5c`.
 - The systemd containers do not permit systemd scopes; jobs ran on the
   documented rlimit fallback instead of a cgroup memory cap. This is an
   environment limitation, not a functional failure.
@@ -436,9 +578,14 @@ toolchain output; no web source changed, and the release used the committed
 ## 14. Evidence index
 
 - [Release build](M3-integration/logs/release-final.log)
-- [Mirror build](M3-integration/logs/mirror-final.log)
-- [Mirror checksums](M3-integration/logs/SHA256SUMS)
+- [Initial official-only mirror build](M3-integration/logs/mirror-final.log)
+- [Initial official-only checksums](M3-integration/logs/SHA256SUMS)
 - [Mirror latest](M3-integration/logs/latest.txt)
+- [Final package and checksums](M3-integration/public-mirror/package.txt)
+- [Public mirror verification](M3-integration/public-mirror/public-verify.txt)
+- [Public manifest diff](M3-integration/public-mirror/manifest-diff.txt)
+- [Public URL app install](M3-integration/public-mirror/job-logs.txt)
+- [Public URL HTTP checks](M3-integration/public-mirror/http-checks.txt)
 - [Offline install](M3-integration/logs/offline-install.log)
 - [Gate log](M3-integration/logs/gate.log)
 - [Container](M3-integration/logs/container.txt)
@@ -453,3 +600,5 @@ toolchain output; no web source changed, and the release used the committed
 - [Upgrade source DB](M3-integration/logs/upgrade/source-db.json)
 - [Upgrade DB](M3-integration/logs/upgrade/upgrade-db.json)
 - [Browser HAR](M3-integration/browser.har)
+- [Runtime loading screenshot](M3-integration/runtime-loading.png)
+- [Runtime loaded screenshot](M3-integration/runtime-loaded.png)

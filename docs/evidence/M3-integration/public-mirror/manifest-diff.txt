@@ -1,0 +1,22 @@
+== official nginx vs public
+--- /root/m3-apps/dist/apps/nginx.yaml	2026-11-23 10:06:08.000000000 +0000
++++ /root/m3-public-apps/nginx.yaml	2026-11-23 16:37:04.559561152 +0000
+@@ -27,6 +27,7 @@
+   # Mirrors list release directories, not files: the panel rewrites each one to
+   # this host's artefact name, so one entry serves both architectures.
+   mirrors:
++    - https://saopanel.losn.cc/apps/nginx-v1.31.9-sao-r3/
+     - https://gh-proxy.com/https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r3/
+ capabilities: [http_ssl, http_v2, realip, stub_status, gzip_static, stream]
+ services:
+== official php-fpm vs public
+--- /root/m3-apps/dist/apps/php-fpm.yaml	2026-11-23 10:06:15.000000000 +0000
++++ /root/m3-public-apps/php-fpm.yaml	2026-11-23 16:37:04.559561152 +0000
+@@ -25,6 +25,7 @@
+       sha256: "76bbf79046474ade504303ad6bd58ed6c6a466c55de2b50d059d89d8c062e222"
+       size: 38184557
+   mirrors:
++    - https://saopanel.losn.cc/apps/php-fpm-v8.3.36-sao-r1/
+     - https://gh-proxy.com/https://github.com/Asunano/saopanel-apps/releases/download/php-fpm-v8.3.36-sao-r1/
+ capabilities: [php83_fpm, php83_opcache, php83_sqlite]
+ services:

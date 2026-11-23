@@ -1,0 +1,17 @@
+public mirror test container
+===========================
+name:      saopanel-m3-public
+image:     saopanel-s4-systemd:12 (Debian 12 + systemd)
+isolation: privileged, cgroupns=host, bridge, restart count 0
+package:   saopanel_0.7.0-m3_linux_amd64.tar.gz
+binary:    saopanel 0.7.0-m3 (commit 924bcd0, built 2026-11-23T16:44:23Z)
+ports:     18110/tcp -> 127.0.0.1:18110 (panel)
+           5002/tcp  -> 127.0.0.1:15012 (nginx HTTP test port)
+           8443/tcp  -> 127.0.0.1:18453 (nginx TLS test port)
+tests:     https://saopanel.losn.cc/apps/ (public HTTPS mirror)
+           github.com and gh-proxy.com were pointed at 127.0.0.1 in the
+           container's /etc/hosts, so the public mirror is the first source
+           that could succeed.
+after the public-mirror run, the panel binary was replaced with
+0.7.0-m3-ui (commit ebadf5c) only to capture the RuntimeTab loading-state
+screenshot; app and site data were not changed.

@@ -1,0 +1,1 @@
+saopanel 0.7.0-m3-ui (commit ebadf5c, built 2026-11-23T17:05:00Z, linux/amd64)

@@ -1,0 +1,7 @@
+200 1727 0.208815 https://saopanel.losn.cc/apps/nginx.yaml
+200 1540 0.197580 https://saopanel.losn.cc/apps/php-fpm.yaml
+200 668 0.307811 https://saopanel.losn.cc/apps/SHA256SUMS
+200 6168281 0.452944 https://saopanel.losn.cc/apps/nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-amd64.tar.gz
+200 6423468 0.401696 https://saopanel.losn.cc/apps/nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-arm64.tar.gz
+200 36683805 0.860375 https://saopanel.losn.cc/apps/php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-amd64.tar.gz
+200 38184557 0.539252 https://saopanel.losn.cc/apps/php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-arm64.tar.gz

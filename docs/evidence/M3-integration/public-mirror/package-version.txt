@@ -1,0 +1,1 @@
+saopanel 0.7.0-m3 (commit 924bcd0, built 2026-11-23T16:44:23Z, linux/amd64)

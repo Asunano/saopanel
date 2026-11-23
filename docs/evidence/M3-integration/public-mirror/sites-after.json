@@ -1,0 +1,63 @@
+{
+  "sites": [
+    {
+      "id": "m3pub-static",
+      "name": "M3 Public Static",
+      "domains": [
+        "m3pub-static.test"
+      ],
+      "root": "/www/m3pub-static",
+      "runtime": "static",
+      "listen": 80,
+      "version": 1,
+      "template": "static",
+      "template_version": 2,
+      "config_path": "/var/lib/saopanel/site-conf/m3pub-static.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3pub-static.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-23T16:59:29.194Z",
+      "updated_at": "2026-11-23T16:59:29.299Z"
+    },
+    {
+      "id": "m3pub-php",
+      "name": "M3 Public PHP",
+      "domains": [
+        "m3pub-php.test"
+      ],
+      "root": "/www/m3pub-php",
+      "runtime": "php",
+      "listen": 80,
+      "version": 1,
+      "template": "php",
+      "template_version": 2,
+      "php_version": "8.3",
+      "config_path": "/var/lib/saopanel/site-conf/m3pub-php.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3pub-php.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-23T16:59:29.576Z",
+      "updated_at": "2026-11-23T16:59:29.678Z"
+    },
+    {
+      "id": "m3pub-proxy",
+      "name": "M3 Public Proxy",
+      "domains": [
+        "m3pub-proxy.test"
+      ],
+      "root": "/www/m3pub-proxy",
+      "runtime": "proxy",
+      "listen": 80,
+      "version": 1,
+      "template": "proxy",
+      "template_version": 2,
+      "upstream": "127.0.0.1:18110",
+      "config_path": "/var/lib/saopanel/site-conf/m3pub-proxy.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3pub-proxy.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-23T16:59:29.978Z",
+      "updated_at": "2026-11-23T16:59:30.08Z"
+    }
+  ]
+}

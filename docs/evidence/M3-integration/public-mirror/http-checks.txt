@@ -1,0 +1,14 @@
+== static
+M3-PUBLIC-STATIC
+
+200
+== php
+M3-PUBLIC-PHP 8.3.36
+200
+== proxy
+200
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Mobile first: the acceptance targ
