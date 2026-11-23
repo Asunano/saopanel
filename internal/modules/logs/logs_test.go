@@ -118,6 +118,56 @@ func TestSummaryReadsTheTailWindow(t *testing.T) {
 	}
 }
 
+func TestSummaryBoundsHighCardinalityKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "noisy.access.log")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
+	for i := 0; i < 20000; i++ {
+		fmt.Fprintf(w,
+			"10.0.%d.%d - - [19/Nov/2026:09:00:00 +0000] \"GET /p/%d HTTP/1.1\" 200 10 \"-\" \"agent/%d\"\n",
+			i/256, i%256, i, i)
+	}
+	w.Flush()
+	f.Close()
+
+	got, err := summarizeSource(Source{ID: "noisy-access", Kind: KindFile, Path: path, Stream: "access"}, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lines != 20000 {
+		t.Fatalf("lines = %d, want 20000", got.Lines)
+	}
+	if len(got.TopURLs) != 20 || len(got.TopIPs) != 20 || len(got.UserAgent) != 20 {
+		t.Fatalf("top lists must be capped: urls=%d ips=%d ua=%d",
+			len(got.TopURLs), len(got.TopIPs), len(got.UserAgent))
+	}
+	if b := newBoundedCounter(maxCounterKeys); b.capacity != 256 {
+		t.Fatalf("counter capacity = %d", b.capacity)
+	}
+}
+
+func TestScanTailWindowSkipsPartialFirstLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	body := "first line\nsecond line\nthird line\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	count, err := scanTailWindow(path, int64(len("line\nsecond line\nthird line\n")), func(line string) {
+		got = append(got, line)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || len(got) != 2 || got[0] != "second line" || got[1] != "third line" {
+		t.Fatalf("count=%d lines=%q", count, got)
+	}
+}
+
 func TestSiteSourcesAreDiscoveredWithoutRestart(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "blog.access.log"), []byte("x\n"), 0o644); err != nil {

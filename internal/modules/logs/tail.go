@@ -4,6 +4,7 @@ package logs
 // query and the error fingerprinter. Nothing here reads a whole file.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -74,9 +75,14 @@ func tailFile(path string, n int) ([]string, int64, error) {
 	return lines, size, nil
 }
 
-// readTailWindow returns the last max bytes of a file as complete lines. It is
-// the bounded reader used by analytics; the caller can ask for 2–8 MiB.
-func readTailWindow(path string, max int64) ([]string, error) {
+// scanTailWindow walks the last max bytes of a file line by line. It is the
+// bounded reader used by analytics: the caller can ask for 2–8 MiB, but the
+// panel never holds that window (or a slice of every line) in memory at once.
+//
+// A file larger than max starts in the middle of a line, so the first partial
+// line is discarded. The line count includes every complete line in the
+// window, parseable or not, which is what the summary reports.
+func scanTailWindow(path string, max int64, fn func(string)) (int, error) {
 	if max <= 0 {
 		max = analyticsWindow
 	}
@@ -85,30 +91,55 @@ func readTailWindow(path string, max int64) ([]string, error) {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	start := info.Size() - max
 	if start < 0 {
 		start = 0
 	}
-	buf := make([]byte, info.Size()-start)
-	if len(buf) == 0 {
-		return nil, nil
+	if info.Size() == start {
+		return 0, nil
 	}
-	if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return 0, err
 	}
+	reader := bufio.NewReaderSize(f, 64<<10)
 	if start > 0 {
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			buf = buf[i+1:]
+		// Drop the partial line the window starts in. ReadSlice is bounded by
+		// the buffer; a line longer than that is drained in chunks.
+		for {
+			part, err := reader.ReadSlice('\n')
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			if err != nil {
+				return 0, nil
+			}
+			_ = part
+			break
 		}
 	}
-	return splitLines(string(buf)), nil
+	count := 0
+	for {
+		line, readErr := reader.ReadString('\n')
+		line = strings.TrimSuffix(line, "\n")
+		line = strings.TrimSuffix(line, "\r")
+		if line != "" {
+			count++
+			fn(line)
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return count, nil
+			}
+			return count, readErr
+		}
+	}
 }
 
 // readFrom returns everything appended after offset, capped at headLimit bytes.
