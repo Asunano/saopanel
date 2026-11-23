@@ -218,6 +218,12 @@ This test used the public mirror, not `172.17.0.1:19001` or any other
 test-only mirror. The canonical GitHub/gh-proxy URL path was deliberately
 blocked in this test and is not re-verified here.
 
+The existing `saopanel.losn.cc` intro page, blog and SpeedTest were still
+200 after the directory was published; the blog config and index hashes did
+not change:
+
+[`public-mirror/old-sites.txt`](M3-integration/public-mirror/old-sites.txt)
+
 ## 4. Clean integration environment
 
 The integration instance is a one-off container, not the existing
