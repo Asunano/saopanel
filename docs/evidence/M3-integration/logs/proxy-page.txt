@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Mobile first: the acceptance target is a phone browser on a 1C1G box. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#2563eb" />
+    <title>saopanel</title>
+    <script type="module" crossorigin src="/assets/index-_bNJi5os.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/style-s3wV06OE.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+M3 integration container
+=======================
+name:      saopanel-m3-int
+image:     saopanel-s4-systemd:12 (Debian 12.15 + systemd)
+isolation: privileged, cgroupns=host, bridge network, restart count 0
+kernel:    6.1.0-31-cloud-amd64
+panel:     0.7.0-m3 (commit 924bcd0, built 2026-11-23T12:53:55Z, linux/amd64)
+mount:     /tmp/m3-release/dist/mirror -> /mirror (ro)
+ports:     18100/tcp -> 127.0.0.1:18100 (panel)
+           5002/tcp  -> 127.0.0.1:15002 (nginx HTTP test port)
+           8443/tcp  -> 127.0.0.1:18443 (nginx TLS test port)
+units:     saopanel, saopanel-agent, saopanel-nginx, saopanel-php-fpm all active
+data:      container-local /var/lib/saopanel; host 0.3.0-s1 data is not mounted

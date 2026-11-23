@@ -1,0 +1,45 @@
+saopanel installer 0.1.0
+
+==> 1/12 preflight
+    os      : Debian GNU/Linux 12 (bookworm)
+    arch    : amd64
+    profile : tiny
+    data    : /var/lib/saopanel
+    disk    : 4738 MB free
+
+==> 2/12 port and entrance
+    entrance: /upgrade-m3 (kept from config.yaml)
+    gate    : disabled (--no-secret)
+    port 18097 is free
+
+==> 3/12 package
+    offline : /mirror/stable/saopanel_0.7.0-m3_linux_amd64.tar.gz
+    sha256  : ok
+    unpacked: 14 entries
+
+==> 4/12 backup
+    kept    : /usr/local/bin/saopanel.prev
+
+==> 5/12 install binaries
+
+==> 5b/12 app manifests
+
+==> 6/12 user and directories
+    user    : saopanel already exists (not recreated)
+
+==> 7/12 config
+    config  : /etc/saopanel/config.yaml exists, keeping it (upgrades never rewrite it)
+    entrance: /upgrade-m3 (config.yaml)
+
+==> 8/12 systemd unit
+    agent cfg: /var/lib/saopanel/agent/agent.yaml exists, keeping it as-is
+    unit    : saopanel.service written
+    unit    : saopanel-agent.service written
+
+==> 9/12 start and health check
+warning: saopanel did not answer /healthz within 10s
+    restoring the previous binary
+warning: rollback also failed to become healthy — service left stopped
+
+warning: diagnose with: journalctl -u saopanel -n 50 --no-pager
+warning: logs may also be under /var/log/saopanel

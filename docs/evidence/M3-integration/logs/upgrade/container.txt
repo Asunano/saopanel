@@ -1,0 +1,15 @@
+Upgrade container
+=================
+name:      saopanel-upgrade-m3
+image:     saopanel-s4-systemd:12 (Debian 12 + systemd)
+isolation: privileged, cgroupns=host, bridge network, restart count 0
+panel:     0.7.0-m3 (commit 924bcd0, built 2026-11-23T12:53:55Z, linux/amd64)
+mounts:    /root/s1-upgrade-m3/data -> /var/lib/saopanel
+           /root/s1-upgrade-m3/www  -> /www
+           /root/s1-upgrade-m3/etc  -> /etc/saopanel
+           /root/s1-upgrade-m3/logs -> /var/log/saopanel
+           /tmp/m3-release-fix/dist/mirror -> /mirror (ro)
+ports:     18097/tcp -> 127.0.0.1:18097 (panel)
+           80/tcp    -> 127.0.0.1:15003 (nginx)
+units:     saopanel, saopanel-agent, saopanel-nginx all active
+config:    /etc/saopanel/config.yaml 0640 root:saopanel

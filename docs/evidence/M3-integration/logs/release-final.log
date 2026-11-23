@@ -1,0 +1,35 @@
+VERSION=0.7.0-m3 COMMIT=924bcd0 BUILD_TIME=2026-11-23T12:50:45Z DIST=dist ./scripts/release.sh
+nginx 1.31.9-sao-r3 (/root/m3-apps/dist/apps)
+  amd64  6168281 bytes sha256=0d4973166ac4d32a3fc560530b1bbc16971e96d510b56e1d207ad301f2cbb15f
+         from https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-amd64.tar.gz
+  arm64  6423468 bytes sha256=8bcad2565433ce0565be6be29d21dfc7418cca733c2a0aa0b9f115f2e3f2e2d1
+         from https://github.com/Asunano/saopanel-apps/releases/download/nginx-v1.31.9-sao-r3/nginx-1.31.9-sao-r3-linux-arm64.tar.gz
+php-fpm 8.3.36-sao-r1 (/root/m3-apps/dist/apps)
+  amd64  36683805 bytes sha256=44fd79b4f5cd277c77e48aa0df3b91c9fb670f99a778e746b39e77a188bc5fdb
+         from https://github.com/Asunano/saopanel-apps/releases/download/php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-amd64.tar.gz
+  arm64  38184557 bytes sha256=76bbf79046474ade504303ad6bd58ed6c6a466c55de2b50d059d89d8c062e222
+         from https://github.com/Asunano/saopanel-apps/releases/download/php-fpm-v8.3.36-sao-r1/php-fpm-8.3.36-sao-r1-linux-arm64.tar.gz
+>> [amd64] build
+   manifest: nginx.yaml
+   manifest: php-fpm.yaml
+   dist/saopanel_0.7.0-m3_linux_amd64.tar.gz
+>> [arm64] build
+   manifest: nginx.yaml
+   manifest: php-fpm.yaml
+   dist/saopanel_0.7.0-m3_linux_arm64.tar.gz
+>> [armv7] build
+   manifest: nginx.yaml
+   manifest: php-fpm.yaml
+   dist/saopanel_0.7.0-m3_linux_armv7.tar.gz
+
+>> dist
+   SHA256SUMS                                     309
+   install.sh                                     42K
+   install.sh.sha256                              77
+   saopanel_0.7.0-m3_linux_amd64.tar.gz           11M
+   saopanel_0.7.0-m3_linux_arm64.tar.gz           9.5M
+   saopanel_0.7.0-m3_linux_armv7.tar.gz           9.6M
+
+f105bd0fb96e8dbed7e7ee14a41d5c536c4943e86c61652af55689ae3eb0db88  saopanel_0.7.0-m3_linux_amd64.tar.gz
+8e44d4df2705966d544d55bc3bc09e3dd49a353dd5de091af527d2ab16f45ca2  saopanel_0.7.0-m3_linux_arm64.tar.gz
+e7db5b56d673406d59334e69e0d15a96b4cb03f547348c2eb67d1f63c868c710  saopanel_0.7.0-m3_linux_armv7.tar.gz

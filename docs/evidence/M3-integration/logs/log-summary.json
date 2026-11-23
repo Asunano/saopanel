@@ -1,0 +1,1 @@
+{"source":"m3-static-access","window":4194304,"lines":7,"status":{"200":7},"top_urls":[{"value":"/","count":7}],"top_ips":[{"value":"172.17.0.1","count":7}],"hours":[{"hour":"2026-11-23T11:00Z","requests":4,"bytes":52},{"hour":"2026-11-23T12:00Z","requests":3,"bytes":39}],"user_agents":[{"value":"curl/7.88.1","count":7}]}

@@ -1,0 +1,1 @@
+{"cert":{"site_id":"m3-tls","primary_domain":"s3.test","domains":["s3.test"],"status":"valid","not_before":"2026-11-23T11:24:55Z","not_after":"2027-02-21T11:24:54Z","serial":"1a55f8fc73a7a7bb","fingerprint_sha256":"966c016d842c9b33ff4243e31931d5b0b375d5b192bde110411b3f757b6fedad","issued_at":"2026-11-23T11:24:55.142Z","updated_at":"2026-11-23T11:24:55.142Z","renew_in_days":89}}
