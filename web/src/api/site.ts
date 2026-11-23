@@ -134,6 +134,49 @@ export interface SiteCertificate {
   renew_in_days: number
 }
 
+export type SiteBackupState = 'creating' | 'ready' | 'failed' | 'deleted'
+
+export interface SiteBackupMeta {
+  id: string
+  site_id: string
+  node: string
+  state: SiteBackupState
+  size_bytes: number
+  sha256: string
+  config_sha256: string
+  files_sha256: string
+  files_count: number
+  db_included: boolean
+  job_id?: string
+  message?: string
+  actor: string
+  tool: string
+  approval_id?: string
+  created_at: string
+  finished_at?: string
+  deleted_at?: string
+}
+
+export interface SiteBackupList {
+  backups: SiteBackupMeta[]
+}
+
+export interface SiteBackupResult {
+  backup: SiteBackupMeta
+}
+
+export interface SiteBackupRestoreResult {
+  site: Site
+  backup: SiteBackupMeta
+}
+
+export interface SiteCloneInput {
+  id: string
+  name?: string
+  domains: string[]
+  root?: string
+}
+
 export class SiteError extends Error {
   constructor(
     readonly code: string,
@@ -284,4 +327,55 @@ export async function saveSiteCertificateSettings(
     }),
   )
   return body.cert
+}
+
+export async function listSiteBackups(id: string): Promise<SiteBackupList> {
+  return read<SiteBackupList>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/backups`),
+  )
+}
+
+export async function createSiteBackup(
+  id: string,
+  includeDB = false,
+): Promise<SiteBackupResult> {
+  return read<SiteBackupResult>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/backups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ include_db: includeDB }),
+    }),
+  )
+}
+
+export async function restoreSiteBackup(
+  backupID: string,
+  confirm: string,
+): Promise<SiteBackupRestoreResult> {
+  return read<SiteBackupRestoreResult>(
+    await fetch(`/api/site/backups/${encodeURIComponent(backupID)}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm }),
+    }),
+  )
+}
+
+export async function cloneSiteBackup(
+  backupID: string,
+  input: SiteCloneInput,
+): Promise<SiteBackupRestoreResult> {
+  return read<SiteBackupRestoreResult>(
+    await fetch(`/api/site/backups/${encodeURIComponent(backupID)}/clone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+}
+
+export async function deleteSiteBackup(backupID: string): Promise<SiteBackupResult> {
+  return read<SiteBackupResult>(
+    await fetch(`/api/site/backups/${encodeURIComponent(backupID)}`, { method: 'DELETE' }),
+  )
 }
