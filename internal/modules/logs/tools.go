@@ -99,4 +99,40 @@ func (m *Module) errorsTool() tool.Tool {
 	}
 }
 
+func (m *Module) summaryTool() tool.Tool {
+	return tool.Tool{
+		Name: "logs.summary", Title: "日志摘要", Risk: tool.RiskRead,
+		Desc:   "统计 access 日志的状态码、Top URL/IP、小时流量和 User-Agent；默认读尾部 4MiB",
+		Schema: mustJSON(`{"type":"object","required":["source"],"properties":{"source":{"type":"string"},"window":{"type":"integer","description":"tail bytes, 2-8 MiB"}}}`),
+		Validate: func(raw json.RawMessage) error {
+			var a struct {
+				Source string `json:"source"`
+				Window int64  `json:"window"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return err
+			}
+			if a.Source == "" {
+				return fmt.Errorf("source is required")
+			}
+			if a.Window < 0 || a.Window > maxAnalyticsWindow {
+				return fmt.Errorf("window must be between 0 and %d", maxAnalyticsWindow)
+			}
+			return nil
+		},
+		Call: func(_ context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				Source string `json:"source"`
+				Window int64  `json:"window"`
+			}
+			_ = json.Unmarshal(raw, &a)
+			src, ok := m.source(a.Source)
+			if !ok {
+				return nil, fmt.Errorf("unknown source %q", a.Source)
+			}
+			return summarizeSource(src, a.Window)
+		},
+	}
+}
+
 func mustJSON(raw string) json.RawMessage { return json.RawMessage(raw) }

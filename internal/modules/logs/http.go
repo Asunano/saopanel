@@ -20,6 +20,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /tail", m.handleTail)
 	mux.HandleFunc("GET /query", m.handleQuery)
 	mux.HandleFunc("GET /errors", m.handleErrors)
+	mux.HandleFunc("GET /summary", m.handleSummary)
 	return mux
 }
 
@@ -53,6 +54,21 @@ func (m *Module) handleErrors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": src.ID, "buckets": aggregate(lines, 20)})
+}
+
+func (m *Module) handleSummary(w http.ResponseWriter, r *http.Request) {
+	src, _, err := m.pick(r)
+	if err != nil {
+		writeLogError(w, err)
+		return
+	}
+	window, _ := strconv.ParseInt(r.URL.Query().Get("window"), 10, 64)
+	summary, err := summarizeSource(src, window)
+	if err != nil {
+		writeLogError(w, &logErr{code: "read_failed", msg: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
 }
 
 // streamer owns the SSE framing: one write deadline per frame, one flush.

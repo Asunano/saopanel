@@ -42,20 +42,26 @@ type Source struct {
 	Kind  string `json:"kind"`
 	Path  string `json:"path,omitempty"`
 	Unit  string `json:"unit,omitempty"`
+	// SiteID and Stream identify a site log for the site's Logs tab. They are
+	// metadata only: the path is still the only thing this module reads.
+	SiteID string `json:"site_id,omitempty"`
+	Stream string `json:"stream,omitempty"` // access | error
 }
 
 // Deps wires the module.
 type Deps struct {
-	Sources []Source
-	Logger  *slog.Logger
+	Sources    []Source
+	SiteLogDir string
+	Logger     *slog.Logger
 }
 
 // Module implements registry.Module.
 type Module struct {
-	log     *slog.Logger
-	mu      sync.RWMutex
-	sources map[string]Source
-	order   []string
+	log        *slog.Logger
+	mu         sync.RWMutex
+	sources    map[string]Source
+	order      []string
+	siteLogDir string
 }
 
 // New builds the module with its registered sources.
@@ -64,9 +70,13 @@ func New(d Deps) *Module {
 		d.Logger = slog.Default()
 	}
 	m := &Module{log: d.Logger, sources: make(map[string]Source)}
+	if d.SiteLogDir != "" {
+		m.siteLogDir = d.SiteLogDir
+	}
 	for _, s := range d.Sources {
 		_ = m.AddSource(s)
 	}
+	m.discoverSiteSources()
 	return m
 }
 
@@ -105,6 +115,7 @@ func (m *Module) source(id string) (Source, bool) {
 
 // Sources lists the registered sources in registration order.
 func (m *Module) Sources() []Source {
+	m.discoverSiteSources()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]Source, 0, len(m.order))
@@ -141,12 +152,19 @@ func (m *Module) Resources() tool.Resources {
 
 // Tools exposes the read-only log surface.
 func (m *Module) Tools() []tool.Tool {
-	return []tool.Tool{m.sourcesTool(), m.queryTool(), m.errorsTool()}
+	return []tool.Tool{m.sourcesTool(), m.queryTool(), m.errorsTool(), m.summaryTool()}
 }
 
 // DefaultSources is what a stock panel registers: its own journal, the agent,
 // and the site log directory when it exists.
 func DefaultSources(dataDir string) []Source {
+	return DefaultSourcesWithSiteLogs(dataDir, "")
+}
+
+// DefaultSourcesWithSiteLogs includes the per-site access/error files. The
+// site log directory is separate from dataDir because nginx runs as the
+// service account and writes under /var/log/saopanel/sites.
+func DefaultSourcesWithSiteLogs(dataDir, siteLogDir string) []Source {
 	out := []Source{
 		{ID: "panel", Title: "面板", Kind: KindJournal, Unit: "saopanel"},
 		{ID: "agent", Title: "节点 agent", Kind: KindJournal, Unit: "saopanel-agent"},
@@ -164,5 +182,48 @@ func DefaultSources(dataDir string) []Source {
 			out = append(out, Source{ID: id, Title: e.Name(), Kind: KindFile, Path: filepath.Join(dir, e.Name())})
 		}
 	}
+	out = append(out, scanSiteLogs(siteLogDir)...)
 	return out
+}
+
+func scanSiteLogs(dir string) []Source {
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []Source
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		var stream string
+		switch {
+		case strings.HasSuffix(name, ".access.log"):
+			stream = "access"
+		case strings.HasSuffix(name, ".error.log"):
+			stream = "error"
+		default:
+			continue
+		}
+		siteID := strings.TrimSuffix(strings.TrimSuffix(name, ".log"), "."+stream)
+		out = append(out, Source{
+			ID:     siteID + "-" + stream,
+			Title:  name,
+			Kind:   KindFile,
+			Path:   filepath.Join(dir, name),
+			SiteID: siteID,
+			Stream: stream,
+		})
+	}
+	return out
+}
+
+func (m *Module) discoverSiteSources() {
+	for _, s := range scanSiteLogs(m.siteLogDir) {
+		_ = m.AddSource(s)
+	}
 }

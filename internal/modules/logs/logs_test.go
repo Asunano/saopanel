@@ -90,6 +90,51 @@ func TestAggregateGroupsByFingerprint(t *testing.T) {
 	}
 }
 
+func TestSummaryReadsTheTailWindow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "blog.access.log")
+	body := strings.Join([]string{
+		`127.0.0.1 - - [19/Nov/2026:09:00:00 +0000] "GET /old HTTP/1.1" 404 10 "-" "curl/8"`,
+		`10.0.0.1 - - [19/Nov/2026:09:00:01 +0000] "GET /index?q=1 HTTP/1.1" 200 120 "-" "Mozilla/5.0"`,
+		`10.0.0.2 - - [19/Nov/2026:10:00:01 +0000] "GET /index HTTP/1.1" 200 80 "-" "Mozilla/5.0"`,
+		`not a combined log line`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := Source{ID: "blog-access", Kind: KindFile, Path: path, Stream: "access"}
+	got, err := summarizeSource(s, 2<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lines != 4 || got.Status["200"] != 2 || got.Status["404"] != 1 {
+		t.Fatalf("summary = %+v", got)
+	}
+	if len(got.TopURLs) != 2 || got.TopURLs[0].Value != "/index" || got.TopURLs[0].Count != 2 {
+		t.Fatalf("top urls = %+v", got.TopURLs)
+	}
+	if len(got.TopIPs) != 3 || len(got.Hours) != 2 || len(got.UserAgent) != 2 {
+		t.Fatalf("top ips/hours/ua = %+v / %+v / %+v", got.TopIPs, got.Hours, got.UserAgent)
+	}
+}
+
+func TestSiteSourcesAreDiscoveredWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "blog.access.log"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(Deps{SiteLogDir: dir})
+	found := false
+	for _, source := range m.Sources() {
+		if source.ID == "blog-access" && source.SiteID == "blog" && source.Stream == "access" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("site sources = %+v", m.Sources())
+	}
+}
+
 func TestJournalArgsAreFixed(t *testing.T) {
 	args, err := journalArgs("saopanel", "2026-11-19 09:00:00", 200)
 	if err != nil {

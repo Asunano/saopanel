@@ -28,6 +28,11 @@ const (
 	// journalCap bounds journalctl output; -n already bounds it, this is a
 	// belt-and-braces cap for a line that never ends.
 	journalCap = 4 << 20
+	// analyticsWindow is the default tail window for access summaries. It is
+	// deliberately bytes, not lines: one very long request line must not make
+	// the reader walk the whole file.
+	analyticsWindow    = 4 << 20
+	maxAnalyticsWindow = 8 << 20
 )
 
 // tailFile returns the last n lines and the file size they end at. It walks
@@ -67,6 +72,43 @@ func tailFile(path string, n int) ([]string, int64, error) {
 		lines = lines[len(lines)-n:]
 	}
 	return lines, size, nil
+}
+
+// readTailWindow returns the last max bytes of a file as complete lines. It is
+// the bounded reader used by analytics; the caller can ask for 2–8 MiB.
+func readTailWindow(path string, max int64) ([]string, error) {
+	if max <= 0 {
+		max = analyticsWindow
+	}
+	if max > maxAnalyticsWindow {
+		max = maxAnalyticsWindow
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	start := info.Size() - max
+	if start < 0 {
+		start = 0
+	}
+	buf := make([]byte, info.Size()-start)
+	if len(buf) == 0 {
+		return nil, nil
+	}
+	if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if start > 0 {
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			buf = buf[i+1:]
+		}
+	}
+	return splitLines(string(buf)), nil
 }
 
 // readFrom returns everything appended after offset, capped at headLimit bytes.

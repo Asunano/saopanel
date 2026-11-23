@@ -60,13 +60,23 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	}
 	cronDeps := cronDepsFor(b, c)
 	return modules.Deps{
-		Cron:     cronDeps,
-		Site:     siteDepsFor(b, c),
-		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
-		Logs:     logspkg.Deps{Sources: logspkg.DefaultSources(b.dataDir), Logger: b.logger},
+		Cron: cronDeps,
+		Site: siteDepsFor(b, c),
+		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
+		Logs: logspkg.Deps{
+			Sources: logspkg.DefaultSourcesWithSiteLogs(b.dataDir, siteLogDir(b)),
+			Logger:  b.logger,
+		},
 		AI:       aiDeps,
 		Appstore: appDeps,
 	}, nil
+}
+
+func siteLogDir(b *boot) string {
+	if dir := strings.TrimSpace(b.cfg.Site.LogDir); dir != "" {
+		return dir
+	}
+	return sitemodel.DefaultLogDir
 }
 
 // siteDepsFor wires the site table and the paths the agent was told to use.
