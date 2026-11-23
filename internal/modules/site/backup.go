@@ -20,16 +20,17 @@ import (
 
 // Failure codes this surface adds.
 const (
-	CodeBackupNotFound      = "backup_not_found"
-	CodeBackupNotReady      = "backup_not_ready"
-	CodeBackupDBUnavailable = "backup_db_unavailable"
-	CodeBackupUnavailable   = "backup_unavailable"
-	CodeBackupFailed        = "backup_failed"
-	CodeBackupBusy          = "backup_busy"
-	CodeBackupRemote        = "backup_remote_unsupported"
-	CodeInsufficientDisk    = "insufficient_disk"
-	CodeRootExists          = "root_exists"
-	CodeJobsUnavailable     = "jobs_unavailable"
+	CodeBackupNotFound       = "backup_not_found"
+	CodeBackupNotReady       = "backup_not_ready"
+	CodeBackupDBUnavailable  = "backup_db_unavailable"
+	CodeBackupUnavailable    = "backup_unavailable"
+	CodeBackupFailed         = "backup_failed"
+	CodeBackupSiteIncomplete = "backup_site_incomplete"
+	CodeBackupBusy           = "backup_busy"
+	CodeBackupRemote         = "backup_remote_unsupported"
+	CodeInsufficientDisk     = "insufficient_disk"
+	CodeRootExists           = "root_exists"
+	CodeJobsUnavailable      = "jobs_unavailable"
 )
 
 // BackupList is the backup tab payload.
@@ -97,6 +98,9 @@ func (m *Module) CreateBackup(ctx context.Context, siteID, actor, tool, approval
 	if err != nil {
 		return BackupResult{}, err
 	}
+	if err := checkBackupSite(site); err != nil {
+		return BackupResult{}, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return BackupResult{}, err
 	}
@@ -131,6 +135,14 @@ func (m *Module) CreateBackup(ctx context.Context, siteID, actor, tool, approval
 		return BackupResult{}, err
 	}
 	return BackupResult{Backup: ready.Meta()}, nil
+}
+
+func checkBackupSite(site sitemodel.Site) error {
+	if site.Runtime == sitemodel.RuntimeProxy && strings.TrimSpace(site.Upstream) == "" {
+		return coded(CodeBackupSiteIncomplete,
+			"proxy site "+site.ID+" has no upstream; repair the site before backing it up")
+	}
+	return nil
 }
 
 func (m *Module) captureBackup(ctx context.Context, siteID string) (sitemodel.Site, string, string, string, string, error) {

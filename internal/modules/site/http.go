@@ -117,7 +117,7 @@ func statusFor(code string) int {
 		return http.StatusGone
 	case "domain_taken", "include_conflict", CodeSiteBusy,
 		CodeReconcileNeeded, CodeSiteExists, CodeVersionIsCurrent, CodeTLSRequired,
-		CodeBackupNotReady, CodeBackupBusy, CodeRootExists:
+		CodeBackupNotReady, CodeBackupBusy, CodeBackupSiteIncomplete, CodeRootExists:
 		// The site is the same one that is already busy. The request is in
 		// conflict with the state of the site, not with the shape of the
 		// request, so it is a 409 and not a 422.

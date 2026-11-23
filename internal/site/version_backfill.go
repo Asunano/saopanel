@@ -59,16 +59,13 @@ func (s *Store) backfillOne(ctx context.Context, site Site, read ConfReader) err
 		SiteID:          site.ID,
 		Version:         1,
 		Status:          StatusCurrent,
-		Template:        site.Template,
+		Template:        legacyTemplate(site),
 		TemplateVersion: site.TemplateVersion,
 		BaseVersion:     0,
 		Actor:           "system",
 		Tool:            "site.backfill",
 		Note:            "backfilled from the running configuration",
 		CreatedAt:       s.now().UTC(),
-	}
-	if v.Template == "" {
-		v.Template = "static"
 	}
 	if v.TemplateVersion == 0 {
 		v.TemplateVersion = 1
@@ -99,6 +96,23 @@ func (s *Store) backfillOne(ctx context.Context, site Site, read ConfReader) err
 		return fmt.Errorf("backfill site %s: %w", site.ID, err)
 	}
 	return nil
+}
+
+// legacyTemplate repairs the S1/S2 migration default. 0015 added
+// template='static' to every old row, including rows whose runtime is php or
+// proxy; a backfilled version must name the template that actually wrote the
+// bytes, not the column default.
+func legacyTemplate(site Site) string {
+	if site.Template == "" {
+		if site.Runtime == "" {
+			return TemplateStatic
+		}
+		return string(site.Runtime)
+	}
+	if site.Template == TemplateStatic && site.Runtime != RuntimeStatic && site.Runtime != "" {
+		return string(site.Runtime)
+	}
+	return site.Template
 }
 
 // hasVersion reports whether a site already has any version row.

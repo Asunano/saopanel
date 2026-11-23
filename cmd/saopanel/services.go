@@ -86,10 +86,7 @@ func siteLogDir(b *boot) string {
 // agent's is the documented absolute path. They agree on a default install; a
 // non-default one sets both, which is what the keys are for.
 func siteDepsFor(b *boot, c *core) sitepkg.Deps {
-	confDir := strings.TrimSpace(b.cfg.Site.ConfDir)
-	if confDir == "" {
-		confDir = filepath.Join(b.dataDir, "site-conf")
-	}
+	confDir := siteConfDir(b)
 	// One store serves all three interfaces. The interfaces are split so that
 	// a test of the site's own rules does not have to implement a version
 	// table; in production there is one database and one writer.
@@ -116,6 +113,16 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 		AcmeDirectory: b.cfg.Security.ACME.Directory,
 		Logger:        b.logger,
 	}
+}
+
+// siteConfDir is the directory the panel reads and renders site files under.
+// It is also the signal the startup backfill uses: no local directory means the
+// node's files are not on this host, so the file-reading backfill must skip.
+func siteConfDir(b *boot) string {
+	if dir := strings.TrimSpace(b.cfg.Site.ConfDir); dir != "" {
+		return dir
+	}
+	return filepath.Join(b.dataDir, "site-conf")
 }
 
 // buildModules creates the SSE hub, wires every module and applies the
