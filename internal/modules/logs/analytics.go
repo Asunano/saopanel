@@ -55,54 +55,75 @@ func summarizeSource(src Source, window int64) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	out := Summary{
-		Source: src.ID, Window: window, Lines: len(lines),
-		Status: map[string]int{},
-	}
-	urls, ips, uas := map[string]int{}, map[string]int{}, map[string]int{}
-	hours := map[string]*HourCount{}
+	b := newSummaryBuilder(src.ID, window, len(lines))
 	for _, line := range lines {
-		m := accessLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		ip, stamp, request, status, bytesText, _, ua := m[1], m[2], m[3], m[4], m[5], m[6], m[7]
-		out.Status[status]++
-		ips[ip]++
-		uas[ua]++
-		path := requestPath(request)
-		if path != "" {
-			urls[path]++
-		}
-		bytes, _ := strconv.ParseInt(bytesText, 10, 64)
-		hour := "unknown"
-		if t, err := time.Parse("02/Jan/2006:15:04:05 -0700", stamp); err == nil {
-			hour = t.UTC().Format("2006-01-02T15:00Z")
-		}
-		b := hours[hour]
-		if b == nil {
-			b = &HourCount{Hour: hour}
-			hours[hour] = b
-		}
-		b.Requests++
-		b.Bytes += bytes
+		b.add(line)
 	}
-	out.TopURLs = topCounters(urls, 20)
-	out.TopIPs = topCounters(ips, 20)
-	out.UserAgent = topCounters(uas, 20)
-	for _, h := range hours {
-		out.Hours = append(out.Hours, *h)
+	return b.finish(), nil
+}
+
+type summaryBuilder struct {
+	out   Summary
+	urls  map[string]int
+	ips   map[string]int
+	uas   map[string]int
+	hours map[string]*HourCount
+}
+
+func newSummaryBuilder(source string, window int64, lines int) *summaryBuilder {
+	return &summaryBuilder{
+		out:   Summary{Source: source, Window: window, Lines: lines, Status: map[string]int{}},
+		urls:  map[string]int{},
+		ips:   map[string]int{},
+		uas:   map[string]int{},
+		hours: map[string]*HourCount{},
 	}
-	sort.Slice(out.Hours, func(i, j int) bool {
-		if out.Hours[i].Hour == "unknown" {
+}
+
+func (b *summaryBuilder) add(line string) {
+	m := accessLine.FindStringSubmatch(line)
+	if m == nil {
+		return
+	}
+	ip, stamp, request, status, bytesText, ua := m[1], m[2], m[3], m[4], m[5], m[7]
+	b.out.Status[status]++
+	b.ips[ip]++
+	b.uas[ua]++
+	if path := requestPath(request); path != "" {
+		b.urls[path]++
+	}
+	bytes, _ := strconv.ParseInt(bytesText, 10, 64)
+	hour := "unknown"
+	if t, err := time.Parse("02/Jan/2006:15:04:05 -0700", stamp); err == nil {
+		hour = t.UTC().Format("2006-01-02T15:00Z")
+	}
+	h := b.hours[hour]
+	if h == nil {
+		h = &HourCount{Hour: hour}
+		b.hours[hour] = h
+	}
+	h.Requests++
+	h.Bytes += bytes
+}
+
+func (b *summaryBuilder) finish() Summary {
+	b.out.TopURLs = topCounters(b.urls, 20)
+	b.out.TopIPs = topCounters(b.ips, 20)
+	b.out.UserAgent = topCounters(b.uas, 20)
+	b.out.Hours = make([]HourCount, 0, len(b.hours))
+	for _, h := range b.hours {
+		b.out.Hours = append(b.out.Hours, *h)
+	}
+	sort.Slice(b.out.Hours, func(i, j int) bool {
+		if b.out.Hours[i].Hour == "unknown" {
 			return false
 		}
-		if out.Hours[j].Hour == "unknown" {
+		if b.out.Hours[j].Hour == "unknown" {
 			return true
 		}
-		return out.Hours[i].Hour < out.Hours[j].Hour
+		return b.out.Hours[i].Hour < b.out.Hours[j].Hour
 	})
-	return out, nil
+	return b.out
 }
 
 func requestPath(request string) string {
