@@ -7,7 +7,9 @@ import type { Site } from '../../../api/site'
 const props = defineProps<{ site: Site }>()
 
 const apps = ref<AppView[]>([])
-const loading = ref(false)
+// Start in the loading state: before the first listApps() returns, the tab has
+// no evidence that PHP-FPM is down, so it must not claim that it is.
+const loading = ref(true)
 const error = ref('')
 
 const phpApp = computed(() => apps.value.find((app) => app.id === 'php-fpm'))
@@ -22,12 +24,18 @@ const stateText: Record<string, string> = {
   stopped: '已停止',
   removing: '卸载中',
 }
+const phpState = computed(() => {
+  if (loading.value) return '正在检查…'
+  if (error.value) return '检查失败'
+  if (!phpApp.value) return '清单未加载'
+  return stateText[phpApp.value.state] ?? phpApp.value.state
+})
 const facts = computed(() => [
   { label: '站点运行时', value: runtimeLabel(props.site.runtime) },
   { label: 'PHP 版本', value: props.site.php_version || '—' },
   { label: 'FastCGI socket', value: socket.value },
-  { label: 'PHP-FPM 应用', value: phpApp.value ? stateText[phpApp.value.state] ?? phpApp.value.state : '清单未加载' },
-  { label: '已安装版本', value: phpApp.value?.installed_version || '—' },
+  { label: 'PHP-FPM 应用', value: phpState.value },
+  { label: '已安装版本', value: loading.value ? '正在检查…' : phpApp.value?.installed_version || '—' },
 ])
 
 function runtimeLabel(value: Site['runtime']): string {
@@ -53,8 +61,12 @@ watch(() => props.site.id, load)
 <template>
   <div class="runtime">
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-    <UiAlert v-if="site.runtime === 'php' && phpApp?.state !== 'running'" type="warning">
+    <UiAlert v-else-if="loading" type="info">正在检查运行时状态…</UiAlert>
+    <UiAlert v-else-if="site.runtime === 'php' && phpApp && phpApp.state !== 'running'" type="warning">
       PHP-FPM 未运行。站点配置仍然有效，但请求会返回 502；在应用商店安装并启动 php-fpm 后恢复。
+    </UiAlert>
+    <UiAlert v-else-if="site.runtime === 'php' && !phpApp" type="warning">
+      未找到 php-fpm 清单；请检查应用商店的 manifest 目录。
     </UiAlert>
     <UiDescriptions :data="facts" :column="1" />
     <div class="row">
