@@ -1,0 +1,4 @@
+/www/blog/index.html: OK
+/var/lib/saopanel/site-conf/blog.conf: OK
+nginx: the configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf syntax is ok
+nginx: configuration file /var/lib/saopanel/apps/nginx/current/conf/nginx.conf test is successful

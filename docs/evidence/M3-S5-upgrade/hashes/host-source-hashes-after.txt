@@ -1,0 +1,2 @@
+/www/blog/index.html: OK
+/var/lib/saopanel/site-conf/blog.conf: OK

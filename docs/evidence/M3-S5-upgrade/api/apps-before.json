@@ -1,0 +1,1 @@
+{"apps":[{"id":"nginx","name":"Nginx","version":"1.31.9","build":"sao-r3","summary":"静态编译的 nginx，由面板托管配置与站点","capabilities":["http_ssl","http_v2","realip","stub_status","gzip_static","stream"],"ports":[80,443],"state":"not_installed"}]}

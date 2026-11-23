@@ -1,0 +1,25 @@
+time=2026-11-23T08:42:54.686Z level=INFO msg=site.backfill.versions count=3
+time=2026-11-23T08:42:54.686Z level=INFO msg=site.backfill.upstreams count=1
+time=2026-11-23T08:42:54.867Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-23T08:42:54.932Z level=INFO msg="saopanel started" version=0.6.0-s5-test listen=:18098 data=/var/lib/saopanel modules=14 disabled=0 tools=42 heartbeat=10s offline_after=30s profile=tiny sample_every=1m0s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-23T08:42:57.390Z level=INFO msg=http method=GET path=/healthz status=200 bytes=189 dur_ms=1
+time=2026-11-23T08:43:12.934Z level=INFO msg="agent connected" node=2b420cb077d85b68 name=upgrade-s1 version=0.6.0-s5-test remote=127.0.0.1:53092
+time=2026-11-23T08:43:13.119Z level=INFO msg=cron.reboot task=tail-reboot-236070 skipped="already ran in this boot"
+time=2026-11-23T08:43:32.018Z level=INFO msg=http method=POST path=/api/auth/login status=200 bytes=52 dur_ms=78
+time=2026-11-23T08:43:32.039Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=1186 dur_ms=1
+time=2026-11-23T08:45:42.227Z level=INFO msg=http method=GET path=/api/site/sites/blog/versions status=200 bytes=384 dur_ms=0
+time=2026-11-23T08:45:42.240Z level=INFO msg=http method=GET path=/api/site/sites/speedtest/versions status=200 bytes=389 dur_ms=0
+time=2026-11-23T08:45:42.252Z level=INFO msg=http method=GET path=/api/site/sites/legacy-proxy/versions status=200 bytes=389 dur_ms=0
+time=2026-11-23T08:47:54.666Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=269 dur_ms=6
+time=2026-11-23T08:47:54.786Z level=INFO msg=app.submit app=nginx job=j90996fd15f7c5e06cb22f4e0 created=true
+time=2026-11-23T08:47:54.889Z level=INFO msg=app.state app=nginx state=installing job=j90996fd15f7c5e06cb22f4e0
+time=2026-11-23T08:47:54.900Z level=INFO msg=http method=POST path=/api/appstore/install status=200 bytes=706 dur_ms=216
+time=2026-11-23T08:50:08.669Z level=INFO msg=http method=GET path=/api/jobs/j90996fd15f7c5e06cb22f4e0 status=200 bytes=375 dur_ms=0
+time=2026-11-23T08:50:57.197Z level=INFO msg=http method=GET path=/ status=200 bytes=610 dur_ms=0
+time=2026-11-23T08:52:24.974Z level=INFO msg=cron.submitted task=tail-default job=j0c89427d1ecfeb8f5bff945f
+time=2026-11-23T08:52:25.176Z level=INFO msg=cron.submitted task=tail-root job=j068fb06962164d3979e25bd4
+time=2026-11-23T08:53:33.640Z level=INFO msg=http method=POST path=/api/site/sites/blog/backups status=200 bytes=547 dur_ms=884
+time=2026-11-23T08:54:12.700Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T0853329c58f03cebf4/restore status=200 bytes=945 dur_ms=1221
+time=2026-11-23T08:55:03.174Z level=INFO msg=http method=POST path=/api/site/sites/legacy-proxy/backups status=200 bytes=552 dur_ms=881
+time=2026-11-23T08:55:04.556Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T085502ee496365b6b2/restore status=200 bytes=1013 dur_ms=1223
+time=2026-11-23T08:55:40.419Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=1412 dur_ms=11

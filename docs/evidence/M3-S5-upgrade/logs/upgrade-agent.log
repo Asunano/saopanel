@@ -1,0 +1,13 @@
+time=2026-11-23T08:43:12.932Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18098/agent data=/var/lib/saopanel/agent node_id=2b420cb077d85b68 tiny=true profile=tiny sample_every=1m0s
+time=2026-11-23T08:43:12.935Z level=INFO msg="link up" node_id=2b420cb077d85b68 heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18098/agent
+time=2026-11-23T08:43:22.938Z level=INFO msg="released heap" rss_kb=8792 reason=budget
+time=2026-11-23T08:47:55.092Z level=INFO msg=app.claim app=nginx job=j90996fd15f7c5e06cb22f4e0 op=acquire
+time=2026-11-23T08:47:56.194Z level=INFO msg=app.claim app=nginx job=j90996fd15f7c5e06cb22f4e0 op=release
+time=2026-11-23T08:48:22.938Z level=INFO msg="released heap" rss_kb=10212 reason=budget
+time=2026-11-23T08:52:25.279Z level=INFO msg=app.claim app="" job=j0c89427d1ecfeb8f5bff945f op=acquire
+time=2026-11-23T08:52:25.585Z level=INFO msg=app.claim app="" job=j068fb06962164d3979e25bd4 op=acquire
+time=2026-11-23T08:53:22.938Z level=INFO msg="released heap" rss_kb=11460 reason=budget
+time=2026-11-23T08:53:33.265Z level=INFO msg=app.claim app="" job=j2f202ddd0b0868a79a08dc5d op=acquire
+time=2026-11-23T08:54:11.891Z level=INFO msg=app.claim app="" job=j28441f03cc4ef6b56c18a37e op=acquire
+time=2026-11-23T08:55:02.803Z level=INFO msg=app.claim app="" job=j089d07e4b61f54a5e4120886 op=acquire
+time=2026-11-23T08:55:03.742Z level=INFO msg=app.claim app="" job=jca44bc7c875aac6c5e7f48c5 op=acquire

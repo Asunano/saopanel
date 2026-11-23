@@ -1,0 +1,2 @@
+766323446e806fd1eab13d0d9e67e5e89eb29abce7914d42a0ab973918e3d060  /www/legacy-proxy/index.html
+3477f4f35a763f04e48e23e3d39f75059ae72ff66d0eeba996ebbbc5b2f1308b  /var/lib/saopanel/site-conf/legacy-proxy.conf

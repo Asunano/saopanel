@@ -1,0 +1,1 @@
+{"id":"j90996fd15f7c5e06cb22f4e0","kind":"app_install","target":"nginx","node":"local","status":"succeeded","priority":2,"idempotency_key":"app_install:nginx","attempt":1,"isolation":"agent","progress":100,"runtime_max_sec":900,"cancel_requested":false,"created_at":"2026-11-23T08:47:54.684Z","started_at":"2026-11-23T08:47:54.787Z","finished_at":"2026-11-23T08:47:56.396Z"}

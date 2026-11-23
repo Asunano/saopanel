@@ -1,0 +1,8 @@
+Source: live 0.3.0-s1 data at /var/lib/saopanel on 23.94.128.9 (read-only SQLite backup; no writes to source).
+Source DB migrations: through 0014_sites.sql.
+Source sites: blog (static), speedtest (static).
+Copy fixture: legacy-proxy (proxy) inserted into the copy DB with legacy-proxy.conf and /www/legacy-proxy to exercise 0019/proxy backfill; the source 0.3.0-s1 data contained only static sites.
+Panel: S5 master 312ce07 binary, data copy, loopback panel 127.0.0.1:18098, nginx 127.0.0.1:18099->80.
+Container: Debian 12 systemd image saopanel-s4-systemd:12.
+Order verified in panel log: site.backfill.versions count=3, site.backfill.upstreams count=1, then saopanel started.
+Nginx installed from the test-only local app mirror (172.17.0.1:19000) as nginx 1.31.9-sao-r3.

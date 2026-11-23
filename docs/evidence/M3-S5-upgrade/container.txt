@@ -1,0 +1,4 @@
+saopanel-upgrade-s1 saopanel-s4-systemd:12 Up 19 minutes 127.0.0.1:18098->18098/tcp, 127.0.0.1:18099->80/tcp
+saopanel-s5-test saopanel-s4-systemd:12 Up 6 hours 127.0.0.1:18094->18094/tcp, 127.0.0.1:18082->80/tcp, 127.0.0.1:18445->443/tcp
+saopanel-s3 debian:12 Up 26 hours 
+id=28d054a2aeb51631ffb405d1ddd3c762f1d2d4609f7aa138bd79c69e66bf544a image=saopanel-s4-systemd:12 privileged=true cgroup=host ports={"18098/tcp":[{"HostIp":"127.0.0.1","HostPort":"18098"}],"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"18099"}]} binds="/var/lib/docker/containers/28d054a2aeb51631ffb405d1ddd3c762f1d2d4609f7aa138bd79c69e66bf544a/hosts"
