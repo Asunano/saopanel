@@ -50,7 +50,7 @@ func (s *Store) lockSite(id string) func() {
 }
 
 const siteColumns = `id, name, domains, root, runtime, listen_port,
-	tls, force_https, hsts, php_version,
+	tls, force_https, hsts, php_version, upstream,
 	version, template, template_version, created_at, updated_at`
 
 // Save inserts or updates a site. The caller has already validated it.
@@ -77,17 +77,17 @@ func (s *Store) Save(ctx context.Context, v Site) (Site, error) {
 	v.UpdatedAt = now
 	err := s.w.Exec(ctx, `INSERT INTO sp_sites
 			(id, name, domains, root, runtime, listen_port, tls, force_https, hsts,
-			 php_version, version, template, template_version, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 php_version, upstream, version, template, template_version, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, domains=excluded.domains, root=excluded.root,
 			runtime=excluded.runtime, listen_port=excluded.listen_port,
 			tls=excluded.tls, force_https=excluded.force_https, hsts=excluded.hsts,
-			php_version=excluded.php_version,
+			php_version=excluded.php_version, upstream=excluded.upstream,
 			template=excluded.template, template_version=excluded.template_version,
 			updated_at=excluded.updated_at`,
 		v.ID, v.Name, EncodeDomains(v.Domains), v.Root, string(v.Runtime), v.Listen,
-		v.TLS, v.ForceHTTPS, v.HSTS, v.PHPVersion,
+		v.TLS, v.ForceHTTPS, v.HSTS, v.PHPVersion, v.Upstream,
 		v.Version, v.Template, v.TemplateVersion,
 		v.CreatedAt.UnixMilli(), v.UpdatedAt.UnixMilli())
 	if err != nil {
@@ -158,7 +158,7 @@ func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var tls, forceHTTPS, hsts int
 	var created, updated int64
 	err := row.Scan(&v.ID, &v.Name, &domains, &v.Root, &runtime, &v.Listen,
-		&tls, &forceHTTPS, &hsts, &v.PHPVersion,
+		&tls, &forceHTTPS, &hsts, &v.PHPVersion, &v.Upstream,
 		&v.Version, &v.Template, &v.TemplateVersion, &created, &updated)
 	if err != nil {
 		return Site{}, err

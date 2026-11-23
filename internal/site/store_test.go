@@ -164,3 +164,27 @@ func TestDeleteRemovesTheRowOnly(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
+
+// TestSaveAndGetProxyUpstream pins the S5 fix: proxy_pass comes from the row,
+// not only from the request that created it.
+func TestSaveAndGetProxyUpstream(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	v, err := Normalize(Site{
+		ID: "proxy", Domains: []string{"proxy.example"},
+		Runtime: RuntimeProxy, Upstream: "127.0.0.1:9000",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Save(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Get(ctx, "proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Runtime != RuntimeProxy || got.Upstream != "127.0.0.1:9000" {
+		t.Fatalf("runtime=%q upstream=%q", got.Runtime, got.Upstream)
+	}
+}
