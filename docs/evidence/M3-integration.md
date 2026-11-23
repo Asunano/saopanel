@@ -89,8 +89,8 @@ directory):
 4ab8ed96eeacb9fb90f4434a754abf12cccec52b96467f47c4fb6aa600392170  saopanel_0.7.0-m3_linux_armv7.tar.gz
 ```
 
-The amd64 package was installed offline into a fresh container from the mirror
-and reached healthy panel/agent units:
+The amd64 package was installed offline into a fresh container from the mirror;
+the installer reached step 12/12 and started the panel and agent units:
 
 [`logs/offline-install.log`](M3-integration/logs/offline-install.log)
 
@@ -373,9 +373,10 @@ aeb10a1491c608a5bee5a64c627e4f802566e9c2c8d6d92d79df4e7b710611fe  legacy-proxy.c
 [`logs/upgrade/upgrade-restore-proxy.json`](M3-integration/logs/upgrade/upgrade-restore-proxy.json)
 
 The upgrade container had one environment-only failure: the bind-mounted
-`/etc/saopanel/config.yaml` was `0600 root`, so the panel could not read it and
-the installer rolled back. It was changed to `0640 root:saopanel`; the final
-panel, agent and nginx are active. The failed first attempt is kept as
+`/etc/saopanel/config.yaml` was `0600 root`, so the panel could not read it;
+the installer restored the previous binary and left the service stopped. It
+was changed to `0640 root:saopanel` and started manually; the final panel,
+agent and nginx are active. The failed first attempt is kept as
 [`logs/upgrade/install-first-attempt.log`](M3-integration/logs/upgrade/install-first-attempt.log)
 and is not a product-code failure.
 
