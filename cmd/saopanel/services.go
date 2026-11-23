@@ -60,16 +60,25 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	}
 	cronDeps := cronDepsFor(b, c)
 	return modules.Deps{
-		Cron: cronDeps,
-		Site: siteDepsFor(b, c),
-		File: filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
-		Logs: logspkg.Deps{
-			Sources: logspkg.DefaultSourcesWithSiteLogs(b.dataDir, siteLogDir(b)),
-			Logger:  b.logger,
-		},
+		Cron:     cronDeps,
+		Site:     siteDepsFor(b, c),
+		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
+		Logs:     logsDepsFor(b),
 		AI:       aiDeps,
 		Appstore: appDeps,
 	}, nil
+}
+
+// logsDepsFor keeps the site-log directory in the module wiring, not only in
+// the startup source list: a site created after boot must be discovered on the
+// next /api/logs/sources call.
+func logsDepsFor(b *boot) logspkg.Deps {
+	dir := siteLogDir(b)
+	return logspkg.Deps{
+		Sources:    logspkg.DefaultSourcesWithSiteLogs(b.dataDir, dir),
+		SiteLogDir: dir,
+		Logger:     b.logger,
+	}
 }
 
 func siteLogDir(b *boot) string {
