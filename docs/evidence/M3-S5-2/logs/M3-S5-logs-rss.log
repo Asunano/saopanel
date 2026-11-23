@@ -1,0 +1,22 @@
+load-01 time_s=0.289776 bytes=306
+load-02 time_s=0.356435 bytes=306
+load-03 time_s=0.302715 bytes=306
+load-04 time_s=0.265923 bytes=306
+load-05 time_s=0.281998 bytes=306
+load-06 time_s=0.225718 bytes=306
+load-07 time_s=0.324510 bytes=306
+load-08 time_s=0.396911 bytes=306
+load-09 time_s=0.388680 bytes=306
+load-10 time_s=0.311558 bytes=306
+load-11 time_s=0.333609 bytes=306
+load-12 time_s=0.312633 bytes=306
+load-13 time_s=0.309055 bytes=306
+load-14 time_s=0.314495 bytes=306
+load-15 time_s=0.292354 bytes=306
+load-16 time_s=0.290603 bytes=306
+load-17 time_s=0.284887 bytes=306
+load-18 time_s=0.285790 bytes=306
+load-19 time_s=0.253017 bytes=306
+load-20 time_s=0.345926 bytes=306
+rss_after_kb=27752
+delta_kb=768

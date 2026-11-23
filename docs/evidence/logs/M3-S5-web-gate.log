@@ -1,0 +1,22 @@
+$ vue-tsc --noEmit
+$ vite build
+vite v5.4.11 building for production...
+transforming...
+✓ 1320 modules transformed.
+rendering chunks...
+dist/index.html                                                                0.61 kB
+dist/assets/style-s3wV06OE.css                                               275.12 kB
+dist/assets/HomeView-C9IExldj.js                                               0.29 kB
+dist/assets/UiInputPassword.vue_vue_type_script_setup_true_lang-2sE_l_ew.js    0.42 kB
+dist/assets/LoginView-Pmjthdm3.js                                              2.09 kB
+dist/assets/SetupView-BnDxzo6O.js                                              2.27 kB
+dist/assets/index-B3z4cY-J.js                                                  3.24 kB
+dist/assets/AppShell-4YtnvVAm.js                                              23.98 kB
+dist/assets/UiIcon.vue_vue_type_script_setup_true_lang-BscaVk4B.js            28.25 kB
+dist/assets/UiInput.vue_vue_type_script_setup_true_lang-CtLr8ZVZ.js           31.67 kB
+dist/assets/UiCard.vue_vue_type_script_setup_true_lang-fDOpKh3O.js            32.42 kB
+dist/assets/index-Cpm4aDVi.js                                                 36.20 kB
+dist/assets/index-_bNJi5os.js                                                103.90 kB
+dist/assets/ModuleView-Cyrb4mdB.js                                           106.61 kB
+dist/assets/HomeView.vue_vue_type_script_setup_true_lang-DP2tLaQw.js         164.25 kB
+✓ built in 3.73s

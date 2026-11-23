@@ -1,0 +1,325 @@
+INITIAL: S
+saopanel
+概览
+首页
+监控
+站点
+网站
+应用商店
+数据库
+容器
+运维
+文件
+日志
+计划任务
+系统
+终端
+系统
+设置
+安全
+安全
+智能
+AI助手
+admin
+退出
+站点
+v0.6.0-s5-test
+网站
+
+站点模型渲染为 site-conf 里的一个文件；校验与 reload 由节点 agent 执行，失败自动回滚。
+
+新建站点
+回收站
+nginx 就绪：/var/lib/saopanel/apps/nginx/current/sbin/nginx · 站点目录 /var/lib/saopanel/site-conf
+站点
+	
+根目录
+	
+nginx
+	
+探针
+	
+操作
+
+
+Static Test
+static.test
+	
+/www/static-test
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+PHP Test
+php.test
+	
+/www/php-test
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Proxy Test
+proxy.test
+	
+/www/proxy-test
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 01
+load-01.test
+	
+/www/load-01
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 02
+load-02.test
+	
+/www/load-02
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 03
+load-03.test
+	
+/www/load-03
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 04
+load-04.test
+	
+/www/load-04
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 05
+load-05.test
+	
+/www/load-05
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 06
+load-06.test
+	
+/www/load-06
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 07
+load-07.test
+	
+/www/load-07
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 08
+load-08.test
+	
+/www/load-08
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 09
+load-09.test
+	
+/www/load-09
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 10
+load-10.test
+	
+/www/load-10
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 11
+load-11.test
+	
+/www/load-11
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 12
+load-12.test
+	
+/www/load-12
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 13
+load-13.test
+	
+/www/load-13
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 14
+load-14.test
+	
+/www/load-14
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 15
+load-15.test
+	
+/www/load-15
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 16
+load-16.test
+	
+/www/load-16
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 17
+load-17.test
+	
+/www/load-17
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 18
+load-18.test
+	
+/www/load-18
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 19
+load-19.test
+	
+/www/load-19
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+
+
+Load 20
+load-20.test
+	
+/www/load-20
+	
+已加载
+	
+未探测
+	
+详情编辑探测
+{
+  "url": "http://127.0.0.1:18095/site",
+  "errors": [],
+  "hasSummary": true,
+  "hasTailLine": true,
+  "summary": "日志源\n访问日志\n刷新\naccess\n只读尾部窗口，不下载整份文件；摘要默认 4 MiB。\n窗口\t4.0 MiB · 8 行\n状态码\t200 × 5 · 404 × 3\n按小时请求\t2026-11-23T03:00Z 8 / 501 B\nTop URL\n\n/\n4\n\n/a\n1\n\n/b\n1\n\n/missing\n1\n\n/rotated\n1\n\nTop IP\n\n172.17.0.1\n6\n\n127.0.0.1\n2\n\nUser-Agent\n\ncurl/7.88.1\n7\n\nGo-http-client/1.1\n1\n\n127.0.0.1 - - [23/Nov/2026:03:00:00 +0000] \"GET /rotated HTTP/1.1\" 200 2 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET / HTTP/1.1\" 200 10 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET / HTTP/1.1\" 200 10 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET /a HTTP/1.1\" 404 153 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET /b HTTP/1.1\" 404 153 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET /missing HTTP/1.1\" 404 153 \"-\" \"curl/7.88.1\"\n172.17.0.1 - - [23/Nov/2026:03:07:43 +0000] \"GET / HTTP/1.1\" 200 10 \"-\" \"curl/7.88.1\"\n127.0.0.1 - - [23/Nov/2026:03:38:01 +0000] \"GET / HTTP/1.1\" 200 10 \"-\" \"Go-http-client/1.1\""
+}

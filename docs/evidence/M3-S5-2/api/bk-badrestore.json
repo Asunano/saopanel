@@ -1,0 +1,1 @@
+{"error":{"code":"backup_failed","message":"restore staging failed: job_failed: open gzip: unexpected EOF"},"ok":false}

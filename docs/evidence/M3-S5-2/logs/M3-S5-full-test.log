@@ -1,0 +1,60 @@
+?   	saopanel/cmd/agent	[no test files]
+?   	saopanel/docs/evidence/m1a	[no test files]
+ok  	saopanel/cmd/saopanel	0.332s
+ok  	saopanel/internal/agentcore	2.607s
+ok  	saopanel/internal/ai/client	0.278s
+ok  	saopanel/internal/ai/loop	0.019s
+ok  	saopanel/internal/ai/provider	1.976s
+ok  	saopanel/internal/ai/tools	0.004s
+ok  	saopanel/internal/api	0.141s
+?   	saopanel/internal/appstore/state	[no test files]
+ok  	saopanel/internal/appstore/manifest	0.017s
+ok  	saopanel/internal/auth	1.521s
+ok  	saopanel/internal/backup	0.018s
+ok  	saopanel/internal/config	0.007s
+ok  	saopanel/internal/core/approval	0.527s
+ok  	saopanel/internal/core/audit	0.015s
+ok  	saopanel/internal/core/invoke	0.003s
+ok  	saopanel/internal/core/nodehub	0.331s
+ok  	saopanel/internal/core/policy	1.420s
+ok  	saopanel/internal/core/profile	0.003s
+ok  	saopanel/internal/core/registry	0.003s
+ok  	saopanel/internal/core/rt	0.052s
+?   	saopanel/internal/core/safety/snapshot	[no test files]
+ok  	saopanel/internal/core/safety/pipeline	0.197s
+ok  	saopanel/internal/core/sse	0.004s
+ok  	saopanel/internal/core/store	0.198s
+ok  	saopanel/internal/core/supervisor	0.009s
+ok  	saopanel/internal/cron	0.003s
+ok  	saopanel/internal/cron/scheduler	0.086s
+ok  	saopanel/internal/cron/store	0.002s
+?   	saopanel/internal/envpaths	[no test files]
+ok  	saopanel/internal/cron/system	0.004s
+ok  	saopanel/internal/gate	0.028s
+?   	saopanel/internal/modules/dashboard	[no test files]
+?   	saopanel/internal/modules/database	[no test files]
+?   	saopanel/internal/modules/docker	[no test files]
+?   	saopanel/internal/modules/monitor	[no test files]
+?   	saopanel/internal/modules/security	[no test files]
+?   	saopanel/internal/modules/settings	[no test files]
+?   	saopanel/internal/modules/system	[no test files]
+?   	saopanel/internal/modules/terminal	[no test files]
+ok  	saopanel/internal/jobs	20.766s
+ok  	saopanel/internal/jobs/appinstall	0.038s
+ok  	saopanel/internal/jobs/process	0.004s
+ok  	saopanel/internal/modules	0.124s
+ok  	saopanel/internal/modules/ai	2.577s
+ok  	saopanel/internal/modules/appstore	0.007s
+ok  	saopanel/internal/modules/cron	0.553s
+ok  	saopanel/internal/modules/file	0.095s
+ok  	saopanel/internal/modules/logs	1.149s
+ok  	saopanel/internal/modules/site	3.505s
+?   	saopanel/internal/tools/lintarch	[no test files]
+?   	saopanel/internal/tools/manifestcheck	[no test files]
+?   	saopanel/migrations	[no test files]
+?   	saopanel/pkg/protocol	[no test files]
+?   	saopanel/pkg/tool	[no test files]
+?   	saopanel/web	[no test files]
+ok  	saopanel/internal/site	18.682s
+ok  	saopanel/internal/store/writer	0.306s
+ok  	saopanel/internal/webui	0.554s

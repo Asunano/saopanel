@@ -1,0 +1,84 @@
+== lint-arch ==
+go run ./internal/tools/lintarch
+lint-arch: 0 violation(s)
+exit=0
+== go vet ==
+exit=0
+== go test ==
+?   	saopanel/cmd/agent	[no test files]
+?   	saopanel/docs/evidence/m1a	[no test files]
+ok  	saopanel/cmd/saopanel	(cached)
+ok  	saopanel/internal/agentcore	(cached)
+ok  	saopanel/internal/ai/client	(cached)
+ok  	saopanel/internal/ai/loop	(cached)
+ok  	saopanel/internal/ai/provider	(cached)
+ok  	saopanel/internal/ai/tools	(cached)
+ok  	saopanel/internal/api	(cached)
+?   	saopanel/internal/appstore/state	[no test files]
+ok  	saopanel/internal/appstore/manifest	(cached)
+ok  	saopanel/internal/auth	(cached)
+ok  	saopanel/internal/backup	(cached)
+ok  	saopanel/internal/config	(cached)
+ok  	saopanel/internal/core/approval	(cached)
+ok  	saopanel/internal/core/audit	(cached)
+ok  	saopanel/internal/core/invoke	(cached)
+ok  	saopanel/internal/core/nodehub	(cached)
+ok  	saopanel/internal/core/policy	(cached)
+ok  	saopanel/internal/core/profile	(cached)
+ok  	saopanel/internal/core/registry	(cached)
+ok  	saopanel/internal/core/rt	(cached)
+?   	saopanel/internal/core/safety/snapshot	[no test files]
+ok  	saopanel/internal/core/safety/pipeline	(cached)
+ok  	saopanel/internal/core/sse	(cached)
+ok  	saopanel/internal/core/store	(cached)
+ok  	saopanel/internal/core/supervisor	(cached)
+ok  	saopanel/internal/cron	(cached)
+ok  	saopanel/internal/cron/scheduler	(cached)
+ok  	saopanel/internal/cron/store	(cached)
+?   	saopanel/internal/envpaths	[no test files]
+ok  	saopanel/internal/cron/system	(cached)
+ok  	saopanel/internal/gate	(cached)
+ok  	saopanel/internal/jobs	(cached)
+ok  	saopanel/internal/jobs/appinstall	(cached)
+ok  	saopanel/internal/jobs/process	(cached)
+ok  	saopanel/internal/modules	(cached)
+ok  	saopanel/internal/modules/ai	(cached)
+ok  	saopanel/internal/modules/appstore	(cached)
+?   	saopanel/internal/modules/dashboard	[no test files]
+?   	saopanel/internal/modules/database	[no test files]
+?   	saopanel/internal/modules/docker	[no test files]
+ok  	saopanel/internal/modules/cron	(cached)
+ok  	saopanel/internal/modules/file	(cached)
+?   	saopanel/internal/modules/monitor	[no test files]
+?   	saopanel/internal/modules/security	[no test files]
+?   	saopanel/internal/modules/settings	[no test files]
+ok  	saopanel/internal/modules/logs	(cached)
+?   	saopanel/internal/modules/system	[no test files]
+?   	saopanel/internal/modules/terminal	[no test files]
+ok  	saopanel/internal/modules/site	(cached)
+ok  	saopanel/internal/site	(cached)
+ok  	saopanel/internal/store/writer	(cached)
+?   	saopanel/internal/tools/lintarch	[no test files]
+?   	saopanel/internal/tools/manifestcheck	[no test files]
+?   	saopanel/migrations	[no test files]
+?   	saopanel/pkg/protocol	[no test files]
+?   	saopanel/pkg/tool	[no test files]
+?   	saopanel/web	[no test files]
+ok  	saopanel/internal/webui	(cached)
+exit=0
+== linux build ==
+>> [release] bin/saopanel
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.6.0-s5-test -X main.Commit=9a1d6f9-dirty -X main.BuildTime=2026-11-23T05:27:12Z' -o bin/saopanel ./cmd/saopanel
+>> [release] bin/saopanel-agent
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.6.0-s5-test -X main.Commit=9a1d6f9-dirty -X main.BuildTime=2026-11-23T05:27:12Z' -o bin/saopanel-agent ./cmd/agent
+>> built:
+   bin/saopanel                 16M
+   bin/saopanel-agent           11M
+exit=0
+== units-check (clean golang:1.23-bookworm, systemctl stub) ==
+units-check: units match install.sh
+exit=0
+== lint-web (node:22-bookworm) ==
+node web/scripts/lint-web.mjs
+lint-web: 0 violation(s)
+exit=0

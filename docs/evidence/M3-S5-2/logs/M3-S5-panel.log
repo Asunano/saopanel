@@ -1,0 +1,200 @@
+Nov 23 04:21:04 s5test saopanel[1102]: time=2026-11-23T04:21:04.384Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=708 dur_ms=3
+Nov 23 04:21:04 s5test saopanel[1102]: time=2026-11-23T04:21:04.386Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=467 dur_ms=1
+Nov 23 04:21:04 s5test saopanel[1102]: time=2026-11-23T04:21:04.793Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/1 status=200 bytes=1152 dur_ms=1
+Nov 23 04:21:05 s5test saopanel[1102]: time=2026-11-23T04:21:05.343Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=200 bytes=553 dur_ms=962
+Nov 23 04:21:05 s5test saopanel[1102]: time=2026-11-23T04:21:05.550Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4196 dur_ms=1
+Nov 23 04:21:08 s5test saopanel[1102]: time=2026-11-23T04:21:08.635Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=920 dur_ms=3842
+Nov 23 04:21:37 s5test saopanel[1102]: time=2026-11-23T04:21:37.235Z level=INFO msg=http method=GET path=/site status=200 bytes=379 dur_ms=0
+Nov 23 04:21:37 s5test saopanel[1102]: time=2026-11-23T04:21:37.455Z level=INFO msg=http method=GET path=/assets/index-CS81-E8u.js status=200 bytes=41014 dur_ms=0
+Nov 23 04:21:37 s5test saopanel[1102]: time=2026-11-23T04:21:37.670Z level=INFO msg=http method=GET path=/assets/style-45y9CgeG.css status=200 bytes=33177 dur_ms=0
+Nov 23 04:21:38 s5test saopanel[1102]: time=2026-11-23T04:21:38.271Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+Nov 23 04:21:38 s5test saopanel[1102]: time=2026-11-23T04:21:38.516Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2121 dur_ms=0
+Nov 23 04:21:38 s5test saopanel[1102]: time=2026-11-23T04:21:38.763Z level=INFO msg=http method=GET path=/assets/index-pqMLhAdy.js status=200 bytes=11874 dur_ms=0
+Nov 23 04:21:38 s5test saopanel[1102]: time=2026-11-23T04:21:38.763Z level=INFO msg=http method=GET path=/assets/AppShell-XHPfw085.js status=200 bytes=8283 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.037Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-CYhhM3mp.js status=200 bytes=3802 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.038Z level=INFO msg=http method=GET path=/assets/index-B3z4cY-J.js status=200 bytes=1537 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.038Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-7C1zjzNw.js status=200 bytes=46871 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.039Z level=INFO msg=http method=GET path=/assets/ModuleView-90kqEM-R.js status=200 bytes=34158 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.042Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-BItJ2eIx.js status=200 bytes=9462 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.249Z level=INFO msg=http method=GET path=/assets/UiInput.vue_vue_type_script_setup_true_lang-8mcCjF4B.js status=200 bytes=9843 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.527Z level=INFO msg=http method=GET path=/api/health status=200 bytes=197 dur_ms=0
+Nov 23 04:21:39 s5test saopanel[1102]: time=2026-11-23T04:21:39.556Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=9823 dur_ms=30
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.644Z level=INFO msg=http method=GET path=/api/logs/sources status=200 bytes=7354 dur_ms=2
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.646Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4196 dur_ms=4
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.647Z level=INFO msg=http method=GET path=/api/site/sites/static-test/cert status=200 bytes=174 dur_ms=5
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.648Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=708 dur_ms=6
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.650Z level=INFO msg=http method=GET path=/api/site/trash status=200 bytes=13 dur_ms=0
+Nov 23 04:21:40 s5test saopanel[1102]: time=2026-11-23T04:21:40.849Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=571 dur_ms=207
+Nov 23 04:21:41 s5test saopanel[1102]: time=2026-11-23T04:21:41.119Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=467 dur_ms=3
+Nov 23 04:21:41 s5test saopanel[1102]: time=2026-11-23T04:21:41.120Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=708 dur_ms=4
+Nov 23 04:21:41 s5test saopanel[1102]: time=2026-11-23T04:21:41.121Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/2 status=200 bytes=1211 dur_ms=1
+Nov 23 04:21:41 s5test saopanel[1102]: time=2026-11-23T04:21:41.581Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/1 status=200 bytes=1152 dur_ms=0
+Nov 23 04:21:41 s5test saopanel[1102]: time=2026-11-23T04:21:41.845Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=200 bytes=552 dur_ms=952
+Nov 23 04:21:42 s5test saopanel[1102]: time=2026-11-23T04:21:42.305Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=1
+Nov 23 04:21:46 s5test saopanel[1102]: time=2026-11-23T04:21:46.536Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T042140fa2e00f94a4a/restore status=200 bytes=977 dur_ms=1246
+Nov 23 04:21:46 s5test saopanel[1102]: time=2026-11-23T04:21:46.772Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=1
+Nov 23 04:21:46 s5test saopanel[1102]: time=2026-11-23T04:21:46.774Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1080 dur_ms=3
+Nov 23 04:21:47 s5test saopanel[1102]: time=2026-11-23T04:21:47.385Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/3 status=200 bytes=1210 dur_ms=1
+Nov 23 04:21:47 s5test saopanel[1102]: time=2026-11-23T04:21:47.386Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1080 dur_ms=2
+Nov 23 04:21:47 s5test saopanel[1102]: time=2026-11-23T04:21:47.656Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/2 status=200 bytes=1214 dur_ms=0
+Nov 23 04:21:51 s5test saopanel[1102]: time=2026-11-23T04:21:51.034Z level=INFO msg=site.change id=ui-clone-check version=1 domains=ui-clone-check.test sha256=7d9709f61a315e5e222a116236f85d2a5cb0bd41800eeb0eccee04d7362baff4
+Nov 23 04:21:51 s5test saopanel[1102]: time=2026-11-23T04:21:51.034Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T042140fa2e00f94a4a/clone status=200 bytes=851 dur_ms=1234
+Nov 23 04:21:51 s5test saopanel[1102]: time=2026-11-23T04:21:51.254Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=3
+Nov 23 04:21:51 s5test saopanel[1102]: time=2026-11-23T04:21:51.276Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10263 dur_ms=25
+Nov 23 04:21:54 s5test saopanel[1102]: time=2026-11-23T04:21:54.795Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=920 dur_ms=13433
+Nov 23 04:22:03 s5test saopanel[1102]: time=2026-11-23T04:22:03.132Z level=INFO msg=http method=GET path=/api/site/sites/ui-clone-check status=405 bytes=19 dur_ms=0
+Nov 23 04:22:12 s5test saopanel[1102]: time=2026-11-23T04:22:12.658Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10263 dur_ms=16
+Nov 23 04:24:03 s5test saopanel[1102]: time=2026-11-23T04:24:03.344Z level=INFO msg=http method=GET path=/site status=200 bytes=379 dur_ms=0
+Nov 23 04:24:03 s5test saopanel[1102]: time=2026-11-23T04:24:03.575Z level=INFO msg=http method=GET path=/assets/index-CS81-E8u.js status=200 bytes=41014 dur_ms=0
+Nov 23 04:24:03 s5test saopanel[1102]: time=2026-11-23T04:24:03.818Z level=INFO msg=http method=GET path=/assets/style-45y9CgeG.css status=200 bytes=33177 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.271Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.505Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2121 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.740Z level=INFO msg=http method=GET path=/assets/AppShell-XHPfw085.js status=200 bytes=8283 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.740Z level=INFO msg=http method=GET path=/assets/index-pqMLhAdy.js status=200 bytes=11874 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.952Z level=INFO msg=http method=GET path=/assets/index-B3z4cY-J.js status=200 bytes=1537 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.952Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-CYhhM3mp.js status=200 bytes=3802 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.952Z level=INFO msg=http method=GET path=/assets/ModuleView-90kqEM-R.js status=200 bytes=34158 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.953Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-7C1zjzNw.js status=200 bytes=46871 dur_ms=0
+Nov 23 04:24:04 s5test saopanel[1102]: time=2026-11-23T04:24:04.955Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-BItJ2eIx.js status=200 bytes=9462 dur_ms=0
+Nov 23 04:24:05 s5test saopanel[1102]: time=2026-11-23T04:24:05.179Z level=INFO msg=http method=GET path=/assets/UiInput.vue_vue_type_script_setup_true_lang-8mcCjF4B.js status=200 bytes=9843 dur_ms=0
+Nov 23 04:24:05 s5test saopanel[1102]: time=2026-11-23T04:24:05.634Z level=INFO msg=http method=GET path=/api/health status=200 bytes=197 dur_ms=0
+Nov 23 04:24:05 s5test saopanel[1102]: time=2026-11-23T04:24:05.661Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10263 dur_ms=27
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.676Z level=INFO msg=http method=GET path=/api/logs/sources status=200 bytes=7354 dur_ms=0
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.678Z level=INFO msg=http method=GET path=/api/site/trash status=200 bytes=13 dur_ms=2
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.678Z level=INFO msg=http method=GET path=/api/site/sites/static-test/cert status=200 bytes=174 dur_ms=3
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.681Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1080 dur_ms=5
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.682Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=6
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.885Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=571 dur_ms=209
+Nov 23 04:24:06 s5test saopanel[1102]: time=2026-11-23T04:24:06.896Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=467 dur_ms=0
+Nov 23 04:24:07 s5test saopanel[1102]: time=2026-11-23T04:24:07.079Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1080 dur_ms=1
+Nov 23 04:24:07 s5test saopanel[1102]: time=2026-11-23T04:24:07.086Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/3 status=200 bytes=1210 dur_ms=0
+Nov 23 04:24:07 s5test saopanel[1102]: time=2026-11-23T04:24:07.491Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/2 status=200 bytes=1214 dur_ms=0
+Nov 23 04:24:07 s5test saopanel[1102]: time=2026-11-23T04:24:07.843Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=200 bytes=554 dur_ms=952
+Nov 23 04:24:08 s5test saopanel[1102]: time=2026-11-23T04:24:08.165Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=2
+Nov 23 04:24:12 s5test saopanel[1102]: time=2026-11-23T04:24:12.956Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T04240643bb0799e7a8/restore status=200 bytes=979 dur_ms=1245
+Nov 23 04:24:13 s5test saopanel[1102]: time=2026-11-23T04:24:13.182Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=1
+Nov 23 04:24:13 s5test saopanel[1102]: time=2026-11-23T04:24:13.184Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1452 dur_ms=3
+Nov 23 04:24:13 s5test saopanel[1102]: time=2026-11-23T04:24:13.594Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1452 dur_ms=1
+Nov 23 04:24:13 s5test saopanel[1102]: time=2026-11-23T04:24:13.598Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/4 status=200 bytes=1210 dur_ms=0
+Nov 23 04:24:14 s5test saopanel[1102]: time=2026-11-23T04:24:14.006Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/3 status=200 bytes=1213 dur_ms=1
+Nov 23 04:24:17 s5test saopanel[1102]: time=2026-11-23T04:24:17.786Z level=INFO msg=site.change id=ui-clone-check2 version=1 domains=ui-clone-check2.test sha256=e491e7763928edc83496cd97f53b051d272ff7c1d85786d013d86d961185c13d
+Nov 23 04:24:17 s5test saopanel[1102]: time=2026-11-23T04:24:17.786Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T04240643bb0799e7a8/clone status=200 bytes=857 dur_ms=1231
+Nov 23 04:24:18 s5test saopanel[1102]: time=2026-11-23T04:24:18.027Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=0
+Nov 23 04:24:18 s5test saopanel[1102]: time=2026-11-23T04:24:18.049Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10711 dur_ms=21
+Nov 23 04:24:21 s5test saopanel[1102]: time=2026-11-23T04:24:21.586Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=920 dur_ms=14083
+Nov 23 04:24:46 s5test saopanel[1102]: time=2026-11-23T04:24:46.521Z level=INFO msg=http method=POST path=/api/site/sites/php-test/backups status=200 bytes=551 dur_ms=887
+Nov 23 04:24:47 s5test saopanel[1102]: time=2026-11-23T04:24:47.410Z level=INFO msg=http method=POST path=/api/site/sites/proxy-test/backups status=200 bytes=552 dur_ms=869
+Nov 23 04:25:24 s5test saopanel[1102]: time=2026-11-23T04:25:24.332Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4194 dur_ms=1
+Nov 23 04:25:25 s5test saopanel[1102]: time=2026-11-23T04:25:25.328Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T0418270f4f3a5efc1e/restore status=500 bytes=120 dur_ms=853
+Nov 23 04:26:01 s5test saopanel[1102]: time=2026-11-23T04:26:01.933Z level=INFO msg=http method=DELETE path=/api/site/backups/b20261123T0418270f4f3a5efc1e status=200 bytes=556 dur_ms=102
+Nov 23 04:26:12 s5test saopanel[1102]: time=2026-11-23T04:26:12.975Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=422 bytes=117 dur_ms=0
+Nov 23 04:27:16 s5test saopanel[1102]: time=2026-11-23T04:27:16.792Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T042445d39b8ce361de/restore status=200 bytes=973 dur_ms=1245
+Nov 23 04:27:16 s5test saopanel[1102]: time=2026-11-23T04:27:16.839Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T042446c3acbb85bdf9/restore status=422 bytes=95 dur_ms=0
+Nov 23 04:27:16 s5test saopanel[1102]: time=2026-11-23T04:27:16.890Z level=INFO msg=http method=GET path=/ status=200 bytes=610 dur_ms=0
+Nov 23 04:28:19 s5test saopanel[1102]: time=2026-11-23T04:28:19.664Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10711 dur_ms=26
+Nov 23 04:33:44 s5test saopanel[1102]: time=2026-11-23T04:33:44.078Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=1632 dur_ms=1339743
+Nov 23 04:33:44 s5test saopanel[1102]: time=2026-11-23T04:33:44.078Z level=INFO msg="shutdown signal received"
+Nov 23 04:33:44 s5test saopanel[1102]: time=2026-11-23T04:33:44.078Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=1632 dur_ms=1340228
+Nov 23 04:33:44 s5test saopanel[1102]: time=2026-11-23T04:33:44.082Z level=INFO msg="agent disconnected" node=fb90e968f524ef1b
+Nov 23 04:33:44 s5test saopanel[1102]: time=2026-11-23T04:33:44.082Z level=INFO msg=http method=GET path=/agent status=101 bytes=0 dur_ms=857525
+Nov 23 04:33:44 s5test systemd[1]: Stopping saopanel.service - saopanel control plane (tiny)...
+Nov 23 04:33:44 s5test systemd[1]: saopanel.service: Deactivated successfully.
+Nov 23 04:33:44 s5test systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 04:33:44 s5test systemd[1]: saopanel.service: Consumed 7.880s CPU time.
+Nov 23 04:33:44 s5test systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 04:33:44 s5test saopanel[1499]: time=2026-11-23T04:33:44.514Z level=WARN msg="systemd scopes are not permitted; jobs run directly with rlimits" hint="this is the degraded path: no cgroup memory cap"
+Nov 23 04:33:44 s5test saopanel[1499]: time=2026-11-23T04:33:44.619Z level=INFO msg=cron.scheduler tick_every=30s
+Nov 23 04:33:44 s5test saopanel[1499]: time=2026-11-23T04:33:44.795Z level=INFO msg="saopanel started" version=0.6.0-s5-test listen=:18094 data=/var/lib/saopanel modules=14 disabled=0 tools=42 heartbeat=10s offline_after=30s profile=tiny sample_every=1m0s ring_points=720 gate=off jobs_isolation=agent
+Nov 23 04:33:45 s5test saopanel[1499]: time=2026-11-23T04:33:45.351Z level=INFO msg="agent connected" node=fb90e968f524ef1b name=s5test version=0.6.0-s5-test remote=127.0.0.1:54266
+Nov 23 04:34:07 s5test saopanel[1499]: time=2026-11-23T04:34:07.629Z level=INFO msg=site.change id=proxy-test version=2 domains=proxy.test sha256=6e965cb3ee488cc841e457cbe8fc55491de4a11f409d9cf8da5915ad6562676c
+Nov 23 04:34:07 s5test saopanel[1499]: time=2026-11-23T04:34:07.652Z level=INFO msg=http method=PUT path=/api/site/sites/proxy-test status=200 bytes=464 dur_ms=407
+Nov 23 04:34:07 s5test saopanel[1499]: time=2026-11-23T04:34:07.687Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10740 dur_ms=18
+Nov 23 04:34:45 s5test saopanel[1499]: time=2026-11-23T04:34:45.027Z level=INFO msg=http method=POST path=/api/site/sites/proxy-test/backups status=200 bytes=552 dur_ms=867
+Nov 23 04:34:46 s5test saopanel[1499]: time=2026-11-23T04:34:46.324Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T043444368d67888d0b/restore status=200 bytes=998 dur_ms=1253
+Nov 23 04:34:46 s5test saopanel[1499]: time=2026-11-23T04:34:46.340Z level=INFO msg=http method=GET path=/ status=200 bytes=610 dur_ms=0
+Nov 23 04:35:29 s5test saopanel[1499]: time=2026-11-23T04:35:29.355Z level=INFO msg=http method=GET path=/site status=200 bytes=379 dur_ms=0
+Nov 23 04:35:29 s5test saopanel[1499]: time=2026-11-23T04:35:29.575Z level=INFO msg=http method=GET path=/assets/index-_bNJi5os.js status=200 bytes=41010 dur_ms=0
+Nov 23 04:35:29 s5test saopanel[1499]: time=2026-11-23T04:35:29.791Z level=INFO msg=http method=GET path=/assets/style-s3wV06OE.css status=200 bytes=33177 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.221Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.451Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2121 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.662Z level=INFO msg=http method=GET path=/assets/AppShell-4YtnvVAm.js status=200 bytes=8282 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.667Z level=INFO msg=http method=GET path=/assets/index-Cpm4aDVi.js status=200 bytes=11873 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.872Z level=INFO msg=http method=GET path=/assets/index-B3z4cY-J.js status=200 bytes=1537 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.872Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-BscaVk4B.js status=200 bytes=3803 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.876Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-fDOpKh3O.js status=200 bytes=9462 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.877Z level=INFO msg=http method=GET path=/assets/ModuleView-Cyrb4mdB.js status=200 bytes=34156 dur_ms=0
+Nov 23 04:35:30 s5test saopanel[1499]: time=2026-11-23T04:35:30.878Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-DP2tLaQw.js status=200 bytes=46870 dur_ms=0
+Nov 23 04:35:31 s5test saopanel[1499]: time=2026-11-23T04:35:31.081Z level=INFO msg=http method=GET path=/assets/UiInput.vue_vue_type_script_setup_true_lang-CtLr8ZVZ.js status=200 bytes=9843 dur_ms=0
+Nov 23 04:35:31 s5test saopanel[1499]: time=2026-11-23T04:35:31.596Z level=INFO msg=http method=GET path=/api/health status=200 bytes=197 dur_ms=0
+Nov 23 04:35:31 s5test saopanel[1499]: time=2026-11-23T04:35:31.614Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=10740 dur_ms=18
+Nov 23 04:35:32 s5test saopanel[1499]: time=2026-11-23T04:35:32.818Z level=INFO msg=http method=GET path=/api/logs/sources status=200 bytes=8436 dur_ms=1
+Nov 23 04:35:32 s5test saopanel[1499]: time=2026-11-23T04:35:32.820Z level=INFO msg=http method=GET path=/api/site/sites/static-test/cert status=200 bytes=174 dur_ms=3
+Nov 23 04:35:32 s5test saopanel[1499]: time=2026-11-23T04:35:32.823Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1452 dur_ms=6
+Nov 23 04:35:32 s5test saopanel[1499]: time=2026-11-23T04:35:32.825Z level=INFO msg=http method=GET path=/api/site/trash status=200 bytes=13 dur_ms=2
+Nov 23 04:35:32 s5test saopanel[1499]: time=2026-11-23T04:35:32.827Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=3651 dur_ms=3
+Nov 23 04:35:33 s5test saopanel[1499]: time=2026-11-23T04:35:33.028Z level=INFO msg=http method=GET path=/api/appstore/apps status=200 bytes=571 dur_ms=211
+Nov 23 04:35:33 s5test saopanel[1499]: time=2026-11-23T04:35:33.241Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1452 dur_ms=2
+Nov 23 04:35:33 s5test saopanel[1499]: time=2026-11-23T04:35:33.245Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=467 dur_ms=0
+Nov 23 04:35:33 s5test saopanel[1499]: time=2026-11-23T04:35:33.248Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/4 status=200 bytes=1210 dur_ms=0
+Nov 23 04:35:33 s5test saopanel[1499]: time=2026-11-23T04:35:33.676Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/3 status=200 bytes=1213 dur_ms=0
+Nov 23 04:35:34 s5test saopanel[1499]: time=2026-11-23T04:35:34.111Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=200 bytes=553 dur_ms=872
+Nov 23 04:35:34 s5test saopanel[1499]: time=2026-11-23T04:35:34.353Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4193 dur_ms=2
+Nov 23 04:35:39 s5test saopanel[1499]: time=2026-11-23T04:35:39.464Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T043533ecd1192d4789/restore status=200 bytes=979 dur_ms=1147
+Nov 23 04:35:39 s5test saopanel[1499]: time=2026-11-23T04:35:39.676Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1825 dur_ms=0
+Nov 23 04:35:39 s5test saopanel[1499]: time=2026-11-23T04:35:39.677Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4193 dur_ms=0
+Nov 23 04:35:39 s5test saopanel[1499]: time=2026-11-23T04:35:39.894Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/5 status=200 bytes=1211 dur_ms=2
+Nov 23 04:35:39 s5test saopanel[1499]: time=2026-11-23T04:35:39.896Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions status=200 bytes=1825 dur_ms=4
+Nov 23 04:35:40 s5test saopanel[1499]: time=2026-11-23T04:35:40.107Z level=INFO msg=http method=GET path=/api/site/sites/static-test/versions/4 status=200 bytes=1213 dur_ms=0
+Nov 23 04:35:44 s5test saopanel[1499]: time=2026-11-23T04:35:44.502Z level=INFO msg=site.reconcile.result id=ui-clone-check3 version=1 outcome=skipped msg="the site is being changed"
+Nov 23 04:35:44 s5test saopanel[1499]: time=2026-11-23T04:35:44.612Z level=INFO msg=site.change id=ui-clone-check3 version=1 domains=ui-clone-check3.test sha256=ff9e2ec97b614ad2a71127b02d1dc03f7cb79be582078b34f2397ac94b6b8756
+Nov 23 04:35:44 s5test saopanel[1499]: time=2026-11-23T04:35:44.626Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T043533ecd1192d4789/clone status=200 bytes=1008 dur_ms=1250
+Nov 23 04:35:44 s5test saopanel[1499]: time=2026-11-23T04:35:44.896Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4193 dur_ms=5
+Nov 23 04:35:44 s5test saopanel[1499]: time=2026-11-23T04:35:44.915Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=11189 dur_ms=24
+Nov 23 04:35:48 s5test saopanel[1499]: time=2026-11-23T04:35:48.445Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=920 dur_ms=14750
+Nov 23 04:37:15 s5test saopanel[1499]: time=2026-11-23T04:37:15.992Z level=INFO msg=http method=GET path=/api/site/sites status=200 bytes=11189 dur_ms=14
+Nov 23 04:40:12 s5test saopanel[1499]: time=2026-11-23T04:40:12.759Z level=INFO msg=site.change id=proxy-copy version=1 domains=proxy-copy.test sha256=6660505ef07335e893d604d73a0d15fa40d11ee83a52dc5b8f75c25c06825a0f
+Nov 23 04:40:12 s5test saopanel[1499]: time=2026-11-23T04:40:12.773Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T043444368d67888d0b/clone status=200 bytes=1004 dur_ms=1252
+Nov 23 04:40:12 s5test saopanel[1499]: time=2026-11-23T04:40:12.787Z level=INFO msg=http method=GET path=/ status=200 bytes=610 dur_ms=0
+Nov 23 04:41:34 s5test saopanel[1499]: time=2026-11-23T04:41:34.696Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T04240643bb0799e7a8/clone status=409 bytes=105 dur_ms=1
+Nov 23 04:42:53 s5test saopanel[1499]: time=2026-11-23T04:42:53.489Z level=INFO msg=http method=GET path=/api/site/sites/static-test/backups status=200 bytes=4193 dur_ms=0
+Nov 23 04:42:54 s5test saopanel[1499]: time=2026-11-23T04:42:54.915Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T043533ecd1192d4789/restore status=200 bytes=979 dur_ms=1240
+Nov 23 04:43:34 s5test saopanel[1499]: time=2026-11-23T04:43:34.188Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=500 bytes=101 dur_ms=0
+Nov 23 04:43:34 s5test saopanel[1499]: time=2026-11-23T04:43:34.312Z level=INFO msg=http method=POST path=/api/site/backups//restore status=301 bytes=0 dur_ms=0
+Nov 23 04:52:04 s5test saopanel[1499]: time=2026-11-23T04:52:04.012Z level=INFO msg="shutdown signal received"
+Nov 23 04:52:04 s5test saopanel[1499]: time=2026-11-23T04:52:04.012Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=1504 dur_ms=1096114
+Nov 23 04:52:04 s5test saopanel[1499]: time=2026-11-23T04:52:04.012Z level=INFO msg=http method=GET path=/api/logs/tail status=200 bytes=1504 dur_ms=1096512
+Nov 23 04:52:04 s5test saopanel[1499]: time=2026-11-23T04:52:04.017Z level=INFO msg="agent disconnected" node=fb90e968f524ef1b
+Nov 23 04:52:04 s5test saopanel[1499]: time=2026-11-23T04:52:04.017Z level=INFO msg=http method=GET path=/agent status=101 bytes=0 dur_ms=1098669
+Nov 23 04:52:04 s5test systemd[1]: Stopping saopanel.service - saopanel control plane (tiny)...
+Nov 23 04:52:04 s5test systemd[1]: saopanel.service: Deactivated successfully.
+Nov 23 04:52:04 s5test systemd[1]: Stopped saopanel.service - saopanel control plane (tiny).
+Nov 23 04:52:04 s5test systemd[1]: saopanel.service: Consumed 6.602s CPU time.
+Nov 23 04:52:04 s5test systemd[1]: Started saopanel.service - saopanel control plane (tiny).
+Nov 23 04:52:04 s5test saopanel[1694]: time=2026-11-23T04:52:04.405Z level=WARN msg="systemd scopes are not permitted; jobs run directly with rlimits" hint="this is the degraded path: no cgroup memory cap"
+Nov 23 04:52:04 s5test saopanel[1694]: time=2026-11-23T04:52:04.509Z level=INFO msg=cron.scheduler tick_every=30s
+Nov 23 04:52:04 s5test saopanel[1694]: time=2026-11-23T04:52:04.700Z level=INFO msg="saopanel started" version=0.6.0-s5-test listen=:18094 data=/var/lib/saopanel modules=14 disabled=0 tools=42 heartbeat=10s offline_after=30s profile=tiny sample_every=1m0s ring_points=720 gate=off jobs_isolation=agent
+Nov 23 04:52:04 s5test saopanel[1694]: time=2026-11-23T04:52:04.891Z level=INFO msg="agent connected" node=fb90e968f524ef1b name=s5test version=0.6.0-s5-test remote=127.0.0.1:46224
+Nov 23 04:53:16 s5test saopanel[1694]: time=2026-11-23T04:53:16.121Z level=INFO msg=http method=POST path=/api/site/sites/static-test/backups status=200 bytes=553 dur_ms=952
+Nov 23 04:53:56 s5test saopanel[1694]: time=2026-11-23T04:53:56.364Z level=INFO msg=http method=POST path=/api/site/backups/b20261123T0453151e929cbec457/restore status=200 bytes=979 dur_ms=1251
+Nov 23 04:54:37 s5test saopanel[1694]: time=2026-11-23T04:54:37.815Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=288
+Nov 23 04:54:38 s5test saopanel[1694]: time=2026-11-23T04:54:38.192Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=354
+Nov 23 04:54:38 s5test saopanel[1694]: time=2026-11-23T04:54:38.509Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=300
+Nov 23 04:54:38 s5test saopanel[1694]: time=2026-11-23T04:54:38.788Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=264
+Nov 23 04:54:39 s5test saopanel[1694]: time=2026-11-23T04:54:39.083Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=280
+Nov 23 04:54:39 s5test saopanel[1694]: time=2026-11-23T04:54:39.323Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=224
+Nov 23 04:54:39 s5test saopanel[1694]: time=2026-11-23T04:54:39.663Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=322
+Nov 23 04:54:40 s5test saopanel[1694]: time=2026-11-23T04:54:40.081Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=395
+Nov 23 04:54:40 s5test saopanel[1694]: time=2026-11-23T04:54:40.487Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=387
+Nov 23 04:54:40 s5test saopanel[1694]: time=2026-11-23T04:54:40.814Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=310
+Nov 23 04:54:41 s5test saopanel[1694]: time=2026-11-23T04:54:41.162Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=331
+Nov 23 04:54:41 s5test saopanel[1694]: time=2026-11-23T04:54:41.491Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=309
+Nov 23 04:54:41 s5test saopanel[1694]: time=2026-11-23T04:54:41.822Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=308
+Nov 23 04:54:42 s5test saopanel[1694]: time=2026-11-23T04:54:42.156Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=312
+Nov 23 04:54:42 s5test saopanel[1694]: time=2026-11-23T04:54:42.462Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=288
+Nov 23 04:54:42 s5test saopanel[1694]: time=2026-11-23T04:54:42.769Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=288
+Nov 23 04:54:43 s5test saopanel[1694]: time=2026-11-23T04:54:43.068Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=283
+Nov 23 04:54:43 s5test saopanel[1694]: time=2026-11-23T04:54:43.367Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=284
+Nov 23 04:54:43 s5test saopanel[1694]: time=2026-11-23T04:54:43.635Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=251
+Nov 23 04:54:43 s5test saopanel[1694]: time=2026-11-23T04:54:43.994Z level=INFO msg=http method=GET path=/api/logs/summary status=200 bytes=306 dur_ms=344
+Nov 23 05:05:04 s5test saopanel[1694]: time=2026-11-23T05:05:04.401Z level=INFO msg="idle heap released" idle=10m21s
+Nov 23 05:16:04 s5test saopanel[1694]: time=2026-11-23T05:16:04.402Z level=INFO msg="idle heap released" idle=21m21s

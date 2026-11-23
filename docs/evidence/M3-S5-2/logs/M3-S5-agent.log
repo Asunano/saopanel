@@ -1,0 +1,108 @@
+Nov 23 02:50:05 s5test systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 02:50:05 s5test saopanel-agent[271]: time=2026-11-23T02:50:05.341Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18094/agent data=/var/lib/saopanel/agent node_id=fb90e968f524ef1b tiny=true profile=tiny sample_every=1m0s
+Nov 23 02:50:05 s5test saopanel-agent[271]: time=2026-11-23T02:50:05.344Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 02:50:15 s5test saopanel-agent[271]: time=2026-11-23T02:50:15.348Z level=INFO msg="released heap" rss_kb=10920 reason=budget
+Nov 23 02:50:44 s5test saopanel-agent[271]: time=2026-11-23T02:50:44.805Z level=INFO msg=app.claim app=nginx job=j73f992a51e95a18edde0a1d8 op=acquire
+Nov 23 02:50:45 s5test saopanel-agent[271]: time=2026-11-23T02:50:45.739Z level=INFO msg=app.claim app=nginx job=j73f992a51e95a18edde0a1d8 op=release
+Nov 23 02:50:47 s5test saopanel-agent[271]: time=2026-11-23T02:50:47.229Z level=INFO msg=app.claim app=php-fpm job=j859685c38a2ba0e9872c02fb op=acquire
+Nov 23 02:50:51 s5test saopanel-agent[271]: time=2026-11-23T02:50:51.129Z level=INFO msg=app.claim app=php-fpm job=j859685c38a2ba0e9872c02fb op=release
+Nov 23 02:55:25 s5test saopanel-agent[271]: time=2026-11-23T02:55:25.348Z level=INFO msg="released heap" rss_kb=12948 reason=budget
+Nov 23 02:59:02 s5test saopanel-agent[271]: time=2026-11-23T02:59:02.765Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=732ms server=ws://127.0.0.1:18094/agent
+Nov 23 02:59:03 s5test saopanel-agent[271]: time=2026-11-23T02:59:03.505Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 03:00:33 s5test saopanel-agent[271]: time=2026-11-23T03:00:33.507Z level=INFO msg="released heap" rss_kb=13460 reason=budget
+Nov 23 03:00:34 s5test saopanel-agent[271]: time=2026-11-23T03:00:34.595Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=503ms server=ws://127.0.0.1:18094/agent
+Nov 23 03:00:35 s5test saopanel-agent[271]: time=2026-11-23T03:00:35.102Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 03:05:35 s5test saopanel-agent[271]: time=2026-11-23T03:05:35.105Z level=INFO msg="released heap" rss_kb=13088 reason=budget
+Nov 23 03:10:45 s5test saopanel-agent[271]: time=2026-11-23T03:10:45.106Z level=INFO msg="released heap" rss_kb=13216 reason=budget
+Nov 23 03:15:45 s5test saopanel-agent[271]: time=2026-11-23T03:15:45.105Z level=INFO msg="released heap" rss_kb=13332 reason=budget
+Nov 23 03:20:45 s5test saopanel-agent[271]: time=2026-11-23T03:20:45.105Z level=INFO msg="released heap" rss_kb=13108 reason=budget
+Nov 23 03:25:45 s5test saopanel-agent[271]: time=2026-11-23T03:25:45.107Z level=INFO msg="released heap" rss_kb=13316 reason=budget
+Nov 23 03:28:38 s5test saopanel-agent[271]: time=2026-11-23T03:28:38.940Z level=WARN msg="link down" err="read: websocket: close 1006 (abnormal closure): unexpected EOF" retry_in=635ms server=ws://127.0.0.1:18094/agent
+Nov 23 03:28:39 s5test saopanel-agent[271]: time=2026-11-23T03:28:39.581Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 03:30:49 s5test saopanel-agent[271]: time=2026-11-23T03:30:49.584Z level=INFO msg="released heap" rss_kb=13396 reason=budget
+Nov 23 03:35:59 s5test saopanel-agent[271]: time=2026-11-23T03:35:59.583Z level=INFO msg="released heap" rss_kb=13372 reason=budget
+Nov 23 03:40:59 s5test saopanel-agent[271]: time=2026-11-23T03:40:59.584Z level=INFO msg="released heap" rss_kb=13292 reason=budget
+Nov 23 03:45:59 s5test saopanel-agent[271]: time=2026-11-23T03:45:59.584Z level=INFO msg="released heap" rss_kb=13292 reason=budget
+Nov 23 03:51:09 s5test saopanel-agent[271]: time=2026-11-23T03:51:09.583Z level=INFO msg="released heap" rss_kb=13368 reason=budget
+Nov 23 03:56:19 s5test saopanel-agent[271]: time=2026-11-23T03:56:19.584Z level=INFO msg="released heap" rss_kb=11060 reason=budget
+Nov 23 04:01:19 s5test saopanel-agent[271]: time=2026-11-23T04:01:19.584Z level=INFO msg="released heap" rss_kb=11356 reason=budget
+Nov 23 04:06:29 s5test saopanel-agent[271]: time=2026-11-23T04:06:29.584Z level=INFO msg="released heap" rss_kb=12092 reason=budget
+Nov 23 04:11:20 s5test systemd[1]: Stopping saopanel-agent.service - saopanel node agent (tiny)...
+Nov 23 04:11:20 s5test saopanel-agent[271]: time=2026-11-23T04:11:20.360Z level=INFO msg="saopanel-agent stopped"
+Nov 23 04:11:20 s5test systemd[1]: saopanel-agent.service: Deactivated successfully.
+Nov 23 04:11:20 s5test systemd[1]: Stopped saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:11:20 s5test systemd[1]: saopanel-agent.service: Consumed 2.120s CPU time.
+Nov 23 04:11:20 s5test systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:11:20 s5test saopanel-agent[1101]: time=2026-11-23T04:11:20.617Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18094/agent data=/var/lib/saopanel/agent node_id=fb90e968f524ef1b tiny=true profile=tiny sample_every=1m0s
+Nov 23 04:11:20 s5test saopanel-agent[1101]: time=2026-11-23T04:11:20.618Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18094: connect: connection refused" retry_in=827ms server=ws://127.0.0.1:18094/agent
+Nov 23 04:11:21 s5test saopanel-agent[1101]: time=2026-11-23T04:11:21.451Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 04:11:31 s5test saopanel-agent[1101]: time=2026-11-23T04:11:31.453Z level=INFO msg="released heap" rss_kb=10840 reason=budget
+Nov 23 04:11:49 s5test saopanel-agent[1101]: time=2026-11-23T04:11:49.985Z level=INFO msg=app.claim app="" job=jd756a7993dba9913b2a21936 op=acquire
+Nov 23 04:13:19 s5test saopanel-agent[1101]: time=2026-11-23T04:13:19.837Z level=INFO msg=app.claim app="" job=j94d335eee18a1101e31b984d op=acquire
+Nov 23 04:13:57 s5test saopanel-agent[1101]: time=2026-11-23T04:13:57.893Z level=INFO msg=app.claim app="" job=je292d267811f457efdd16f13 op=acquire
+Nov 23 04:16:31 s5test saopanel-agent[1101]: time=2026-11-23T04:16:31.454Z level=INFO msg="released heap" rss_kb=12992 reason=budget
+Nov 23 04:18:24 s5test saopanel-agent[1101]: time=2026-11-23T04:18:24.903Z level=INFO msg=app.claim app="" job=j24b2666d30616f280927ae27 op=acquire
+Nov 23 04:18:25 s5test saopanel-agent[1101]: time=2026-11-23T04:18:25.776Z level=INFO msg=app.claim app="" job=j2be51338f49e33a032961d05 op=acquire
+Nov 23 04:18:26 s5test saopanel-agent[1101]: time=2026-11-23T04:18:26.677Z level=INFO msg=app.claim app="" job=jcc794b6c5df5f45677c5b271 op=acquire
+Nov 23 04:18:27 s5test saopanel-agent[1101]: time=2026-11-23T04:18:27.574Z level=INFO msg=app.claim app="" job=jb2ad8694ee185cc59662e4a2 op=acquire
+Nov 23 04:18:28 s5test saopanel-agent[1101]: time=2026-11-23T04:18:28.458Z level=INFO msg=app.claim app="" job=j7d5c74956732c01b4a1c9c10 op=acquire
+Nov 23 04:18:29 s5test saopanel-agent[1101]: time=2026-11-23T04:18:29.353Z level=INFO msg=app.claim app="" job=j4d15e07aa3989417a7c6a1ce op=acquire
+Nov 23 04:18:30 s5test saopanel-agent[1101]: time=2026-11-23T04:18:30.271Z level=INFO msg=app.claim app="" job=jac9b8d036c3e1c37ba5cf6b7 op=acquire
+Nov 23 04:18:31 s5test saopanel-agent[1101]: time=2026-11-23T04:18:31.160Z level=INFO msg=app.claim app="" job=jabe8f15f1ca7da0923ad2702 op=acquire
+Nov 23 04:19:25 s5test saopanel-agent[1101]: time=2026-11-23T04:19:25.802Z level=INFO msg="saopanel-agent stopped"
+Nov 23 04:19:25 s5test systemd[1]: Stopping saopanel-agent.service - saopanel node agent (tiny)...
+Nov 23 04:19:25 s5test systemd[1]: saopanel-agent.service: Deactivated successfully.
+Nov 23 04:19:25 s5test systemd[1]: Stopped saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:19:26 s5test systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:19:26 s5test saopanel-agent[1311]: time=2026-11-23T04:19:26.556Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18094/agent data=/var/lib/saopanel/agent node_id=fb90e968f524ef1b tiny=true profile=tiny sample_every=1m0s
+Nov 23 04:19:26 s5test saopanel-agent[1311]: time=2026-11-23T04:19:26.558Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 04:19:36 s5test saopanel-agent[1311]: time=2026-11-23T04:19:36.561Z level=INFO msg="released heap" rss_kb=11148 reason=budget
+Nov 23 04:21:04 s5test saopanel-agent[1311]: time=2026-11-23T04:21:04.892Z level=INFO msg=app.claim app="" job=j680906a1fa3fa6a5c43ccf6c op=acquire
+Nov 23 04:21:41 s5test saopanel-agent[1311]: time=2026-11-23T04:21:41.402Z level=INFO msg=app.claim app="" job=j7f26c58287f01b5ef496a9f1 op=acquire
+Nov 23 04:21:45 s5test saopanel-agent[1311]: time=2026-11-23T04:21:45.700Z level=INFO msg=app.claim app="" job=j44c1d695a555e7223e744aaa op=acquire
+Nov 23 04:21:50 s5test saopanel-agent[1311]: time=2026-11-23T04:21:50.216Z level=INFO msg=app.claim app="" job=j87e17865bcbab211d3a0e917 op=acquire
+Nov 23 04:24:07 s5test saopanel-agent[1311]: time=2026-11-23T04:24:07.401Z level=INFO msg=app.claim app="" job=jee26e8747c0537f7f748f499 op=acquire
+Nov 23 04:24:12 s5test saopanel-agent[1311]: time=2026-11-23T04:24:12.122Z level=INFO msg=app.claim app="" job=j542b34a14ffcc44a2c887795 op=acquire
+Nov 23 04:24:16 s5test saopanel-agent[1311]: time=2026-11-23T04:24:16.962Z level=INFO msg=app.claim app="" job=jeef6644715d5630e006172e9 op=acquire
+Nov 23 04:24:36 s5test saopanel-agent[1311]: time=2026-11-23T04:24:36.562Z level=INFO msg="released heap" rss_kb=13068 reason=budget
+Nov 23 04:24:46 s5test saopanel-agent[1311]: time=2026-11-23T04:24:46.144Z level=INFO msg=app.claim app="" job=j69b25a0f277c83e49244b504 op=acquire
+Nov 23 04:24:47 s5test saopanel-agent[1311]: time=2026-11-23T04:24:47.051Z level=INFO msg=app.claim app="" job=jdf36d043895456beffd3341f op=acquire
+Nov 23 04:25:24 s5test saopanel-agent[1311]: time=2026-11-23T04:25:24.883Z level=INFO msg=app.claim app="" job=j54921ab75ac863c801d59bbe op=acquire
+Nov 23 04:27:15 s5test saopanel-agent[1311]: time=2026-11-23T04:27:15.958Z level=INFO msg=app.claim app="" job=j4ef01245ae76b8f687dafc3d op=acquire
+Nov 23 04:29:46 s5test saopanel-agent[1311]: time=2026-11-23T04:29:46.560Z level=INFO msg="released heap" rss_kb=13480 reason=budget
+Nov 23 04:33:44 s5test saopanel-agent[1311]: time=2026-11-23T04:33:44.081Z level=INFO msg="saopanel-agent stopped"
+Nov 23 04:33:44 s5test systemd[1]: Stopping saopanel-agent.service - saopanel node agent (tiny)...
+Nov 23 04:33:44 s5test systemd[1]: saopanel-agent.service: Deactivated successfully.
+Nov 23 04:33:44 s5test systemd[1]: Stopped saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:33:44 s5test systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:33:44 s5test saopanel-agent[1498]: time=2026-11-23T04:33:44.350Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18094/agent data=/var/lib/saopanel/agent node_id=fb90e968f524ef1b tiny=true profile=tiny sample_every=1m0s
+Nov 23 04:33:44 s5test saopanel-agent[1498]: time=2026-11-23T04:33:44.350Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18094: connect: connection refused" retry_in=996ms server=ws://127.0.0.1:18094/agent
+Nov 23 04:33:45 s5test saopanel-agent[1498]: time=2026-11-23T04:33:45.353Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 04:33:55 s5test saopanel-agent[1498]: time=2026-11-23T04:33:55.357Z level=INFO msg="released heap" rss_kb=10840 reason=budget
+Nov 23 04:34:44 s5test saopanel-agent[1498]: time=2026-11-23T04:34:44.671Z level=INFO msg=app.claim app="" job=j8ec9f45104c6577306b52114 op=acquire
+Nov 23 04:34:45 s5test saopanel-agent[1498]: time=2026-11-23T04:34:45.482Z level=INFO msg=app.claim app="" job=jf5e047d771d291279809ab53 op=acquire
+Nov 23 04:35:33 s5test saopanel-agent[1498]: time=2026-11-23T04:35:33.748Z level=INFO msg=app.claim app="" job=ja2c498f921706dcd4ec510d6 op=acquire
+Nov 23 04:35:38 s5test saopanel-agent[1498]: time=2026-11-23T04:35:38.726Z level=INFO msg=app.claim app="" job=j8a0c646c7a72fa287def0fb5 op=acquire
+Nov 23 04:35:43 s5test saopanel-agent[1498]: time=2026-11-23T04:35:43.784Z level=INFO msg=app.claim app="" job=j2647218321be5d1bc154fe3e op=acquire
+Nov 23 04:38:55 s5test saopanel-agent[1498]: time=2026-11-23T04:38:55.357Z level=INFO msg="released heap" rss_kb=12864 reason=budget
+Nov 23 04:40:11 s5test saopanel-agent[1498]: time=2026-11-23T04:40:11.932Z level=INFO msg=app.claim app="" job=jc23d37c1834a6b64379f9ba1 op=acquire
+Nov 23 04:42:54 s5test saopanel-agent[1498]: time=2026-11-23T04:42:54.082Z level=INFO msg=app.claim app="" job=j29565a80e8e8a230d8f27f2c op=acquire
+Nov 23 04:44:05 s5test saopanel-agent[1498]: time=2026-11-23T04:44:05.361Z level=INFO msg="released heap" rss_kb=12912 reason=budget
+Nov 23 04:49:05 s5test saopanel-agent[1498]: time=2026-11-23T04:49:05.356Z level=INFO msg="released heap" rss_kb=13716 reason=budget
+Nov 23 04:52:04 s5test saopanel-agent[1498]: time=2026-11-23T04:52:04.016Z level=INFO msg="saopanel-agent stopped"
+Nov 23 04:52:04 s5test systemd[1]: Stopping saopanel-agent.service - saopanel node agent (tiny)...
+Nov 23 04:52:04 s5test systemd[1]: saopanel-agent.service: Deactivated successfully.
+Nov 23 04:52:04 s5test systemd[1]: Stopped saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:52:04 s5test systemd[1]: Started saopanel-agent.service - saopanel node agent (tiny).
+Nov 23 04:52:04 s5test saopanel-agent[1693]: time=2026-11-23T04:52:04.258Z level=INFO msg="saopanel-agent started" version=0.6.0-s5-test server=ws://127.0.0.1:18094/agent data=/var/lib/saopanel/agent node_id=fb90e968f524ef1b tiny=true profile=tiny sample_every=1m0s
+Nov 23 04:52:04 s5test saopanel-agent[1693]: time=2026-11-23T04:52:04.259Z level=WARN msg="link down" err="dial: dial tcp 127.0.0.1:18094: connect: connection refused" retry_in=629ms server=ws://127.0.0.1:18094/agent
+Nov 23 04:52:04 s5test saopanel-agent[1693]: time=2026-11-23T04:52:04.894Z level=INFO msg="link up" node_id=fb90e968f524ef1b heartbeat=10s sample_every=1m0s server=ws://127.0.0.1:18094/agent
+Nov 23 04:52:14 s5test saopanel-agent[1693]: time=2026-11-23T04:52:14.898Z level=INFO msg="released heap" rss_kb=10740 reason=budget
+Nov 23 04:53:15 s5test saopanel-agent[1693]: time=2026-11-23T04:53:15.691Z level=INFO msg=app.claim app="" job=jcaa76b4459a18af863e7f728 op=acquire
+Nov 23 04:53:55 s5test saopanel-agent[1693]: time=2026-11-23T04:53:55.522Z level=INFO msg=app.claim app="" job=j7274e53f0caad6ac0882baaa op=acquire
+Nov 23 04:57:24 s5test saopanel-agent[1693]: time=2026-11-23T04:57:24.897Z level=INFO msg="released heap" rss_kb=13024 reason=budget
+Nov 23 05:02:34 s5test saopanel-agent[1693]: time=2026-11-23T05:02:34.896Z level=INFO msg="released heap" rss_kb=13068 reason=budget
+Nov 23 05:07:34 s5test saopanel-agent[1693]: time=2026-11-23T05:07:34.897Z level=INFO msg="released heap" rss_kb=13688 reason=budget
+Nov 23 05:12:44 s5test saopanel-agent[1693]: time=2026-11-23T05:12:44.896Z level=INFO msg="released heap" rss_kb=13672 reason=budget
+Nov 23 05:17:44 s5test saopanel-agent[1693]: time=2026-11-23T05:17:44.897Z level=INFO msg="released heap" rss_kb=13628 reason=budget
+Nov 23 05:22:44 s5test saopanel-agent[1693]: time=2026-11-23T05:22:44.897Z level=INFO msg="released heap" rss_kb=13664 reason=budget
