@@ -25,7 +25,7 @@ services:
     ports: [80, 443]
 uninstall:
   remove:
-    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - "{prefix}"
     - /etc/systemd/system/saopanel-nginx.service
   keep:
     - /var/saopanel/site-conf
@@ -188,7 +188,7 @@ func TestValidateRejectsUnfinishedReleases(t *testing.T) {
 		"no size":       strings.Replace(sample, "size: 1388470", "size: 0", 1),
 		"short sha":     strings.Replace(sample, "a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad", "abc", 1),
 		"template left": strings.Replace(sample, "sha256: \"a11c", "sha256: \"<a11c", 1),
-		"remove root":   strings.Replace(sample, "/var/lib/saopanel/apps/nginx/1.31.9-sao-r1", "/", 1),
+		"remove root":   strings.Replace(sample, `"{prefix}"`, `"/"`, 1),
 	}
 	for name, body := range cases {
 		dir := t.TempDir()
@@ -198,6 +198,35 @@ func TestValidateRejectsUnfinishedReleases(t *testing.T) {
 		}
 		if _, err := Load(path); err == nil {
 			t.Fatalf("%s: accepted", name)
+		}
+	}
+}
+
+// TestUninstallPathsCanFollowTheAppsRoot: {prefix} and a relative path are
+// resolved by the installer, so a manifest does not bake in /var/lib/saopanel.
+func TestUninstallPathsCanFollowTheAppsRoot(t *testing.T) {
+	for _, body := range []string{
+		strings.Replace(sample, `"{prefix}"`, `"1.31.9-sao-r1"`, 1),
+		strings.Replace(sample, `"{prefix}"`, `"{prefix}/conf"`, 1),
+	} {
+		m := load(t, body)
+		if err := m.ValidateUninstallPlan(); err != nil {
+			t.Fatalf("valid uninstall path refused: %v", err)
+		}
+	}
+}
+
+// TestUninstallPathsRejectEscape: a relative or placeholder path may name
+// something below the app root, never a parent.
+func TestUninstallPathsRejectEscape(t *testing.T) {
+	for _, bad := range []string{`"../etc"`, `"../../etc"`, `"{prefix}/../etc"`, `"{prefix}/.."`} {
+		body := strings.Replace(sample, `"{prefix}"`, bad, 1)
+		path := t.TempDir() + "/nginx.yaml"
+		if err := writeFile(path, body); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("escaping uninstall path %s was accepted", bad)
 		}
 	}
 }

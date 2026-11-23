@@ -18,13 +18,15 @@ func TestManifestParsesUninstall(t *testing.T) {
 	}
 }
 
-// TestLoadRejectsAnUnusablePlan: empty, relative and climbing plans are refused
+// TestLoadRejectsAnUnusablePlan: empty, escaping and broad plans are refused
 // while loading, not at removal time.
 func TestLoadRejectsAnUnusablePlan(t *testing.T) {
 	cases := map[string]string{
-		"empty remove":    "uninstall:\n  remove: []\n  keep: [/var/www]\n",
-		"relative remove": "uninstall:\n  remove: [var/lib/saopanel/apps/nginx/1.31.9-sao-r1]\n  keep: [/var/www]\n",
-		"climbing remove": "uninstall:\n  remove: [/var/lib/saopanel/apps/../../etc/shadow]\n  keep: [/var/www]\n",
+		"empty remove":     "uninstall:\n  remove: []\n  keep: [/var/www]\n",
+		"relative escape":  "uninstall:\n  remove: [../etc/shadow]\n  keep: [/var/www]\n",
+		"placeholder dot":  "uninstall:\n  remove: ['{prefix}/../etc/shadow']\n  keep: [/var/www]\n",
+		"climbing remove":  "uninstall:\n  remove: [/var/lib/saopanel/apps/../../etc/shadow]\n  keep: [/var/www]\n",
+		"too broad remove": "uninstall:\n  remove: [/var]\n  keep: [/var/www]\n",
 	}
 	head := `id: nginx
 name: Nginx

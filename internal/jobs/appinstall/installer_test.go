@@ -385,6 +385,6 @@ func readDirNames(dir string) ([]string, error) {
 // app's version tree and this app's unit, nothing else.
 func appFor(h *harness, artefact []byte, url string) manifest.Manifest {
 	m := app(artefact, url)
-	m.Uninstall.Remove = []string{h.versionDir(m), h.inst.UnitPath(unitName(m))}
+	m.Uninstall.Remove = []string{manifest.PrefixPlaceholder, h.inst.UnitPath(unitName(m))}
 	return m
 }

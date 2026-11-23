@@ -77,16 +77,56 @@ func (i *Installer) uninstallPlan(app manifest.Manifest) ([]string, error) {
 	unit := i.UnitPath(unitName(app))
 	out := make([]string, 0, len(app.Uninstall.Remove))
 	for _, raw := range app.Uninstall.Remove {
-		clean := filepath.Clean(raw)
-		if clean == unit || clean == appRoot || strings.HasPrefix(clean, appRoot+string(os.PathSeparator)) {
-			out = append(out, clean)
-			continue
+		resolved, err := i.resolveUninstallPath(app, raw, appRoot, unit)
+		if err != nil {
+			return nil, err
 		}
-		return nil, coded(CodeManifest,
-			"uninstall.remove "+raw+" is neither "+appRoot+" nor "+unit, nil)
+		out = append(out, resolved)
 	}
 	i.log.Info("uninstall.plan", "app", app.ID, "raw", app.Uninstall.Remove, "resolved", out)
 	return out, nil
+}
+
+// resolveUninstallPath turns a manifest removal entry into the only paths this
+// installer will delete. Absolute paths are kept for the exact unit and for
+// old manifests; {prefix} and relative paths follow the configured apps root,
+// which is what makes --data work.
+func (i *Installer) resolveUninstallPath(app manifest.Manifest, raw, appRoot, unit string) (string, error) {
+	prefix := filepath.Clean(i.VersionDir(app.ID, app.Dir()))
+	var resolved string
+	switch {
+	case raw == manifest.PrefixPlaceholder:
+		resolved = prefix
+	case strings.HasPrefix(raw, manifest.PrefixPlaceholder+"/"):
+		resolved = filepath.Join(prefix, filepath.FromSlash(strings.TrimPrefix(raw, manifest.PrefixPlaceholder+"/")))
+		if !within(prefix, resolved) {
+			return "", coded(CodeManifest, "uninstall.remove "+raw+" escapes the version prefix", nil)
+		}
+	case filepath.IsAbs(raw):
+		resolved = filepath.Clean(raw)
+	default:
+		resolved = filepath.Join(appRoot, filepath.FromSlash(raw))
+		if !within(appRoot, resolved) {
+			return "", coded(CodeManifest, "uninstall.remove "+raw+" escapes the app root", nil)
+		}
+	}
+
+	if resolved == unit || resolved == appRoot || within(appRoot, resolved) {
+		return resolved, nil
+	}
+	return "", coded(CodeManifest,
+		"uninstall.remove "+raw+" is neither "+appRoot+" nor "+unit, nil)
+}
+
+// within reports whether target is root or below it. The relative result is
+// the check: a ".." prefix means the path climbed out, and an absolute result
+// means the two paths landed on different roots.
+func within(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel))
 }
 
 // verifyGone is the post-condition. Success is not "the loop ran" but "the unit
