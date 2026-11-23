@@ -89,6 +89,11 @@ directory):
 4ab8ed96eeacb9fb90f4434a754abf12cccec52b96467f47c4fb6aa600392170  saopanel_0.7.0-m3_linux_armv7.tar.gz
 ```
 
+The mirror's `install.sh` is byte-identical to the `install.sh` in all three
+packages:
+
+[`logs/install-sha256.txt`](M3-integration/logs/install-sha256.txt)
+
 The amd64 package was installed offline into a fresh container from the mirror;
 the installer reached step 12/12 and started the panel and agent units:
 
