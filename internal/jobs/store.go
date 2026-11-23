@@ -25,7 +25,7 @@ func NewStore(db *sql.DB, w *writer.Writer) *Store {
 
 const jobColumns = `id, kind, target, dest, node, status, priority, idempotency_key,
 	attempt, isolation, progress, message, exit_code, log_path, scope, pid,
-	runtime_max, probe_sec, cancel_requested, created_at, started_at, finished_at, command, run_as`
+	runtime_max, probe_sec, cancel_requested, created_at, started_at, finished_at, command, run_as, spec_json`
 
 type scanner interface{ Scan(...any) error }
 
@@ -38,7 +38,7 @@ func scanJob(row scanner) (Job, error) {
 	err := row.Scan(&j.ID, &j.Kind, &j.Target, &j.Dest, &j.Node, &status, &j.Priority,
 		&j.IdempotencyKey, &j.Attempt, &j.Isolation, &j.Progress, &j.Message, &exit,
 		&j.LogPath, &j.Scope, &j.PID, &j.RuntimeMaxSec, &j.ProbeSec,
-		&j.CancelRequested, &created, &started, &finished, &command, &j.RunAs)
+		&j.CancelRequested, &created, &started, &finished, &command, &j.RunAs, &j.SpecJSON)
 	if err != nil {
 		return Job{}, err
 	}
@@ -73,12 +73,20 @@ func fromMS(ms int64) time.Time {
 // Insert adds one queued job.
 func (s *Store) Insert(ctx context.Context, j Job) error {
 	err := s.w.Exec(ctx, `INSERT INTO jobs (`+jobColumns+`)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		j.ID, j.Kind, j.Target, j.Dest, j.Node, string(j.Status), j.Priority,
 		j.IdempotencyKey, j.Attempt, j.Isolation, j.Progress, j.Message, nullExit(j.ExitCode),
 		j.LogPath, j.Scope, j.PID, j.RuntimeMaxSec, j.ProbeSec, j.CancelRequested,
-		toMS(j.CreatedAt), toMS(j.StartedAt), toMS(j.FinishedAt), encodeCommand(j.Command), j.RunAs)
+		toMS(j.CreatedAt), toMS(j.StartedAt), toMS(j.FinishedAt), encodeCommand(j.Command), j.RunAs,
+		encodeSpec(j.SpecJSON))
 	return err
+}
+
+func encodeSpec(raw string) string {
+	if raw == "" {
+		return "{}"
+	}
+	return raw
 }
 
 func nullExit(code *int) any {

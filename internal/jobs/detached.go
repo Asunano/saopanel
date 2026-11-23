@@ -19,6 +19,7 @@ import (
 
 	"saopanel/internal/appstore/manifest"
 	"saopanel/internal/jobs/appinstall"
+	"saopanel/pkg/protocol"
 )
 
 // DetachedSpec is the file the agent writes and the child reads.
@@ -39,6 +40,9 @@ type DetachedSpec struct {
 
 	RuntimeMaxSec int `json:"runtime_max_sec,omitempty"`
 	ProbeSec      int `json:"probe_sec,omitempty"`
+	// Backup is the site backup payload, present only for the three site backup
+	// kinds. The child gets every path and the exact configuration bytes.
+	Backup *protocol.BackupRun `json:"backup,omitempty"`
 }
 
 // Timeout is the job's own budget, capped by the scope's 2h.
@@ -67,6 +71,11 @@ func RunDetached(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw io
 		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
 			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
 			Command: spec.Command, ProbeSec: spec.ProbeSec,
+		}}, rep, logw)
+	case KindSiteBackup, KindSiteRestore, KindSiteClone:
+		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
+			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
+			ProbeSec: spec.ProbeSec, Backup: spec.Backup,
 		}}, rep, logw)
 	default:
 		return fmt.Errorf("run-job: unknown kind %q", spec.Kind)

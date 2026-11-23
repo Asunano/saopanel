@@ -348,6 +348,11 @@ func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
 			cm.SetJobs(svc)
 		}
 	}
+	if mod, ok := reg.Get(sitepkg.Name); ok {
+		if sm, ok := mod.(*sitepkg.Module); ok {
+			sm.SetJobs(svc)
+		}
+	}
 }
 
 // handOverNode gives the modules that speak to the node its link. The node hub

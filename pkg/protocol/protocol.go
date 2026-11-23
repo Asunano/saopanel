@@ -181,6 +181,25 @@ type JobRun struct {
 	RunAs         string `json:"run_as,omitempty"`
 	RuntimeMaxSec int    `json:"runtime_max_sec,omitempty"` // the task's own timeout; 0 = the scope's 2h
 	ProbeSec      int    `json:"probe_sec,omitempty"`
+	// Backup is set only by the site backup/restore/clone kinds. It carries
+	// the exact paths and configuration bytes the panel already validated;
+	// the agent still re-checks every path against its own roots.
+	Backup *BackupRun `json:"backup,omitempty"`
+}
+
+// BackupRun is the wire shape of one backup job. Conf and SiteJSON are data,
+// not paths: the panel captured them before the job started, so a site change
+// during the copy cannot make the manifest disagree with the archive.
+type BackupRun struct {
+	ID       string `json:"id"`
+	SiteID   string `json:"site_id"`
+	SiteJSON string `json:"site_json,omitempty"`
+	Conf     string `json:"conf,omitempty"`
+	Root     string `json:"root,omitempty"`
+	Archive  string `json:"archive,omitempty"`
+	Staging  string `json:"staging,omitempty"`
+	Actor    string `json:"actor,omitempty"`
+	Tool     string `json:"tool,omitempty"`
 }
 
 // JobProgress is one progress report. It is advisory: the agent's result is the

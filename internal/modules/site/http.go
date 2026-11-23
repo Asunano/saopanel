@@ -111,19 +111,24 @@ func writeSiteError(w http.ResponseWriter, err error) {
 
 func statusFor(code string) int {
 	switch code {
-	case CodeVersionNotFound, CodeTrashNotFound, CodeSiteNotFound, CodeCertificateNotFound:
+	case CodeVersionNotFound, CodeTrashNotFound, CodeSiteNotFound, CodeCertificateNotFound, CodeBackupNotFound:
 		return http.StatusNotFound
 	case CodeTrashExpired:
 		return http.StatusGone
 	case "domain_taken", "include_conflict", CodeSiteBusy,
-		CodeReconcileNeeded, CodeSiteExists, CodeVersionIsCurrent, CodeTLSRequired:
+		CodeReconcileNeeded, CodeSiteExists, CodeVersionIsCurrent, CodeTLSRequired,
+		CodeBackupNotReady, CodeBackupBusy, CodeRootExists:
 		// The site is the same one that is already busy. The request is in
 		// conflict with the state of the site, not with the shape of the
 		// request, so it is a 409 and not a 422.
 		return http.StatusConflict
-	case CodeNoAgent, "nginx_missing", CodeNoStore:
+	case CodeNoAgent, "nginx_missing", CodeNoStore, CodeBackupUnavailable, CodeJobsUnavailable:
 		return http.StatusServiceUnavailable
-	case "write_failed", "root_failed", "log_dir_failed", "snapshot_failed",
+	case CodeBackupDBUnavailable, CodeBackupRemote:
+		return http.StatusUnprocessableEntity
+	case CodeInsufficientDisk:
+		return http.StatusInsufficientStorage
+	case CodeBackupFailed, "write_failed", "root_failed", "log_dir_failed", "snapshot_failed",
 		"read_failed", "delete_failed", "include_failed", "internal":
 		return http.StatusInternalServerError
 	default:

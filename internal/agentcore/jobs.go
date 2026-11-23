@@ -161,6 +161,9 @@ const (
 	KindBackup       JobKind = "backup"
 	KindScan         JobKind = "scan"
 	KindProbe        JobKind = "probe"
+	KindSiteBackup   JobKind = "site_backup"
+	KindSiteRestore  JobKind = "site_restore"
+	KindSiteClone    JobKind = "site_clone"
 )
 
 // CodeUnknownApp is returned when the id is not in the local manifests.
@@ -169,7 +172,8 @@ const CodeUnknownApp = "unknown_app"
 func validJobKind(k string) error {
 	switch JobKind(k) {
 	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
-		KindCronRun, KindBackup, KindScan, KindProbe:
+		KindCronRun, KindBackup, KindScan, KindProbe,
+		KindSiteBackup, KindSiteRestore, KindSiteClone:
 		return nil
 	}
 	return fmt.Errorf("unknown job kind %q", k)

@@ -10,6 +10,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -45,7 +46,8 @@ func (s *Service) SetAgent(a AgentRunner, required bool) {
 func privileged(k Kind) bool {
 	switch k {
 	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
-		KindCronRun, KindBackup, KindScan, KindProbe:
+		KindCronRun, KindBackup, KindScan, KindProbe,
+		KindSiteBackup, KindSiteRestore, KindSiteClone:
 		return true
 	}
 	return false
@@ -179,6 +181,12 @@ func wireRun(j Job) protocol.JobRun {
 	}
 	run.Target, run.Dest, run.Command = j.Target, j.Dest, j.Command
 	run.RunAs = j.RunAs
+	if j.SpecJSON != "" && j.SpecJSON != "{}" {
+		var b protocol.BackupRun
+		if json.Unmarshal([]byte(j.SpecJSON), &b) == nil {
+			run.Backup = &b
+		}
+	}
 	return run
 }
 

@@ -51,6 +51,11 @@ func writeExempt(rel string) bool {
 		"internal/agentcore/",
 		"internal/core/nodehub/",
 		"internal/jobs/",
+		// Backup artifacts are job outputs like the rotated job log: the
+		// archive is built by the privileged child, not a business module
+		// editing a user file. The archive format never reaches the panel's
+		// write pipeline.
+		"internal/backup/",
 		// The provider's master key is a credential file like the agent token,
 		// not a user file: it never passes through the pipeline because no
 		// approval or snapshot may govern it (08 §6 ①).

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	bkp "saopanel/internal/backup"
 	"saopanel/internal/jobs/appinstall"
 )
 
@@ -41,9 +43,80 @@ func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) 
 		return runCommand(ctx, spec.Command, rep, logw)
 	case KindProbe:
 		return probe(ctx, spec.ProbeSec, rep)
+	case KindSiteBackup:
+		return siteBackup(ctx, spec, rep, logw)
+	case KindSiteRestore, KindSiteClone:
+		return siteStage(ctx, spec, rep, logw)
 	default:
 		return fmt.Errorf("unknown job kind %q", spec.Kind)
 	}
+}
+
+func siteBackup(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
+	b := spec.Backup
+	if b == nil {
+		return errors.New("site_backup: missing backup payload")
+	}
+	var snap struct {
+		Name            string   `json:"name"`
+		Domains         []string `json:"domains"`
+		Runtime         string   `json:"runtime"`
+		Template        string   `json:"template"`
+		TemplateVersion int      `json:"template_version"`
+		Version         int      `json:"version"`
+	}
+	_ = json.Unmarshal([]byte(b.SiteJSON), &snap)
+	estimate, err := bkp.EstimateTree(b.Root)
+	if err != nil {
+		return fmt.Errorf("estimate site tree: %w", err)
+	}
+	estimate += int64(len(b.Conf))
+	if err := bkp.CheckDisk(filepath.Dir(b.Archive), estimate); err != nil {
+		return fmt.Errorf("insufficient_disk: %w", err)
+	}
+	fmt.Fprintf(logw, "site backup %s -> %s\n", b.SiteID, b.Archive)
+	res, err := bkp.CreateArchive(ctx, bkp.CreateRequest{
+		BackupID: b.ID, SiteID: b.SiteID, SiteName: snap.Name,
+		Domains: snap.Domains, Runtime: snap.Runtime, Template: snap.Template,
+		TemplateV: snap.TemplateVersion, SiteJSON: b.SiteJSON, Conf: b.Conf,
+		Root: b.Root, Archive: b.Archive, Node: "local", Actor: b.Actor,
+		Tool: b.Tool, Rate: backupRate,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(logw, "site backup ready: %d bytes sha256=%s files=%d\n",
+		res.Size, res.SHA256, res.Manifest.FilesCount)
+	rep(100, "backup ready")
+	return nil
+}
+
+func siteStage(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
+	b := spec.Backup
+	if b == nil {
+		return fmt.Errorf("%s: missing backup payload", spec.Kind)
+	}
+	if err := os.RemoveAll(b.Staging); err != nil {
+		return fmt.Errorf("clean staging: %w", err)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.RemoveAll(b.Staging)
+		}
+	}()
+	fmt.Fprintf(logw, "%s: stage %s -> %s\n", spec.Kind, b.Archive, b.Staging)
+	staged, err := bkp.StageArchive(ctx, bkp.StageRequest{
+		Archive: b.Archive, Dir: b.Staging, ExpectedSiteID: b.SiteID,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(logw, "%s: staged %d files, %d bytes, config sha256=%s\n",
+		spec.Kind, staged.Files, staged.Bytes, staged.Manifest.ConfigSHA256)
+	rep(100, "archive staged")
+	ok = true
+	return nil
 }
 
 func backup(ctx context.Context, src, dst string, rep ReportFunc, logw io.Writer) error {

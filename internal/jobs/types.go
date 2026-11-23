@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"saopanel/pkg/protocol"
 )
 
 // Status is the job state machine from 01 §2.8.
@@ -50,6 +52,13 @@ const (
 	// time, never a shell string: no pipes, no globbing, no variable expansion,
 	// which is also what makes it safe to hand to a child.
 	KindCronRun Kind = "cron_run"
+	// Site backup work is split into three verbs so the child never guesses
+	// from a flag: create the archive, stage an archive for restore, or stage
+	// it for a clone. The panel applies the site configuration itself; a backup
+	// archive is never a shortcut around the six-step change.
+	KindSiteBackup  Kind = "site_backup"
+	KindSiteRestore Kind = "site_restore"
+	KindSiteClone   Kind = "site_clone"
 )
 
 // The users a cron run may name. The strings are the same as the cron store's,
@@ -113,6 +122,9 @@ type Spec struct {
 	AppsRoot    string `json:"apps_root,omitempty"`
 	UnitDir     string `json:"unit_dir,omitempty"`
 	ManifestDir string `json:"manifest_dir,omitempty"`
+	// Backup is the site backup spec. It is persisted in spec_json so a retry
+	// and a restart see the same paths and configuration bytes.
+	Backup *protocol.BackupRun `json:"backup,omitempty"`
 }
 
 // Job is one row, with the attempt number that produced it.
@@ -137,8 +149,12 @@ type Job struct {
 	ProbeSec       int      `json:"probe_sec,omitempty"`
 	// Command is a cron_run's argv, stored with the row: the child reads the row,
 	// not the submission, and a retry has nothing else to go on.
-	Command         []string  `json:"command,omitempty"`
-	RunAs           string    `json:"run_as,omitempty"`
+	Command []string `json:"command,omitempty"`
+	RunAs   string   `json:"run_as,omitempty"`
+	// SpecJSON is the persisted per-kind payload. It is deliberately not part
+	// of the job JSON the API returns: it can carry a whole site snapshot and
+	// configuration bytes, and the jobs list has no business serving that.
+	SpecJSON        string    `json:"-"`
 	CancelRequested bool      `json:"cancel_requested"`
 	CreatedAt       time.Time `json:"created_at"`
 	StartedAt       time.Time `json:"started_at,omitempty"`
@@ -156,7 +172,8 @@ var (
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
 	app := s.Kind == KindAppInstall || s.Kind == KindAppUninstall || s.Kind == KindAppStart || s.Kind == KindAppStop
-	if !app && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun {
+	siteBackup := s.Kind == KindSiteBackup || s.Kind == KindSiteRestore || s.Kind == KindSiteClone
+	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun {
 		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
 	}
 	if s.Node == "" {
@@ -179,35 +196,81 @@ func (s *Spec) Validate() error {
 		}
 	}
 	if app {
-		if s.Target == "" || strings.ContainsAny(s.Target, "/\\") {
-			return fmt.Errorf("%w: an app job target must be an app id", ErrBadSpec)
+		if err := validateAppSpec(s); err != nil {
+			return err
 		}
-		if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
-			return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)
+	}
+	if siteBackup {
+		if err := validateBackup(s.Kind, s.Backup); err != nil {
+			return err
 		}
 	}
 	if s.Kind == KindCronRun {
-		if len(s.Command) == 0 {
-			return fmt.Errorf("%w: cron_run needs a command", ErrBadSpec)
-		}
-		if len(s.Command) > 32 {
-			return fmt.Errorf("%w: cron_run takes at most 32 arguments", ErrBadSpec)
-		}
-		for _, a := range s.Command {
-			if len(a) > 1024 || strings.ContainsRune(a, 0) {
-				return fmt.Errorf("%w: an argument is too long or has a NUL", ErrBadSpec)
-			}
-		}
-		switch s.RunAs {
-		case "", RunAsService, RunAsRoot:
-		default:
-			return fmt.Errorf("%w: run_as must be saopanel or root", ErrBadSpec)
+		if err := validateCronSpec(s); err != nil {
+			return err
 		}
 	} else if s.RunAs != "" {
 		return fmt.Errorf("%w: only a cron_run names run_as", ErrBadSpec)
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {
 		return fmt.Errorf("%w: probe_sec must be 0..3600", ErrBadSpec)
+	}
+	return nil
+}
+
+func validateAppSpec(s *Spec) error {
+	if s.Target == "" || strings.ContainsAny(s.Target, "/\\") {
+		return fmt.Errorf("%w: an app job target must be an app id", ErrBadSpec)
+	}
+	if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
+		return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)
+	}
+	return nil
+}
+
+func validateCronSpec(s *Spec) error {
+	if len(s.Command) == 0 {
+		return fmt.Errorf("%w: cron_run needs a command", ErrBadSpec)
+	}
+	if len(s.Command) > 32 {
+		return fmt.Errorf("%w: cron_run takes at most 32 arguments", ErrBadSpec)
+	}
+	for _, a := range s.Command {
+		if len(a) > 1024 || strings.ContainsRune(a, 0) {
+			return fmt.Errorf("%w: an argument is too long or has a NUL", ErrBadSpec)
+		}
+	}
+	switch s.RunAs {
+	case "", RunAsService, RunAsRoot:
+	default:
+		return fmt.Errorf("%w: run_as must be saopanel or root", ErrBadSpec)
+	}
+	return nil
+}
+
+func validateBackup(kind Kind, b *protocol.BackupRun) error {
+	if b == nil {
+		return fmt.Errorf("%w: %s needs a backup payload", ErrBadSpec, kind)
+	}
+	if b.ID == "" || b.SiteID == "" {
+		return fmt.Errorf("%w: backup id and site id are required", ErrBadSpec)
+	}
+	if kind == KindSiteBackup {
+		if b.SiteJSON == "" || b.Root == "" {
+			return fmt.Errorf("%w: site backup needs site_json and root", ErrBadSpec)
+		}
+	} else if b.Archive == "" || b.Staging == "" {
+		return fmt.Errorf("%w: %s needs archive and staging", ErrBadSpec, kind)
+	}
+	for field, path := range map[string]string{
+		"archive": b.Archive, "root": b.Root, "staging": b.Staging,
+	} {
+		if path == "" {
+			continue
+		}
+		if err := absolute(field, path); err != nil {
+			return err
+		}
 	}
 	return nil
 }

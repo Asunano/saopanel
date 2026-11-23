@@ -7,6 +7,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"time"
 )
@@ -52,12 +53,18 @@ func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
 	}
 
 	now := s.now().UTC()
+	specJSON := "{}"
+	if spec.Backup != nil {
+		if raw, err := json.Marshal(spec.Backup); err == nil {
+			specJSON = string(raw)
+		}
+	}
 	j := Job{
 		ID: NewID(), Kind: spec.Kind, Target: spec.Target, Dest: spec.Dest,
 		Node: spec.Node, Status: StatusQueued, Priority: spec.Priority,
 		IdempotencyKey: key, Attempt: 1, CreatedAt: now,
 		RuntimeMaxSec: spec.RuntimeMaxSec, ProbeSec: spec.ProbeSec,
-		Command: spec.Command, RunAs: spec.RunAs,
+		Command: spec.Command, RunAs: spec.RunAs, SpecJSON: specJSON,
 	}
 	if err := s.st.Insert(ctx, j); err != nil {
 		return Job{}, false, err

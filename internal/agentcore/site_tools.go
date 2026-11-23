@@ -66,6 +66,8 @@ func (a *Agent) execSiteTool(ctx context.Context, id string, call *protocol.Tool
 		}
 		res := a.site.PurgeTrash(ctx, req.ID)
 		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
+	case "site.swapFiles", "site.rollbackSwap", "site.removeRoot":
+		return a.execSwapTool(id, call), true
 	case "site.certIssue", "site.certRenew", "site.reload":
 		return a.execCertTool(ctx, id, call), true
 	}

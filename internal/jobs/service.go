@@ -112,19 +112,21 @@ func New(o Options) (*Service, error) {
 		o.Limits = process.DefaultLimits()
 	}
 	return &Service{
-		st:      NewStore(o.DB, o.Writer),
-		runner:  o.Runner,
-		log:     o.Logger,
-		data:    o.DataDir,
-		binary:  o.Binary,
-		dbPath:  o.DBPath,
-		w:       o.Writer,
-		now:     o.Now,
-		limits:  o.Limits,
-		perKind: map[Kind]int{KindBackup: 1, KindScan: 1, KindProbe: 4, KindAppInstall: 1},
-		heavy:   map[Kind]bool{KindBackup: true, KindScan: true, KindAppInstall: true},
-		runs:    make(map[string]*run),
-		wake:    make(chan struct{}, 1),
+		st:     NewStore(o.DB, o.Writer),
+		runner: o.Runner,
+		log:    o.Logger,
+		data:   o.DataDir,
+		binary: o.Binary,
+		dbPath: o.DBPath,
+		w:      o.Writer,
+		now:    o.Now,
+		limits: o.Limits,
+		perKind: map[Kind]int{KindBackup: 1, KindScan: 1, KindProbe: 4, KindAppInstall: 1,
+			KindSiteBackup: 1, KindSiteRestore: 1, KindSiteClone: 1},
+		heavy: map[Kind]bool{KindBackup: true, KindScan: true, KindAppInstall: true,
+			KindSiteBackup: true, KindSiteRestore: true, KindSiteClone: true},
+		runs: make(map[string]*run),
+		wake: make(chan struct{}, 1),
 	}, nil
 }
 

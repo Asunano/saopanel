@@ -102,3 +102,51 @@ type SitePurgeTrashResult struct {
 	Purged bool   `json:"purged,omitempty"`
 	Output string `json:"output,omitempty"`
 }
+
+// SiteSwapRequest moves a staged tree into a site root after a backup restore
+// or clone. The old root is renamed aside, never deleted, so a configuration
+// failure can put it back.
+type SiteSwapRequest struct {
+	TargetRoot string `json:"target_root"`
+	StagedRoot string `json:"staged_root"`
+	StagingDir string `json:"staging_dir"`
+	OldRoot    string `json:"old_root"`
+	HadOld     bool   `json:"had_old"`
+}
+
+// SiteSwapResult reports whether the staged tree is now serving.
+type SiteSwapResult struct {
+	OK      bool   `json:"ok"`
+	Code    string `json:"code,omitempty"`
+	Msg     string `json:"msg,omitempty"`
+	OldRoot string `json:"old_root,omitempty"`
+}
+
+// SiteRollbackSwapRequest puts the previous root back after the configuration
+// step failed. FailedRoot is where the rejected new tree is moved.
+type SiteRollbackSwapRequest struct {
+	TargetRoot string `json:"target_root"`
+	OldRoot    string `json:"old_root"`
+	FailedRoot string `json:"failed_root"`
+	HadOld     bool   `json:"had_old"`
+}
+
+// SiteRollbackSwapResult reports whether the old tree is serving again.
+type SiteRollbackSwapResult struct {
+	OK   bool   `json:"ok"`
+	Code string `json:"code,omitempty"`
+	Msg  string `json:"msg,omitempty"`
+}
+
+// SiteRemoveRootRequest asks the agent to discard one of its own temporary
+// trees (old, failed, or staging). It refuses any other name.
+type SiteRemoveRootRequest struct {
+	Path string `json:"path"`
+}
+
+// SiteRemoveRootResult reports whether the tree is gone.
+type SiteRemoveRootResult struct {
+	OK   bool   `json:"ok"`
+	Code string `json:"code,omitempty"`
+	Msg  string `json:"msg,omitempty"`
+}

@@ -23,6 +23,7 @@ import (
 
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
+	"saopanel/internal/jobs"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/tool"
 )
@@ -136,15 +137,6 @@ type Archiver interface {
 	ArchiveSite(ctx context.Context, siteID, trashID string) error
 }
 
-// CertificateStore is the certificate metadata table. It is separate from
-// the site row because a certificate has its own lifecycle: absent, pending,
-// valid, expired or failed.
-type CertificateStore interface {
-	SaveCertificate(ctx context.Context, c sitemodel.Certificate) error
-	GetCertificate(ctx context.Context, siteID string) (sitemodel.Certificate, error)
-	ListCertificates(ctx context.Context) ([]sitemodel.Certificate, error)
-}
-
 // The production store is one value behind both narrow interfaces. These
 // assertions keep the next signature change from drifting them apart.
 var (
@@ -168,6 +160,14 @@ type Deps struct {
 	// Certificates is the certificate metadata. Nil means the SSL surface is
 	// unavailable rather than silently pretending there is no certificate.
 	Certificates CertificateStore
+	// Backups is the local backup catalog. BackupDir is the data directory
+	// under which archives live; BackupKeep is the per-site retention count.
+	Backups    BackupStore
+	BackupDir  string
+	BackupKeep int
+	// Node is the node the backups belong to. Only "local" is served: a remote
+	// provider is explicitly unsupported in S5 rather than silently approximate.
+	Node string
 	// ConfDir is where the agent keeps site files. The panel only needs it to
 	// recognise its own blocks in `nginx -T`.
 	ConfDir string
@@ -218,6 +218,8 @@ type Module struct {
 	// produce the same id - the trash table's primary key would refuse the
 	// second one.
 	trashSeq atomic.Uint64
+	// jobs is attached after the queue exists, like the app store's queue.
+	jobs *jobs.Service
 }
 
 // New builds the module.
@@ -242,11 +244,6 @@ func New(d Deps) *Module {
 	}
 	return &Module{deps: d}
 }
-
-// DefaultConfDir matches the agent's default. The two are configured
-// separately (panel.yaml vs agent.yaml) so a non-default install can point
-// both at the same directory without this package guessing.
-const DefaultConfDir = "/var/lib/saopanel/site-conf"
 
 // SetAgent attaches the node link. The hub is built after the modules, so this
 // is the second half of the wiring, the same way the app store gets its queue.
@@ -374,6 +371,11 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /trash", m.handleTrashList)
 	mux.HandleFunc("POST /trash/{id}/restore", m.handleTrashRestore)
 	mux.HandleFunc("DELETE /trash/{id}", m.handleTrashDelete)
+	mux.HandleFunc("GET /sites/{id}/backups", m.handleBackupList)
+	mux.HandleFunc("POST /sites/{id}/backups", m.handleBackupCreate)
+	mux.HandleFunc("POST /backups/{id}/restore", m.handleBackupRestore)
+	mux.HandleFunc("POST /backups/{id}/clone", m.handleBackupClone)
+	mux.HandleFunc("DELETE /backups/{id}", m.handleBackupDelete)
 	mux.HandleFunc("POST /preview", m.handlePreview)
 	return mux
 }
