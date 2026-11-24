@@ -7,7 +7,12 @@ without a test-only mirror. The RuntimeTab loading state is fixed in the
 
 PR #15 was fast-forward merged; PR #16 (evidence) was rebase-merged; PR #17
 (RuntimeTab fix + public mirror evidence) was fast-forward merged as the
-0.7.1-m3 patch release.
+0.7.1-m3 patch release; PR #18 (0.7.1 evidence) was fast-forward merged at
+`06d1501`.
+
+The test-host mirrors are **release candidates**, not the v1.0 production
+source. No R2/S3/object-storage client or credentials were available, so the
+stable object-storage/CDN mirror remains a v1.0 task.
 
 ## 1. Release identity
 
@@ -35,10 +40,11 @@ the public mirror described in section 3a.
 | Item | Value |
 |---|---|
 | tags | `v0.7.0-m3` -> `924bcd0`; `v0.7.1-m3` -> `acfb0af` |
+| master docs | `06d1501` (PR #18 merge) |
 | app manifest input | `/root/m3-public-apps` (official + public mirror) |
 | release package | `0.7.1-m3` (checksums in section 3) |
-| panel mirror | `https://saopanel.losn.cc/saopanel/`, `latest.txt` = `0.7.1-m3` |
-| app mirror | `https://saopanel.losn.cc/apps/` |
+| panel mirror | `https://saopanel.losn.cc/saopanel/` (RC), `latest.txt` = `0.7.1-m3` |
+| app mirror | `https://saopanel.losn.cc/apps/` (RC) |
 
 The package contents are:
 
@@ -318,13 +324,26 @@ m3rel-proxy   -> 200  panel upstream
 
 ### Intro page
 
-`https://saopanel.losn.cc/` now says `SAOPanel · v0.7.1-m3 preview`, links to
-`https://saopanel.losn.cc/saopanel/` for installation and
-`https://saopanel.losn.cc/apps/` for the app mirror, and has no private
-GitHub link:
+`https://saopanel.losn.cc/` now says
+`SAOPanel · v0.7.1-m3 preview · RC mirror`, marks the test-host mirror as a
+release candidate, links to `https://saopanel.losn.cc/saopanel/` for
+installation and `https://saopanel.losn.cc/apps/` for the app mirror, and has
+no private GitHub link:
 
 [`public-panel-mirror/intro.txt`](M3-integration/public-panel-mirror/intro.txt)
 [`public-panel-mirror/intro.html`](M3-integration/public-panel-mirror/intro.html)
+
+### Mirror stability
+
+The public mirrors are hosted by the test host's existing 443 site. There is
+no R2/S3/object-storage client or credential in this environment:
+
+[`stable-mirror-probe.txt`](M3-integration/stable-mirror-probe.txt)
+
+Therefore the test-host `https://saopanel.losn.cc/saopanel/` and
+`https://saopanel.losn.cc/apps/` are **release candidates**, not the v1.0
+production source. The intro page says so explicitly. A stable
+object-storage/CDN mirror is a v1.0 task and is not claimed as done.
 
 ## 4. Clean integration environment
 
@@ -672,6 +691,8 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
   not re-verified.
 - The public mirror is hosted on the test host's existing HTTPS site, not a
   CDN or an HA production mirror.
+- No object-storage client or credential was available; the test-host mirrors
+  are release candidates, not the v1.0 production source.
 - The public panel mirror was verified at `https://saopanel.losn.cc/saopanel/`;
   arm64/armv7 panel packages were checksum-only.
 - `arm64` and `armv7` runtime: the panel packages and app arm64 tarballs exist;
@@ -683,6 +704,7 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
 - nginx 1.24 compatibility: not tested.
 - The RuntimeTab fix is in `0.7.1-m3`; `v0.7.0-m3` does not include `ebadf5c`
   and was not moved.
+- M4-A is a design freeze only; no M4 product code and no M4-B.
 - The systemd containers do not permit systemd scopes; jobs ran on the
   documented rlimit fallback instead of a cgroup memory cap. This is an
   environment limitation, not a functional failure.
@@ -708,6 +730,8 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
 - [Public panel store install](M3-integration/public-panel-mirror/job-logs.txt)
 - [Public panel site checks](M3-integration/public-panel-mirror/http-checks.txt)
 - [Intro page after update](M3-integration/public-panel-mirror/intro.txt)
+- [Object-storage probe](M3-integration/stable-mirror-probe.txt)
+- [M4-A design freeze](../design/M4-A-database-readonly.md)
 - [Offline install](M3-integration/logs/offline-install.log)
 - [Gate log](M3-integration/logs/gate.log)
 - [Container](M3-integration/logs/container.txt)

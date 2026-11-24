@@ -1,9 +1,10 @@
-== intro page
-before sha256: 2aa139247e2649169b68f1c47142e87982dc2f71691729fffcfa783e128e8c76
-after sha256:  c0034b8853f1b778448fb239ae30092d767d1d60ec8fe64b929cb28d02af3467
+== intro page (release-candidate mirror label)
+before sha256: c0034b8853f1b778448fb239ae30092d767d1d60ec8fe64b929cb28d02af3467
+after sha256:  4fd2b7c78c97bd42726ce73326fb708ac2863ee2cc9e9746c54204d3d9aa5708
 GET https://saopanel.losn.cc/ -> 200
 title: SAOPanel · 面向 AI 时代的轻量 Linux 服务器管理面板
-version text: SAOPanel · v0.7.1-m3 preview
+version text: SAOPanel · v0.7.1-m3 preview · RC mirror
+release candidate text: 测试机 mirror · release candidate
 install link: https://saopanel.losn.cc/saopanel/
 app mirror link: https://saopanel.losn.cc/apps/
 github.com link: none

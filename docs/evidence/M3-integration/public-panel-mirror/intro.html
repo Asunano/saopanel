@@ -18,12 +18,12 @@ h1{font-size:clamp(44px,9vw,84px);line-height:1.02;letter-spacing:-.04em;margin:
 <body>
 <main>
 <section class="hero">
-<div class="badge"><span class="dot"></span> SAOPanel · v0.7.1-m3 preview</div>
+<div class="badge"><span class="dot"></span> SAOPanel · v0.7.1-m3 preview · RC mirror</div>
 <h1>把服务器管理<br><span>交给可审计的自动化</span></h1>
 <p class="lead">面向 AI 时代的轻量 Linux 服务器管理面板。配置有版本，变更可回滚，AI 通过 BYOK 接入且始终受权限与审批约束。</p>
 <div class="actions">
 <a class="btn primary" href="https://saopanel.losn.cc/saopanel/">安装 SAOPanel 0.7.1-m3 preview</a>
-<span class="btn ghost">当前为 SAOPanel 演示站</span>
+<span class="btn ghost">测试机 mirror · release candidate</span>
 </div>
 </section>
 <section class="grid" aria-label="功能">
@@ -38,7 +38,8 @@ h1{font-size:clamp(44px,9vw,84px);line-height:1.02;letter-spacing:-.04em;margin:
 <h2>从一个可回滚的配置开始</h2>
 <p>SAOPanel 把“文件是事实源”与“版本是审计记录”放在一起：配置写入前先校验，写入后由 agent 执行 <code>nginx -t</code> 与 reload，失败就恢复上一份字节。</p>
 <p><code>curl -fsSL https://saopanel.losn.cc/saopanel/install.sh | SAOPANEL_BASE_URL=https://saopanel.losn.cc/saopanel bash -s -- --tiny</code></p>
-<div class="links"><a href="https://saopanel.losn.cc/saopanel/">安装入口</a><a href="https://saopanel.losn.cc/apps/">应用镜像</a><span>本演示站不指向私有仓库。</span></div>
+<p>当前安装源托管在测试机，是 release candidate，不是 v1.0 生产源；迁移到稳定对象存储后才作为生产源。</p>
+<div class="links"><a href="https://saopanel.losn.cc/saopanel/">安装入口</a><a href="https://saopanel.losn.cc/apps/">应用镜像</a><span>测试机 mirror 是 release candidate。</span></div>
 </section>
 <footer>SAOPanel · lightweight, auditable Linux server management for the AI era.</footer>
 </main>

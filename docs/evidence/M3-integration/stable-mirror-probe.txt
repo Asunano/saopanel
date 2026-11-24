@@ -1,0 +1,21 @@
+Object-storage probe for the stable mirror task
+================================================
+Host 23.94.128.9:
+  aws=no
+  rclone=no
+  s3cmd=no
+  mc=no
+  AWS_/R2_/S3_/MINIO_ env: none
+  ~/.aws: absent
+  ~/.config/rclone: absent
+
+Local workstation:
+  aws/rclone/s3cmd/mc: not installed
+  AWS_/R2_/S3_/MINIO_ env: none
+
+Decision:
+  No R2/S3/object-storage credentials or clients are available in this
+  environment. The test-host mirror at https://saopanel.losn.cc/saopanel/
+  and https://saopanel.losn.cc/apps/ is therefore a release candidate,
+  not the v1.0 production source. A stable object-storage/CDN mirror must
+  be provisioned before v1.0.
