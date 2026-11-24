@@ -63,6 +63,7 @@ DRY_RUN=false
 DO_UNINSTALL=false
 PURGE=false
 AGENT_SERVER=""
+PRINT_UNIT=""
 
 WORK=""
 # CONFIG_CHANGED is set when this run actually rewrote config.yaml (a first
@@ -115,6 +116,8 @@ usage: sudo bash install.sh [options]
   --server <ws-url>     agent-only: panel endpoint (default ws://127.0.0.1:8080/agent)
   --upgrade             same as a plain run: idempotent upgrade
   --dry-run             print every action, write nothing
+  --print-unit <panel|agent>
+                        print the profile's reference unit content and exit
   --uninstall           remove binaries and units; data and config are kept
   --purge               with --uninstall: also delete data, logs and config
   -h, --help            this text
@@ -146,6 +149,8 @@ while [ $# -gt 0 ]; do
 	--offline=*) OFFLINE_PKG=${1#*=} ;;
 	--server) need_value "$@"; AGENT_SERVER=$2; shift ;;
 	--server=*) AGENT_SERVER=${1#*=} ;;
+	--print-unit) need_value "$@"; PRINT_UNIT=$2; shift ;;
+	--print-unit=*) PRINT_UNIT=${1#*=} ;;
 	--no-agent) NO_AGENT=true ;;
 	--agent-only) AGENT_ONLY=true ;;
 	--upgrade) : ;; # accepted for compatibility: a plain run already upgrades
@@ -1201,7 +1206,19 @@ do_uninstall() {
 	say "uninstall finished."
 }
 
-# ---- entry ----------------------------------------------------------------
+# ---- entry ---------------------------------------------------------------
+# The reference units under deploy/systemd are rendered from these same
+# functions; --print-unit is the seam scripts/gen-units.sh uses because the
+# installer writes one filename whose content depends on the profile.
+if [ -n "$PRINT_UNIT" ]; then
+	case "$PRINT_UNIT" in
+	panel) panel_unit ;;
+	agent) agent_unit ;;
+	*) usage >&2; die "unknown --print-unit: $PRINT_UNIT" ;;
+	esac
+	exit 0
+fi
+
 say "saopanel installer $INSTALLER_VERSION"
 $DRY_RUN && say "mode: dry run (no writes, no restarts)"
 

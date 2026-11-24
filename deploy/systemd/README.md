@@ -1,8 +1,18 @@
 # systemd units
 
-These four files are the source of truth for the resource ceilings in
-`06-安装与部署` §3.6. The installer (M0-6) copies exactly one panel unit and one
-agent unit; nothing is generated at install time.
+`deploy/install.sh` is the source of truth for the unit content and the
+resource ceilings in `06-安装与部署` §3.6. These four files are reference
+renders for review and manual install: two filenames × two profiles.
+
+The installer writes exactly two filenames, `saopanel.service` and
+`saopanel-agent.service`. `--tiny` changes their content; it does not select a
+second filename. The `-tiny` reference files therefore carry the tiny render
+for the same two units.
+
+`scripts/gen-units.sh` renders all four references through
+`install.sh --print-unit panel|agent [--tiny]`, and `make units-check` compares
+the committed references byte-for-byte with that render. Run `make units` after
+changing a unit function in `install.sh`.
 
 | File | Profile | GOGC / GOMEMLIMIT | MemoryHigh | MemoryMax |
 |---|---|---|---|---|
@@ -21,6 +31,10 @@ disables persistent metric history (`profile.Panel(true)`), so the unit and the
 flag cannot drift.
 
 ## Install
+
+The manual form below is for an operator who installs the units without the
+installer. The installer writes the same content to `saopanel.service` /
+`saopanel-agent.service`; do not enable both a standard and a tiny panel unit.
 
 ```bash
 sudo install -m 0644 saopanel-tiny.service /etc/systemd/system/saopanel.service
