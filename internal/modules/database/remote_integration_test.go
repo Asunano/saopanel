@@ -94,7 +94,7 @@ func assertRemoteSchema(t *testing.T, h *harness, src Source) {
 			break
 		}
 	}
-	if users.Name == "" || len(users.Columns) == 0 || len(users.Indexes) == 0 {
+	if users.Name == "" || len(users.Columns) == 0 || len(users.Indexes) == 0 || !users.Columns[0].PK {
 		t.Fatalf("users schema = %+v", users)
 	}
 }

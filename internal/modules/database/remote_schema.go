@@ -255,18 +255,11 @@ func postgresTableStats(ctx context.Context, db *sql.Conn) (map[string]int64, er
 }
 
 func postgresColumns(ctx context.Context, db *sql.Conn, table string) ([]Column, error) {
-	rows, err := db.QueryContext(ctx, `SELECT c.column_name, c.data_type, c.is_nullable,
-		EXISTS (
-			SELECT 1
-			FROM information_schema.table_constraints tc
-			JOIN information_schema.key_column_usage kcu
-			  ON kcu.constraint_name = tc.constraint_name
-			 AND kcu.constraint_schema = tc.constraint_schema
-			WHERE tc.constraint_type = 'PRIMARY KEY'
-			  AND tc.table_schema = c.table_schema
-			  AND tc.table_name = c.table_name
-			  AND kcu.column_name = c.column_name
-		)
+	pkCols, err := postgresPrimaryKeyColumns(ctx, db, table)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT c.column_name, c.data_type, c.is_nullable
 		FROM information_schema.columns c
 		WHERE c.table_schema = COALESCE(current_schema(), 'public') AND c.table_name = $1
 		ORDER BY c.ordinal_position LIMIT $2`, table, maxColumns)
@@ -277,13 +270,36 @@ func postgresColumns(ctx context.Context, db *sql.Conn, table string) ([]Column,
 	out := make([]Column, 0, 8)
 	for rows.Next() {
 		var name, typ, nullable string
-		var pk bool
-		if err := rows.Scan(&name, &typ, &nullable, &pk); err != nil {
+		if err := rows.Scan(&name, &typ, &nullable); err != nil {
 			return nil, remoteError(enginePostgres, err)
 		}
 		out = append(out, Column{
-			Name: name, Type: typ, NotNull: !strings.EqualFold(nullable, "YES"), PK: pk,
+			Name: name, Type: typ, NotNull: !strings.EqualFold(nullable, "YES"), PK: pkCols[name],
 		})
+	}
+	return out, remoteError(enginePostgres, rows.Err())
+}
+
+func postgresPrimaryKeyColumns(ctx context.Context, db *sql.Conn, table string) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT a.attname
+		FROM pg_class t
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_index i ON i.indrelid = t.oid AND i.indisprimary
+		JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+		WHERE n.nspname = COALESCE(current_schema(), 'public') AND t.relname = $1
+		ORDER BY k.ord LIMIT $2`, table, maxColumns)
+	if err != nil {
+		return nil, remoteError(enginePostgres, err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, remoteError(enginePostgres, err)
+		}
+		out[name] = true
 	}
 	return out, remoteError(enginePostgres, rows.Err())
 }
