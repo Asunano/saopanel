@@ -36,8 +36,9 @@ async function run() {
       查询已关闭。先在上方开启 query_enabled，才允许 preview/query。
     </UiAlert>
     <UiAlert type="info">
-      只读查询：SQLite 以 <code>mode=ro</code> 和 <code>PRAGMA query_only=ON</code>
-      打开；只允许 SELECT/WITH；有审计，不需要审批。
+      只读查询：SQLite 使用 <code>mode=ro</code> 和 <code>query_only</code>；
+      MySQL/Postgres 使用只读事务和 statement timeout。只允许 SELECT/WITH；
+      有审计，不需要审批。
     </UiAlert>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
 
