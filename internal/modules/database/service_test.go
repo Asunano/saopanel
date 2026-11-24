@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -204,6 +205,54 @@ func TestRunBoundedHonorsContext(t *testing.T) {
 		 SELECT count(*) FROM c`, 200, 256<<10)
 	if codeOf(err) != CodeTimeout {
 		t.Fatalf("heavy query err = %v", err)
+	}
+}
+
+func TestByteTruncation(t *testing.T) {
+	h := newHarness(t)
+	path := filepath.Join(h.targetDir, "big.db")
+	db, err := sql.Open("sqlite", sqliteFileURI(path))
+	if err != nil {
+		t.Fatalf("open big: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE large (body TEXT)`); err != nil {
+		t.Fatalf("create large: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO large(body) VALUES (?)`, strings.Repeat("x", 300<<10)); err != nil {
+		t.Fatalf("insert large: %v", err)
+	}
+	db.Close()
+	if _, err := h.module.RegisterSource(context.Background(), RegisterInput{
+		ID: "big", Engine: "sqlite", SQLitePath: path,
+	}); err != nil {
+		t.Fatalf("register big: %v", err)
+	}
+	ctx := approval.WithActor(context.Background(), "tester")
+	if _, err := h.module.SetQueryEnabled(ctx, "big", true); err != nil {
+		t.Fatalf("enable big: %v", err)
+	}
+	res, err := h.module.Query(ctx, "big", "SELECT body FROM large")
+	if err != nil {
+		t.Fatalf("query big: %v", err)
+	}
+	if !res.Truncated || res.ReturnedBytes > maxQueryBytes || len(res.Rows) != 0 {
+		t.Fatalf("byte truncation = %+v", res)
+	}
+}
+
+func TestUnregisterAudit(t *testing.T) {
+	h := newHarness(t)
+	sink := captureAudit(t)
+	h.register(t)
+	if err := h.module.Unregister(context.Background(), "app"); err != nil {
+		t.Fatalf("unregister: %v", err)
+	}
+	if !sink.has("database.unregister") {
+		t.Fatalf("audit events = %+v", sink.events)
+	}
+	list, err := h.module.List(context.Background())
+	if err != nil || list.Count != 0 {
+		t.Fatalf("list after unregister = %+v, %v", list, err)
 	}
 }
 
