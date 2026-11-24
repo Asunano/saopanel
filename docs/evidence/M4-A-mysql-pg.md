@@ -8,10 +8,14 @@ Branch: `feat/m4-database-readonly-mysql-pg`
 
 ```text
 backend:  d0b202f database: add read-only MySQL and Postgres sources
+postgres: 0a3c29b database: read Postgres primary keys from pg_catalog
 ui hint:  2cb75d6 web: describe read-only mode for all engines
-head:     6fc784c web: rebuild dist for the read-only hint
+code head: 0a3c29b
 base:     9f6fe91
 ```
+
+The screenshots and logs in this document are from the final panel build at
+`0a3c29b`; the following docs commit only records this evidence.
 
 ## 1. Scope
 
@@ -65,6 +69,8 @@ Covered:
   `database_permission`;
 - `SHOW GRANTS` / `pg_roles` / database and table write-privilege checks;
 - schema: tables, columns, primary keys, indexes, row estimates where available;
+  Postgres primary-key columns come from `pg_catalog`, because
+  `information_schema` hides constraints from a read-only role;
 - preview and query with `password` and `token` returned as `[redacted]`;
 - query-disabled behavior before explicit enablement;
 - multi-statement and write/DDL rejection;
@@ -120,17 +126,17 @@ The redacted DSNs in the detail page contain `***` (MySQL) or `REDACTED`
 
 ## 5. Linux gates at final head
 
-Final HEAD: `6fc784c`.
+Final code head: `0a3c29b`.
 
 ```text
 go test -count=1 ./...     all packages pass
 make lint-arch             0 violation(s)
 go vet ./...              pass
 make units-check          units match install.sh
-make verify-clean         tree matches HEAD (6fc784c)
+make verify-clean         tree matches HEAD (0a3c29b)
 GOOS=linux GOARCH=amd64 make build  pass
-./bin/saopanel -version   commit 6fc784c, linux/amd64
-make verify-version       panel commit 6fc784c == HEAD
+./bin/saopanel -version   commit 0a3c29b, linux/amd64
+make verify-version       panel commit 0a3c29b == HEAD
 ```
 
 Full log:

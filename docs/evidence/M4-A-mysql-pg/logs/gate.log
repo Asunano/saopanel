@@ -1,65 +1,65 @@
 == HEAD ==
-6fc784cc55db11dd61eb6bb236201027a1615d43
+0a3c29ba82602815acc88c73cffcd647b8f17e8b
 == disk ==
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/sda1        20G   18G  1.2G  94% /
+/dev/sda1        20G   18G  1.3G  94% /
 == go test ./... ==
 ?   	saopanel/cmd/agent	[no test files]
-ok  	saopanel/cmd/saopanel	0.338s
+ok  	saopanel/cmd/saopanel	0.324s
 ?   	saopanel/docs/evidence/m1a	[no test files]
-ok  	saopanel/internal/agentcore	2.745s
-ok  	saopanel/internal/ai/client	0.278s
-ok  	saopanel/internal/ai/loop	0.019s
-ok  	saopanel/internal/ai/provider	2.044s
-ok  	saopanel/internal/ai/tools	0.003s
-ok  	saopanel/internal/api	0.127s
-ok  	saopanel/internal/appstore/manifest	0.018s
+ok  	saopanel/internal/agentcore	2.820s
+ok  	saopanel/internal/ai/client	0.281s
+ok  	saopanel/internal/ai/loop	0.034s
+ok  	saopanel/internal/ai/provider	1.953s
+ok  	saopanel/internal/ai/tools	0.006s
+ok  	saopanel/internal/api	0.143s
+ok  	saopanel/internal/appstore/manifest	0.022s
 ?   	saopanel/internal/appstore/state	[no test files]
-ok  	saopanel/internal/auth	1.383s
+ok  	saopanel/internal/auth	1.436s
 ok  	saopanel/internal/backup	0.025s
-ok  	saopanel/internal/config	0.014s
-ok  	saopanel/internal/core/approval	0.537s
-ok  	saopanel/internal/core/audit	0.026s
+ok  	saopanel/internal/config	0.008s
+ok  	saopanel/internal/core/approval	0.517s
+ok  	saopanel/internal/core/audit	0.018s
 ok  	saopanel/internal/core/invoke	0.004s
-ok  	saopanel/internal/core/nodehub	0.331s
-ok  	saopanel/internal/core/policy	1.387s
+ok  	saopanel/internal/core/nodehub	0.332s
+ok  	saopanel/internal/core/policy	0.844s
 ok  	saopanel/internal/core/profile	0.003s
-ok  	saopanel/internal/core/registry	0.003s
-ok  	saopanel/internal/core/rt	0.050s
-ok  	saopanel/internal/core/safety/pipeline	0.398s
+ok  	saopanel/internal/core/registry	0.005s
+ok  	saopanel/internal/core/rt	0.054s
+ok  	saopanel/internal/core/safety/pipeline	0.234s
 ?   	saopanel/internal/core/safety/snapshot	[no test files]
 ok  	saopanel/internal/core/sse	0.004s
-ok  	saopanel/internal/core/store	0.189s
-ok  	saopanel/internal/core/supervisor	0.003s
-ok  	saopanel/internal/cron	0.005s
+ok  	saopanel/internal/core/store	0.172s
+ok  	saopanel/internal/core/supervisor	0.005s
+ok  	saopanel/internal/cron	0.003s
 ok  	saopanel/internal/cron/scheduler	0.085s
-ok  	saopanel/internal/cron/store	0.016s
-ok  	saopanel/internal/cron/system	0.004s
+ok  	saopanel/internal/cron/store	0.004s
+ok  	saopanel/internal/cron/system	0.008s
 ?   	saopanel/internal/envpaths	[no test files]
-ok  	saopanel/internal/gate	0.021s
-ok  	saopanel/internal/jobs	20.397s
-ok  	saopanel/internal/jobs/appinstall	0.032s
-ok  	saopanel/internal/jobs/process	0.008s
-ok  	saopanel/internal/modules	0.135s
-ok  	saopanel/internal/modules/ai	2.577s
-ok  	saopanel/internal/modules/appstore	0.006s
-ok  	saopanel/internal/modules/cron	0.503s
+ok  	saopanel/internal/gate	0.028s
+ok  	saopanel/internal/jobs	20.469s
+ok  	saopanel/internal/jobs/appinstall	0.043s
+ok  	saopanel/internal/jobs/process	0.005s
+ok  	saopanel/internal/modules	0.122s
+ok  	saopanel/internal/modules/ai	2.525s
+ok  	saopanel/internal/modules/appstore	0.011s
+ok  	saopanel/internal/modules/cron	0.501s
 ?   	saopanel/internal/modules/dashboard	[no test files]
-ok  	saopanel/internal/modules/database	57.001s
+ok  	saopanel/internal/modules/database	54.535s
 ?   	saopanel/internal/modules/docker	[no test files]
-ok  	saopanel/internal/modules/file	0.106s
-ok  	saopanel/internal/modules/logs	1.157s
+ok  	saopanel/internal/modules/file	0.101s
+ok  	saopanel/internal/modules/logs	1.138s
 ?   	saopanel/internal/modules/monitor	[no test files]
 ?   	saopanel/internal/modules/security	[no test files]
 ?   	saopanel/internal/modules/settings	[no test files]
-ok  	saopanel/internal/modules/site	3.532s
+ok  	saopanel/internal/modules/site	3.531s
 ?   	saopanel/internal/modules/system	[no test files]
 ?   	saopanel/internal/modules/terminal	[no test files]
-ok  	saopanel/internal/site	19.855s
-ok  	saopanel/internal/store/writer	0.284s
+ok  	saopanel/internal/site	19.504s
+ok  	saopanel/internal/store/writer	0.281s
 ?   	saopanel/internal/tools/lintarch	[no test files]
 ?   	saopanel/internal/tools/manifestcheck	[no test files]
-ok  	saopanel/internal/webui	0.166s
+ok  	saopanel/internal/webui	0.182s
 ?   	saopanel/migrations	[no test files]
 ?   	saopanel/pkg/protocol	[no test files]
 ?   	saopanel/pkg/tool	[no test files]
@@ -71,15 +71,15 @@ lint-arch: 0 violation(s)
 == units-check ==
 units-check: units match install.sh
 == verify-clean ==
-verify-clean: tree matches HEAD (6fc784c)
+verify-clean: tree matches HEAD (0a3c29b)
 == linux build ==
 >> [release] bin/saopanel
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=6fc784c -X main.BuildTime=2026-11-24T19:17:26Z' -o bin/saopanel ./cmd/saopanel
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=0a3c29b -X main.BuildTime=2026-11-24T19:29:49Z' -o bin/saopanel ./cmd/saopanel
 >> [release] bin/saopanel-agent
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=6fc784c -X main.BuildTime=2026-11-24T19:17:26Z' -o bin/saopanel-agent ./cmd/agent
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.Version=0.1.0-dev -X main.Commit=0a3c29b -X main.BuildTime=2026-11-24T19:29:49Z' -o bin/saopanel-agent ./cmd/agent
 >> built:
    bin/saopanel                 18M
    bin/saopanel-agent           11M
-saopanel 0.1.0-dev (commit 6fc784c, built 2026-11-24T19:17:26Z, linux/amd64)
-verify-version: panel commit 6fc784c == HEAD
+saopanel 0.1.0-dev (commit 0a3c29b, built 2026-11-24T19:29:49Z, linux/amd64)
+verify-version: panel commit 0a3c29b == HEAD
 == status ==
