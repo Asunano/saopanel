@@ -25,8 +25,8 @@ const error = ref('')
 const tableColumns = [
   { title: '表 / 视图', dataIndex: 'name' },
   { title: '类型', dataIndex: 'kind' },
-  { title: '列', dataIndex: 'columns', slotName: 'columns' },
-  { title: '行数估计', dataIndex: 'rows_estimate', slotName: 'rows' },
+  { title: '列', dataIndex: 'columns', slotName: 'colcount' },
+  { title: '行数估计', dataIndex: 'rows_estimate', slotName: 'rowcount' },
 ]
 const columnColumns = [
   { title: '列', dataIndex: 'name' },
@@ -37,7 +37,7 @@ const columnColumns = [
 const indexColumns = [
   { title: '索引', dataIndex: 'name' },
   { title: '唯一', dataIndex: 'unique', slotName: 'unique' },
-  { title: '列', dataIndex: 'columns', slotName: 'columns' },
+  { title: '列', dataIndex: 'columns', slotName: 'idxcols' },
 ]
 
 async function load() {
@@ -78,8 +78,8 @@ watch(() => props.sourceId, load)
         size="small"
         @row-click="pick"
       >
-        <template #columns="{ record }">{{ record.columns.length }}</template>
-        <template #rows="{ record }">
+        <template #colcount="{ record }">{{ record.columns.length }}</template>
+        <template #rowcount="{ record }">
           {{ record.rows_estimate >= 0 ? record.rows_estimate : '未知' }}
         </template>
       </UiTable>
@@ -129,7 +129,7 @@ watch(() => props.sourceId, load)
             <UiTag v-if="record.unique" size="small" color="green">唯一</UiTag>
             <span v-else>—</span>
           </template>
-          <template #columns="{ record }">{{ record.columns.join(', ') }}</template>
+          <template #idxcols="{ record }">{{ record.columns.join(', ') }}</template>
         </UiTable>
       </template>
     </UiCard>
