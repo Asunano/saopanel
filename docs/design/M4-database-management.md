@@ -1,6 +1,6 @@
 # M4 database management and phpMyAdmin design freeze
 
-状态：设计冻结草案，不包含产品代码。基线为 `master=bf8454e`，即 M4-A
+状态：设计冻结，不包含产品代码。基线为 `master=bf8454e`，即 M4-A
 SQLite/MySQL/Postgres 只读纳管已完成。本文不改变 M3 站点、证书、PHP
 runtime 或备份语义，也不启动 M4-B container。
 
@@ -26,6 +26,21 @@ runtime 或备份语义，也不启动 M4-B container。
 现有只读 `database.query`/`preview` 保持不变。数据库管理是独立能力，
 默认关闭；只读 source 永远不能通过既有读接口执行写操作。
 
+### 1.1 引擎范围（已确认）
+
+| 能力 | MySQL / MariaDB | PostgreSQL | SQLite |
+|---|---:|---:|---:|
+| users / grants / password | 是 | 是 | 否 |
+| 创建/删除数据库 | 是 | 是 | 否 |
+| backup / restore | 是 | 是 | 是 |
+| dump / export | 是 | 是 | 是 |
+| import | 是 | 是 | 后置，语义确认后再做 |
+| phpMyAdmin 入口 | 是 | 否 | 否 |
+
+MySQL 与 MariaDB 共用现有 MySQL 协议路径；MariaDB 的差异在实现时用能力探测
+覆盖，不伪造成同一个版本。PostgreSQL 的本轮能力与 MySQL 相同，但详细编辑
+入口不是 phpMyAdmin；Adminer/pgAdmin 只作为后续设计。
+
 ## 2. 安全模型
 
 ### 2.1 两套凭据
@@ -40,9 +55,10 @@ runtime 或备份语义，也不启动 M4-B container。
 两套凭据都要求目录 `0700`、文件 `0600`。管理 DSN 不进入
 `sp_database_sources`、日志、审计、job spec、argv 或错误消息。
 
-SQLite 没有用户名/密码。SQLite 的管理能力只包括 dump/导入/导出/备份/恢复；
-用户、grant、改密和数据库级 DDL 返回 `database_management_unsupported`。
-SQLite 的创建/删除文件不纳入 v1，避免把面板变成不受站点备份保护的删除器。
+SQLite 没有用户名/密码。v1 只做 backup/restore/dump/export；import 暂后置，
+先确认目标文件不存在、路径 allowlist、字节一致性和失败回滚语义。
+用户、grant、改密、创建/删除文件返回 `database_management_unsupported`。
+SQLite 不纳入 phpMyAdmin。
 
 ### 2.2 开启管理
 
@@ -110,7 +126,7 @@ HTTP 和 tool 层都必须检查当前用户 `role=admin`。不能只依赖前�
 | 大小/连接数 | 是 | 是 | 文件大小 | 否 | 有行数/时间上限 |
 | 慢查询摘要 | 是 | 是 | 否 | 否 | 需要性能视图权限时返回 unavailable |
 | dump/export | 是 | 是 | 是 | 否 | job 子进程 |
-| 导入/恢复 | 是 | 是 | 是 | 是 | job 子进程；目标必须手输 |
+| 导入/恢复 | 是 | 是 | 恢复是，导入后置 | 是 | job 子进程；目标必须手输 |
 | 本地备份/保留 | 是 | 是 | 是 | 创建否，恢复是 | 产物独立于站点备份 |
 
 ## 4. API 与工具
@@ -241,8 +257,9 @@ SQLite 使用数据库只读快照/文件复制或 SQLite online backup；不能
 
 ## 7. phpMyAdmin：应用商店 Web App
 
-phpMyAdmin 不是 systemd 服务，也不是数据库模块的嵌入式页面。它作为
-saopanel-apps 的 Web App 包安装，数据库模块只保存/返回跳转 URL。
+phpMyAdmin 只适用于 MySQL/MariaDB。它不是 systemd 服务，也不是数据库模块的
+嵌入式页面。它作为 saopanel-apps 的 Web App 包安装，数据库模块只保存/返回
+跳转 URL；PostgreSQL 和 SQLite 不显示该入口。
 
 ### 7.1 App manifest
 
@@ -311,6 +328,7 @@ php-fpm-v8.3.36-sao-r2
 
 - 默认只允许 admin 打开；basic 凭据是站点访问凭据，不是数据库凭据；
 - 站点使用现有证书流程，要求 HTTPS；无证书时不允许匿名降级；
+- HSTS 默认关闭；
 - 不自动登录 phpMyAdmin，不保存 DB 密码；
 - 可选 IP allowlist 作为额外限制，不作为唯一认证；
 - 不改变 M3 的站点/证书/备份语义。
@@ -321,7 +339,8 @@ php-fpm-v8.3.36-sao-r2
 - 开启管理使用一次性 admin DSN 对话框，确认文本必须输入 source id；
 - 用户/grant、改密、创建/删除库、统计、备份分别有明确状态；
 - 删除库按钮必须输入数据库名；审批状态沿用现有 approvals UI；
-- 数据库列表卡片显示“打开 phpMyAdmin”仅当 webapp 安装且有 URL；
+- 数据库列表卡片只在 MySQL/MariaDB 且 webapp 安装有 URL 时显示
+  “打开 phpMyAdmin”；
 - 不显示、复制或请求数据库密码；
 - 错误只显示稳定错误码和可操作说明。
 
@@ -338,8 +357,10 @@ php-fpm-v8.3.36-sao-r2
 
 ### 真实数据库
 
-- MySQL 8.4 / Postgres 16 / SQLite：用户、grant、改密、授权/撤权、
-  建库/删库、dump/import/export、备份/恢复；
+- MySQL 8.4 / MariaDB 11：用户、grant、改密、授权/撤权、建库/删库、
+  dump/import/export、备份/恢复；
+- Postgres 16：同一管理矩阵；phpMyAdmin 入口必须不存在；
+- SQLite：仅 backup/restore/dump/export；用户/权限/文件建删必须拒绝；
 - dump 后 sha256/内容与源一致（允许声明的格式差异）；
 - 导入失败保留原库；
 - 删除库/恢复库有审批和审计；
@@ -349,29 +370,34 @@ php-fpm-v8.3.36-sao-r2
 ### phpMyAdmin
 
 - php-fpm r2 安装后扩展清单包含 mysqli/pdo_mysql 等；
-- phpMyAdmin 安装、HTTPS 200、HTTP 301、basic 认证；
+- phpMyAdmin 在 MySQL/MariaDB source 上安装、HTTPS 200、HTTP 301、
+  basic 认证，HSTS 默认关闭；
+- Postgres/SQLite 不出现 phpMyAdmin 入口；
 - 不匿名公网、不自动登录、不在页面或 API 出现 DB 密码；
 - blowfish_secret 随机且 0600；
 - 卸载/重装不破坏数据库；
 - 数据库列表跳转 URL 正确。
 
-## 10. 交付顺序
+## 10. 交付顺序与分支
 
 1. 本文档设计冻结；
-2. `feat/m4-database-management`：admin credential、开启管理、用户/grant/改密、
-   建库/删库、统计、审批/审计；
-3. 同分支第二阶段：dump/import/export、备份/恢复、job/disk/rate；
-4. 并行 `saopanel-apps`：php-fpm r2；
-5. 后续 appstore Web App：phpMyAdmin manifest、安装、TLS、basic auth；
-6. 最后做真实容器/浏览器验收和正式 release/mirror。
+2. `feat/m4-database-management-core`：管理 DSN、开启管理、审计、API/UI 门；
+3. `feat/m4-database-backup`：dump/export/import/restore/backup jobs；
+4. `feat/m4-database-users`：MySQL/Postgres 用户/grant/改密/建库/删库；
+5. 并行 `saopanel-apps`：php-fpm r2；
+6. 后续 appstore Web App：phpMyAdmin manifest、安装、TLS、basic auth；
+7. 最后做真实容器/浏览器验收和正式 release/mirror。
 
-每个阶段独立提交；不在一个 PR 中混入 M4-B、M3 语义或稳定 mirror 发布。
+每个切片单独门禁、单独 PR；不在一个 PR 中混入 M4-B、M3 语义或稳定 mirror
+发布。前一 slice 合并不阻塞后一 slice 的本地开发，但合并顺序固定。
 
 ## 11. 明确不做
 
 - 表/行编辑、SQL IDE、任意 SQL 写查询；
 - phpMyAdmin 自动登录、保存 DB 密码、把密码注入前端；
 - 匿名公网 phpMyAdmin；
+- SQLite users/grants/password/文件建删；
+- Postgres phpMyAdmin 入口；
 - M4-B container 接管；
 - 迁移站点证书/备份逻辑；
 - 自动把只读 source 升级成可写；
