@@ -1,0 +1,3 @@
+notes (table): id, body
+user_names (view): id, name
+users (table): id, name, password, token

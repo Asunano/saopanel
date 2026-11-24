@@ -1,0 +1,43 @@
+time=2026-11-24T14:18:55.131Z level=INFO msg=site.backfill.skip_versions conf_dir=/root/m4-demo/panel/site-conf reason="no local site-conf directory (remote/agent-backed node)"
+time=2026-11-24T14:18:55.132Z level=INFO msg="generated node token" path=/root/m4-demo/panel/agent.token
+time=2026-11-24T14:18:55.281Z level=WARN msg="jobs are disabled: every job runs in a scope on a node (M2-C)" kinds="cron_run, backup, scan, app_install" profile=standard hint="this is only correct in a container or a test"
+time=2026-11-24T14:18:55.281Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-24T14:18:55.350Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18130 data=/root/m4-demo/panel modules=14 disabled=0 tools=49 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-24T14:18:56.010Z level=INFO msg=http method=GET path=/healthz status=200 bytes=186 dur_ms=0
+time=2026-11-24T14:18:56.023Z level=INFO msg=http method=GET path=/healthz status=200 bytes=186 dur_ms=0
+time=2026-11-24T14:18:56.235Z level=INFO msg=http method=POST path=/api/auth/setup status=200 bytes=52 dur_ms=181
+time=2026-11-24T14:19:02.190Z level=INFO msg=http method=GET path=/database status=200 bytes=379 dur_ms=0
+time=2026-11-24T14:19:02.400Z level=INFO msg=http method=GET path=/assets/index-CGUYXyjt.js status=200 bytes=41018 dur_ms=0
+time=2026-11-24T14:19:02.591Z level=INFO msg=http method=GET path=/assets/style-D6zqlNPb.css status=200 bytes=33407 dur_ms=0
+time=2026-11-24T14:19:02.996Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=1
+time=2026-11-24T14:19:03.200Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2129 dur_ms=0
+time=2026-11-24T14:19:03.411Z level=INFO msg=http method=GET path=/assets/index-Bf0sbWWf.js status=200 bytes=11873 dur_ms=0
+time=2026-11-24T14:19:03.412Z level=INFO msg=http method=GET path=/assets/AppShell-DjtC35Qk.js status=200 bytes=8283 dur_ms=0
+time=2026-11-24T14:19:03.605Z level=INFO msg=http method=GET path=/assets/index-B3z4cY-J.js status=200 bytes=1537 dur_ms=0
+time=2026-11-24T14:19:03.606Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-D30RpR22.js status=200 bytes=3805 dur_ms=0
+time=2026-11-24T14:19:03.612Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-B4u5WmAA.js status=200 bytes=9464 dur_ms=0
+time=2026-11-24T14:19:03.612Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-DByvROrE.js status=200 bytes=46872 dur_ms=0
+time=2026-11-24T14:19:03.613Z level=INFO msg=http method=GET path=/assets/ModuleView-CLKS1EeC.js status=200 bytes=38357 dur_ms=1
+time=2026-11-24T14:19:03.790Z level=INFO msg=http method=GET path=/assets/UiInput.vue_vue_type_script_setup_true_lang-BQE3HPcp.js status=200 bytes=9843 dur_ms=0
+time=2026-11-24T14:19:04.046Z level=INFO msg=http method=GET path=/api/database/databases status=200 bytes=81 dur_ms=1
+time=2026-11-24T14:19:04.047Z level=INFO msg=http method=GET path=/api/health status=200 bytes=187 dur_ms=0
+time=2026-11-24T14:19:05.464Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:05.464911994Z actor=admin audit_event=database.register module=database tool=database.register engine=sqlite query_enabled=false id=app"
+time=2026-11-24T14:19:05.465Z level=INFO msg=http method=POST path=/api/database/databases status=200 bytes=284 dur_ms=104
+time=2026-11-24T14:19:05.663Z level=INFO msg=http method=GET path=/api/database/databases status=200 bytes=353 dur_ms=0
+time=2026-11-24T14:19:05.786Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:05.786822741Z actor=admin audit_event=database.schema module=database tool=database.schema truncated=false id=app engine=sqlite tables=3"
+time=2026-11-24T14:19:05.787Z level=INFO msg=http method=GET path=/api/database/databases/app/schema status=200 bytes=862 dur_ms=104
+time=2026-11-24T14:19:06.206Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:06.206267383Z actor=admin audit_event=database.schema module=database tool=database.schema tables=3 truncated=false id=app engine=sqlite"
+time=2026-11-24T14:19:06.206Z level=INFO msg=http method=GET path=/api/database/databases/app/schema status=200 bytes=862 dur_ms=104
+time=2026-11-24T14:19:07.016Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:07.016345704Z actor=admin audit_event=database.schema module=database tool=database.schema tables=3 truncated=false id=app engine=sqlite"
+time=2026-11-24T14:19:07.016Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:07.016577506Z actor=admin audit_event=database.query_enabled module=database tool=database.query_enabled id=app engine=sqlite enabled=true"
+time=2026-11-24T14:19:07.016Z level=INFO msg=http method=GET path=/api/database/databases/app/schema status=200 bytes=862 dur_ms=103
+time=2026-11-24T14:19:07.016Z level=INFO msg=http method=PUT path=/api/database/databases/app/query-enabled status=200 bytes=283 dur_ms=28
+time=2026-11-24T14:19:07.321Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:07.32103959Z actor=admin audit_event=database.schema module=database tool=database.schema tables=3 truncated=false id=app engine=sqlite"
+time=2026-11-24T14:19:07.321Z level=INFO msg=http method=GET path=/api/database/databases/app/schema status=200 bytes=861 dur_ms=103
+time=2026-11-24T14:19:08.611Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:08.611884363Z actor=admin audit_event=database.preview module=database tool=database.preview rows=3 bytes=202 truncated=false id=app engine=sqlite table=users"
+time=2026-11-24T14:19:08.612Z level=INFO msg=http method=POST path=/api/database/databases/app/preview status=200 bytes=372 dur_ms=104
+time=2026-11-24T14:19:09.059Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:09.05964301Z actor=admin audit_event=database.query module=database tool=database.query engine=sqlite sql_sha256=5f745ca0fdef110833aeb75133db5980ffe41df6a78975ea8cce31b8b98fc03e sql_preview=\"SELECT id, name, password, token FROM users ORDER BY id\" rows=3 bytes=202 truncated=false duration_ms=1 id=app"
+time=2026-11-24T14:19:09.059Z level=INFO msg=http method=POST path=/api/database/databases/app/query status=200 bytes=372 dur_ms=104
+time=2026-11-24T14:19:09.867Z level=INFO msg="INFO audit audit_ts=2026-11-24T14:19:09.867946673Z actor=admin audit_event=database.query module=database tool=database.query error=database_read_only id=app engine=sqlite"
+time=2026-11-24T14:19:09.868Z level=INFO msg=http method=POST path=/api/database/databases/app/query status=403 bytes=96 dur_ms=0
+time=2026-11-24T14:20:55.282Z level=WARN msg=cron.reboot skipped="no executor became ready; will retry on the next panel start"

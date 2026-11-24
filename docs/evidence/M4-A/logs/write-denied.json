@@ -1,0 +1,1 @@
+{"error":{"code":"database_read_only","message":"write statements are not allowed"},"ok":false}
