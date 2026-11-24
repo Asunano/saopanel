@@ -1,0 +1,95 @@
+package database
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Database DSNs are panel-owned credential files, like the agent token and
+// the AI provider key. They are never user files: no snapshot or approval can
+// apply to them. Keeping the file mutations here gives lint-arch one narrow
+// credential-store exemption instead of weakening the module as a whole.
+
+func (m *Module) stageSecret(id, dsn string) (string, string, error) {
+	final, err := m.secretPath(id)
+	if err != nil {
+		return "", "", err
+	}
+	dir := filepath.Dir(final)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", coded(CodeSecretCleanup, "cannot create database secret directory")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return "", "", coded(CodeSecretCleanup, "cannot secure database secret directory")
+	}
+	tmp, err := os.CreateTemp(dir, "."+id+".dsn-*")
+	if err != nil {
+		return "", "", coded(CodeSecretCleanup, "cannot create database secret file")
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return "", "", coded(CodeSecretCleanup, "cannot secure database secret file")
+	}
+	if _, err := tmp.WriteString(dsn); err != nil {
+		cleanup()
+		return "", "", coded(CodeSecretCleanup, "cannot write database secret file")
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return "", "", coded(CodeSecretCleanup, "cannot close database secret file")
+	}
+	return tmpName, final, nil
+}
+
+func (m *Module) discardSecret(tmp string) {
+	if tmp != "" {
+		_ = os.Remove(tmp)
+	}
+}
+
+func (m *Module) readSecret(id string) (string, error) {
+	path, err := m.secretPath(id)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", coded(CodeSecretMissing, "database secret is missing")
+		}
+		return "", coded(CodeSecretMissing, "database secret cannot be read")
+	}
+	if !info.Mode().IsRegular() {
+		return "", coded(CodeSecretMissing, "database secret is not a regular file")
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", coded(CodeSecretMissing, "database secret permissions are too broad")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", coded(CodeSecretMissing, "database secret cannot be read")
+	}
+	dsn := strings.TrimSpace(string(raw))
+	if dsn == "" || strings.ContainsRune(dsn, 0) {
+		return "", coded(CodeSecretMissing, "database secret is empty or invalid")
+	}
+	return dsn, nil
+}
+
+func (m *Module) removeSecret(id string) error {
+	path, err := m.secretPath(id)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return coded(CodeSecretCleanup, "cannot remove database secret")
+	}
+	return nil
+}

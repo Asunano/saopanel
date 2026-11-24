@@ -14,7 +14,7 @@ import (
 
 const sqliteBusyTimeout = 5 * time.Second
 
-// canonicalSQLitePath is the only place a browser-supplied path becomes a
+// canonicalSQLitePath is the only place a browser-supplied SQLite path becomes a
 // filesystem path. It resolves the leaf symlink, then checks containment
 // component by component; a string-prefix check would let /srv/db-evil through
 // an allowlist of /srv/db.

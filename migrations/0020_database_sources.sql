@@ -2,7 +2,7 @@
 --
 -- This table is the panel's index of databases the operator explicitly
 -- registered. It is not a copy of any target database and holds no secret
--- material: SQLite stores a canonical file path; future engines store a
+-- material: SQLite stores a canonical file path; MySQL/Postgres store a
 -- 0600 secret-file reference and a redacted DSN.
 CREATE TABLE IF NOT EXISTS sp_database_sources (
     id              TEXT    PRIMARY KEY,

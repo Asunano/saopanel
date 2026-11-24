@@ -37,8 +37,14 @@ const tabs = [
 const facts = computed(() => [
   { label: '标识', value: current.value.id },
   { label: '引擎', value: current.value.engine },
-  { label: 'SQLite 文件', value: current.value.sqlite_path || '—' },
-  { label: '只读', value: current.value.read_only ? '是（driver 层）' : '否' },
+  {
+    label: current.value.engine === 'sqlite' ? 'SQLite 文件' : '脱敏 DSN',
+    value:
+      current.value.engine === 'sqlite'
+        ? current.value.sqlite_path || '—'
+        : current.value.dsn_redacted || '—',
+  },
+  { label: '只读', value: current.value.read_only ? '是（driver/session 层）' : '否' },
   { label: '查询开关', value: current.value.query_enabled ? '已开启' : '已关闭' },
   { label: '最近成功', value: current.value.last_ok_at || '—' },
   { label: '最近错误', value: current.value.last_error_code || '—' },

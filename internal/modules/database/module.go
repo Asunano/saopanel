@@ -2,8 +2,9 @@
 //
 // It registers existing databases explicitly, reads their schema, and serves
 // bounded, redacted preview/query results. It never writes to a target
-// database: SQLite is opened mode=ro with PRAGMA query_only, and the query
-// layer rejects write statements before the driver sees them.
+// database: SQLite is opened mode=ro with PRAGMA query_only; MySQL and
+// Postgres use a read-only session/transaction with a statement timeout. The
+// query layer also rejects obvious write statements as defense in depth.
 package database
 
 import (

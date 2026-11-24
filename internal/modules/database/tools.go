@@ -21,8 +21,8 @@ func (m *Module) registerTool() tool.Tool {
 	return tool.Tool{
 		Name: "database.register", Title: "注册只读数据库",
 		Risk: tool.RiskRead, Idempotent: false,
-		Desc: "注册一个已有 SQLite 文件；只接受 id、engine、display_name、sqlite_path",
-		Schema: json.RawMessage(`{"type":"object","required":["id","sqlite_path"],"properties":{
+		Desc: "注册 SQLite、MySQL 或 Postgres 只读目标；远程 DSN 只在本次调用出现",
+		Schema: json.RawMessage(`{"type":"object","required":["id"],"properties":{
 			"id":{"type":"string"},"engine":{"type":"string"},"display_name":{"type":"string"},
 			"sqlite_path":{"type":"string"},"dsn":{"type":"string"}}}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {

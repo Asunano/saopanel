@@ -18,8 +18,8 @@ type Source struct {
 	LastErrorCode string    `json:"last_error_code,omitempty"`
 }
 
-// RegisterInput is the one-time registration payload. DSN is only accepted
-// for future engines; the SQLite slice uses SQLitePath.
+// RegisterInput is the one-time registration payload. SQLite uses SQLitePath;
+// MySQL/Postgres use DSN and store it in a 0600 secret file.
 type RegisterInput struct {
 	ID          string `json:"id"`
 	Engine      string `json:"engine"`

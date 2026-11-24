@@ -60,6 +60,10 @@ func writeExempt(rel string) bool {
 		// not a user file: it never passes through the pipeline because no
 		// approval or snapshot may govern it (08 §6 ①).
 		"internal/ai/provider/",
+		// Database DSNs are panel-owned credential files, not user files. The
+		// exemption is scoped to the one file that stages, reads and removes
+		// them; the database module itself still has no general write door.
+		"internal/modules/database/secrets.go",
 	} {
 		if strings.HasPrefix(rel, p) {
 			return true

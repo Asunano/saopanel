@@ -18,6 +18,12 @@ import (
 
 var sourceID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+const (
+	engineSQLite   = "sqlite"
+	engineMySQL    = "mysql"
+	enginePostgres = "postgres"
+)
+
 // Deps is the composition-root wiring. A zero value is legal for
 // `saopanel module list`: every operation refuses with database_store_unavailable.
 type Deps struct {
@@ -47,9 +53,8 @@ func New(d Deps) *Module {
 	return &Module{deps: d, st: newSourceStore(d.DB, d.Writer, d.Now)}
 }
 
-// Start prepares the secret directory. SQLite needs no secret, but creating
-// the directory here means a future MySQL/Postgres registration cannot fall
-// back to a world-readable location.
+// Start prepares the secret directory. SQLite needs no secret, but MySQL and
+// Postgres registrations require this 0700 directory for their 0600 DSN files.
 func (m *Module) Start(context.Context) error {
 	if strings.TrimSpace(m.deps.DataDir) == "" {
 		return nil
@@ -70,15 +75,15 @@ func (m *Module) source(ctx context.Context, id string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	if src.Engine != "sqlite" {
-		return Source{}, coded(CodeEngine, "only SQLite is implemented in M4-A")
+	if !supportedEngine(src.Engine) {
+		return Source{}, coded(CodeEngine, "database engine is not supported")
 	}
 	return src, nil
 }
 
 func (m *Module) openSource(ctx context.Context, src Source) (*sql.DB, error) {
-	if src.Engine != "sqlite" {
-		return nil, coded(CodeEngine, "only SQLite is implemented in M4-A")
+	if src.Engine != engineSQLite {
+		return nil, coded(CodeEngine, "this database is not SQLite")
 	}
 	path, err := m.canonicalSQLitePath(src.SQLitePath)
 	if err != nil {
@@ -90,26 +95,47 @@ func (m *Module) openSource(ctx context.Context, src Source) (*sql.DB, error) {
 	return openSQLite(ctx, path)
 }
 
-// Register validates a SQLite file and stores its canonical path. It probes
-// the file before writing the registry row, so a row never claims a database
-// that cannot be read.
+func supportedEngine(engine string) bool {
+	switch engine {
+	case engineSQLite, engineMySQL, enginePostgres:
+		return true
+	default:
+		return false
+	}
+}
+
+// RegisterSource validates and probes the target before writing the registry
+// row, so a row never claims a database that cannot be read. Remote engines
+// additionally receive a 0600 secret file and a redacted DSN for display.
 func (m *Module) RegisterSource(ctx context.Context, in RegisterInput) (Source, error) {
 	id := strings.TrimSpace(in.ID)
+	engine := strings.ToLower(strings.TrimSpace(in.Engine))
+	if engine == "" {
+		engine = engineSQLite
+	}
 	if !sourceID.MatchString(id) {
 		err := coded(CodePathInvalid, "id must match ^[a-z0-9][a-z0-9_-]{0,63}$")
-		m.audit(ctx, "database.register", id, "sqlite", map[string]any{"error": codeOf(err)})
-		return Source{}, err
-	}
-	engine := strings.TrimSpace(in.Engine)
-	if engine == "" {
-		engine = "sqlite"
-	}
-	if engine != "sqlite" {
-		err := coded(CodeEngine, "only SQLite is implemented in M4-A")
 		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
 	}
-	path, err := m.canonicalSQLitePath(in.SQLitePath)
+	if !supportedEngine(engine) {
+		err := coded(CodeEngine, "database engine is not supported")
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	name := strings.TrimSpace(in.DisplayName)
+	if name == "" {
+		name = id
+	}
+	if engine == engineSQLite {
+		return m.registerSQLite(ctx, id, name, in.SQLitePath)
+	}
+	return m.registerRemote(ctx, id, name, engine, in.DSN)
+}
+
+func (m *Module) registerSQLite(ctx context.Context, id, name, rawPath string) (Source, error) {
+	const engine = engineSQLite
+	path, err := m.canonicalSQLitePath(rawPath)
 	if err != nil {
 		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
@@ -127,15 +153,47 @@ func (m *Module) RegisterSource(ctx context.Context, in RegisterInput) (Source, 
 		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
 	}
-	name := strings.TrimSpace(in.DisplayName)
-	if name == "" {
-		name = id
-	}
 	src, err := m.st.Insert(ctx, Source{
 		ID: id, Engine: engine, DisplayName: name, SQLitePath: path,
 		QueryEnabled: false, ReadOnly: true, LastOKAt: m.deps.Now().UTC(),
 	})
 	if err != nil {
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	m.audit(ctx, "database.register", id, engine, map[string]any{"query_enabled": false})
+	return src, nil
+}
+
+func (m *Module) registerRemote(ctx context.Context, id, name, engine, dsn string) (Source, error) {
+	spec, err := parseRemoteDSN(engine, dsn)
+	if err != nil {
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	if err := m.probeRemote(ctx, spec); err != nil {
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	tmp, final, err := m.stageSecret(id, spec.secretDSN)
+	if err != nil {
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	src, err := m.st.Insert(ctx, Source{
+		ID: id, Engine: engine, DisplayName: name, DSNRedacted: spec.redacted,
+		QueryEnabled: false, ReadOnly: true, HasSecret: true,
+		LastOKAt: m.deps.Now().UTC(),
+	})
+	if err != nil {
+		m.discardSecret(tmp)
+		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = m.st.Delete(ctx, id)
+		m.discardSecret(tmp)
+		err = coded(CodeSecretCleanup, "cannot store database secret")
 		m.audit(ctx, "database.register", id, engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
 	}
@@ -157,12 +215,24 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 }
 
 func (m *Module) Unregister(ctx context.Context, id string) error {
+	src, getErr := m.st.Get(ctx, id)
 	err := m.st.Delete(ctx, id)
 	extra := map[string]any{}
 	if err != nil {
 		extra["error"] = codeOf(err)
 	}
-	m.audit(ctx, "database.unregister", id, "sqlite", extra)
+	engine := ""
+	if getErr == nil {
+		engine = src.Engine
+	}
+	if err == nil && engine != "" && engine != engineSQLite {
+		if removeErr := m.removeSecret(id); removeErr != nil {
+			extra["error"] = codeOf(removeErr)
+			m.audit(ctx, "database.unregister", id, engine, extra)
+			return removeErr
+		}
+	}
+	m.audit(ctx, "database.unregister", id, engine, extra)
 	return err
 }
 
@@ -172,8 +242,30 @@ func (m *Module) SetQueryEnabled(ctx context.Context, id string, enabled bool) (
 	if err != nil {
 		extra["error"] = codeOf(err)
 	}
-	m.audit(ctx, "database.query_enabled", id, "sqlite", extra)
+	engine := ""
+	if err == nil {
+		engine = src.Engine
+	}
+	m.audit(ctx, "database.query_enabled", id, engine, extra)
 	return src, err
+}
+
+func (m *Module) secretDir() string {
+	if strings.TrimSpace(m.deps.DataDir) == "" {
+		return ""
+	}
+	return filepath.Join(m.deps.DataDir, "secrets", "databases")
+}
+
+func (m *Module) secretPath(id string) (string, error) {
+	if !sourceID.MatchString(id) {
+		return "", coded(CodePathInvalid, "invalid database id")
+	}
+	dir := m.secretDir()
+	if dir == "" {
+		return "", coded(CodeNoStore, "this panel has no secret directory")
+	}
+	return filepath.Join(dir, id+".dsn"), nil
 }
 
 func (m *Module) lock(id string) *sync.Mutex {

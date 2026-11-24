@@ -64,7 +64,8 @@ export interface RegisterDatabaseInput {
   id: string
   engine: string
   display_name: string
-  sqlite_path: string
+  sqlite_path?: string
+  dsn?: string
 }
 
 export class DatabaseError extends Error {

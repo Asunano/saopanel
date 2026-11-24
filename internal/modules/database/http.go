@@ -109,15 +109,17 @@ func statusFor(code string) int {
 		return http.StatusNotFound
 	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs:
 		return http.StatusConflict
-	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied:
+	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission:
 		return http.StatusForbidden
 	case CodeTimeout:
 		return http.StatusGatewayTimeout
-	case CodeUnreadable, CodeNoStore:
+	case CodeUnreadable, CodeNoStore, CodeSecretMissing, CodeUnreachable:
 		return http.StatusServiceUnavailable
+	case CodeAuthFailed:
+		return http.StatusBadGateway
 	case CodeResultTooLarge:
 		return http.StatusRequestEntityTooLarge
-	case CodeInternal:
+	case CodeInternal, CodeSecretCleanup:
 		return http.StatusInternalServerError
 	default:
 		return http.StatusUnprocessableEntity

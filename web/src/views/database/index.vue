@@ -75,7 +75,7 @@ onMounted(refresh)
   <ListPage
     v-else
     title="数据库"
-    description="只读纳管已有数据库：显式注册、只读 schema、bounded 脱敏预览与查询。面板不会写入目标数据库。"
+    description="只读纳管已有 SQLite / MySQL / Postgres：显式注册、只读 schema、bounded 脱敏预览与查询。面板不会写入目标数据库。"
     :columns="columns"
     :data="sources"
     :loading="loading"
@@ -85,7 +85,7 @@ onMounted(refresh)
     <template #toolbar>
       <UiButton type="primary" @click="registerOpen = true">注册数据库</UiButton>
       <span v-if="!sqliteEnabled" class="hint warn">
-        未启用 SQLite 注册：请配置 database.sqlite_allow_dirs 并重启面板。
+        SQLite 注册未启用；MySQL/Postgres 仍可注册。
       </span>
       <span v-else class="hint">
         允许目录：{{ allowDirs.join('、') }}

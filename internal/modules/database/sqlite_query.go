@@ -2,12 +2,9 @@ package database
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -22,19 +19,15 @@ const (
 	queryTimeout    = 5 * time.Second
 )
 
-var (
-	secretColumn = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[_-]?key|apikey|private[_-]?key|credential|session|cookie|authorization)`)
-	secretValue  = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{16,})`)
-	sqlString    = regexp.MustCompile(`'(?:''|[^'])*'`)
-	sqlIdent     = regexp.MustCompile(`"(?:""|[^"])*"`)
-	sqlNumber    = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
-)
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
 
 // Preview returns at most 20 redacted rows from one table.
 func (m *Module) Preview(ctx context.Context, id string, in PreviewInput) (Result, error) {
 	src, err := m.source(ctx, id)
 	if err != nil {
-		m.audit(ctx, "database.preview", id, "sqlite", map[string]any{"error": codeOf(err)})
+		m.audit(ctx, "database.preview", id, "", map[string]any{"error": codeOf(err)})
 		return Result{}, err
 	}
 	if !src.QueryEnabled {
@@ -48,6 +41,9 @@ func (m *Module) Preview(ctx context.Context, id string, in PreviewInput) (Resul
 	limit := in.Limit
 	if limit <= 0 || limit > maxPreviewRows {
 		limit = maxPreviewRows
+	}
+	if src.Engine != engineSQLite {
+		return m.remotePreview(ctx, src, table, limit)
 	}
 	db, err := m.openSource(ctx, src)
 	if err != nil {
@@ -90,7 +86,7 @@ func (m *Module) Preview(ctx context.Context, id string, in PreviewInput) (Resul
 func (m *Module) Query(ctx context.Context, id, sqlText string) (Result, error) {
 	src, err := m.source(ctx, id)
 	if err != nil {
-		m.audit(ctx, "database.query", id, "sqlite", map[string]any{"error": codeOf(err)})
+		m.audit(ctx, "database.query", id, "", map[string]any{"error": codeOf(err)})
 		return Result{}, err
 	}
 	if !src.QueryEnabled {
@@ -104,6 +100,9 @@ func (m *Module) Query(ctx context.Context, id, sqlText string) (Result, error) 
 	if err := checkReadStatement(sqlText); err != nil {
 		m.audit(ctx, "database.query", id, src.Engine, map[string]any{"error": codeOf(err)})
 		return Result{}, err
+	}
+	if src.Engine != engineSQLite {
+		return m.remoteQuery(ctx, src, sqlText)
 	}
 	db, err := m.openSource(ctx, src)
 	if err != nil {
@@ -137,17 +136,21 @@ func (m *Module) Query(ctx context.Context, id, sqlText string) (Result, error) 
 }
 
 func runBounded(ctx context.Context, db *sql.DB, sqlText string, maxRows, maxBytes int) (Result, error) {
+	return runBoundedWith(ctx, db, sqlText, maxRows, maxBytes, sqliteError)
+}
+
+func runBoundedWith(ctx context.Context, q queryer, sqlText string, maxRows, maxBytes int, mapErr func(error) error) (Result, error) {
 	start := time.Now()
 	runCtx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	rows, err := db.QueryContext(runCtx, sqlText)
+	rows, err := q.QueryContext(runCtx, sqlText)
 	if err != nil {
-		return Result{}, sqliteError(err)
+		return Result{}, mapErr(preferContextError(runCtx, start, err))
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
-		return Result{}, sqliteError(err)
+		return Result{}, mapErr(preferContextError(runCtx, start, err))
 	}
 	redacted, redactedList := redactColumns(cols)
 	out := make([]map[string]any, 0, min(maxRows, 32))
@@ -160,7 +163,7 @@ func runBounded(ctx context.Context, db *sql.DB, sqlText string, maxRows, maxByt
 			ptrs[i] = &vals[i]
 		}
 		if err := rows.Scan(ptrs...); err != nil {
-			return Result{}, sqliteError(err)
+			return Result{}, mapErr(preferContextError(runCtx, start, err))
 		}
 		row := make(map[string]any, len(cols))
 		for i, col := range cols {
@@ -180,7 +183,7 @@ func runBounded(ctx context.Context, db *sql.DB, sqlText string, maxRows, maxByt
 		bytes += len(encoded)
 	}
 	if err := rows.Err(); err != nil {
-		return Result{}, sqliteError(err)
+		return Result{}, mapErr(preferContextError(runCtx, start, err))
 	}
 	sort.Strings(redactedList)
 	return Result{
@@ -190,43 +193,14 @@ func runBounded(ctx context.Context, db *sql.DB, sqlText string, maxRows, maxByt
 	}, nil
 }
 
-func normalizeValue(v any) any {
-	switch x := v.(type) {
-	case nil:
-		return nil
-	case []byte:
-		return string(x)
-	case time.Time:
-		return x.UTC().Format(time.RFC3339Nano)
-	default:
-		return v
+func preferContextError(ctx context.Context, start time.Time, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
-}
-
-func redactColumns(cols []string) ([]bool, []string) {
-	out := make([]bool, len(cols))
-	var names []string
-	for i, c := range cols {
-		if secretColumn.MatchString(c) {
-			out[i] = true
-			names = appendUnique(names, c)
-		}
+	if time.Since(start) >= queryTimeout {
+		return context.DeadlineExceeded
 	}
-	return out, names
-}
-
-func redactValue(v any) bool {
-	s, ok := v.(string)
-	return ok && secretValue.MatchString(s)
-}
-
-func appendUnique(list []string, v string) []string {
-	for _, x := range list {
-		if x == v {
-			return list
-		}
-	}
-	return append(list, v)
+	return err
 }
 
 func sqliteError(err error) error {
@@ -249,132 +223,4 @@ func codeOf(err error) string {
 		return codedErr.Code()
 	}
 	return CodeInternal
-}
-
-func sqlHash(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
-}
-
-func redactSQLLiterals(text string) string {
-	text = sqlString.ReplaceAllString(text, "?")
-	text = sqlIdent.ReplaceAllString(text, "?")
-	text = sqlNumber.ReplaceAllString(text, "?")
-	if len(text) > 512 {
-		text = text[:512]
-	}
-	return text
-}
-
-// checkReadStatement is defense in depth, not the read-only proof. The proof is
-// the mode=ro connection and PRAGMA query_only; this check rejects obvious
-// multi-statement input before the driver sees it.
-func checkReadStatement(text string) error {
-	if strings.TrimSpace(text) == "" {
-		return coded(CodeQueryDenied, "sql is required")
-	}
-	stripped := stripSQL(text)
-	parts := strings.Split(stripped, ";")
-	var statement string
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			if statement != "" {
-				return coded(CodeQueryDenied, "multiple statements are not allowed")
-			}
-			statement = p
-		}
-	}
-	if statement == "" {
-		return coded(CodeQueryDenied, "sql is required")
-	}
-	fields := strings.Fields(statement)
-	if len(fields) == 0 {
-		return coded(CodeQueryDenied, "sql is required")
-	}
-	first := strings.ToLower(fields[0])
-	if first == "select" || first == "with" {
-		return nil
-	}
-	switch first {
-	case "insert", "update", "delete", "replace", "create", "drop", "alter", "truncate":
-		return coded(CodeReadOnly, "write statements are not allowed")
-	case "attach", "detach", "pragma", "vacuum", "begin", "commit", "rollback",
-		"savepoint", "release", "copy", "load", "call", "grant", "revoke":
-		return coded(CodeQueryDenied, "this statement is not allowed")
-	default:
-		return coded(CodeQueryDenied, "only SELECT and WITH are allowed")
-	}
-}
-
-// stripSQL removes comments and quoted literals so semicolon/keyword checks
-// cannot be fooled by text inside a string.
-func stripSQL(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		switch s[i] {
-		case '\'':
-			b.WriteByte(' ')
-			i = skipQuoted(s, i, '\'')
-		case '"':
-			b.WriteByte(' ')
-			i = skipQuoted(s, i, '"')
-		case '-':
-			if i+1 < len(s) && s[i+1] == '-' {
-				i = skipLine(s, i)
-				b.WriteByte(' ')
-			} else {
-				b.WriteByte(s[i])
-				i++
-			}
-		case '/':
-			if i+1 < len(s) && s[i+1] == '*' {
-				i = skipBlock(s, i)
-				b.WriteByte(' ')
-			} else {
-				b.WriteByte(s[i])
-				i++
-			}
-		default:
-			b.WriteByte(s[i])
-			i++
-		}
-	}
-	return b.String()
-}
-
-func skipQuoted(s string, i int, quote byte) int {
-	for i++; i < len(s); i++ {
-		if s[i] != quote {
-			continue
-		}
-		if i+1 < len(s) && s[i+1] == quote {
-			i++
-			continue
-		}
-		return i + 1
-	}
-	return i
-}
-
-func skipLine(s string, i int) int {
-	for i < len(s) && s[i] != '\n' {
-		i++
-	}
-	return i
-}
-
-func skipBlock(s string, i int) int {
-	for i += 2; i+1 < len(s); i++ {
-		if s[i] == '*' && s[i+1] == '/' {
-			return i + 2
-		}
-	}
-	return len(s)
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

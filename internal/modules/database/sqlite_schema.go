@@ -20,8 +20,11 @@ const (
 func (m *Module) Schema(ctx context.Context, id string) (SchemaResult, error) {
 	src, err := m.source(ctx, id)
 	if err != nil {
-		m.audit(ctx, "database.schema", id, "sqlite", map[string]any{"error": codeOf(err)})
+		m.audit(ctx, "database.schema", id, "", map[string]any{"error": codeOf(err)})
 		return SchemaResult{}, err
+	}
+	if src.Engine != engineSQLite {
+		return m.remoteSchema(ctx, src)
 	}
 	db, err := m.openSource(ctx, src)
 	if err != nil {

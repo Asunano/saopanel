@@ -51,7 +51,8 @@ security:
 # and prints it nowhere. The agent reads /etc/saopanel/agent.token (0600).
 # token: ""
 
-# M4-A read-only database inventory. Empty means SQLite registration is
+# M4-A read-only database inventory. MySQL/Postgres use an operator-supplied
+# read-only DSN and a 0600 secret file. Empty here means SQLite registration is
 # disabled. Every SQLite path must resolve under one of these directories;
 # symlink escapes, the panel's own saopanel.db and app-internal databases are
 # rejected even when they appear below an allowed directory.

@@ -122,6 +122,8 @@ func assertDenied(t *testing.T, h *harness, ctx context.Context) {
 		{"CREATE TABLE x (id INTEGER)", CodeReadOnly},
 		{"SELECT 1; SELECT 2", CodeQueryDenied},
 		{"ATTACH DATABASE '/tmp/x' AS x", CodeQueryDenied},
+		{"SELECT * FROM users FOR UPDATE", CodeQueryDenied},
+		{"SELECT * INTO OUTFILE '/tmp/x' FROM users", CodeQueryDenied},
 	} {
 		if _, err := h.module.Query(ctx, "app", tc.sql); codeOf(err) != tc.code {
 			t.Fatalf("%q: err = %v, want %s", tc.sql, err, tc.code)

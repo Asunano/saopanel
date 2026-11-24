@@ -1,0 +1,175 @@
+package database
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// These tests use real MySQL/Postgres containers when the operator provides
+// DSNs. They are skipped in the normal unit-test pass so `go test ./...` stays
+// runnable on a machine without database containers.
+func TestRemoteMySQLIntegration(t *testing.T) {
+	ro := os.Getenv("SAOPANEL_TEST_MYSQL_RO_DSN")
+	rw := os.Getenv("SAOPANEL_TEST_MYSQL_RW_DSN")
+	if ro == "" || rw == "" {
+		t.Skip("SAOPANEL_TEST_MYSQL_RO_DSN / SAOPANEL_TEST_MYSQL_RW_DSN not set")
+	}
+	testRemoteIntegration(t, engineMySQL, ro, rw)
+}
+
+func TestRemotePostgresIntegration(t *testing.T) {
+	ro := os.Getenv("SAOPANEL_TEST_POSTGRES_RO_DSN")
+	rw := os.Getenv("SAOPANEL_TEST_POSTGRES_RW_DSN")
+	if ro == "" || rw == "" {
+		t.Skip("SAOPANEL_TEST_POSTGRES_RO_DSN / SAOPANEL_TEST_POSTGRES_RW_DSN not set")
+	}
+	testRemoteIntegration(t, enginePostgres, ro, rw)
+}
+
+func testRemoteIntegration(t *testing.T, engine, roDSN, rwDSN string) {
+	t.Helper()
+	h := newHarness(t)
+	src, secretPath := registerRemoteForTest(t, h, engine, roDSN, rwDSN)
+	assertRemoteSchema(t, h, src)
+	assertRemoteQueries(t, h, src)
+	assertRemoteWriteGuard(t, h, src, engine)
+	assertRemoteTimeout(t, h, src, engine)
+	assertRemoteUnregister(t, h, src, secretPath)
+}
+
+func registerRemoteForTest(t *testing.T, h *harness, engine, roDSN, rwDSN string) (Source, string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := h.module.RegisterSource(ctx, RegisterInput{
+		ID: engine + "-rw", Engine: engine, DSN: rwDSN,
+	}); codeOf(err) != CodePermission {
+		t.Fatalf("write account registration: code=%s err=%v", codeOf(err), err)
+	}
+	src, err := h.module.RegisterSource(ctx, RegisterInput{
+		ID: engine, Engine: engine, DisplayName: strings.ToUpper(engine), DSN: roDSN,
+	})
+	if err != nil {
+		t.Fatalf("register read-only source: %v", err)
+	}
+	if !src.ReadOnly || !src.HasSecret || src.QueryEnabled {
+		t.Fatalf("source = %+v", src)
+	}
+	if !strings.Contains(src.DSNRedacted, "***") && !strings.Contains(src.DSNRedacted, "REDACTED") {
+		t.Fatalf("dsn_redacted = %q", src.DSNRedacted)
+	}
+	secretPath, err := h.module.secretPath(src.ID)
+	if err != nil {
+		t.Fatalf("secret path: %v", err)
+	}
+	info, err := os.Stat(secretPath)
+	if err != nil {
+		t.Fatalf("secret stat: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("secret mode = %o", info.Mode().Perm())
+	}
+	if got, err := os.ReadFile(secretPath); err != nil || len(got) == 0 {
+		t.Fatalf("secret read: %v", err)
+	}
+	return src, secretPath
+}
+
+func assertRemoteSchema(t *testing.T, h *harness, src Source) {
+	t.Helper()
+	ctx := context.Background()
+	schema, err := h.module.Schema(ctx, src.ID)
+	if err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	if len(schema.Tables) == 0 {
+		t.Fatal("schema returned no tables")
+	}
+	var users Table
+	for _, table := range schema.Tables {
+		if table.Name == "users" {
+			users = table
+			break
+		}
+	}
+	if users.Name == "" || len(users.Columns) == 0 || len(users.Indexes) == 0 {
+		t.Fatalf("users schema = %+v", users)
+	}
+}
+
+func assertRemoteQueries(t *testing.T, h *harness, src Source) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := h.module.Query(ctx, src.ID, "SELECT 1"); codeOf(err) != CodeQueryDisabled {
+		t.Fatalf("query before enable: %v", err)
+	}
+	if _, err := h.module.SetQueryEnabled(ctx, src.ID, true); err != nil {
+		t.Fatalf("enable query: %v", err)
+	}
+	res, err := h.module.Query(ctx, src.ID, "SELECT password, token FROM users ORDER BY id")
+	if err != nil {
+		t.Fatalf("query users: %v", err)
+	}
+	if len(res.Rows) == 0 || res.Rows[0]["password"] != "[redacted]" || res.Rows[0]["token"] != "[redacted]" {
+		t.Fatalf("redaction = %+v", res)
+	}
+	preview, err := h.module.Preview(ctx, src.ID, PreviewInput{Table: "users"})
+	if err != nil {
+		t.Fatalf("preview users: %v", err)
+	}
+	if len(preview.Rows) == 0 || preview.Rows[0]["password"] != "[redacted]" {
+		t.Fatalf("preview redaction = %+v", preview)
+	}
+}
+
+func assertRemoteWriteGuard(t *testing.T, h *harness, src Source, engine string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, sqlText := range []string{
+		"INSERT INTO notes(body) VALUES ('x')",
+		"UPDATE users SET name = 'x'",
+		"CREATE TABLE should_not_exist (id int)",
+		"DROP TABLE notes",
+	} {
+		if _, err := h.module.Query(ctx, src.ID, sqlText); codeOf(err) != CodeReadOnly {
+			t.Fatalf("%q: code=%s err=%v", sqlText, codeOf(err), err)
+		}
+	}
+	if _, err := h.module.Query(ctx, src.ID, "SELECT 1; SELECT 2"); codeOf(err) != CodeQueryDenied {
+		t.Fatalf("multi statement: %v", err)
+	}
+	s, err := h.module.openRemoteSource(ctx, src)
+	if err != nil {
+		t.Fatalf("open remote session: %v", err)
+	}
+	_, writeErr := s.conn.ExecContext(ctx, "INSERT INTO notes(body) VALUES ('direct')")
+	s.Close()
+	if code := codeOf(remoteError(engine, writeErr)); code != CodeReadOnly && code != CodePermission {
+		t.Fatalf("driver-level write: code=%s err=%v", code, writeErr)
+	}
+}
+
+func assertRemoteTimeout(t *testing.T, h *harness, src Source, engine string) {
+	t.Helper()
+	ctx := context.Background()
+	slowSQL := "SELECT COUNT(*) FROM information_schema.columns a CROSS JOIN information_schema.columns b CROSS JOIN information_schema.columns c"
+	if engine == enginePostgres {
+		slowSQL = "SELECT pg_sleep(10)"
+	}
+	if _, err := h.module.Query(ctx, src.ID, slowSQL); codeOf(err) != CodeTimeout {
+		t.Fatalf("timeout: code=%s err=%v", codeOf(err), err)
+	}
+}
+
+func assertRemoteUnregister(t *testing.T, h *harness, src Source, secretPath string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := h.module.Unregister(ctx, src.ID); err != nil {
+		t.Fatalf("unregister: %v", err)
+	}
+	if _, err := os.Stat(filepath.Clean(secretPath)); !os.IsNotExist(err) {
+		t.Fatalf("secret still exists after unregister: %v", err)
+	}
+}
