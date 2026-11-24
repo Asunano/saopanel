@@ -1,0 +1,8 @@
+unexpected: []
+expected403: 1
+schema: true
+previewRedacted: true
+queryRedacted: true
+writeDenied: true
+
+The expected 403 is the denied INSERT query; all other browser console errors are empty.

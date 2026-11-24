@@ -1,0 +1,1 @@
+{"columns":["id","name","password","token"],"rows":[{"id":1,"name":"alice","password":"[redacted]","token":"[redacted]"},{"id":2,"name":"bob","password":"[redacted]","token":"[redacted]"},{"id":3,"name":"carol","password":"[redacted]","token":"[redacted]"}],"returned_rows":3,"returned_bytes":202,"truncated":false,"redacted_columns":["password","token"],"duration_ms":0}

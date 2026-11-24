@@ -1,0 +1,28 @@
+== pnpm typecheck ==
+$ vue-tsc --noEmit
+
+== pnpm build ==
+$ vite build
+vite v5.4.11 building for production...
+transforming...
+✓ 1342 modules transformed.
+rendering chunks...
+dist/index.html                                                                0.61 kB
+dist/assets/style-D6zqlNPb.css                                               276.40 kB
+dist/assets/HomeView-BdxHXiPx.js                                               0.29 kB
+dist/assets/UiInputPassword.vue_vue_type_script_setup_true_lang-C7hRk9nC.js    0.42 kB
+dist/assets/LoginView-D7WQ_TM9.js                                              2.09 kB
+dist/assets/SetupView-CW4WFhyh.js                                              2.27 kB
+dist/assets/index-B3z4cY-J.js                                                  3.24 kB
+dist/assets/AppShell-DjtC35Qk.js                                              23.98 kB
+dist/assets/UiIcon.vue_vue_type_script_setup_true_lang-D30RpR22.js            28.25 kB
+dist/assets/UiInput.vue_vue_type_script_setup_true_lang-BQE3HPcp.js           31.67 kB
+dist/assets/UiCard.vue_vue_type_script_setup_true_lang-B4u5WmAA.js            32.42 kB
+dist/assets/index-Bf0sbWWf.js                                                 36.20 kB
+dist/assets/index-CGUYXyjt.js                                                103.90 kB
+dist/assets/ModuleView-CLKS1EeC.js                                           122.52 kB
+dist/assets/HomeView.vue_vue_type_script_setup_true_lang-DByvROrE.js         164.25 kB
+✓ built in 2.61s
+
+== lint-web ==
+lint-web: 0 violation(s)
