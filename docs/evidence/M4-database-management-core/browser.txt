@@ -1,0 +1,9 @@
+browser: Chrome Headless 157 via CDP
+panel: http://127.0.0.1:18092 (loopback, separate data dir)
+
+management_tab: present
+mysql_management_enable: true
+mysql_management_status: enabled
+admin_secret_displayed: false
+management_timestamp: visible after enable
+unauthorized_management_api: 403

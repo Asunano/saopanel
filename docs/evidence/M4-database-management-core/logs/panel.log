@@ -1,0 +1,45 @@
+time=2026-11-24T21:14:03.652Z level=INFO msg=site.backfill.skip_versions conf_dir=/root/m4-browser-data-1/site-conf reason="no local site-conf directory (remote/agent-backed node)"
+time=2026-11-24T21:14:03.809Z level=WARN msg="jobs are disabled: every job runs in a scope on a node (M2-C)" kinds="cron_run, backup, scan, app_install" profile=standard hint="this is only correct in a container or a test"
+time=2026-11-24T21:14:03.809Z level=INFO msg=cron.scheduler tick_every=30s
+time=2026-11-24T21:14:03.870Z level=INFO msg="saopanel started" version=0.1.0-dev listen=127.0.0.1:18092 data=/root/m4-browser-data-1 modules=14 disabled=0 tools=50 heartbeat=10s offline_after=30s profile=standard sample_every=10s ring_points=720 gate=off jobs_isolation=agent
+time=2026-11-24T21:14:05.506Z level=INFO msg=http method=GET path=/healthz status=200 bytes=191 dur_ms=0
+time=2026-11-24T21:14:16.435Z level=INFO msg=http method=GET path=/database status=200 bytes=380 dur_ms=0
+time=2026-11-24T21:14:16.870Z level=INFO msg=http method=GET path=/assets/index-CInxn9To.js status=200 bytes=40998 dur_ms=0
+time=2026-11-24T21:14:16.870Z level=INFO msg=http method=GET path=/assets/style-BM67QfAK.css status=200 bytes=33465 dur_ms=0
+time=2026-11-24T21:14:17.478Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=1
+time=2026-11-24T21:14:17.671Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2129 dur_ms=0
+time=2026-11-24T21:14:17.961Z level=INFO msg=http method=GET path=/assets/AppShell-0Qy9N1E8.js status=200 bytes=8281 dur_ms=0
+time=2026-11-24T21:14:17.962Z level=INFO msg=http method=GET path=/assets/index-CkjcFppA.js status=200 bytes=11876 dur_ms=0
+time=2026-11-24T21:14:18.150Z level=INFO msg=http method=GET path=/assets/UiIcon.vue_vue_type_script_setup_true_lang-JBl5i24r.js status=200 bytes=3802 dur_ms=0
+time=2026-11-24T21:14:18.150Z level=INFO msg=http method=GET path=/assets/ModuleView-DQT6k0aj.js status=200 bytes=39846 dur_ms=0
+time=2026-11-24T21:14:18.163Z level=INFO msg=http method=GET path=/assets/HomeView.vue_vue_type_script_setup_true_lang-CRbVVraL.js status=200 bytes=46870 dur_ms=1
+time=2026-11-24T21:14:18.163Z level=INFO msg=http method=GET path=/assets/UiInputPassword.vue_vue_type_script_setup_true_lang-BvHW6BDZ.js status=200 bytes=9859 dur_ms=0
+time=2026-11-24T21:14:18.164Z level=INFO msg=http method=GET path=/assets/UiCard.vue_vue_type_script_setup_true_lang-BS3rqd15.js status=200 bytes=9465 dur_ms=2
+time=2026-11-24T21:14:18.562Z level=INFO msg=http method=GET path=/api/health status=200 bytes=192 dur_ms=0
+time=2026-11-24T21:14:18.563Z level=INFO msg=http method=GET path=/api/database/databases status=200 bytes=915 dur_ms=1
+time=2026-11-24T21:14:19.879Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/management status=200 bytes=522 dur_ms=2
+time=2026-11-24T21:14:19.988Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:14:19.988637854Z actor=admin audit_event=database.schema module=database tool=database.schema error=database_unreachable id=mysql-app engine=mysql"
+time=2026-11-24T21:14:19.988Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=503 bytes=89 dur_ms=111
+time=2026-11-24T21:14:20.405Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:14:20.40517684Z actor=admin audit_event=database.schema module=database tool=database.schema error=database_unreachable id=mysql-app engine=mysql"
+time=2026-11-24T21:14:20.405Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=503 bytes=89 dur_ms=102
+time=2026-11-24T21:15:18.187Z level=INFO msg=http method=GET path=/database status=200 bytes=380 dur_ms=0
+time=2026-11-24T21:15:18.388Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+time=2026-11-24T21:15:18.592Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2129 dur_ms=0
+time=2026-11-24T21:15:18.818Z level=INFO msg=http method=GET path=/api/health status=200 bytes=192 dur_ms=0
+time=2026-11-24T21:15:18.819Z level=INFO msg=http method=GET path=/api/database/databases status=200 bytes=956 dur_ms=0
+time=2026-11-24T21:15:20.698Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/management status=200 bytes=563 dur_ms=1
+time=2026-11-24T21:15:20.924Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:15:20.924637762Z actor=admin audit_event=database.schema module=database tool=database.schema engine=mysql tables=2 truncated=false id=mysql-app"
+time=2026-11-24T21:15:20.926Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=200 bytes=1120 dur_ms=229
+time=2026-11-24T21:15:21.252Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:15:21.25228486Z actor=admin audit_event=database.schema module=database tool=database.schema tables=2 truncated=false id=mysql-app engine=mysql"
+time=2026-11-24T21:15:21.253Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=200 bytes=1080 dur_ms=120
+time=2026-11-24T21:15:44.992Z level=INFO msg=http method=GET path=/database status=200 bytes=380 dur_ms=0
+time=2026-11-24T21:15:45.203Z level=INFO msg=http method=GET path=/api/auth/session status=200 bytes=96 dur_ms=0
+time=2026-11-24T21:15:45.395Z level=INFO msg=http method=GET path=/api/modules status=200 bytes=2129 dur_ms=0
+time=2026-11-24T21:15:45.614Z level=INFO msg=http method=GET path=/api/database/databases status=200 bytes=916 dur_ms=1
+time=2026-11-24T21:15:45.615Z level=INFO msg=http method=GET path=/api/health status=200 bytes=193 dur_ms=0
+time=2026-11-24T21:15:48.206Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/management status=200 bytes=523 dur_ms=0
+time=2026-11-24T21:15:48.321Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:15:48.321033809Z actor=admin audit_event=database.schema module=database tool=database.schema id=mysql-app engine=mysql tables=2 truncated=false"
+time=2026-11-24T21:15:48.322Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=200 bytes=1080 dur_ms=117
+time=2026-11-24T21:15:48.751Z level=INFO msg="INFO audit audit_ts=2026-11-24T21:15:48.751082098Z actor=admin audit_event=database.schema module=database tool=database.schema tables=2 truncated=false id=mysql-app engine=mysql"
+time=2026-11-24T21:15:48.751Z level=INFO msg=http method=GET path=/api/database/databases/mysql-app/schema status=200 bytes=1080 dur_ms=119
+time=2026-11-24T21:16:03.809Z level=WARN msg=cron.reboot skipped="no executor became ready; will retry on the next panel start"
