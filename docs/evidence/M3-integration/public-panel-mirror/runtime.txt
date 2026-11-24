@@ -1,0 +1,9 @@
+== units
+active
+active
+active
+active
+== site conf listeners
+/var/lib/saopanel/site-conf/m3rel-php.conf:4:    listen 5002;
+/var/lib/saopanel/site-conf/m3rel-proxy.conf:4:    listen 5002;
+/var/lib/saopanel/site-conf/m3rel-static.conf:4:    listen 5002;

@@ -1,0 +1,13 @@
+== stable/SHA256SUMS
+ecb1a4dbd3dc652effa4b21b9114a6e12c1f5eec20108a61e1ce3cd8d806db10  saopanel_0.7.1-m3_linux_amd64.tar.gz
+d1b56e4e107b845fd5eb35f08746d9473b77c612aca67cc7a93928b13ecb847f  saopanel_0.7.1-m3_linux_arm64.tar.gz
+f5c32b03f9544853f4b4e55c1556e5c5efd6115ff0c139d4e1ec4c2815d4f3e9  saopanel_0.7.1-m3_linux_armv7.tar.gz
+== latest.txt
+0.7.1-m3
+== package VERSION
+0.7.1-m3
+== package version
+saopanel 0.7.1-m3 (commit acfb0af, built 2026-11-24T00:35:04Z, linux/amd64)
+== package manifests
+81c502a9256544e1340bada97ca34f551294bc4421aa5f6c02e1f7d31b8f0809  -
+a92f1982bc128be20a0012288d23cf6271f02f5f4f5bdc9420f1e59efee04a20  -

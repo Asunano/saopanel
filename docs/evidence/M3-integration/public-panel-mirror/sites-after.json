@@ -1,0 +1,63 @@
+{
+  "sites": [
+    {
+      "id": "m3rel-static",
+      "name": "M3 Release Static",
+      "domains": [
+        "m3rel-static.test"
+      ],
+      "root": "/www/m3rel-static",
+      "runtime": "static",
+      "listen": 80,
+      "version": 1,
+      "template": "static",
+      "template_version": 2,
+      "config_path": "/var/lib/saopanel/site-conf/m3rel-static.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3rel-static.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-24T00:39:24.25Z",
+      "updated_at": "2026-11-24T00:39:24.353Z"
+    },
+    {
+      "id": "m3rel-php",
+      "name": "M3 Release PHP",
+      "domains": [
+        "m3rel-php.test"
+      ],
+      "root": "/www/m3rel-php",
+      "runtime": "php",
+      "listen": 80,
+      "version": 1,
+      "template": "php",
+      "template_version": 2,
+      "php_version": "8.3",
+      "config_path": "/var/lib/saopanel/site-conf/m3rel-php.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3rel-php.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-24T00:39:24.655Z",
+      "updated_at": "2026-11-24T00:39:24.757Z"
+    },
+    {
+      "id": "m3rel-proxy",
+      "name": "M3 Release Proxy",
+      "domains": [
+        "m3rel-proxy.test"
+      ],
+      "root": "/www/m3rel-proxy",
+      "runtime": "proxy",
+      "listen": 80,
+      "version": 1,
+      "template": "proxy",
+      "template_version": 2,
+      "upstream": "127.0.0.1:18120",
+      "config_path": "/var/lib/saopanel/site-conf/m3rel-proxy.conf",
+      "in_nginx": true,
+      "nginx_file": "/var/lib/saopanel/site-conf/m3rel-proxy.conf",
+      "nginx_state": "managed",
+      "created_at": "2026-11-24T00:39:25.043Z",
+      "updated_at": "2026-11-24T00:39:25.145Z"
+    }
+  ]
+}

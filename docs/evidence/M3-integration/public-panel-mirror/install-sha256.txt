@@ -1,0 +1,4 @@
+e844ca3468feaec45a23d5e9b9219e772ad9684e619dff6fc7ac44421214f9bb  mirror/install.sh
+e844ca3468feaec45a23d5e9b9219e772ad9684e619dff6fc7ac44421214f9bb  package amd64 install.sh
+e844ca3468feaec45a23d5e9b9219e772ad9684e619dff6fc7ac44421214f9bb  package arm64 install.sh
+e844ca3468feaec45a23d5e9b9219e772ad9684e619dff6fc7ac44421214f9bb  package armv7 install.sh

@@ -1,0 +1,8 @@
+name=saopanel-m3-release
+image=saopanel-s4-systemd:12 privileged=true cgroupns=host network=bridge restarts=0
+5002/tcp -> 127.0.0.1:15022
+8443/tcp -> 127.0.0.1:18463
+18120/tcp -> 127.0.0.1:18120
+12.15
+6.1.0-31-cloud-amd64
+saopanel 0.7.1-m3 (commit acfb0af, built 2026-11-24T00:35:04Z, linux/amd64)

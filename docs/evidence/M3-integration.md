@@ -1,42 +1,44 @@
-# M3 integration acceptance: 0.7.0-m3
+# M3 integration acceptance: 0.7.0-m3 and 0.7.1-m3
 
 Status: functional acceptance passed in a clean Debian 12 + systemd container.
-The public app mirror is live and was used to install both apps without a
-test-only mirror. The RuntimeTab loading state is fixed in a post-tag commit.
+The public app mirror and the public panel mirror are live; both were used
+without a test-only mirror. The RuntimeTab loading state is fixed in the
+0.7.1-m3 patch release.
 
-Release tag `v0.7.0-m3` points at `924bcd0` (`logs: discover site logs created
-after boot`). PR #15 was fast-forward merged; PR #16 (this evidence) was
-rebase-merged. The final `0.7.0-m3` package was built from `924bcd0` with the
-public-mirror app manifests and its checksums supersede the initial
-official-only package.
+PR #15 was fast-forward merged; PR #16 (evidence) was rebase-merged; PR #17
+(RuntimeTab fix + public mirror evidence) was fast-forward merged as the
+0.7.1-m3 patch release.
 
 ## 1. Release identity
 
 ```text
-tag:        v0.7.0-m3
-commit:     924bcd0
-package:    0.7.0-m3
-build time: 2026-11-23T16:44:23Z
+v0.7.0-m3 -> 924bcd0   (initial M3 release)
+v0.7.1-m3 -> acfb0af   (patch release: RuntimeTab + public mirror evidence)
 ```
 
-The package binary is:
+The 0.7.1-m3 package binary is:
 
 ```text
-saopanel 0.7.0-m3 (commit 924bcd0, built 2026-11-23T16:44:23Z, linux/amd64)
+saopanel 0.7.1-m3 (commit acfb0af, built 2026-11-24T00:35:04Z, linux/amd64)
 ```
+
+[`public-panel-mirror/install.log`](M3-integration/public-panel-mirror/install.log)
+
+The 0.7.0-m3 binary is kept for history:
 
 [`public-mirror/package-version.txt`](M3-integration/public-mirror/package-version.txt)
 
-The final package was built from a clean clone of `924bcd0` with
+The 0.7.1-m3 package was built from a clean clone of `acfb0af` with
 `APPS_MANIFEST_DIR=/root/m3-public-apps`, so its `share/apps` manifests include
 the public mirror described in section 3a.
 
 | Item | Value |
 |---|---|
-| tag | `v0.7.0-m3` -> `924bcd0` |
+| tags | `v0.7.0-m3` -> `924bcd0`; `v0.7.1-m3` -> `acfb0af` |
 | app manifest input | `/root/m3-public-apps` (official + public mirror) |
-| release package | `0.7.0-m3` (checksums in section 3) |
-| mirror | `dist/mirror/stable`, `latest.txt` = `0.7.0-m3` |
+| release package | `0.7.1-m3` (checksums in section 3) |
+| panel mirror | `https://saopanel.losn.cc/saopanel/`, `latest.txt` = `0.7.1-m3` |
+| app mirror | `https://saopanel.losn.cc/apps/` |
 
 The package contents are:
 
@@ -92,43 +94,52 @@ The official tarballs were checked with `sha256sum -c`:
 
 ## 3. Release and mirror
 
+### 0.7.0-m3 (initial release)
+
 The initial official-only mirror is documented in
 [`logs/release-final.log`](M3-integration/logs/release-final.log) and
 [`logs/mirror-final.log`](M3-integration/logs/mirror-final.log). It was
-superseded by the public-mirror package; the old artifact is kept on the test
-host at `/root/m3-release-0.7.0-m3-official-only` for audit.
+followed by a public-mirror rebuild. The old artifact is kept on the test host
+at `/root/m3-release-0.7.0-m3-official-only` for audit.
 
-The final `dist/mirror/stable` is the authoritative artifact:
+```text
+0.7.0-m3 public-mirror checksums
+a1779bddd19425dc62242008c0bcdf90e73a530f9d2e0315f1a8de247654cd4e  saopanel_0.7.0-m3_linux_amd64.tar.gz
+f9b7b1440ee319964645cd89dd016a4cab1f4488f20943e82d585be6fc56b60d  saopanel_0.7.0-m3_linux_arm64.tar.gz
+bce13da184a63cf47b95dee8b8f5ef2003b624cfc967e1f77f5934e6d49f221b  saopanel_0.7.0-m3_linux_armv7.tar.gz
+```
 
-[`public-mirror/package.txt`](M3-integration/public-mirror/package.txt)
+The 0.7.0-m3 tag remains at `924bcd0`; it was not moved.
+
+### 0.7.1-m3 (patch release)
+
+The final `0.7.1-m3` mirror is the authoritative artifact:
+
+[`public-panel-mirror/package.txt`](M3-integration/public-panel-mirror/package.txt)
 
 `latest.txt`:
 
 ```text
-0.7.0-m3
+0.7.1-m3
 ```
 
 `SHA256SUMS` (all three files verified with `sha256sum -c` from the `stable`
 directory):
 
 ```text
-a1779bddd19425dc62242008c0bcdf90e73a530f9d2e0315f1a8de247654cd4e  saopanel_0.7.0-m3_linux_amd64.tar.gz
-f9b7b1440ee319964645cd89dd016a4cab1f4488f20943e82d585be6fc56b60d  saopanel_0.7.0-m3_linux_arm64.tar.gz
-bce13da184a63cf47b95dee8b8f5ef2003b624cfc967e1f77f5934e6d49f221b  saopanel_0.7.0-m3_linux_armv7.tar.gz
+ecb1a4dbd3dc652effa4b21b9114a6e12c1f5eec20108a61e1ce3cd8d806db10  saopanel_0.7.1-m3_linux_amd64.tar.gz
+d1b56e4e107b845fd5eb35f08746d9473b77c612aca67cc7a93928b13ecb847f  saopanel_0.7.1-m3_linux_arm64.tar.gz
+f5c32b03f9544853f4b4e55c1556e5c5efd6115ff0c139d4e1ec4c2815d4f3e9  saopanel_0.7.1-m3_linux_armv7.tar.gz
 ```
 
 The mirror's `install.sh` is byte-identical to the `install.sh` in all three
-packages:
+packages and to the public panel mirror's `install.sh`:
 
-[`logs/install-sha256.txt`](M3-integration/logs/install-sha256.txt)
+[`public-panel-mirror/install-sha256.txt`](M3-integration/public-panel-mirror/install-sha256.txt)
 
-The amd64 package was installed offline into a fresh container from the mirror;
-the installer reached step 12/12 and started the panel and agent units:
-
-[`logs/offline-install.log`](M3-integration/logs/offline-install.log)
-
-`arm64` and `armv7` were only checked as files and checksums. No arm runtime
-was available.
+The amd64 package was installed from the public panel URL with the one-line
+installer in section 3b. `arm64` and `armv7` were only checked as files and
+checksums.
 
 ## 3a. Public app mirror
 
@@ -224,7 +235,101 @@ not change:
 
 [`public-mirror/old-sites.txt`](M3-integration/public-mirror/old-sites.txt)
 
+## 3b. Public panel mirror
+
+The public panel mirror is:
+
+```text
+https://saopanel.losn.cc/saopanel/
+```
+
+It is served from `/www/saopanel-intro/saopanel/` by the same existing 443
+site. It contains:
+
+```text
+install.sh
+stable/latest.txt
+stable/SHA256SUMS
+stable/saopanel_0.7.1-m3_linux_amd64.tar.gz
+stable/saopanel_0.7.1-m3_linux_arm64.tar.gz
+stable/saopanel_0.7.1-m3_linux_armv7.tar.gz
+```
+
+All six public URLs returned 200 with the expected sizes:
+
+[`public-panel-mirror/public-panel-url.txt`](M3-integration/public-panel-mirror/public-panel-url.txt)
+
+The three packages were downloaded from the public URL and checked with
+`sha256sum -c`:
+
+[`public-panel-mirror/public-panel-verify.txt`](M3-integration/public-panel-mirror/public-panel-verify.txt)
+
+The public `install.sh` is byte-identical to the package's `install.sh`.
+
+### One-line public install
+
+A fresh Debian 12 + systemd container `saopanel-m3-release` ran:
+
+```bash
+curl -fsSL https://saopanel.losn.cc/saopanel/install.sh | \
+  SAOPANEL_BASE_URL=https://saopanel.losn.cc/saopanel \
+  bash -s -- --tiny --port 18120 --no-secret
+```
+
+The installer log shows `stable/latest.txt` resolution, the package download
+from the public URL, `sha256 : ok`, and the panel/agent start:
+
+[`public-panel-mirror/install.log`](M3-integration/public-panel-mirror/install.log)
+
+Installed version:
+
+```text
+saopanel 0.7.1-m3 (commit acfb0af, built 2026-11-24T00:35:04Z, linux/amd64)
+```
+
+### Store install from the public app mirror
+
+The same container was used with `github.com` and `gh-proxy.com` pointed at
+`127.0.0.1`; the app store then installed nginx and php-fpm from
+`https://saopanel.losn.cc/apps/`:
+
+[`public-panel-mirror/hosts.txt`](M3-integration/public-panel-mirror/hosts.txt)
+[`public-panel-mirror/job-logs.txt`](M3-integration/public-panel-mirror/job-logs.txt)
+
+The job logs show the canonical GitHub failure; both installs succeeded. The
+container's manifests contain the public app mirror and no test-only mirror:
+
+[`public-panel-mirror/panel-manifests.txt`](M3-integration/public-panel-mirror/panel-manifests.txt)
+
+Both apps and all four units are active:
+
+[`public-panel-mirror/apps-after.json`](M3-integration/public-panel-mirror/apps-after.json)
+[`public-panel-mirror/runtime.txt`](M3-integration/public-panel-mirror/runtime.txt)
+
+Site results:
+
+```text
+m3rel-static  -> 200  M3-RELEASE-STATIC
+m3rel-php     -> 200  M3-RELEASE-PHP 8.3.36
+m3rel-proxy   -> 200  panel upstream
+```
+
+[`public-panel-mirror/http-checks.txt`](M3-integration/public-panel-mirror/http-checks.txt)
+
+### Intro page
+
+`https://saopanel.losn.cc/` now says `SAOPanel · v0.7.1-m3 preview`, links to
+`https://saopanel.losn.cc/saopanel/` for installation and
+`https://saopanel.losn.cc/apps/` for the app mirror, and has no private
+GitHub link:
+
+[`public-panel-mirror/intro.txt`](M3-integration/public-panel-mirror/intro.txt)
+[`public-panel-mirror/intro.html`](M3-integration/public-panel-mirror/intro.html)
+
 ## 4. Clean integration environment
+
+This section records the initial 0.7.0-m3 integration. The 0.7.1-m3 public
+install is section 3b.
 
 The integration instance is a one-off container, not the existing
 `0.3.0-s1` instance:
@@ -441,8 +546,9 @@ The fix was verified with `/api/appstore/apps` delayed by 5 s:
 The check reported `loadingOK=true`, `loadedOK=true`, `errors=[]` and the
 page title shows `v0.7.0-m3-ui`.
 
-This fix is **post-tag**: `v0.7.0-m3` still points at `924bcd0` and does not
-include `ebadf5c`. It is a separate non-blocking patch.
+This fix is included in **0.7.1-m3** (`v0.7.1-m3` -> `acfb0af`).
+`v0.7.0-m3` remains at `924bcd0` and does not include `ebadf5c`; the old tag
+was not moved.
 
 `BackupTab` also shows the empty state until its list request returns. The
 screenshot waits for `可恢复`.
@@ -566,6 +672,8 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
   not re-verified.
 - The public mirror is hosted on the test host's existing HTTPS site, not a
   CDN or an HA production mirror.
+- The public panel mirror was verified at `https://saopanel.losn.cc/saopanel/`;
+  arm64/armv7 panel packages were checksum-only.
 - `arm64` and `armv7` runtime: the panel packages and app arm64 tarballs exist;
   no arm runtime was available.
 - Public Let's Encrypt staging/production: only Pebble was used.
@@ -573,7 +681,8 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
   covered the certificate, runtime, logs and backup tabs.
 - Remote-agent/multi-node backup: not in M3 scope.
 - nginx 1.24 compatibility: not tested.
-- The RuntimeTab fix is post-tag: `v0.7.0-m3` does not include `ebadf5c`.
+- The RuntimeTab fix is in `0.7.1-m3`; `v0.7.0-m3` does not include `ebadf5c`
+  and was not moved.
 - The systemd containers do not permit systemd scopes; jobs ran on the
   documented rlimit fallback instead of a cgroup memory cap. This is an
   environment limitation, not a functional failure.
@@ -592,6 +701,13 @@ and `node web/scripts/lint-web.mjs` (0 violations). The browser check reported
 - [Public manifest diff](M3-integration/public-mirror/manifest-diff.txt)
 - [Public URL app install](M3-integration/public-mirror/job-logs.txt)
 - [Public URL HTTP checks](M3-integration/public-mirror/http-checks.txt)
+- [Public panel package and checksums](M3-integration/public-panel-mirror/package.txt)
+- [Public panel URL checks](M3-integration/public-panel-mirror/public-panel-url.txt)
+- [Public panel SHA256 verification](M3-integration/public-panel-mirror/public-panel-verify.txt)
+- [Public panel one-line install](M3-integration/public-panel-mirror/install.log)
+- [Public panel store install](M3-integration/public-panel-mirror/job-logs.txt)
+- [Public panel site checks](M3-integration/public-panel-mirror/http-checks.txt)
+- [Intro page after update](M3-integration/public-panel-mirror/intro.txt)
 - [Offline install](M3-integration/logs/offline-install.log)
 - [Gate log](M3-integration/logs/gate.log)
 - [Container](M3-integration/logs/container.txt)

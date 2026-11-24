@@ -1,0 +1,15 @@
+{
+  "id": "php-fpm",
+  "name": "PHP-FPM 8.3",
+  "version": "8.3.36",
+  "build": "sao-r1",
+  "summary": "Alpine 3.20 rootfs 上的 PHP 8.3 FPM，共享 saopanel pool",
+  "capabilities": [
+    "php83_fpm",
+    "php83_opcache",
+    "php83_sqlite"
+  ],
+  "ports": [],
+  "state": "running",
+  "installed_version": "8.3.36-sao-r1"
+}

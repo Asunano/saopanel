@@ -1,0 +1,23 @@
+{
+  "site": {
+    "id": "m3rel-proxy",
+    "name": "M3 Release Proxy",
+    "domains": [
+      "m3rel-proxy.test"
+    ],
+    "root": "/www/m3rel-proxy",
+    "runtime": "proxy",
+    "listen": 80,
+    "version": 1,
+    "template": "proxy",
+    "template_version": 2,
+    "upstream": "127.0.0.1:18120",
+    "config_path": "/var/lib/saopanel/site-conf/m3rel-proxy.conf",
+    "in_nginx": true,
+    "nginx_file": "/var/lib/saopanel/site-conf/m3rel-proxy.conf",
+    "nginx_state": "managed",
+    "created_at": "2026-11-24T00:39:25.043Z",
+    "updated_at": "2026-11-24T00:39:25.145Z"
+  },
+  "warnings": null
+}

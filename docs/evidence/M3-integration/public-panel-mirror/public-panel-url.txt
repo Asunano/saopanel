@@ -1,0 +1,6 @@
+200 42557 /saopanel/install.sh
+200 9 /saopanel/stable/latest.txt
+200 309 /saopanel/stable/SHA256SUMS
+200 10782038 /saopanel/stable/saopanel_0.7.1-m3_linux_amd64.tar.gz
+200 9871888 /saopanel/stable/saopanel_0.7.1-m3_linux_arm64.tar.gz
+200 9978190 /saopanel/stable/saopanel_0.7.1-m3_linux_armv7.tar.gz
