@@ -10,10 +10,13 @@ export interface DatabaseSource {
   query_enabled: boolean
   read_only: boolean
   has_secret: boolean
+  management_enabled: boolean
+  has_admin_secret: boolean
   created_at: string
   updated_at: string
   last_ok_at?: string
   last_error_code?: string
+  managed_at?: string
 }
 
 export interface DatabaseList {
@@ -66,6 +69,12 @@ export interface RegisterDatabaseInput {
   display_name: string
   sqlite_path?: string
   dsn?: string
+}
+
+export interface DatabaseManagement {
+  source: DatabaseSource
+  admin_credential_required: boolean
+  supported: boolean
 }
 
 export class DatabaseError extends Error {
@@ -146,6 +155,38 @@ export async function setQueryEnabled(id: string, enabled: boolean): Promise<Dat
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled }),
+    }),
+  )
+  return body.source
+}
+
+export async function databaseManagement(id: string): Promise<DatabaseManagement> {
+  return read<DatabaseManagement>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management`),
+  )
+}
+
+export async function enableDatabaseManagement(
+  id: string,
+  adminDsn: string,
+  confirm: string,
+): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/enable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ admin_dsn: adminDsn, confirm }),
+    }),
+  )
+  return body.source
+}
+
+export async function disableDatabaseManagement(id: string): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/disable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
     }),
   )
   return body.source

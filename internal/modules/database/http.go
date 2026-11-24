@@ -48,6 +48,41 @@ func (m *Module) handleSchema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (m *Module) handleManagement(w http.ResponseWriter, r *http.Request) {
+	res, err := m.Management(r.Context(), pathID(r))
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleEnableManagement(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		AdminDSN string `json:"admin_dsn"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	src, err := m.EnableManagement(r.Context(), pathID(r), in.AdminDSN, in.Confirm)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src})
+}
+
+func (m *Module) handleDisableManagement(w http.ResponseWriter, r *http.Request) {
+	src, err := m.DisableManagement(r.Context(), pathID(r))
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src})
+}
+
 func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
 	var in PreviewInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
@@ -109,8 +144,10 @@ func statusFor(code string) int {
 		return http.StatusNotFound
 	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs:
 		return http.StatusConflict
-	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission:
+	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission, CodeAdminRequired:
 		return http.StatusForbidden
+	case CodeManagementDisabled:
+		return http.StatusConflict
 	case CodeTimeout:
 		return http.StatusGatewayTimeout
 	case CodeUnreadable, CodeNoStore, CodeSecretMissing, CodeUnreachable:

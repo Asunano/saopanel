@@ -31,7 +31,8 @@ func (s *sourceStore) ready() error {
 }
 
 const sourceColumns = `id, engine, display_name, dsn_redacted, secret_ref,
-	sqlite_path, query_enabled, created_at, updated_at, last_ok_at, last_error_code`
+	sqlite_path, query_enabled, created_at, updated_at, last_ok_at, last_error_code,
+	management_enabled, admin_secret_ref, managed_at`
 
 func (s *sourceStore) Insert(ctx context.Context, v Source) (Source, error) {
 	if err := s.ready(); err != nil {
@@ -52,10 +53,12 @@ func (s *sourceStore) Insert(ctx context.Context, v Source) (Source, error) {
 	}
 	if err := s.w.Exec(ctx, `INSERT INTO sp_database_sources
 			(id, engine, display_name, dsn_redacted, secret_ref, sqlite_path,
-			 query_enabled, created_at, updated_at, last_ok_at, last_error_code)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			 query_enabled, created_at, updated_at, last_ok_at, last_error_code,
+			 management_enabled, admin_secret_ref, managed_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		v.ID, v.Engine, v.DisplayName, v.DSNRedacted, secretRef, v.SQLitePath,
-		boolInt(v.QueryEnabled), now.UnixMilli(), now.UnixMilli(), timeToMilli(v.LastOKAt), v.LastErrorCode); err != nil {
+		boolInt(v.QueryEnabled), now.UnixMilli(), now.UnixMilli(), timeToMilli(v.LastOKAt), v.LastErrorCode,
+		0, "", 0); err != nil {
 		return Source{}, err
 	}
 	return s.Get(ctx, v.ID)
@@ -139,23 +142,56 @@ func (s *sourceStore) SetProbe(ctx context.Context, id string, ok bool, code str
 	return err
 }
 
+// SetManagement stores the explicit management gate. hasAdminSecret is only
+// true for MySQL/Postgres; SQLite management has no credential file.
+func (s *sourceStore) SetManagement(ctx context.Context, id string, enabled, hasAdminSecret bool) (Source, error) {
+	if err := s.ready(); err != nil {
+		return Source{}, err
+	}
+	adminRef := ""
+	managedAt := int64(0)
+	if enabled {
+		managedAt = s.now().UTC().UnixMilli()
+		if hasAdminSecret {
+			adminRef = id + ".admin.dsn"
+		}
+	}
+	n, err := s.w.ExecResult(ctx, `UPDATE sp_database_sources
+		SET management_enabled = ?, admin_secret_ref = ?, managed_at = ?, updated_at = ?
+		WHERE id = ?`,
+		boolInt(enabled), adminRef, managedAt, s.now().UTC().UnixMilli(), id)
+	if err != nil {
+		return Source{}, err
+	}
+	if n == 0 {
+		return Source{}, coded(CodeNotFound, "database not found: "+id)
+	}
+	return s.Get(ctx, id)
+}
+
 func scanSource(row interface{ Scan(...any) error }) (Source, error) {
 	var v Source
-	var queryEnabled int
-	var created, updated, lastOK int64
-	var secretRef string
+	var queryEnabled, managementEnabled int
+	var created, updated, lastOK, managedAt int64
+	var secretRef, adminSecretRef string
 	err := row.Scan(&v.ID, &v.Engine, &v.DisplayName, &v.DSNRedacted, &secretRef,
-		&v.SQLitePath, &queryEnabled, &created, &updated, &lastOK, &v.LastErrorCode)
+		&v.SQLitePath, &queryEnabled, &created, &updated, &lastOK, &v.LastErrorCode,
+		&managementEnabled, &adminSecretRef, &managedAt)
 	if err != nil {
 		return Source{}, err
 	}
 	v.QueryEnabled = queryEnabled != 0
 	v.ReadOnly = true
 	v.HasSecret = secretRef != ""
+	v.ManagementEnabled = managementEnabled != 0
+	v.HasAdminSecret = adminSecretRef != ""
 	v.CreatedAt = time.UnixMilli(created).UTC()
 	v.UpdatedAt = time.UnixMilli(updated).UTC()
 	if lastOK > 0 {
 		v.LastOKAt = time.UnixMilli(lastOK).UTC()
+	}
+	if managedAt > 0 {
+		v.ManagedAt = time.UnixMilli(managedAt).UTC()
 	}
 	return v, nil
 }

@@ -113,7 +113,8 @@ func New(o Options) http.Handler {
 func withApprovalActor(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := UserFrom(r.Context()); ok && u.Username != "" {
-			r = r.WithContext(approval.WithActor(r.Context(), u.Username))
+			ctx := approval.WithActor(r.Context(), u.Username)
+			r = r.WithContext(approval.WithRole(ctx, u.Role))
 		}
 		h.ServeHTTP(w, r)
 	})

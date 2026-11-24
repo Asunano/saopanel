@@ -16,6 +16,7 @@ import {
 import SchemaPanel from './SchemaPanel.vue'
 import PreviewPanel from './PreviewPanel.vue'
 import QueryPanel from './QueryPanel.vue'
+import ManagementTab from './ManagementTab.vue'
 
 const props = defineProps<{ source: DatabaseSource }>()
 const emit = defineEmits<{
@@ -32,6 +33,7 @@ const tabs = [
   { key: 'schema', title: 'Schema' },
   { key: 'preview', title: '预览' },
   { key: 'query', title: '查询' },
+  { key: 'management', title: '管理' },
 ]
 
 const facts = computed(() => [
@@ -70,6 +72,11 @@ async function toggleQuery(value: string | number | boolean) {
   } finally {
     busy.value = ''
   }
+}
+
+function onManagementUpdated(src: DatabaseSource) {
+  current.value = { ...src }
+  emit('updated', current.value)
 }
 
 async function unregister() {
@@ -122,6 +129,9 @@ async function unregister() {
     </template>
     <template #tab-query>
       <QueryPanel :source-id="current.id" :enabled="current.query_enabled" />
+    </template>
+    <template #tab-management>
+      <ManagementTab :source="current" @updated="onManagementUpdated" />
     </template>
   </DetailPage>
 </template>

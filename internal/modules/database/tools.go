@@ -13,7 +13,7 @@ const idSchema = `{"type":"object","required":["id"],"properties":{"id":{"type":
 func (m *Module) Tools() []tool.Tool {
 	return []tool.Tool{
 		m.registerTool(), m.listTool(), m.unregisterTool(), m.schemaTool(),
-		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(),
+		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(), m.managementStatusTool(),
 	}
 }
 
@@ -140,6 +140,24 @@ func (m *Module) setQueryEnabledTool() tool.Tool {
 				return nil, err
 			}
 			return m.SetQueryEnabled(ctx, in.ID, in.Enabled)
+		},
+	}
+}
+
+func (m *Module) managementStatusTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.management_status", Title: "数据库管理状态",
+		Risk: tool.RiskRead, Idempotent: true,
+		Desc:   "查看管理门是否开启；不返回管理 DSN",
+		Schema: json.RawMessage(idSchema),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.Management(ctx, in.ID)
 		},
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"saopanel/internal/core/approval"
 )
 
 // These tests use real MySQL/Postgres containers when the operator provides
@@ -27,6 +29,57 @@ func TestRemotePostgresIntegration(t *testing.T) {
 		t.Skip("SAOPANEL_TEST_POSTGRES_RO_DSN / SAOPANEL_TEST_POSTGRES_RW_DSN not set")
 	}
 	testRemoteIntegration(t, enginePostgres, ro, rw)
+}
+
+func TestRemoteManagementIntegration(t *testing.T) {
+	testRemoteManagement(t, engineMySQL,
+		os.Getenv("SAOPANEL_TEST_MYSQL_RO_DSN"), os.Getenv("SAOPANEL_TEST_MYSQL_RW_DSN"))
+	testRemoteManagement(t, enginePostgres,
+		os.Getenv("SAOPANEL_TEST_POSTGRES_RO_DSN"), os.Getenv("SAOPANEL_TEST_POSTGRES_RW_DSN"))
+}
+
+func testRemoteManagement(t *testing.T, engine, roDSN, adminDSN string) {
+	t.Helper()
+	if roDSN == "" || adminDSN == "" {
+		t.Skip("remote management DSNs not set")
+	}
+	h := newHarness(t)
+	src, err := h.module.RegisterSource(context.Background(), RegisterInput{
+		ID: engine + "-manage", Engine: engine, DSN: roDSN,
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	ctx := approval.WithRole(context.Background(), "admin")
+	src, err = h.module.EnableManagement(ctx, src.ID, adminDSN, src.ID)
+	if err != nil {
+		t.Fatalf("enable management: %v", err)
+	}
+	if !src.ManagementEnabled || !src.HasAdminSecret {
+		t.Fatalf("management source = %+v", src)
+	}
+	adminPath, _ := h.module.adminSecretPath(src.ID)
+	info, err := os.Stat(adminPath)
+	if err != nil {
+		t.Fatalf("admin secret stat = %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("admin secret mode = %o", info.Mode().Perm())
+	}
+	infoPayload, err := h.module.Management(ctx, src.ID)
+	if err != nil || !infoPayload.AdminCredentialRequired || !infoPayload.Supported {
+		t.Fatalf("management info = %+v err=%v", infoPayload, err)
+	}
+	src, err = h.module.DisableManagement(ctx, src.ID)
+	if err != nil {
+		t.Fatalf("disable management: %v", err)
+	}
+	if src.ManagementEnabled || src.HasAdminSecret {
+		t.Fatalf("management not disabled: %+v", src)
+	}
+	if _, err := os.Stat(adminPath); !os.IsNotExist(err) {
+		t.Fatalf("admin secret remains: %v", err)
+	}
 }
 
 func testRemoteIntegration(t *testing.T, engine, roDSN, rwDSN string) {

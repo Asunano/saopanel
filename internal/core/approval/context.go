@@ -54,3 +54,17 @@ func ActorFrom(ctx context.Context) string {
 	v, _ := ctx.Value(actorKey{}).(string)
 	return v
 }
+
+type roleKey struct{}
+
+// WithRole carries the authenticated role into a module/tool call. The HTTP
+// session remains the authority; this value is for module-level admin gates.
+func WithRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, roleKey{}, role)
+}
+
+// RoleFrom returns the role carried by ctx, or "".
+func RoleFrom(ctx context.Context) string {
+	v, _ := ctx.Value(roleKey{}).(string)
+	return v
+}

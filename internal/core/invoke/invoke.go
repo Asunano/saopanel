@@ -72,6 +72,7 @@ type Request struct {
 	Args      json.RawMessage `json:"args,omitempty"`
 	Approval  string          `json:"approval,omitempty"`
 	Actor     string          `json:"-"`
+	Role      string          `json:"-"`
 	RequestID string          `json:"-"`
 }
 
@@ -165,14 +166,13 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 // bound to the tool and a hash of the arguments, so an approval for one payload
 // cannot be replayed for another.
 func (d *Dispatcher) gate(ctx context.Context, req Request, t tool.Tool) (context.Context, string, string) {
-	ctx = approval.WithActor(ctx, req.Actor)
+	ctx = approval.WithRole(approval.WithActor(ctx, req.Actor), req.Role)
 	if !t.Risk.NeedsApproval() {
 		return ctx, "", ""
 	}
 	if d.appr == nil {
 		return ctx, CodeApprovalRequired, "this call needs an approval, but approvals are not wired"
 	}
-	ctx = approval.WithActor(ctx, req.Actor)
 	a, err := d.appr.Consume(ctx, req.Approval, req.Tool, approval.HashArgs(req.Tool, req.Args))
 	if err != nil {
 		code := CodeApprovalRequired

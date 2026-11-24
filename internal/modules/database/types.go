@@ -4,18 +4,21 @@ import "time"
 
 // Source is one registered database. It never carries secret material.
 type Source struct {
-	ID            string    `json:"id"`
-	Engine        string    `json:"engine"`
-	DisplayName   string    `json:"display_name"`
-	SQLitePath    string    `json:"sqlite_path,omitempty"`
-	DSNRedacted   string    `json:"dsn_redacted,omitempty"`
-	QueryEnabled  bool      `json:"query_enabled"`
-	ReadOnly      bool      `json:"read_only"`
-	HasSecret     bool      `json:"has_secret"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
-	LastOKAt      time.Time `json:"last_ok_at,omitempty"`
-	LastErrorCode string    `json:"last_error_code,omitempty"`
+	ID                string    `json:"id"`
+	Engine            string    `json:"engine"`
+	DisplayName       string    `json:"display_name"`
+	SQLitePath        string    `json:"sqlite_path,omitempty"`
+	DSNRedacted       string    `json:"dsn_redacted,omitempty"`
+	QueryEnabled      bool      `json:"query_enabled"`
+	ReadOnly          bool      `json:"read_only"`
+	HasSecret         bool      `json:"has_secret"`
+	ManagementEnabled bool      `json:"management_enabled"`
+	HasAdminSecret    bool      `json:"has_admin_secret"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	LastOKAt          time.Time `json:"last_ok_at,omitempty"`
+	LastErrorCode     string    `json:"last_error_code,omitempty"`
+	ManagedAt         time.Time `json:"managed_at,omitempty"`
 }
 
 // RegisterInput is the one-time registration payload. SQLite uses SQLitePath;
@@ -82,4 +85,12 @@ type Result struct {
 type PreviewInput struct {
 	Table string `json:"table"`
 	Limit int    `json:"limit"`
+}
+
+// ManagementInfo is the safe status payload for the management gate. It never
+// includes the admin DSN or its file path.
+type ManagementInfo struct {
+	Source                  Source `json:"source"`
+	AdminCredentialRequired bool   `json:"admin_credential_required"`
+	Supported               bool   `json:"supported"`
 }

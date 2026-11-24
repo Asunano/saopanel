@@ -17,10 +17,11 @@ import (
 const remoteConnectTimeout = 5 * time.Second
 
 type remoteSession struct {
-	engine string
-	db     *sql.DB
-	conn   *sql.Conn
-	begun  bool
+	engine   string
+	db       *sql.DB
+	conn     *sql.Conn
+	begun    bool
+	readOnly bool
 }
 
 func (s *remoteSession) Close() {
@@ -73,7 +74,17 @@ func (m *Module) openRemoteSource(ctx context.Context, src Source) (*remoteSessi
 }
 
 func openRemoteSpec(ctx context.Context, spec remoteSpec) (*remoteSession, error) {
-	db, err := openRemoteDB(spec.engine, spec.secretDSN)
+	return openRemoteSession(ctx, spec, true)
+}
+
+// openAdminSpec opens a writable session for database-level management. It is
+// never used by schema/preview/query.
+func openAdminSpec(ctx context.Context, spec remoteSpec) (*remoteSession, error) {
+	return openRemoteSession(ctx, spec, false)
+}
+
+func openRemoteSession(ctx context.Context, spec remoteSpec, readOnly bool) (*remoteSession, error) {
+	db, err := openRemoteDB(spec.engine, spec.secretDSN, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -82,15 +93,17 @@ func openRemoteSpec(ctx context.Context, spec remoteSpec) (*remoteSession, error
 		db.Close()
 		return nil, remoteError(spec.engine, err)
 	}
-	s := &remoteSession{engine: spec.engine, db: db, conn: conn}
-	if err := startRemoteSession(ctx, s); err != nil {
-		s.Close()
-		return nil, err
+	s := &remoteSession{engine: spec.engine, db: db, conn: conn, readOnly: readOnly}
+	if readOnly {
+		if err := startRemoteSession(ctx, s); err != nil {
+			s.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
 
-func openRemoteDB(engine, dsn string) (*sql.DB, error) {
+func openRemoteDB(engine, dsn string, readOnly bool) (*sql.DB, error) {
 	var (
 		db  *sql.DB
 		err error
@@ -116,9 +129,13 @@ func openRemoteDB(engine, dsn string) (*sql.DB, error) {
 		if cfg.RuntimeParams == nil {
 			cfg.RuntimeParams = make(map[string]string)
 		}
-		cfg.RuntimeParams["default_transaction_read_only"] = "on"
-		cfg.RuntimeParams["statement_timeout"] = "5000"
-		cfg.RuntimeParams["idle_in_transaction_session_timeout"] = "5000"
+		if readOnly {
+			cfg.RuntimeParams["default_transaction_read_only"] = "on"
+			cfg.RuntimeParams["statement_timeout"] = "5000"
+			cfg.RuntimeParams["idle_in_transaction_session_timeout"] = "5000"
+		} else {
+			cfg.RuntimeParams["statement_timeout"] = "30000"
+		}
 		cfg.ConnectTimeout = remoteConnectTimeout
 		db = stdlib.OpenDB(*cfg)
 	default:

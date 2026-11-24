@@ -17,6 +17,18 @@ func (m *Module) stageSecret(id, dsn string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	return m.stageSecretAt(final, id, "dsn", dsn)
+}
+
+func (m *Module) stageAdminSecret(id, dsn string) (string, string, error) {
+	final, err := m.adminSecretPath(id)
+	if err != nil {
+		return "", "", err
+	}
+	return m.stageSecretAt(final, id, "admin.dsn", dsn)
+}
+
+func (m *Module) stageSecretAt(final, id, suffix, dsn string) (string, string, error) {
 	dir := filepath.Dir(final)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", coded(CodeSecretCleanup, "cannot create database secret directory")
@@ -24,7 +36,7 @@ func (m *Module) stageSecret(id, dsn string) (string, string, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return "", "", coded(CodeSecretCleanup, "cannot secure database secret directory")
 	}
-	tmp, err := os.CreateTemp(dir, "."+id+".dsn-*")
+	tmp, err := os.CreateTemp(dir, "."+id+"."+suffix+"-*")
 	if err != nil {
 		return "", "", coded(CodeSecretCleanup, "cannot create database secret file")
 	}
@@ -54,11 +66,30 @@ func (m *Module) discardSecret(tmp string) {
 	}
 }
 
+func renameSecret(tmp, final string) error {
+	if err := os.Rename(tmp, final); err != nil {
+		return coded(CodeSecretCleanup, "cannot store database secret")
+	}
+	return nil
+}
+
 func (m *Module) readSecret(id string) (string, error) {
 	path, err := m.secretPath(id)
 	if err != nil {
 		return "", err
 	}
+	return readSecretFile(path)
+}
+
+func (m *Module) readAdminSecret(id string) (string, error) {
+	path, err := m.adminSecretPath(id)
+	if err != nil {
+		return "", err
+	}
+	return readSecretFile(path)
+}
+
+func readSecretFile(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -88,6 +119,18 @@ func (m *Module) removeSecret(id string) error {
 	if err != nil {
 		return err
 	}
+	return removeSecretFile(path)
+}
+
+func (m *Module) removeAdminSecret(id string) error {
+	path, err := m.adminSecretPath(id)
+	if err != nil {
+		return err
+	}
+	return removeSecretFile(path)
+}
+
+func removeSecretFile(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return coded(CodeSecretCleanup, "cannot remove database secret")
 	}

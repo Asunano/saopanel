@@ -225,11 +225,20 @@ func (m *Module) Unregister(ctx context.Context, id string) error {
 	if getErr == nil {
 		engine = src.Engine
 	}
-	if err == nil && engine != "" && engine != engineSQLite {
-		if removeErr := m.removeSecret(id); removeErr != nil {
-			extra["error"] = codeOf(removeErr)
-			m.audit(ctx, "database.unregister", id, engine, extra)
-			return removeErr
+	if err == nil && engine != "" {
+		if engine != engineSQLite {
+			if removeErr := m.removeSecret(id); removeErr != nil {
+				extra["error"] = codeOf(removeErr)
+				m.audit(ctx, "database.unregister", id, engine, extra)
+				return removeErr
+			}
+		}
+		if src.HasAdminSecret {
+			if removeErr := m.removeAdminSecret(id); removeErr != nil {
+				extra["error"] = codeOf(removeErr)
+				m.audit(ctx, "database.unregister", id, engine, extra)
+				return removeErr
+			}
 		}
 	}
 	m.audit(ctx, "database.unregister", id, engine, extra)
@@ -258,6 +267,14 @@ func (m *Module) secretDir() string {
 }
 
 func (m *Module) secretPath(id string) (string, error) {
+	return m.secretPathWithSuffix(id, ".dsn")
+}
+
+func (m *Module) adminSecretPath(id string) (string, error) {
+	return m.secretPathWithSuffix(id, ".admin.dsn")
+}
+
+func (m *Module) secretPathWithSuffix(id, suffix string) (string, error) {
 	if !sourceID.MatchString(id) {
 		return "", coded(CodePathInvalid, "invalid database id")
 	}
@@ -265,7 +282,7 @@ func (m *Module) secretPath(id string) (string, error) {
 	if dir == "" {
 		return "", coded(CodeNoStore, "this panel has no secret directory")
 	}
-	return filepath.Join(dir, id+".dsn"), nil
+	return filepath.Join(dir, id+suffix), nil
 }
 
 func (m *Module) lock(id string) *sync.Mutex {
