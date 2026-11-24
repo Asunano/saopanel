@@ -31,8 +31,8 @@ func TestModuleHTTPEndpointsAreMounted(t *testing.T) {
 	if err := modules.Register(reg, deps); err != nil {
 		t.Fatalf("register modules: %v", err)
 	}
-	if got := len(reg.HTTPHandlers()); got != 6 {
-		t.Fatalf("HTTPHandlers = %d entries, want 6 (file, logs, ai, appstore, cron, site)", got)
+	if got := len(reg.HTTPHandlers()); got != 7 {
+		t.Fatalf("HTTPHandlers = %d entries, want 7 (file, logs, ai, appstore, cron, site, database)", got)
 	}
 
 	h := api.New(api.Options{
@@ -55,6 +55,8 @@ func TestModuleHTTPEndpointsAreMounted(t *testing.T) {
 		// A site module built without a table answers 503/500, which is it
 		// reporting its own wiring - not a missing mount.
 		{http.MethodGet, "/api/site/sites"},
+		// The database module without a store answers 503, not 404.
+		{http.MethodGet, "/api/database/databases"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
