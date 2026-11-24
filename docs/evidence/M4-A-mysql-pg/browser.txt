@@ -1,0 +1,12 @@
+browser: Chrome Headless 157 via CDP
+panel: http://127.0.0.1:18092 (loopback, separate data dir)
+page: /database
+
+mysql_ui_register: true
+postgres_ui_register: true
+engine_options: SQLite (disabled), MySQL, PostgreSQL
+mysql_schema: notes, users
+postgres_schema: notes, users
+postgres_query: 2 rows, password/token [redacted]
+postgres_write_denied: 403 database_read_only
+secrets_in_console: none

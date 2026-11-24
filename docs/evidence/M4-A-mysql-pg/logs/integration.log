@@ -1,0 +1,35 @@
+=== RUN   TestRemoteMySQLIntegration
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.371247469Z actor=panel audit_event=database.register module=database tool=database.register error=database_permission id=mysql-rw engine=mysql
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.488706329Z actor=panel audit_event=database.register module=database tool=database.register engine=mysql query_enabled=false id=mysql
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.682864072Z actor=panel audit_event=database.schema module=database tool=database.schema tables=2 truncated=false id=mysql engine=mysql
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.684504889Z actor=panel audit_event=database.query module=database tool=database.query error=database_query_disabled id=mysql engine=mysql
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.785596988Z actor=panel audit_event=database.query_enabled module=database tool=database.query_enabled enabled=true id=mysql engine=mysql
+2026/11/24 19:18:06 INFO audit audit_ts=2026-11-24T19:18:06.920058321Z actor=panel audit_event=database.query module=database tool=database.query id=mysql engine=mysql sql_sha256=04c50b01d7378f688af364c9faa88d64c6b18ef88adbdfa466f7e4d83b3e882b sql_preview="SELECT password, token FROM users ORDER BY id" rows=2 bytes=92 truncated=false duration_ms=29
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.030208111Z actor=panel audit_event=database.preview module=database tool=database.preview engine=mysql table=users rows=2 bytes=134 truncated=false id=mysql
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.031470774Z actor=panel audit_event=database.query module=database tool=database.query id=mysql engine=mysql error=database_read_only
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.031630874Z actor=panel audit_event=database.query module=database tool=database.query id=mysql engine=mysql error=database_read_only
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.031833824Z actor=panel audit_event=database.query module=database tool=database.query error=database_read_only id=mysql engine=mysql
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.03196265Z actor=panel audit_event=database.query module=database tool=database.query error=database_read_only id=mysql engine=mysql
+2026/11/24 19:18:07 INFO audit audit_ts=2026-11-24T19:18:07.032075386Z actor=panel audit_event=database.query module=database tool=database.query error=database_query_denied id=mysql engine=mysql
+[mysql] 2026/11/24 19:18:12 packets.go:58 read tcp 127.0.0.1:53176->127.0.0.1:13306: i/o timeout
+2026/11/24 19:18:12 INFO audit audit_ts=2026-11-24T19:18:12.143763007Z actor=panel audit_event=database.query module=database tool=database.query id=mysql engine=mysql sql_sha256=9f7caac12b172e92bfb0ad7691c677d479be25fd2f1cbc9e5609e30d1e140cd6 sql_preview="SELECT COUNT(*) FROM information_schema.columns a CROSS JOIN information_schema.columns b CROSS JOIN information_schema.columns c" error=database_timeout duration_ms=5104
+2026/11/24 19:18:12 INFO audit audit_ts=2026-11-24T19:18:12.245441851Z actor=panel audit_event=database.unregister module=database tool=database.unregister id=mysql engine=mysql
+--- PASS: TestRemoteMySQLIntegration (12.70s)
+=== RUN   TestRemotePostgresIntegration
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.100845906Z actor=panel audit_event=database.register module=database tool=database.register error=database_permission id=postgres-rw engine=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.253683534Z actor=panel audit_event=database.register module=database tool=database.register query_enabled=false id=postgres engine=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.530034326Z actor=panel audit_event=database.schema module=database tool=database.schema id=postgres engine=postgres tables=2 truncated=false
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.531860579Z actor=panel audit_event=database.query module=database tool=database.query id=postgres engine=postgres error=database_query_disabled
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.633015769Z actor=panel audit_event=database.query_enabled module=database tool=database.query_enabled engine=postgres enabled=true id=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.757736045Z actor=panel audit_event=database.query module=database tool=database.query id=postgres engine=postgres sql_sha256=04c50b01d7378f688af364c9faa88d64c6b18ef88adbdfa466f7e4d83b3e882b sql_preview="SELECT password, token FROM users ORDER BY id" rows=2 bytes=92 truncated=false duration_ms=7
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.894900662Z actor=panel audit_event=database.preview module=database tool=database.preview id=postgres engine=postgres table=users rows=2 bytes=134 truncated=false
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.896192272Z actor=panel audit_event=database.query module=database tool=database.query engine=postgres error=database_read_only id=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.896592214Z actor=panel audit_event=database.query module=database tool=database.query error=database_read_only id=postgres engine=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.896927355Z actor=panel audit_event=database.query module=database tool=database.query error=database_read_only id=postgres engine=postgres
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.897483795Z actor=panel audit_event=database.query module=database tool=database.query id=postgres engine=postgres error=database_read_only
+2026/11/24 19:18:18 INFO audit audit_ts=2026-11-24T19:18:18.897989936Z actor=panel audit_event=database.query module=database tool=database.query engine=postgres error=database_query_denied id=postgres
+2026/11/24 19:18:24 INFO audit audit_ts=2026-11-24T19:18:24.030681295Z actor=panel audit_event=database.query module=database tool=database.query id=postgres engine=postgres sql_sha256=a7163847d6fb2b39fe3e1765292622898a5bdd90ecab1e29c6818dc6d838b2d3 sql_preview="SELECT pg_sleep(?)" error=database_timeout duration_ms=5113
+2026/11/24 19:18:24 INFO audit audit_ts=2026-11-24T19:18:24.131888744Z actor=panel audit_event=database.unregister module=database tool=database.unregister id=postgres engine=postgres
+--- PASS: TestRemotePostgresIntegration (11.88s)
+PASS
+ok  	saopanel/internal/modules/database	24.596s

@@ -1,7 +1,9 @@
 # M4-A SQLite read-only inventory: acceptance
 
-Status: SQLite vertical slice implemented and accepted. MySQL/Postgres and
-M4-B container work are not in this slice.
+Status: SQLite vertical slice implemented and accepted. The later MySQL/
+Postgres increment is recorded in
+[`M4-A-mysql-pg.md`](M4-A-mysql-pg.md); M4-B container work remains out of
+scope.
 
 Branch: `feat/m4-database-readonly-sqlite`
 
