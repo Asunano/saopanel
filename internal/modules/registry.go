@@ -35,6 +35,9 @@ type Deps struct {
 	// Site carries the site table and the paths the agent was told to use;
 	// zero means the page lists nothing and every write refuses.
 	Site site.Deps
+	// Database carries the read-only database registry. Zero means the page
+	// lists nothing and every operation refuses.
+	Database database.Deps
 }
 
 // Register wires all 14 modules into r, in menu order.
@@ -48,7 +51,7 @@ func Register(r *registry.Registry, d Deps) error {
 		&monitor.Module{},
 		site.New(d.Site),
 		appstorepkg.New(d.Appstore),
-		&database.Module{},
+		database.New(d.Database),
 		&docker.Module{},
 		file.New(d.File),
 		logs.New(d.Logs),

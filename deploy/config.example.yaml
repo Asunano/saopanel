@@ -50,3 +50,10 @@ security:
 # Node token. Leave it empty on the panel: the panel owns <data_dir>/agent.token
 # and prints it nowhere. The agent reads /etc/saopanel/agent.token (0600).
 # token: ""
+
+# M4-A read-only database inventory. Empty means SQLite registration is
+# disabled. Every SQLite path must resolve under one of these directories;
+# symlink escapes, the panel's own saopanel.db and app-internal databases are
+# rejected even when they appear below an allowed directory.
+database:
+  sqlite_allow_dirs: []

@@ -237,6 +237,25 @@ site:
 	}
 }
 
+func TestDatabaseSQLiteAllowDirs(t *testing.T) {
+	cfg, err := Load(writeTemp(t, `
+database:
+  sqlite_allow_dirs:
+    - " /srv/db "
+    - ""
+    - "/var/lib/example"
+`))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.Database.SQLiteAllowDirs) != 2 {
+		t.Fatalf("allow dirs = %#v", cfg.Database.SQLiteAllowDirs)
+	}
+	if cfg.Database.SQLiteAllowDirs[0] != "/srv/db" || cfg.Database.SQLiteAllowDirs[1] != "/var/lib/example" {
+		t.Fatalf("allow dirs = %#v", cfg.Database.SQLiteAllowDirs)
+	}
+}
+
 // An exported empty variable must not override anything: `SAOPANEL_LISTEN=`
 // would otherwise blank the address and make the panel unreachable.
 func TestEmptyEnvIsIgnored(t *testing.T) {

@@ -1,12 +1,14 @@
-// Package database is the 数据库 module (M0-2 shell).
+// Package database is the M4-A read-only database inventory module.
 //
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// It registers existing databases explicitly, reads their schema, and serves
+// bounded, redacted preview/query results. It never writes to a target
+// database: SQLite is opened mode=ro with PRAGMA query_only, and the query
+// layer rejects write statements before the driver sees them.
 package database
 
 import (
 	"context"
+	"net/http"
 
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
@@ -15,33 +17,38 @@ import (
 // Name is the module id. Tool names must be prefixed with it.
 const Name = "database"
 
-// Module implements registry.Module.
-type Module struct{}
+func (*Module) Name() string { return Name }
 
-func (Module) Name() string { return Name }
-
-// Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
+func (*Module) Meta() registry.Meta {
 	return registry.Meta{Title: "数据库", Icon: "database", Order: 130, Group: "站点"}
 }
 
-func (Module) Depends() []string { return nil }
+func (*Module) Depends() []string { return nil }
 
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
+func (*Module) Register(*registry.Registry) error { return nil }
 
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
+func (*Module) Stop(context.Context) error { return nil }
 
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/database", Title: "数据库", Kind: registry.RouteBuiltin}}
+func (*Module) Routes() []registry.Route {
+	return []registry.Route{{
+		Path: "/database", Title: "数据库", Kind: registry.RouteBuiltin, Component: "database",
+	}}
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+// HTTP serves the module under /api/database/. The registry strips the mount
+// prefix, so these patterns are relative to it.
+func (m *Module) HTTP() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /databases", m.handleList)
+	mux.HandleFunc("POST /databases", m.handleRegister)
+	mux.HandleFunc("DELETE /databases/{id}", m.handleUnregister)
+	mux.HandleFunc("GET /databases/{id}/schema", m.handleSchema)
+	mux.HandleFunc("POST /databases/{id}/preview", m.handlePreview)
+	mux.HandleFunc("POST /databases/{id}/query", m.handleQuery)
+	mux.HandleFunc("PUT /databases/{id}/query-enabled", m.handleSetQueryEnabled)
+	return mux
+}
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+// Resources declares nothing: the module reads files the operator registered
+// and writes only its own table and secret directory.
+func (*Module) Resources() tool.Resources { return tool.Resources{} }
