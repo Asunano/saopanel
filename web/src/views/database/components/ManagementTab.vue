@@ -97,7 +97,9 @@ onMounted(load)
         <UiTag v-if="required" :color="current.has_admin_secret ? 'green' : 'gray'">
           {{ current.has_admin_secret ? '管理凭据已保存' : '无管理凭据' }}
         </UiTag>
-        <span v-if="current.managed_at" class="hint">开启于 {{ current.managed_at }}</span>
+        <span v-if="current.management_enabled && current.managed_at && !current.managed_at.startsWith('0001-')" class="hint">
+          开启于 {{ current.managed_at }}
+        </span>
       </div>
 
       <div v-if="current.management_enabled" class="actions">
