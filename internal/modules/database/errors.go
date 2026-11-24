@@ -1,0 +1,39 @@
+package database
+
+// Stable error codes. The UI and the AI branch on these; messages are
+// human-facing and may change.
+const (
+	CodeNoStore        = "database_store_unavailable"
+	CodeNotFound       = "database_not_found"
+	CodeExists         = "database_exists"
+	CodeEngine         = "database_engine_unsupported"
+	CodeSQLiteDisabled = "database_sqlite_disabled"
+	CodeAllowDirs      = "database_allow_dirs_invalid"
+	CodePathInvalid    = "database_path_invalid"
+	CodePathOutside    = "database_path_outside_allow_dirs"
+	CodePathProtected  = "database_path_protected"
+	CodePathChanged    = "database_path_changed"
+	CodeNotRegular     = "database_not_regular_file"
+	CodeUnreadable     = "database_unreadable"
+	CodeReadOnly       = "database_read_only"
+	CodeQueryDisabled  = "database_query_disabled"
+	CodeQueryDenied    = "database_query_denied"
+	CodeSQLTooLong     = "database_sql_too_long"
+	CodeTimeout        = "database_timeout"
+	CodeTableNotFound  = "database_table_not_found"
+	CodeResultTooLarge = "database_result_too_large"
+	CodeBusy           = "database_busy"
+	CodeInternal       = "database_error"
+)
+
+// Error is a coded failure that the invoke dispatcher and HTTP mapper can
+// recognise without importing a transport package.
+type Error struct {
+	CodeName string
+	Msg      string
+}
+
+func (e *Error) Error() string { return e.Msg }
+func (e *Error) Code() string  { return e.CodeName }
+
+func coded(code, msg string) error { return &Error{CodeName: code, Msg: msg} }

@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  UiAlert,
+  UiButton,
+  UiForm,
+  UiFormItem,
+  UiInput,
+  UiModal,
+  UiSelect,
+  toast,
+} from '../../../components/ui'
+import {
+  DatabaseError,
+  registerDatabase,
+  type DatabaseSource,
+} from '../../../api/database'
+
+const props = defineProps<{
+  visible: boolean
+  sqliteEnabled: boolean
+  allowDirs: string[]
+}>()
+const emit = defineEmits<{
+  (e: 'update:visible', value: boolean): void
+  (e: 'created', source: DatabaseSource): void
+}>()
+
+const form = ref({
+  id: '',
+  display_name: '',
+  engine: 'sqlite',
+  sqlite_path: '',
+})
+const busy = ref(false)
+const error = ref('')
+
+const engineOptions = [{ label: 'SQLite', value: 'sqlite' }]
+const dirs = computed(() => props.allowDirs.join('、') || '（未配置）')
+
+async function submit() {
+  if (!props.sqliteEnabled) return
+  busy.value = true
+  error.value = ''
+  try {
+    const src = await registerDatabase({
+      id: form.value.id.trim(),
+      engine: form.value.engine,
+      display_name: form.value.display_name.trim(),
+      sqlite_path: form.value.sqlite_path.trim(),
+    })
+    toast.success(`已注册 ${src.id}`)
+    emit('created', src)
+    emit('update:visible', false)
+  } catch (e) {
+    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+function close() {
+  emit('update:visible', false)
+}
+</script>
+
+<template>
+  <UiModal
+    :visible="visible"
+    title="注册只读数据库"
+    :width="560"
+    :footer="false"
+    @cancel="close"
+  >
+    <UiAlert v-if="!sqliteEnabled" type="warning">
+      SQLite 注册未启用。先在配置里设置
+      <code>database.sqlite_allow_dirs</code>，再重启面板。
+    </UiAlert>
+    <UiAlert v-else type="info">
+      只读纳管：SQLite 以 <code>mode=ro</code> 打开；不会写入目标数据库。
+      允许目录：{{ dirs }}
+    </UiAlert>
+    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
+
+    <UiForm :model="form" layout="vertical" @submit-success="submit">
+      <UiFormItem label="ID" required>
+        <UiInput
+          v-model="form.id"
+          placeholder="例如 app-db；只允许 a-z 0-9 _ -"
+          :disabled="!sqliteEnabled"
+        />
+      </UiFormItem>
+      <UiFormItem label="显示名">
+        <UiInput v-model="form.display_name" placeholder="App DB" :disabled="!sqliteEnabled" />
+      </UiFormItem>
+      <UiFormItem label="引擎">
+        <UiSelect v-model="form.engine" :options="engineOptions" :disabled="!sqliteEnabled" />
+      </UiFormItem>
+      <UiFormItem label="SQLite 文件" required>
+        <UiInput
+          v-model="form.sqlite_path"
+          placeholder="/srv/app/data.db"
+          :disabled="!sqliteEnabled"
+        />
+      </UiFormItem>
+      <div class="actions">
+        <UiButton @click="close">取消</UiButton>
+        <UiButton
+          type="primary"
+          :loading="busy"
+          :disabled="!sqliteEnabled || !form.id.trim() || !form.sqlite_path.trim()"
+          @click="submit"
+        >
+          注册
+        </UiButton>
+      </div>
+    </UiForm>
+  </UiModal>
+</template>
+
+<style scoped>
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+</style>

@@ -23,6 +23,7 @@ import (
 	"saopanel/internal/core/sse"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/cron/system"
+	"saopanel/internal/envpaths"
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 	"saopanel/internal/jobs/process"
@@ -30,6 +31,7 @@ import (
 	aipkg "saopanel/internal/modules/ai"
 	appstorepkg "saopanel/internal/modules/appstore"
 	cronpkg "saopanel/internal/modules/cron"
+	databasepkg "saopanel/internal/modules/database"
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
 	sitepkg "saopanel/internal/modules/site"
@@ -62,11 +64,23 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	return modules.Deps{
 		Cron:     cronDeps,
 		Site:     siteDepsFor(b, c),
+		Database: databaseDepsFor(b, c),
 		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs:     logsDepsFor(b),
 		AI:       aiDeps,
 		Appstore: appDeps,
 	}, nil
+}
+
+func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
+	return databasepkg.Deps{
+		DB:        c.db.SQL(),
+		Writer:    c.w,
+		DataDir:   b.dataDir,
+		AppsRoot:  envpaths.AppsRoot(b.dataDir),
+		AllowDirs: b.cfg.Database.SQLiteAllowDirs,
+		Logger:    b.logger,
+	}
 }
 
 // logsDepsFor keeps the site-log directory in the module wiring, not only in

@@ -1,0 +1,151 @@
+// M4-A read-only database inventory endpoints. JSON in, JSON out; errors
+// carry a stable code so the page can show the right state.
+
+export interface DatabaseSource {
+  id: string
+  engine: string
+  display_name: string
+  sqlite_path?: string
+  dsn_redacted?: string
+  query_enabled: boolean
+  read_only: boolean
+  has_secret: boolean
+  created_at: string
+  updated_at: string
+  last_ok_at?: string
+  last_error_code?: string
+}
+
+export interface DatabaseList {
+  sources: DatabaseSource[]
+  count: number
+  sqlite_enabled: boolean
+  allow_dirs?: string[]
+}
+
+export interface DatabaseColumn {
+  name: string
+  type?: string
+  not_null?: boolean
+  pk?: boolean
+}
+
+export interface DatabaseIndex {
+  name: string
+  unique: boolean
+  columns: string[]
+}
+
+export interface DatabaseTable {
+  name: string
+  kind: string
+  columns: DatabaseColumn[]
+  indexes?: DatabaseIndex[]
+  rows_estimate: number
+}
+
+export interface DatabaseSchema {
+  source: DatabaseSource
+  tables: DatabaseTable[]
+  truncated: boolean
+}
+
+export interface DatabaseResult {
+  columns: string[]
+  rows: Record<string, unknown>[]
+  returned_rows: number
+  returned_bytes: number
+  truncated: boolean
+  redacted_columns?: string[]
+  duration_ms: number
+}
+
+export interface RegisterDatabaseInput {
+  id: string
+  engine: string
+  display_name: string
+  sqlite_path: string
+}
+
+export class DatabaseError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+async function read<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let code = `http_${response.status}`
+    let message = response.statusText
+    try {
+      const body = (await response.json()) as { error?: { code?: string; message?: string } }
+      if (body.error?.code) code = body.error.code
+      if (body.error?.message) message = body.error.message
+    } catch {
+      // A proxy answered with HTML; the status is all we have.
+    }
+    throw new DatabaseError(code, message)
+  }
+  return (await response.json()) as T
+}
+
+export async function listDatabases(): Promise<DatabaseList> {
+  return read<DatabaseList>(await fetch('/api/database/databases'))
+}
+
+export async function registerDatabase(input: RegisterDatabaseInput): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch('/api/database/databases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.source
+}
+
+export async function unregisterDatabase(id: string): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  )
+}
+
+export async function databaseSchema(id: string): Promise<DatabaseSchema> {
+  return read<DatabaseSchema>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/schema`),
+  )
+}
+
+export async function previewTable(id: string, table: string, limit = 20): Promise<DatabaseResult> {
+  return read<DatabaseResult>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table, limit }),
+    }),
+  )
+}
+
+export async function queryDatabase(id: string, sql: string): Promise<DatabaseResult> {
+  return read<DatabaseResult>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql }),
+    }),
+  )
+}
+
+export async function setQueryEnabled(id: string, enabled: boolean): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/query-enabled`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }),
+  )
+  return body.source
+}

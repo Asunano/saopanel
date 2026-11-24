@@ -1,0 +1,138 @@
+package database
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+)
+
+func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
+	res, err := m.List(r.Context())
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleRegister(w http.ResponseWriter, r *http.Request) {
+	var in RegisterInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	src, err := m.RegisterSource(r.Context(), in)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src})
+}
+
+func (m *Module) handleUnregister(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r)
+	if err := m.Unregister(r.Context(), id); err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+func (m *Module) handleSchema(w http.ResponseWriter, r *http.Request) {
+	res, err := m.Schema(r.Context(), pathID(r))
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
+	var in PreviewInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	res, err := m.Preview(r.Context(), pathID(r), in)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleQuery(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SQL string `json:"sql"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxSQLBytes+1024)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	res, err := m.Query(r.Context(), pathID(r), in.SQL)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleSetQueryEnabled(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	src, err := m.SetQueryEnabled(r.Context(), pathID(r), in.Enabled)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src})
+}
+
+func pathID(r *http.Request) string {
+	return strings.TrimSpace(r.PathValue("id"))
+}
+
+func writeDatabaseError(w http.ResponseWriter, err error) {
+	code := codeOf(err)
+	writeError(w, statusFor(code), code, err.Error())
+}
+
+func statusFor(code string) int {
+	switch code {
+	case CodeNotFound, CodeTableNotFound:
+		return http.StatusNotFound
+	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs:
+		return http.StatusConflict
+	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied:
+		return http.StatusForbidden
+	case CodeTimeout:
+		return http.StatusGatewayTimeout
+	case CodeUnreadable, CodeNoStore:
+		return http.StatusServiceUnavailable
+	case CodeResultTooLarge:
+		return http.StatusRequestEntityTooLarge
+	case CodeInternal:
+		return http.StatusInternalServerError
+	default:
+		return http.StatusUnprocessableEntity
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"ok":    false,
+		"error": map[string]string{"code": code, "message": msg},
+	})
+}

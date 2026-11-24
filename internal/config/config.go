@@ -54,6 +54,14 @@ type Config struct {
 	// uses the deployment ports and certificate paths; the agent uses the
 	// binary and the directories it writes.
 	Site Site `yaml:"site"`
+	// Database is the M4 read-only inventory surface. SQLite registration is
+	// closed until the operator names at least one allowed directory.
+	Database Database `yaml:"database"`
+}
+
+// Database is the read-only database inventory configuration.
+type Database struct {
+	SQLiteAllowDirs []string `yaml:"sqlite_allow_dirs"`
 }
 
 // Site is the nginx location set shared by both sides. Empty fields keep the
@@ -227,6 +235,7 @@ func loadFile(path string) (Config, error) {
 	cfg.Security.ACME.Directory = strings.TrimSpace(cfg.Security.ACME.Directory)
 	cfg.Site.CertDir = strings.TrimSpace(cfg.Site.CertDir)
 	cfg.Site.AcmeRoot = strings.TrimSpace(cfg.Site.AcmeRoot)
+	cfg.Database.SQLiteAllowDirs = trimList(cfg.Database.SQLiteAllowDirs)
 	cfg.HTTP.Path = strings.TrimSpace(cfg.HTTP.Path)
 	cfg.Security.GateTTL = strings.TrimSpace(cfg.Security.GateTTL)
 	cfg.Security.Entrance.Path = strings.TrimSpace(cfg.Security.Entrance.Path)
@@ -237,6 +246,16 @@ func loadFile(path string) (Config, error) {
 		return cfg, fmt.Errorf("security.entrance.path_epoch must not be negative")
 	}
 	return cfg, nil
+}
+
+func trimList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // overrideInt applies a positive integer environment override. A blank,
