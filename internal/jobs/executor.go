@@ -47,7 +47,8 @@ func privileged(k Kind) bool {
 	switch k {
 	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
 		KindCronRun, KindBackup, KindScan, KindProbe,
-		KindSiteBackup, KindSiteRestore, KindSiteClone:
+		KindSiteBackup, KindSiteRestore, KindSiteClone,
+		KindDatabaseDump, KindDatabaseImport:
 		return true
 	}
 	return false

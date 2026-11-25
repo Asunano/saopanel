@@ -24,6 +24,14 @@ func TestWireRunCarriesDatabasePayload(t *testing.T) {
 	}
 }
 
+func TestDatabaseKindsAreAgentRouted(t *testing.T) {
+	for _, kind := range []Kind{KindDatabaseDump, KindDatabaseImport} {
+		if !privileged(kind) {
+			t.Fatalf("%s is not routed to the agent", kind)
+		}
+	}
+}
+
 func TestSubmitPersistsDatabasePayload(t *testing.T) {
 	svc, _ := newTestService(t, script(t, "exit 0"))
 	d := &protocol.DatabaseRun{

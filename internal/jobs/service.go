@@ -122,9 +122,11 @@ func New(o Options) (*Service, error) {
 		now:    o.Now,
 		limits: o.Limits,
 		perKind: map[Kind]int{KindBackup: 1, KindScan: 1, KindProbe: 4, KindAppInstall: 1,
-			KindSiteBackup: 1, KindSiteRestore: 1, KindSiteClone: 1},
+			KindSiteBackup: 1, KindSiteRestore: 1, KindSiteClone: 1,
+			KindDatabaseDump: 1, KindDatabaseImport: 1},
 		heavy: map[Kind]bool{KindBackup: true, KindScan: true, KindAppInstall: true,
-			KindSiteBackup: true, KindSiteRestore: true, KindSiteClone: true},
+			KindSiteBackup: true, KindSiteRestore: true, KindSiteClone: true,
+			KindDatabaseDump: true, KindDatabaseImport: true},
 		runs: make(map[string]*run),
 		wake: make(chan struct{}, 1),
 	}, nil
