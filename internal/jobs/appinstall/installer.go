@@ -14,9 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -230,34 +228,6 @@ func (i *Installer) stage(ctx context.Context, app manifest.Manifest, dir string
 	progress(p, 65, "校验配置")
 	if err := i.testConfigWithCurrent(ctx, app, dir); err != nil {
 		os.RemoveAll(dir)
-		return err
-	}
-	return nil
-}
-
-// ensureAppsRoot creates the shared apps directory and, when this process is
-// root (the agent), hands it to the service account. The panel runs as that
-// account and must be able to create a sibling directory for a Web App; an
-// apps root created by an earlier root-run app install would otherwise be
-// writable only by root.
-func (i *Installer) ensureAppsRoot() error {
-	if err := os.MkdirAll(i.root, 0o755); err != nil {
-		return err
-	}
-	if os.Geteuid() != 0 {
-		return nil
-	}
-	u, err := user.Lookup(i.serviceUser)
-	if err != nil {
-		i.log.Warn("apps root owner lookup", "user", i.serviceUser, "err", err)
-		return nil
-	}
-	uid, uidErr := strconv.Atoi(u.Uid)
-	gid, gidErr := strconv.Atoi(u.Gid)
-	if uidErr != nil || gidErr != nil {
-		return nil
-	}
-	if err := os.Chown(i.root, uid, gid); err != nil && !os.IsPermission(err) {
 		return err
 	}
 	return nil

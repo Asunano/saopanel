@@ -68,20 +68,8 @@ func (a *Agent) execSiteTool(ctx context.Context, id string, call *protocol.Tool
 		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
 	case "site.swapFiles", "site.rollbackSwap", "site.removeRoot":
 		return a.execSwapTool(id, call), true
-	case "site.webappStage":
-		var req SiteWebAppRequest
-		if err := json.Unmarshal(call.Args, &req); err != nil {
-			return siteFrame(id, false, "args_invalid", err.Error(), nil), true
-		}
-		res := a.site.StageWebApp(req)
-		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
-	case "site.webappRemove":
-		var req SiteWebAppRequest
-		if err := json.Unmarshal(call.Args, &req); err != nil {
-			return siteFrame(id, false, "args_invalid", err.Error(), nil), true
-		}
-		res := a.site.RemoveWebAppRoot(req)
-		return siteFrame(id, res.OK, res.Code, res.Msg, res), true
+	case "site.webappStage", "site.webappRemove":
+		return a.execWebAppTool(id, call), true
 	case "site.certIssue", "site.certRenew", "site.reload":
 		return a.execCertTool(ctx, id, call), true
 	}

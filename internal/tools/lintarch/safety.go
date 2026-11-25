@@ -64,6 +64,10 @@ func writeExempt(rel string) bool {
 		// exemption is scoped to the one file that stages, reads and removes
 		// them; the database module itself still has no general write door.
 		"internal/modules/database/secrets.go",
+		// Web App state, htpasswd and blowfish files are panel-owned credentials
+		// and generated state, not user files. Only this package touches them;
+		// the app store and site modules call it.
+		"internal/webapp/",
 	} {
 		if strings.HasPrefix(rel, p) {
 			return true

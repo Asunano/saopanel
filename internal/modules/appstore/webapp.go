@@ -47,36 +47,11 @@ var (
 )
 
 func (m *Module) installWebApp(ctx context.Context, mf manifest.Manifest, in installOptions) (installResult, error) {
-	if m.deps.Installer == nil || m.deps.WebApps == nil || m.deps.DataDir == "" {
-		return installResult{}, appinstall.Coded("executor_unavailable",
-			"this panel has no Web App installer", nil)
-	}
-	domain, err := webAppDomain(in.Domain)
+	plan, err := m.webAppPlan(ctx, mf, in)
 	if err != nil {
 		return installResult{}, err
 	}
-	if rec, ok := m.stateOf(ctx, mf.ID); ok && rec.State != state.NotInstalled {
-		if rec.State == state.Installing || rec.State == state.Stopped {
-			// A crashed attempt left a row but no state file. The state file is
-			// the durable proof that a site exists; without it this is a retry.
-			_ = m.deps.State.Delete(ctx, mf.ID)
-		} else {
-			return installResult{}, appinstall.Coded(appinstall.CodeBusy,
-				"the Web App is already installed or changing", nil)
-		}
-	}
-	if _, err := webapp.Read(m.deps.DataDir, mf.ID); err == nil {
-		return installResult{}, appinstall.Coded(appinstall.CodeBusy,
-			"the Web App state already exists; remove it first", nil)
-	}
-	dbHost, dbPort, err := databaseEndpoint(in.DBHost, in.DBPort)
-	if err != nil {
-		return installResult{}, err
-	}
-	root := mf.Web.Root
-	if root == "" {
-		root = "/www/" + mf.ID
-	}
+	domain, dbHost, dbPort, root := plan.domain, plan.dbHost, plan.dbPort, plan.root
 	rec := state.Record{ID: mf.ID, Version: mf.Version, Build: mf.Build,
 		VersionDir: mf.Dir(), State: state.Installing, Unit: "", Capabilities: mf.Capabilities}
 	if err := m.deps.State.Put(ctx, rec); err != nil {
@@ -127,6 +102,47 @@ func (m *Module) installWebApp(ctx context.Context, mf manifest.Manifest, in ins
 	}
 	m.deps.Logger.Info("appstore.webapp.installed", "app", mf.ID, "domain", domain, "url", res.URL)
 	return installResult{AppID: mf.ID, WebAppURL: res.URL, AuthUser: user, AuthPassword: password}, nil
+}
+
+type webAppPlan struct {
+	domain string
+	dbHost string
+	dbPort int
+	root   string
+}
+
+func (m *Module) webAppPlan(ctx context.Context, mf manifest.Manifest, in installOptions) (webAppPlan, error) {
+	if m.deps.Installer == nil || m.deps.WebApps == nil || m.deps.DataDir == "" {
+		return webAppPlan{}, appinstall.Coded("executor_unavailable",
+			"this panel has no Web App installer", nil)
+	}
+	domain, err := webAppDomain(in.Domain)
+	if err != nil {
+		return webAppPlan{}, err
+	}
+	if rec, ok := m.stateOf(ctx, mf.ID); ok && rec.State != state.NotInstalled {
+		if rec.State == state.Installing || rec.State == state.Stopped {
+			// A crashed attempt left a row but no state file. The state file is
+			// the durable proof that a site exists; without it this is a retry.
+			_ = m.deps.State.Delete(ctx, mf.ID)
+		} else {
+			return webAppPlan{}, appinstall.Coded(appinstall.CodeBusy,
+				"the Web App is already installed or changing", nil)
+		}
+	}
+	if _, err := webapp.Read(m.deps.DataDir, mf.ID); err == nil {
+		return webAppPlan{}, appinstall.Coded(appinstall.CodeBusy,
+			"the Web App state already exists; remove it first", nil)
+	}
+	dbHost, dbPort, err := databaseEndpoint(in.DBHost, in.DBPort)
+	if err != nil {
+		return webAppPlan{}, err
+	}
+	root := mf.Web.Root
+	if root == "" {
+		root = "/www/" + mf.ID
+	}
+	return webAppPlan{domain: domain, dbHost: dbHost, dbPort: dbPort, root: root}, nil
 }
 
 func (m *Module) uninstallWebApp(ctx context.Context, mf manifest.Manifest) error {
@@ -180,7 +196,7 @@ func (m *Module) cleanupWebAppFiles(mf manifest.Manifest) {
 		webapp.SecretPath(m.deps.DataDir, mf.ID),
 		webapp.StatePath(m.deps.DataDir, mf.ID),
 	} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := webapp.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.deps.Logger.Warn("appstore.webapp.cleanup", "path", p, "err", err)
 		}
 	}
@@ -294,7 +310,7 @@ func writeFile0600(path string, body []byte) error {
 		return err
 	}
 	name := tmp.Name()
-	defer os.Remove(name)
+	defer webapp.Remove(name)
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
 		return err

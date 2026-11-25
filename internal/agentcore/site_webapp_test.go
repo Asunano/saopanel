@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-func TestStageWebAppCopiesAndRefusesForeignRoots(t *testing.T) {
+func webAppFixture(t *testing.T) (*SiteManager, string, string) {
+	t.Helper()
 	root := t.TempDir()
 	apps := filepath.Join(root, "apps")
 	web := filepath.Join(root, "www")
@@ -26,8 +27,11 @@ func TestStageWebAppCopiesAndRefusesForeignRoots(t *testing.T) {
 		LogDir: filepath.Join(root, "log"), ServiceUser: "root",
 	}, nil)
 	m.lookupUser = func(string) (*user.User, error) { return &user.User{Uid: "0", Gid: "0"}, nil }
+	return m, payload, filepath.Join(web, "phpmyadmin")
+}
 
-	target := filepath.Join(web, "phpmyadmin")
+func TestStageWebAppCopiesAndReplacesOwnedRoot(t *testing.T) {
+	m, payload, target := webAppFixture(t)
 	res := m.StageWebApp(SiteWebAppRequest{ID: "phpmyadmin", PayloadDir: payload, TargetRoot: target})
 	if !res.OK {
 		t.Fatalf("stage: %s %s", res.Code, res.Msg)
@@ -52,7 +56,11 @@ func TestStageWebAppCopiesAndRefusesForeignRoots(t *testing.T) {
 	if string(body) != "<?php echo 2;" {
 		t.Fatalf("restage did not replace: %q", body)
 	}
+}
 
+func TestStageWebAppRefusesForeignRoot(t *testing.T) {
+	m, payload, _ := webAppFixture(t)
+	web := filepath.Dir(filepath.Join(m.opts.WebRoot, "phpmyadmin"))
 	// A foreign directory is never replaced.
 	foreign := filepath.Join(web, "blog")
 	if err := os.MkdirAll(foreign, 0o755); err != nil {
@@ -61,7 +69,7 @@ func TestStageWebAppCopiesAndRefusesForeignRoots(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(foreign, "index.html"), []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res = m.StageWebApp(SiteWebAppRequest{ID: "phpmyadmin", PayloadDir: payload, TargetRoot: foreign})
+	res := m.StageWebApp(SiteWebAppRequest{ID: "phpmyadmin", PayloadDir: payload, TargetRoot: foreign})
 	if res.OK || res.Code != "root_exists" {
 		t.Fatalf("foreign root: %+v", res)
 	}

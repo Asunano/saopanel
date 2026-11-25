@@ -244,9 +244,7 @@ func New(d Deps) *Module {
 	if d.CertDir == "" {
 		d.CertDir = "/var/lib/saopanel/certs"
 	}
-	if d.WebAppRoot == "" {
-		d.WebAppRoot = "/var/lib/saopanel/webapps"
-	}
+	d = withWebAppRoot(d)
 	if d.Client == nil {
 		d.Client = probeClient()
 	}
@@ -281,8 +279,6 @@ func (*Module) Meta() registry.Meta {
 // Depends keeps the declared edge to the web server module: a site without an
 // nginx is a row that renders nothing.
 func (*Module) Depends() []string { return []string{"web-server"} }
-
-func (*Module) Register(*registry.Registry) error { return nil }
 
 // Start runs the reconciler and the recycle-bin sweep.
 //

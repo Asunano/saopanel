@@ -166,3 +166,6 @@ func RemoveState(dataDir, id string) error {
 	}
 	return err
 }
+
+// Remove deletes one panel-owned Web App file.
+func Remove(path string) error { return os.Remove(path) }
