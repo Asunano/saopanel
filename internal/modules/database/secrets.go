@@ -73,6 +73,27 @@ func renameSecret(tmp, final string) error {
 	return nil
 }
 
+// stageJobPassword writes a one-job password file under tmp/db-jobs. The job
+// child deletes it after use; it is never part of the database registry.
+func (m *Module) stageJobPassword(name, password string) (string, error) {
+	if strings.TrimSpace(m.deps.DataDir) == "" {
+		return "", coded(CodeSecretCleanup, "cannot create database job secret")
+	}
+	dir := filepath.Join(m.deps.DataDir, "tmp", "db-jobs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", coded(CodeSecretCleanup, "cannot create database job secret directory")
+	}
+	final := filepath.Join(dir, name+".pass")
+	tmp, final, err := m.stageSecretAt(final, name, "pass", password)
+	if err != nil {
+		return "", err
+	}
+	if err := renameSecret(tmp, final); err != nil {
+		return "", err
+	}
+	return final, nil
+}
+
 func (m *Module) readSecret(id string) (string, error) {
 	path, err := m.secretPath(id)
 	if err != nil {

@@ -83,6 +83,54 @@ func (m *Module) handleDisableManagement(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"source": src})
 }
 
+func (m *Module) handleBackups(w http.ResponseWriter, r *http.Request) {
+	res, err := m.ListBackups(r.Context(), pathID(r))
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
+	job, err := m.CreateBackup(r.Context(), pathID(r), in.Kind)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+func (m *Module) handleBackupApproval(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
+	nonce, err := m.BackupApproval(r.Context(), pathID(r), r.PathValue("name"), in.Confirm)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nonce": nonce})
+}
+
+func (m *Module) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Approval string `json:"approval"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
+	job, err := m.RestoreBackup(r.Context(), pathID(r), r.PathValue("name"), in.Approval)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
 func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
 	var in PreviewInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
@@ -148,6 +196,12 @@ func statusFor(code string) int {
 		return http.StatusForbidden
 	case CodeManagementDisabled:
 		return http.StatusConflict
+	case CodeJobsUnavailable:
+		return http.StatusServiceUnavailable
+	case CodeBackupNotFound:
+		return http.StatusNotFound
+	case CodeApprovalRequired:
+		return http.StatusForbidden
 	case CodeTimeout:
 		return http.StatusGatewayTimeout
 	case CodeUnreadable, CodeNoStore, CodeSecretMissing, CodeUnreachable:

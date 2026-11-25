@@ -42,7 +42,8 @@ type DetachedSpec struct {
 	ProbeSec      int `json:"probe_sec,omitempty"`
 	// Backup is the site backup payload, present only for the three site backup
 	// kinds. The child gets every path and the exact configuration bytes.
-	Backup *protocol.BackupRun `json:"backup,omitempty"`
+	Backup   *protocol.BackupRun   `json:"backup,omitempty"`
+	Database *protocol.DatabaseRun `json:"database,omitempty"`
 }
 
 // Timeout is the job's own budget, capped by the scope's 2h.
@@ -76,6 +77,10 @@ func RunDetached(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw io
 		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
 			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
 			ProbeSec: spec.ProbeSec, Backup: spec.Backup,
+		}}, rep, logw)
+	case KindDatabaseDump, KindDatabaseImport:
+		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
+			Kind: Kind(spec.Kind), Database: spec.Database,
 		}}, rep, logw)
 	default:
 		return fmt.Errorf("run-job: unknown kind %q", spec.Kind)

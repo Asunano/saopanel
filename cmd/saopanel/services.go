@@ -80,6 +80,7 @@ func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
 		AppsRoot:  envpaths.AppsRoot(b.dataDir),
 		AllowDirs: b.cfg.Database.SQLiteAllowDirs,
 		Logger:    b.logger,
+		Approvals: c.appr,
 	}
 }
 

@@ -77,6 +77,18 @@ export interface DatabaseManagement {
   supported: boolean
 }
 
+export interface DatabaseBackup {
+  name: string
+  kind: string
+  size: number
+  created_at: string
+}
+
+export interface DatabaseBackups {
+  source: DatabaseSource
+  backups: DatabaseBackup[]
+}
+
 export class DatabaseError extends Error {
   constructor(
     readonly code: string,
@@ -190,4 +202,51 @@ export async function disableDatabaseManagement(id: string): Promise<DatabaseSou
     }),
   )
   return body.source
+}
+
+export async function listDatabaseBackups(id: string): Promise<DatabaseBackups> {
+  return read<DatabaseBackups>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups`),
+  )
+}
+
+export async function createDatabaseBackup(id: string, kind = 'backup'): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+    }),
+  )
+}
+
+export async function approveDatabaseRestore(
+  id: string,
+  name: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm }),
+      },
+    ),
+  )
+  return body.nonce
+}
+
+export async function restoreDatabaseBackup(id: string, name: string, approval: string): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/restore`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approval }),
+      },
+    ),
+  )
 }

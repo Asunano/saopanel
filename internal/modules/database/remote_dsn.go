@@ -19,6 +19,14 @@ type remoteSpec struct {
 	redacted  string
 }
 
+type dialInfo struct {
+	Host     string
+	Port     string
+	User     string
+	Database string
+	Password string
+}
+
 func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -88,4 +96,27 @@ func redactedPostgresDSN(cfg *pgx.ConnConfig) string {
 		Path:   "/" + cfg.Database,
 	}
 	return u.String()
+}
+
+func remoteDialInfo(engine, raw string) (dialInfo, error) {
+	switch engine {
+	case engineMySQL:
+		cfg, err := mysql.ParseDSN(strings.TrimSpace(raw))
+		if err != nil || cfg.DBName == "" {
+			return dialInfo{}, coded(CodeDSNInvalid, "dsn is invalid")
+		}
+		host, port, err := net.SplitHostPort(cfg.Addr)
+		if err != nil {
+			return dialInfo{}, coded(CodeDSNInvalid, "mysql dsn must use tcp(host:port)")
+		}
+		return dialInfo{Host: host, Port: port, User: cfg.User, Database: cfg.DBName, Password: cfg.Passwd}, nil
+	case enginePostgres:
+		cfg, err := pgx.ParseConfig(strings.TrimSpace(raw))
+		if err != nil || cfg.Database == "" {
+			return dialInfo{}, coded(CodeDSNInvalid, "dsn is invalid")
+		}
+		return dialInfo{Host: cfg.Host, Port: strconv.Itoa(int(cfg.Port)), User: cfg.User, Database: cfg.Database, Password: cfg.Password}, nil
+	default:
+		return dialInfo{}, coded(CodeEngine, "database engine is not supported")
+	}
 }

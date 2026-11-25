@@ -94,3 +94,17 @@ type ManagementInfo struct {
 	AdminCredentialRequired bool   `json:"admin_credential_required"`
 	Supported               bool   `json:"supported"`
 }
+
+// BackupEntry is one file in the independent database backup directory.
+type BackupEntry struct {
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// BackupList is the backup tab payload.
+type BackupList struct {
+	Source  Source        `json:"source"`
+	Backups []BackupEntry `json:"backups"`
+}

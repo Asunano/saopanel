@@ -47,6 +47,10 @@ func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) 
 		return siteBackup(ctx, spec, rep, logw)
 	case KindSiteRestore, KindSiteClone:
 		return siteStage(ctx, spec, rep, logw)
+	case KindDatabaseDump:
+		return databaseDump(ctx, spec, rep, logw)
+	case KindDatabaseImport:
+		return databaseImport(ctx, spec, rep, logw)
 	default:
 		return fmt.Errorf("unknown job kind %q", spec.Kind)
 	}

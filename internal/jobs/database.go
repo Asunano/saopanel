@@ -1,0 +1,310 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	bkp "saopanel/internal/backup"
+	"saopanel/pkg/protocol"
+)
+
+const databaseRate = 50 << 20
+
+func databaseDump(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
+	d := spec.Database
+	if d == nil {
+		return errors.New("database_dump: missing payload")
+	}
+	if d.Engine == "sqlite" {
+		return sqliteDump(ctx, d, rep, logw)
+	}
+	if err := checkDatabaseDisk(d, d.Estimate); err != nil {
+		return err
+	}
+	secret, err := readJobSecret(d.Secret)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(d.Secret)
+	tmp := d.Archive + ".tmp"
+	if err := runDumpCommand(ctx, d, secret, tmp, logw); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, d.Archive); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("database dump rename: %w", err)
+	}
+	pruneDatabaseBackups(filepath.Dir(d.Archive), d.Prefix, d.Keep)
+	fmt.Fprintf(logw, "database dump ready: %s\n", d.Archive)
+	rep(100, "database dump ready")
+	return nil
+}
+
+func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
+	d := spec.Database
+	if d == nil {
+		return errors.New("database_import: missing payload")
+	}
+	if d.Engine == "sqlite" {
+		return sqliteRestore(ctx, d, rep, logw)
+	}
+	if err := checkDatabaseDisk(d, 1<<20); err != nil {
+		return err
+	}
+	secret, err := readJobSecret(d.Secret)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(d.Secret)
+	if d.Staging == "" {
+		d.Staging = d.Archive + ".safety"
+	}
+	if err := runDumpCommand(ctx, d, secret, d.Staging, logw); err != nil {
+		return fmt.Errorf("pre-restore safety dump: %w", err)
+	}
+	defer os.Remove(d.Staging)
+	if err := runImportCommand(ctx, d, secret, d.Archive, logw); err != nil {
+		fmt.Fprintf(logw, "import failed; restoring pre-restore safety dump\n")
+		if rbErr := runImportCommand(ctx, d, secret, d.Staging, logw); rbErr != nil {
+			return fmt.Errorf("import failed and rollback failed: %v (rollback: %w)", err, rbErr)
+		}
+		return fmt.Errorf("import failed; original data restored: %w", err)
+	}
+	rep(100, "database import ready")
+	return nil
+}
+
+func sqliteDump(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, logw io.Writer) error {
+	info, err := os.Stat(d.SQLite)
+	if err != nil {
+		return fmt.Errorf("sqlite source: %w", err)
+	}
+	if err := checkDatabaseDisk(d, info.Size()); err != nil {
+		return err
+	}
+	tmp := d.Archive + ".tmp"
+	var copied int64
+	lim := newLimiter(databaseRate)
+	if err := copyFile(ctx, d.SQLite, tmp, info.Mode(), rep, &copied, info.Size(), lim); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, d.Archive); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	pruneDatabaseBackups(filepath.Dir(d.Archive), d.Prefix, d.Keep)
+	fmt.Fprintf(logw, "sqlite dump ready: %s\n", d.Archive)
+	rep(100, "sqlite dump ready")
+	return nil
+}
+
+func sqliteRestore(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, logw io.Writer) error {
+	if err := checkDatabaseDisk(d, fileSize(d.Archive)); err != nil {
+		return err
+	}
+	safety := d.Staging
+	if safety == "" {
+		safety = d.SQLite + ".saopanel-safety"
+	}
+	if _, err := os.Stat(d.SQLite); err == nil {
+		if err := copyFile(ctx, d.SQLite, safety, 0o600, noopReport, nil, fileSize(d.SQLite), newLimiter(databaseRate)); err != nil {
+			return fmt.Errorf("pre-restore safety copy: %w", err)
+		}
+		defer os.Remove(safety)
+	}
+	tmp := d.SQLite + ".tmp"
+	if err := copyFile(ctx, d.Archive, tmp, 0o600, noopReport, nil, fileSize(d.Archive), newLimiter(databaseRate)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, d.SQLite); err != nil {
+		_ = os.Remove(tmp)
+		if _, safetyErr := os.Stat(safety); safetyErr == nil {
+			_ = copyFile(context.Background(), safety, d.SQLite+".rollback", 0o600, noopReport, nil, fileSize(safety), nil)
+			_ = os.Rename(d.SQLite+".rollback", d.SQLite)
+		}
+		return fmt.Errorf("sqlite restore: %w", err)
+	}
+	rep(100, "sqlite restore ready")
+	fmt.Fprintf(logw, "sqlite restore ready: %s\n", d.SQLite)
+	return nil
+}
+
+func checkDatabaseDisk(d *protocol.DatabaseRun, estimate int64) error {
+	if estimate <= 0 {
+		estimate = 1 << 20
+	}
+	return bkp.CheckDisk(filepath.Dir(d.Archive), estimate)
+}
+
+func readJobSecret(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("database job needs a secret file")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("database secret: %w", err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", errors.New("database secret permissions are too broad")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("database secret: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+func runDumpCommand(ctx context.Context, d *protocol.DatabaseRun, password, output string, logw io.Writer) error {
+	tool, args := dumpCommand(d)
+	if _, err := exec.LookPath(tool); err != nil {
+		return fmt.Errorf("database_dump_tool_missing: %s", tool)
+	}
+	out, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Env = databaseEnv(d, password)
+	cmd.Stdout = &rateWriter{w: out, lim: newLimiter(databaseRate)}
+	cmd.Stderr = logw
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", tool, err)
+	}
+	return out.Sync()
+}
+
+func runImportCommand(ctx context.Context, d *protocol.DatabaseRun, password, input string, logw io.Writer) error {
+	tool, args := importCommand(d, input)
+	if _, err := exec.LookPath(tool); err != nil {
+		return fmt.Errorf("database_import_tool_missing: %s", tool)
+	}
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Env = databaseEnv(d, password)
+	if d.Engine == "mysql" {
+		f, err := os.Open(input)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		cmd.Stdin = f
+	}
+	cmd.Stdout = logw
+	cmd.Stderr = logw
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", tool, err)
+	}
+	return nil
+}
+
+func dumpCommand(d *protocol.DatabaseRun) (string, []string) {
+	switch d.Engine {
+	case "mysql":
+		return "mysqldump", []string{
+			"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User,
+			"--single-transaction", "--quick", "--skip-lock-tables",
+			"--no-tablespaces", "--routines", "--events", "--databases", d.Database,
+		}
+	case "postgres":
+		return "pg_dump", []string{
+			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
+			"--dbname=" + d.Database, "--no-owner", "--no-privileges", "--format=plain",
+		}
+	default:
+		return "", nil
+	}
+}
+
+func importCommand(d *protocol.DatabaseRun, input string) (string, []string) {
+	switch d.Engine {
+	case "mysql":
+		return "mysql", []string{
+			"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User, "--database=" + d.Database,
+		}
+	case "postgres":
+		return "psql", []string{
+			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
+			"--dbname=" + d.Database, "-v", "ON_ERROR_STOP=1", "-f", input,
+		}
+	default:
+		return "", nil
+	}
+}
+
+func databaseEnv(d *protocol.DatabaseRun, password string) []string {
+	env := append([]string{}, os.Environ()...)
+	switch d.Engine {
+	case "mysql":
+		env = append(env, "MYSQL_PWD="+password)
+	case "postgres":
+		env = append(env, "PGPASSWORD="+password)
+	}
+	return env
+}
+
+type rateWriter struct {
+	w   io.Writer
+	lim *limiter
+}
+
+func (w *rateWriter) Write(p []byte) (int, error) {
+	n, err := w.w.Write(p)
+	if err != nil {
+		return n, err
+	}
+	if w.lim != nil {
+		if err := w.lim.wait(context.Background(), n); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func pruneDatabaseBackups(dir, prefix string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type file struct {
+		path string
+		mod  time.Time
+	}
+	var files []file
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || strings.HasSuffix(e.Name(), ".tmp") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, file{path: filepath.Join(dir, e.Name()), mod: info.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	for _, f := range files[keep:] {
+		_ = os.Remove(f.path)
+	}
+}
+
+func fileSize(path string) int64 {
+	if info, err := os.Stat(path); err == nil {
+		return info.Size()
+	}
+	return 1 << 20
+}
+
+func noopReport(int, string) {}

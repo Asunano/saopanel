@@ -185,6 +185,9 @@ type JobRun struct {
 	// the exact paths and configuration bytes the panel already validated;
 	// the agent still re-checks every path against its own roots.
 	Backup *BackupRun `json:"backup,omitempty"`
+	// Database is set only by database dump/import kinds. It carries paths and
+	// connection metadata, never a password; Secret is a 0600 file.
+	Database *DatabaseRun `json:"database,omitempty"`
 }
 
 // BackupRun is the wire shape of one backup job. Conf and SiteJSON are data,

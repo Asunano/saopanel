@@ -13,6 +13,7 @@ import (
 
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
+	"saopanel/internal/jobs"
 	"saopanel/internal/store/writer"
 )
 
@@ -34,6 +35,8 @@ type Deps struct {
 	AllowDirs []string
 	Logger    *slog.Logger
 	Now       func() time.Time
+	Jobs      Queue
+	Approvals Approver
 }
 
 // Module implements registry.Module.
@@ -41,6 +44,19 @@ type Module struct {
 	deps  Deps
 	st    *sourceStore
 	locks sync.Map // id -> *sync.Mutex
+}
+
+// Queue is the part of the job service database backups use.
+type Queue interface {
+	Submit(ctx context.Context, spec jobs.Spec) (jobs.Job, bool, error)
+	List(ctx context.Context, limit int) ([]jobs.Job, error)
+}
+
+// Approver is the approval service the destructive restore/import path uses.
+type Approver interface {
+	Create(ctx context.Context, req approval.Request) (approval.Approval, error)
+	Approve(ctx context.Context, id, by string) (approval.Approval, error)
+	Consume(ctx context.Context, nonce, tool, argsHash string) (approval.Approval, error)
 }
 
 func New(d Deps) *Module {
@@ -52,6 +68,9 @@ func New(d Deps) *Module {
 	}
 	return &Module{deps: d, st: newSourceStore(d.DB, d.Writer, d.Now)}
 }
+
+// SetJobs attaches the queue after the job service exists.
+func (m *Module) SetJobs(q Queue) { m.deps.Jobs = q }
 
 // Start prepares the secret directory. SQLite needs no secret, but MySQL and
 // Postgres registrations require this 0700 directory for their 0600 DSN files.

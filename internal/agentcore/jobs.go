@@ -173,7 +173,8 @@ func validJobKind(k string) error {
 	switch JobKind(k) {
 	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
 		KindCronRun, KindBackup, KindScan, KindProbe,
-		KindSiteBackup, KindSiteRestore, KindSiteClone:
+		KindSiteBackup, KindSiteRestore, KindSiteClone,
+		KindDatabaseDump, KindDatabaseImport:
 		return nil
 	}
 	return fmt.Errorf("unknown job kind %q", k)

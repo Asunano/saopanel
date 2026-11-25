@@ -30,6 +30,7 @@ import (
 	"saopanel/internal/jobs"
 	appstorepkg "saopanel/internal/modules/appstore"
 	cronpkg "saopanel/internal/modules/cron"
+	databasepkg "saopanel/internal/modules/database"
 	sitepkg "saopanel/internal/modules/site"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
@@ -351,6 +352,11 @@ func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
 	if mod, ok := reg.Get(sitepkg.Name); ok {
 		if sm, ok := mod.(*sitepkg.Module); ok {
 			sm.SetJobs(svc)
+		}
+	}
+	if mod, ok := reg.Get(databasepkg.Name); ok {
+		if dm, ok := mod.(*databasepkg.Module); ok {
+			dm.SetJobs(svc)
 		}
 	}
 }

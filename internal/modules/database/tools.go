@@ -14,6 +14,44 @@ func (m *Module) Tools() []tool.Tool {
 	return []tool.Tool{
 		m.registerTool(), m.listTool(), m.unregisterTool(), m.schemaTool(),
 		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(), m.managementStatusTool(),
+		m.backupListTool(), m.backupCreateTool(),
+	}
+}
+
+func (m *Module) backupListTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.backup_list", Title: "列出数据库备份",
+		Risk: tool.RiskRead, Idempotent: true,
+		Schema: json.RawMessage(idSchema),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.ListBackups(ctx, in.ID)
+		},
+	}
+}
+
+func (m *Module) backupCreateTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.backup_create", Title: "创建数据库备份",
+		Risk: tool.RiskRead, Idempotent: false, Timeout: 10 * time.Second,
+		Desc: "提交后台 dump 任务；不包含导入或恢复",
+		Schema: json.RawMessage(`{"type":"object","required":["id"],"properties":{
+			"id":{"type":"string"},"kind":{"type":"string"}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID   string `json:"id"`
+				Kind string `json:"kind"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.CreateBackup(ctx, in.ID, in.Kind)
+		},
 	}
 }
 

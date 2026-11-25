@@ -299,6 +299,7 @@ func (a *Agent) detachedSpec(run protocol.JobRun) jobs.DetachedSpec {
 		Target: run.Target, Dest: run.Dest, Command: run.Command,
 		ManifestDir: a.appPaths.ManifestDir, AppsRoot: a.appPaths.AppsRoot, UnitDir: a.appPaths.UnitDir,
 		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec, RunAs: run.RunAs,
-		Backup: run.Backup,
+		Backup:   run.Backup,
+		Database: run.Database,
 	}
 }

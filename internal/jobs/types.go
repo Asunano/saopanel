@@ -59,6 +59,10 @@ const (
 	KindSiteBackup  Kind = "site_backup"
 	KindSiteRestore Kind = "site_restore"
 	KindSiteClone   Kind = "site_clone"
+	// Database dump/import run as child processes too. They use the source's
+	// separate admin credential and never hold the read-only query path open.
+	KindDatabaseDump   Kind = "database_dump"
+	KindDatabaseImport Kind = "database_import"
 )
 
 // The users a cron run may name. The strings are the same as the cron store's,
@@ -125,6 +129,9 @@ type Spec struct {
 	// Backup is the site backup spec. It is persisted in spec_json so a retry
 	// and a restart see the same paths and configuration bytes.
 	Backup *protocol.BackupRun `json:"backup,omitempty"`
+	// Database is the database dump/import spec. It carries paths and
+	// connection metadata, never a password.
+	Database *protocol.DatabaseRun `json:"database,omitempty"`
 }
 
 // Job is one row, with the attempt number that produced it.
@@ -173,7 +180,8 @@ var (
 func (s *Spec) Validate() error {
 	app := s.Kind == KindAppInstall || s.Kind == KindAppUninstall || s.Kind == KindAppStart || s.Kind == KindAppStop
 	siteBackup := s.Kind == KindSiteBackup || s.Kind == KindSiteRestore || s.Kind == KindSiteClone
-	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun {
+	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun &&
+		s.Kind != KindDatabaseDump && s.Kind != KindDatabaseImport {
 		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
 	}
 	if s.Node == "" {
@@ -205,6 +213,11 @@ func (s *Spec) Validate() error {
 			return err
 		}
 	}
+	if s.Kind == KindDatabaseDump || s.Kind == KindDatabaseImport {
+		if err := validateDatabaseRun(s.Kind, s.Database); err != nil {
+			return err
+		}
+	}
 	if s.Kind == KindCronRun {
 		if err := validateCronSpec(s); err != nil {
 			return err
@@ -214,6 +227,42 @@ func (s *Spec) Validate() error {
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {
 		return fmt.Errorf("%w: probe_sec must be 0..3600", ErrBadSpec)
+	}
+	return nil
+}
+
+func validateDatabaseRun(kind Kind, d *protocol.DatabaseRun) error {
+	if d == nil {
+		return fmt.Errorf("%w: %s needs a database payload", ErrBadSpec, kind)
+	}
+	if d.SourceID == "" || d.Engine == "" || d.Operation == "" {
+		return fmt.Errorf("%w: database source, engine and operation are required", ErrBadSpec)
+	}
+	if strings.ContainsAny(d.SourceID, "/\\\x00\r\n") {
+		return fmt.Errorf("%w: database source id is not a slug", ErrBadSpec)
+	}
+	if err := absolute("archive", d.Archive); err != nil {
+		return err
+	}
+	if d.Staging != "" {
+		if err := absolute("staging", d.Staging); err != nil {
+			return err
+		}
+	}
+	if d.Secret != "" {
+		if err := absolute("secret", d.Secret); err != nil {
+			return err
+		}
+	}
+	if d.Engine == "sqlite" {
+		if err := absolute("sqlite", d.SQLite); err != nil {
+			return err
+		}
+	} else if d.Database == "" || d.User == "" {
+		return fmt.Errorf("%w: remote database needs database and user", ErrBadSpec)
+	}
+	if d.Keep < 0 {
+		return fmt.Errorf("%w: keep must not be negative", ErrBadSpec)
 	}
 	return nil
 }
