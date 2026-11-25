@@ -11,6 +11,17 @@ ui:   c0caa0b web: rebuild dist for the user and catalog tabs
 base: 71ac5d2
 ```
 
+Post-walkthrough fixes and evidence:
+
+```text
+3acd132 jobs: carry database payloads across the agent wire
+4a93448 jobs: route database jobs through the agent
+842f3fc database: map existing-database errors
+ab169b8 web: refresh the database management copy
+6eddf1a web: rebuild dist for the database UI walkthrough fixes
+2cfed82 docs: record the database UI walkthrough
+```
+
 ## 1. Scope
 
 This slice adds, for MySQL and PostgreSQL only:
@@ -63,6 +74,12 @@ Environment:
 - dropping the registered source database returns `database_permission`;
 - dropping a system database returns `database_catalog_invalid`;
 - probe role/database cleanup leaves no residue.
+
+The browser walkthrough in `docs/evidence/M4-database-ui-walkthrough.md` also
+passed for real MySQL, PostgreSQL and SQLite sources. It found two product
+bugs in the job wire (database payload dropped by `Submit`; database kinds not
+routed to the agent) and the generic existing-database error. Both job bugs
+are fixed on the backup PR branch so PR #25 ships a working backup job.
 
 ## 4. Gates
 
