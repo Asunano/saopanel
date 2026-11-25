@@ -86,7 +86,7 @@ onMounted(load)
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiAlert type="info">
       管理门只允许管理员显式开启；管理凭据是独立的 0600 secret，不会出现在 API、日志或审计中。
-      本切片只完成管理门，用户/grant、备份和导入导出在后续切片接入。
+      用户、授权和建库/删库在“用户与库”tab；备份、恢复和导入在“备份”tab。
     </UiAlert>
 
     <UiCard :bordered="false" title="管理状态">
