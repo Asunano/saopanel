@@ -18,6 +18,7 @@ import PreviewPanel from './PreviewPanel.vue'
 import QueryPanel from './QueryPanel.vue'
 import ManagementTab from './ManagementTab.vue'
 import BackupTab from './BackupTab.vue'
+import UsersTab from './UsersTab.vue'
 
 const props = defineProps<{ source: DatabaseSource }>()
 const emit = defineEmits<{
@@ -35,6 +36,7 @@ const tabs = [
   { key: 'preview', title: '预览' },
   { key: 'query', title: '查询' },
   { key: 'management', title: '管理' },
+  { key: 'users', title: '用户与库' },
   { key: 'backups', title: '备份' },
 ]
 
@@ -134,6 +136,9 @@ async function unregister() {
     </template>
     <template #tab-management>
       <ManagementTab :source="current" @updated="onManagementUpdated" />
+    </template>
+    <template #tab-users>
+      <UsersTab :source="current" />
     </template>
     <template #tab-backups>
       <BackupTab :source="current" />

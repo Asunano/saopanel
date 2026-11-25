@@ -90,6 +90,43 @@ export interface DatabaseBackups {
   backups: DatabaseBackup[]
 }
 
+export interface DatabaseUser {
+  name: string
+  host?: string
+  plugin?: string
+  locked?: boolean
+  can_login?: boolean
+  super?: boolean
+}
+
+export interface DatabaseUsers {
+  source: DatabaseSource
+  users: DatabaseUser[]
+}
+
+export interface DatabaseGrant {
+  scope: string
+  object?: string
+  privilege?: string
+  raw?: string
+}
+
+export interface DatabaseGrants {
+  user: DatabaseUser
+  grants: DatabaseGrant[]
+}
+
+export interface DatabaseCatalogEntry {
+  name: string
+  size_bytes: number
+  current: boolean
+}
+
+export interface DatabaseCatalog {
+  source: DatabaseSource
+  databases: DatabaseCatalogEntry[]
+}
+
 export class DatabaseError extends Error {
   constructor(
     readonly code: string,
@@ -282,5 +319,170 @@ export async function importDatabaseFile(
       },
       body: file,
     }),
+  )
+}
+
+export async function listDatabaseUsers(id: string): Promise<DatabaseUsers> {
+  return read<DatabaseUsers>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`),
+  )
+}
+
+export async function listDatabaseGrants(
+  id: string,
+  user: string,
+  host = '',
+): Promise<DatabaseGrants> {
+  const q = host ? `?host=${encodeURIComponent(host)}` : ''
+  return read<DatabaseGrants>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants${q}`),
+  )
+}
+
+export async function approveDatabasePassword(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, confirm }),
+      },
+    ),
+  )
+  return body.nonce
+}
+
+export async function changeDatabasePassword(
+  id: string,
+  user: string,
+  host: string,
+  password: string,
+  approval: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, password, approval }),
+      },
+    ),
+  )
+}
+
+export interface DatabaseGrantInput {
+  user: string
+  host: string
+  scope: string
+  privileges: string[]
+  confirm: string
+}
+
+export async function approveDatabaseGrant(
+  id: string,
+  input: DatabaseGrantInput,
+  revoke: boolean,
+): Promise<string> {
+  const suffix = revoke ? 'grants/revoke/approval' : 'grants/approval'
+  const body = await read<{ nonce: string }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/${suffix}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.nonce
+}
+
+export async function applyDatabaseGrant(
+  id: string,
+  input: DatabaseGrantInput,
+  approval: string,
+  revoke: boolean,
+): Promise<void> {
+  const suffix = revoke ? 'grants/revoke' : 'grants'
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/${suffix}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, approval }),
+    }),
+  )
+}
+
+export async function listDatabaseCatalog(id: string): Promise<DatabaseCatalog> {
+  return read<DatabaseCatalog>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog`),
+  )
+}
+
+export async function approveCatalogCreate(
+  id: string,
+  name: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, confirm }),
+    }),
+  )
+  return body.nonce
+}
+
+export async function createCatalog(
+  id: string,
+  name: string,
+  approval: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, approval }),
+    }),
+  )
+}
+
+export async function approveCatalogDrop(
+  id: string,
+  name: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/catalog/${encodeURIComponent(name)}/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm }),
+      },
+    ),
+  )
+  return body.nonce
+}
+
+export async function dropCatalog(
+  id: string,
+  name: string,
+  approval: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/catalog/${encodeURIComponent(name)}`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approval }),
+      },
+    ),
   )
 }

@@ -14,7 +14,62 @@ func (m *Module) Tools() []tool.Tool {
 	return []tool.Tool{
 		m.registerTool(), m.listTool(), m.unregisterTool(), m.schemaTool(),
 		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(), m.managementStatusTool(),
-		m.backupListTool(), m.backupCreateTool(),
+		m.backupListTool(), m.backupCreateTool(), m.usersTool(), m.grantsTool(), m.catalogTool(),
+	}
+}
+
+func (m *Module) usersTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.users", Title: "列出数据库用户",
+		Risk: tool.RiskRead, Idempotent: true, Timeout: 15 * time.Second,
+		Desc:   "列出 MySQL/Postgres 账号；SQLite 返回 management_unsupported",
+		Schema: json.RawMessage(idSchema),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.ListUsers(ctx, in.ID)
+		},
+	}
+}
+
+func (m *Module) grantsTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.grants", Title: "列出账号授权",
+		Risk: tool.RiskRead, Idempotent: true, Timeout: 15 * time.Second,
+		Schema: json.RawMessage(`{"type":"object","required":["id","user"],
+			"properties":{"id":{"type":"string"},"user":{"type":"string"},"host":{"type":"string"}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID   string `json:"id"`
+				User string `json:"user"`
+				Host string `json:"host"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.UserGrants(ctx, in.ID, in.User, in.Host)
+		},
+	}
+}
+
+func (m *Module) catalogTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.catalog", Title: "列出数据库",
+		Risk: tool.RiskRead, Idempotent: true, Timeout: 15 * time.Second,
+		Schema: json.RawMessage(idSchema),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return m.ListCatalog(ctx, in.ID)
+		},
 	}
 }
 
