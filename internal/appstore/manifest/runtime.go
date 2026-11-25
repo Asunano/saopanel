@@ -63,7 +63,8 @@ func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
 	}
 	allowed := map[string]bool{
 		"kind": true, "executable": true, "args": true, "test_args": true,
-		"reload_signal": true, "runtime_directory": true, "capabilities": true,
+		"reload_signal": true, "runtime_directory": true, "log_dir": true,
+		"capabilities": true,
 	}
 	for i := 0; i+1 < len(value.Content); i += 2 {
 		if key := value.Content[i].Value; !allowed[key] {
