@@ -35,6 +35,9 @@ func (i *Installer) InstallPayload(ctx context.Context, app manifest.Manifest, p
 		return "", err
 	}
 	defer unlock()
+	if err := i.ensureAppsRoot(); err != nil {
+		return "", coded(CodeDownload, "create app root", err)
+	}
 
 	dir := i.VersionDir(app.ID, app.Dir())
 	payload := filepath.Join(dir, "payload")
