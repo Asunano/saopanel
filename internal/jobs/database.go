@@ -295,6 +295,9 @@ func pruneDatabaseBackups(dir, prefix string, keep int) {
 		files = append(files, file{path: filepath.Join(dir, e.Name()), mod: info.ModTime()})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	if len(files) <= keep {
+		return
+	}
 	for _, f := range files[keep:] {
 		_ = os.Remove(f.path)
 	}

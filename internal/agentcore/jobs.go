@@ -164,6 +164,8 @@ const (
 	KindSiteBackup   JobKind = "site_backup"
 	KindSiteRestore  JobKind = "site_restore"
 	KindSiteClone    JobKind = "site_clone"
+	KindDatabaseDump   JobKind = "database_dump"
+	KindDatabaseImport JobKind = "database_import"
 )
 
 // CodeUnknownApp is returned when the id is not in the local manifests.
