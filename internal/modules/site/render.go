@@ -5,12 +5,18 @@ package site
 // instead of being repeated at each call site.
 
 import (
+	"path/filepath"
+
 	"saopanel/internal/site"
 )
 
 func (m *Module) templateData(v site.Site) site.TemplateData {
-	return site.TemplateDataForDeployment(v, m.deps.LogDir,
+	d := site.TemplateDataForDeployment(v, m.deps.LogDir,
 		m.deps.HTTPPort, m.deps.TLSPort, m.deps.AcmeRoot, m.deps.CertDir)
+	if v.Template == site.TemplatePHPWebApp {
+		d.AuthFile = filepath.Join(m.deps.WebAppRoot, v.ID, "htpasswd")
+	}
+	return d
 }
 
 // renderSite renders the site with the template its row names.

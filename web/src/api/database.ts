@@ -18,6 +18,7 @@ export interface DatabaseSource {
   last_ok_at?: string
   last_error_code?: string
   managed_at?: string
+  webapp_url?: string
 }
 
 export interface DatabaseList {

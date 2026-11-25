@@ -21,11 +21,16 @@ import (
 
 // Manifest is one installable application (06 §5.1).
 type Manifest struct {
-	ID           string    `yaml:"id"`
-	Name         string    `yaml:"name"`
-	Version      string    `yaml:"version"`
-	Build        string    `yaml:"build"`
+	ID      string `yaml:"id"`
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
+	Build   string `yaml:"build"`
+	// Kind is service for a systemd-managed binary, webapp for an application
+	// served by a managed PHP site. The zero value is service so every manifest
+	// written before this field existed keeps its meaning.
+	Kind         string    `yaml:"kind,omitempty"`
 	Runtime      Runtime   `yaml:"runtime"`
+	Web          *Web      `yaml:"web,omitempty"`
 	Summary      string    `yaml:"summary"`
 	Homepage     string    `yaml:"homepage"`
 	Install      Install   `yaml:"install"`
@@ -37,6 +42,29 @@ type Manifest struct {
 	// so a failed plan can say which file it came from, and so the agent can log
 	// the sha256 of the exact bytes it is acting on.
 	Path string `yaml:"-"`
+}
+
+// KindService and KindWebApp are the two package shapes the store understands.
+const (
+	KindService = "service"
+	KindWebApp  = "webapp"
+)
+
+// Web describes a PHP application the store installs as a site.
+type Web struct {
+	// Root is the document root the site module creates. Absolute, under the
+	// web root; the site module re-checks it.
+	Root string `yaml:"root"`
+	// Auth is the site authentication mode. Only basic is supported.
+	Auth string `yaml:"auth"`
+	// TLS requires a certificate before install completes.
+	TLS bool `yaml:"tls"`
+	// HSTS is rendered into the TLS block only when the operator enables it.
+	HSTS bool `yaml:"hsts"`
+	// AdminOnly is a product promise; the API checks the caller's role.
+	AdminOnly bool `yaml:"admin_only"`
+	// PHPVersion is the PHP runtime the site renders against.
+	PHPVersion string `yaml:"php_version,omitempty"`
 }
 
 // Install describes where the artefact comes from.
@@ -223,11 +251,30 @@ func (m Manifest) Validate() error {
 	case m.Install.Type != "tarball":
 		return fmt.Errorf("install.type %q: only tarball is supported in v0", m.Install.Type)
 	}
+	switch m.Kind {
+	case "", KindService:
+		m.Kind = KindService
+		if m.Web != nil {
+			return errors.New("web is only valid for kind webapp")
+		}
+	case KindWebApp:
+		if err := m.Web.validate(); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("kind %q: only service or webapp is supported", m.Kind)
+	}
 	if err := m.Install.validate(); err != nil {
 		return err
 	}
-	if err := m.Runtime.Validate(); err != nil {
-		return err
+	if m.Kind == KindWebApp {
+		if m.Runtime.Executable != "" || len(m.Services) > 0 {
+			return errors.New("a webapp has no service runtime; use web instead")
+		}
+	} else {
+		if err := m.Runtime.Validate(); err != nil {
+			return err
+		}
 	}
 	for _, s := range m.Services {
 		if !strings.HasPrefix(s.Unit, "saopanel-") {
@@ -236,6 +283,29 @@ func (m Manifest) Validate() error {
 	}
 	return nil
 }
+
+func (w *Web) validate() error {
+	if w == nil {
+		return errors.New("web is required for kind webapp")
+	}
+	if w.Root == "" || !path.IsAbs(w.Root) || path.Clean(w.Root) != w.Root ||
+		strings.Contains(w.Root, "..") {
+		return fmt.Errorf("web.root %q must be a clean absolute path", w.Root)
+	}
+	if w.Auth != "basic" {
+		return fmt.Errorf("web.auth %q: only basic is supported", w.Auth)
+	}
+	if w.PHPVersion == "" {
+		w.PHPVersion = "8.3"
+	}
+	if !regexp.MustCompile(`^\d+\.\d+$`).MatchString(w.PHPVersion) {
+		return fmt.Errorf("web.php_version %q is not a PHP version", w.PHPVersion)
+	}
+	return nil
+}
+
+// IsWebApp reports whether this package is installed as a PHP site.
+func (m Manifest) IsWebApp() bool { return m.Kind == KindWebApp }
 
 // validate refuses an install block the fetcher would have to guess about: one
 // described artefact, or a table of them with a checksum and a size each.

@@ -15,6 +15,7 @@ import (
 	"saopanel/internal/core/audit"
 	"saopanel/internal/jobs"
 	"saopanel/internal/store/writer"
+	"saopanel/internal/webapp"
 )
 
 var sourceID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -37,6 +38,9 @@ type Deps struct {
 	Now       func() time.Time
 	Jobs      Queue
 	Approvals Approver
+	// WebApps is the app store's lookup for a Web App URL. It is wired after
+	// both modules exist.
+	WebApps webapp.Lookup
 }
 
 // Module implements registry.Module.
@@ -71,6 +75,9 @@ func New(d Deps) *Module {
 
 // SetJobs attaches the queue after the job service exists.
 func (m *Module) SetJobs(q Queue) { m.deps.Jobs = q }
+
+// SetWebApps attaches the app store's Web App lookup.
+func (m *Module) SetWebApps(l webapp.Lookup) { m.deps.WebApps = l }
 
 // Start prepares the secret directory. SQLite needs no secret, but MySQL and
 // Postgres registrations require this 0700 directory for their 0600 DSN files.
@@ -226,12 +233,30 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err
 	}
+	m.annotateWebApp(ctx, sources)
 	roots, rootErr := m.allowRoots()
 	return ListResult{
 		Sources: sources, Count: len(sources),
 		SQLiteEnabled: rootErr == nil && len(roots) > 0,
 		AllowDirs:     roots,
 	}, nil
+}
+
+// annotateWebApp exposes the phpMyAdmin URL only for MySQL/MariaDB sources.
+// PostgreSQL and SQLite have no phpMyAdmin entry by design.
+func (m *Module) annotateWebApp(ctx context.Context, sources []Source) {
+	if m.deps.WebApps == nil {
+		return
+	}
+	url, ok := m.deps.WebApps.WebAppURL(ctx, "phpmyadmin")
+	if !ok || url == "" {
+		return
+	}
+	for i := range sources {
+		if sources[i].Engine == engineMySQL {
+			sources[i].WebAppURL = url
+		}
+	}
 }
 
 func (m *Module) Unregister(ctx context.Context, id string) error {

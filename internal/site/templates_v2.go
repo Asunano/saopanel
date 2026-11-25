@@ -165,7 +165,7 @@ func renderStaticV2(d TemplateData) (string, error) {
 	return b.String(), nil
 }
 
-func v2PHPBody(b *strings.Builder, d TemplateData, socket string, tls bool) {
+func v2PHPBody(b *strings.Builder, d TemplateData, socket, authFile string, tls bool) {
 	fmt.Fprintf(b, `    root %s;
     index index.php index.html index.htm;
 
@@ -177,14 +177,17 @@ func v2PHPBody(b *strings.Builder, d TemplateData, socket string, tls bool) {
 	if !tls && d.ForceHTTPS {
 		v2Redirect(b, d)
 	} else {
-		fmt.Fprint(b, `    location / {
-        try_files $uri $uri/ /index.php$is_args$args;
+		fmt.Fprint(b, "    location / {\n")
+		v2Auth(b, authFile)
+		fmt.Fprint(b, `        try_files $uri $uri/ /index.php$is_args$args;
     }
 
 `)
 	}
-	fmt.Fprintf(b, `    location ~ \.php$ {
-        include fastcgi_params;
+	fmt.Fprint(b, `    location ~ \.php$ {
+`)
+	v2Auth(b, authFile)
+	fmt.Fprintf(b, `        include fastcgi_params;
         fastcgi_pass unix:%s;
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
@@ -193,6 +196,19 @@ func v2PHPBody(b *strings.Builder, d TemplateData, socket string, tls bool) {
 
 `, socket)
 	v2Dotfiles(b)
+}
+
+// v2Auth renders basic auth inside a location. It is never at server level:
+// the ACME challenge lives in its own location and must stay reachable while
+// a certificate is issued.
+func v2Auth(b *strings.Builder, authFile string) {
+	if authFile == "" {
+		return
+	}
+	fmt.Fprintf(b, `        auth_basic "saopanel";
+        auth_basic_user_file %s;
+
+`, authFile)
 }
 
 func renderPHPV2(d TemplateData) (string, error) {
@@ -206,11 +222,11 @@ func renderPHPV2(d TemplateData) (string, error) {
 	var b strings.Builder
 	v2Header(&b, d)
 	v2HTTPStart(&b, d)
-	v2PHPBody(&b, d, socket, false)
+	v2PHPBody(&b, d, socket, "", false)
 	if d.TLS {
 		b.WriteByte('\n')
 		v2TLSStart(&b, d)
-		v2PHPBody(&b, d, socket, true)
+		v2PHPBody(&b, d, socket, "", true)
 	}
 	return b.String(), nil
 }

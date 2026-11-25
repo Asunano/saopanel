@@ -36,6 +36,10 @@ const (
 	TemplateStatic = "static"
 	TemplatePHP    = "php"
 	TemplateProxy  = "proxy"
+	// TemplatePHPWebApp is a PHP site with nginx basic auth in front of every
+	// request. It is used by the app store's Web App packages, not by the
+	// create-site form.
+	TemplatePHPWebApp = "php-webapp"
 )
 
 // TemplateData is what a template renders from.
@@ -78,6 +82,9 @@ type TemplateData struct {
 	KeyPath  string
 	// ChallengeRoot is the directory ACME HTTP-01 tokens are written under.
 	ChallengeRoot string
+	// AuthFile is the htpasswd file for the php-webapp template. It is empty
+	// for every other template.
+	AuthFile string
 }
 
 // Template is one entry in the registry.

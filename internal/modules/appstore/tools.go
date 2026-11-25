@@ -54,10 +54,14 @@ func (m *Module) statusTool() tool.Tool {
 func (m *Module) installTool() tool.Tool {
 	return tool.Tool{
 		Name: "appstore.install", Title: "安装应用", Risk: tool.RiskWrite,
-		Desc:   "下载并安装一个应用（静态包，systemd 托管）",
-		Schema: mustJSON(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+		Desc: "下载并安装一个应用（静态包，systemd 托管）",
+		Schema: mustJSON(`{"type":"object","required":["id"],"properties":{
+			"id":{"type":"string"},
+			"domain":{"type":"string","description":"required for a webapp"},
+			"db_host":{"type":"string","description":"webapp database host, not a credential"},
+			"db_port":{"type":"integer","description":"webapp database port"}}}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
-			var a struct{ ID string }
+			var a installOptions
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return nil, err
 			}
@@ -68,8 +72,12 @@ func (m *Module) installTool() tool.Tool {
 			if !ok {
 				return nil, fmt.Errorf("no manifest for %s", a.ID)
 			}
-			if err := m.install(ctx, mf); err != nil {
+			res, err := m.install(ctx, mf, a)
+			if err != nil {
 				return nil, err
+			}
+			if mf.IsWebApp() {
+				return res, nil
 			}
 			rec, _ := m.stateOf(ctx, a.ID)
 			return rec, nil

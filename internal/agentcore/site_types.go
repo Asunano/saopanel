@@ -150,3 +150,19 @@ type SiteRemoveRootResult struct {
 	Code string `json:"code,omitempty"`
 	Msg  string `json:"msg,omitempty"`
 }
+
+// SiteWebAppRequest installs a prepared Web App payload into a site root.
+type SiteWebAppRequest struct {
+	ID         string `json:"id"`
+	PayloadDir string `json:"payload_dir"`
+	TargetRoot string `json:"target_root"`
+}
+
+// SiteWebAppResult reports the installed root.
+type SiteWebAppResult struct {
+	OK     bool   `json:"ok"`
+	Code   string `json:"code,omitempty"`
+	Msg    string `json:"msg,omitempty"`
+	Root   string `json:"root,omitempty"`
+	Marker string `json:"marker,omitempty"`
+}

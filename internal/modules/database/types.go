@@ -20,6 +20,9 @@ type Source struct {
 	LastOKAt          time.Time `json:"last_ok_at,omitempty"`
 	LastErrorCode     string    `json:"last_error_code,omitempty"`
 	ManagedAt         time.Time `json:"managed_at,omitempty"`
+	// WebAppURL is the installed phpMyAdmin entry for a MySQL/MariaDB source.
+	// It is absent for SQLite and Postgres.
+	WebAppURL string `json:"webapp_url,omitempty"`
 }
 
 // RegisterInput is the one-time registration payload. SQLite uses SQLitePath;

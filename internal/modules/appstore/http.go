@@ -17,7 +17,10 @@ import (
 )
 
 type actionRequest struct {
-	ID string `json:"id"`
+	ID     string `json:"id"`
+	Domain string `json:"domain"`
+	DBHost string `json:"db_host"`
+	DBPort int    `json:"db_port"`
 }
 
 func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
@@ -88,9 +91,12 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, op string) {
 		return
 	}
 	ctx := r.Context()
+	var result installResult
 	switch op {
 	case "install":
-		err = m.install(ctx, mf)
+		result, err = m.install(ctx, mf, installOptions{
+			Domain: body.Domain, DBHost: body.DBHost, DBPort: body.DBPort,
+		})
 	case "uninstall":
 		err = m.uninstall(ctx, mf)
 	case "start":
@@ -103,6 +109,9 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, op string) {
 		return
 	}
 	out := map[string]any{"apps": mustList(ctx, m)}
+	if result.AuthUser != "" || result.WebAppURL != "" {
+		out["webapp"] = result
+	}
 	if job, ok := m.jobFor(ctx, mf.ID); ok && op == "install" {
 		out["job"] = job
 	}

@@ -120,6 +120,15 @@ onMounted(refresh)
 
     <template #actions="{ record }">
       <UiButton size="small" type="primary" @click="selected = record">打开</UiButton>
+      <a
+        v-if="record.engine === 'mysql' && record.webapp_url"
+        class="webapp"
+        :href="record.webapp_url"
+        target="_blank"
+        rel="noreferrer"
+      >
+        phpMyAdmin
+      </a>
     </template>
   </ListPage>
 
@@ -149,5 +158,12 @@ onMounted(refresh)
 
 .hint.warn {
   color: rgb(var(--warning-6));
+}
+
+.webapp {
+  margin-left: var(--sp-6);
+  font-size: var(--fs-hint);
+  color: rgb(var(--primary-6));
+  text-decoration: none;
 }
 </style>

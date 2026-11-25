@@ -17,6 +17,7 @@ import (
 	"saopanel/internal/core/registry"
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
+	"saopanel/internal/webapp"
 	"saopanel/pkg/tool"
 )
 
@@ -37,8 +38,12 @@ type Deps struct {
 	Jobs        Queue
 	ManifestDir string
 	AppsRoot    string
-	UnitDir     string
-	Logger      *slog.Logger
+	// DataDir is where a Web App's state, htpasswd and blowfish secret live.
+	DataDir string
+	UnitDir string
+	Logger  *slog.Logger
+	// WebApps is provided by the site module through the composition root.
+	WebApps webapp.Installer
 }
 
 // Queue is the part of the job service this module uses.
@@ -86,6 +91,14 @@ func (m *Module) SetJobs(svc *jobs.Service) {
 	m.mu.Unlock()
 }
 
+// SetWebApps attaches the site module's Web App installer after both modules
+// exist. It is the same second-half wiring as SetJobs.
+func (m *Module) SetWebApps(inst webapp.Installer) {
+	m.mu.Lock()
+	m.deps.WebApps = inst
+	m.mu.Unlock()
+}
+
 func (*Module) Name() string { return Name }
 
 func (*Module) Meta() registry.Meta {
@@ -129,6 +142,7 @@ type View struct {
 	Name         string    `json:"name"`
 	Version      string    `json:"version"`
 	Build        string    `json:"build"`
+	Kind         string    `json:"kind"`
 	Summary      string    `json:"summary"`
 	Capabilities []string  `json:"capabilities"`
 	Ports        []int     `json:"ports"`
@@ -136,6 +150,11 @@ type View struct {
 	InstalledVer string    `json:"installed_version,omitempty"`
 	Message      string    `json:"message,omitempty"`
 	Progress     *progress `json:"progress,omitempty"`
+	// Web App fields. The URL is the site the site module created; AuthUser is
+	// safe to show, the password is only returned by the install call.
+	WebAppURL string `json:"webapp_url,omitempty"`
+	AuthUser  string `json:"auth_user,omitempty"`
+	WebRoot   string `json:"web_root,omitempty"`
 }
 
 // settleView folds one app's job into its card.
@@ -209,7 +228,11 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 	out := make([]View, 0, len(manifests))
 	for _, mf := range manifests {
 		v := View{ID: mf.ID, Name: mf.Name, Version: mf.Version, Build: mf.Build,
-			Summary: mf.Summary, Capabilities: mf.Capabilities, State: string(state.NotInstalled)}
+			Kind: mf.Kind, Summary: mf.Summary, Capabilities: mf.Capabilities,
+			State: string(state.NotInstalled)}
+		if mf.Kind == "" {
+			v.Kind = manifest.KindService
+		}
 		if len(mf.Services) > 0 {
 			v.Ports = mf.Services[0].Ports
 		}
@@ -220,6 +243,11 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 		}
 		if job, ok := m.jobFor(ctx, mf.ID); ok {
 			m.settleView(ctx, &v, mf, job)
+		}
+		if mf.IsWebApp() && m.deps.DataDir != "" {
+			if st, err := webapp.Read(m.deps.DataDir, mf.ID); err == nil {
+				v.WebAppURL, v.AuthUser, v.WebRoot = st.URL, st.AuthUser, st.Root
+			}
 		}
 		out = append(out, v)
 	}
@@ -244,9 +272,12 @@ func (m *Module) find(id string) (manifest.Manifest, bool, error) {
 // (no write access to /etc/systemd/system, no systemctl), so when there is no
 // queue to submit to the honest answer is executor_unavailable — not a local
 // attempt that would fail halfway through.
-func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
+func (m *Module) install(ctx context.Context, mf manifest.Manifest, in installOptions) (installResult, error) {
+	if mf.IsWebApp() {
+		return m.installWebApp(ctx, mf, in)
+	}
 	if m.deps.Jobs == nil {
-		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+		return installResult{}, appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
 	// No in-process busy flag: a second click must show the job that is already
 	// running (the queue deduplicates on the key and returns it), and the agent
@@ -254,12 +285,15 @@ func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
 	// clearer for every terminal transition, and forgetting one - which is
 	// exactly what happened - makes every later install answer app_busy.
 	_, _, err := m.submitJob(ctx, mf)
-	return err
+	return installResult{}, err
 }
 
 // uninstall removes the app and its row. Like install it is a job: the panel
 // cannot stop a unit or delete under /var/lib/saopanel/apps on its own.
 func (m *Module) uninstall(ctx context.Context, mf manifest.Manifest) error {
+	if mf.IsWebApp() {
+		return m.uninstallWebApp(ctx, mf)
+	}
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}

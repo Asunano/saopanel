@@ -127,6 +127,8 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 		BackupKeep:    7,
 		Node:          "local",
 		ConfDir:       confDir,
+		AppsRoot:      appsRoot(b),
+		WebAppRoot:    filepath.Join(b.dataDir, "webapps"),
 		WebRoot:       b.cfg.Site.WebRoot,
 		LogDir:        b.cfg.Site.LogDir,
 		HTTPPort:      b.cfg.Site.HTTPPort,
@@ -187,6 +189,7 @@ func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 		State:       appstate.New(c.db.SQL(), c.w, nil),
 		ManifestDir: manifestDir(b),
 		AppsRoot:    appsRoot(b),
+		DataDir:     b.dataDir,
 		UnitDir:     unitDir(),
 		Logger:      b.logger,
 	}, nil

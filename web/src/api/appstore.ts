@@ -12,6 +12,7 @@ export interface AppView {
   name: string
   version: string
   build: string
+  kind?: 'service' | 'webapp'
   summary: string
   capabilities: string[]
   ports: number[]
@@ -19,6 +20,22 @@ export interface AppView {
   installed_version?: string
   message?: string
   progress?: AppProgress
+  webapp_url?: string
+  auth_user?: string
+  web_root?: string
+}
+
+export interface WebAppCredential {
+  id: string
+  webapp_url?: string
+  auth_user?: string
+  auth_password?: string
+}
+
+export interface InstallOptions {
+  domain?: string
+  db_host?: string
+  db_port?: number
 }
 
 export class AppError extends Error {
@@ -61,4 +78,19 @@ export async function act(action: string, id: string): Promise<AppView[]> {
     }),
   )
   return body.apps ?? []
+}
+
+/** install may need a domain and a database endpoint for a Web App. */
+export async function installApp(
+  id: string,
+  options: InstallOptions = {},
+): Promise<{ apps: AppView[]; webapp?: WebAppCredential }> {
+  const body = await read<{ apps: AppView[]; webapp?: WebAppCredential }>(
+    await fetch('/api/appstore/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ...options }),
+    }),
+  )
+  return { apps: body.apps ?? [], webapp: body.webapp }
 }

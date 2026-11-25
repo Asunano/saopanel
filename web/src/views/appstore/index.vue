@@ -4,14 +4,39 @@
 // page inherits the same header, table and spacing as every other list.
 
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ListPage, UiButton, UiProgress, UiTag } from '../../components/ui'
-import { act, AppError, listApps, type AppView } from '../../api/appstore'
+import {
+  ListPage,
+  UiAlert,
+  UiButton,
+  UiForm,
+  UiFormItem,
+  UiInput,
+  UiModal,
+  UiProgress,
+  UiTag,
+} from '../../components/ui'
+import {
+  act,
+  AppError,
+  installApp,
+  listApps,
+  type AppView,
+  type WebAppCredential,
+} from '../../api/appstore'
 
 const apps = ref<AppView[]>([])
 const error = ref('')
 const loading = ref(true)
 const busy = ref('')
 let timer: number | undefined
+
+// The Web App installer asks for the only two things the store cannot guess:
+// the site's DNS name and where MySQL listens. No database password is asked
+// for, stored or sent.
+const installTarget = ref<AppView | null>(null)
+const form = ref({ domain: '', dbHost: '127.0.0.1', dbPort: 3306 })
+const installing = ref(false)
+const credential = ref<WebAppCredential | null>(null)
 
 const columns = [
   { title: '应用', dataIndex: 'name', slotName: 'name' },
@@ -60,6 +85,40 @@ async function run(action: string, id: string) {
   }
 }
 
+function openInstall(app: AppView) {
+  if (app.kind === 'webapp') {
+    installTarget.value = app
+    form.value = { domain: '', dbHost: '127.0.0.1', dbPort: 3306 }
+    return
+  }
+  run('install', app.id)
+}
+
+async function confirmInstall() {
+  const app = installTarget.value
+  if (!app) return
+  installing.value = true
+  try {
+    const res = await installApp(app.id, {
+      domain: form.value.domain.trim(),
+      db_host: form.value.dbHost.trim(),
+      db_port: Number(form.value.dbPort),
+    })
+    apps.value = res.apps
+    credential.value = res.webapp ?? null
+    installTarget.value = null
+    error.value = ''
+  } catch (e) {
+    error.value = e instanceof AppError ? `${e.code}: ${e.message}` : String(e)
+  } finally {
+    installing.value = false
+  }
+}
+
+function kindText(app: AppView) {
+  return app.kind === 'webapp' ? 'PHP 应用' : '服务'
+}
+
 onMounted(() => {
   refresh()
   // A poll, not a stream: an install is a handful of steps and the card only
@@ -87,6 +146,8 @@ onUnmounted(() => {
     <template #name="{ record }">
       <div class="app">
         <strong>{{ record.name }}</strong>
+        <span class="summary">{{ kindText(record) }}<template v-if="record.web_root"> · {{ record.web_root }}</template></span>
+        <span v-if="record.auth_user" class="summary">登录用户：{{ record.auth_user }}</span>
         <span class="summary">{{ record.summary }}</span>
       </div>
     </template>
@@ -116,12 +177,20 @@ onUnmounted(() => {
         type="primary"
         size="small"
         :loading="busy === record.id"
-        @click="run('install', record.id)"
+        @click="openInstall(record)"
       >
         安装
       </UiButton>
       <template v-else-if="record.state === 'installing'">
         <UiButton size="small" status="danger" @click="run('cancel', record.id)">取消</UiButton>
+      </template>
+      <template v-else-if="record.kind === 'webapp'">
+        <a v-if="record.webapp_url" class="link" :href="record.webapp_url" target="_blank" rel="noreferrer">
+          打开
+        </a>
+        <UiButton size="small" status="danger" :loading="busy === record.id" @click="run('uninstall', record.id)">
+          卸载
+        </UiButton>
       </template>
       <template v-else>
         <UiButton size="small" :loading="busy === record.id" @click="run('stop', record.id)">停止</UiButton>
@@ -132,6 +201,43 @@ onUnmounted(() => {
       </template>
     </template>
   </ListPage>
+
+  <UiAlert v-if="credential" type="success" closable @close="credential = null">
+    <div class="credential">
+      <strong>phpMyAdmin 已安装</strong>
+      <span>地址：<a class="link" :href="credential.webapp_url" target="_blank" rel="noreferrer">{{ credential.webapp_url }}</a></span>
+      <span>Basic Auth 用户名：{{ credential.auth_user }}</span>
+      <span>Basic Auth 密码：<code>{{ credential.auth_password }}</code></span>
+      <span class="summary">密码只显示这一次；数据库账号请在 phpMyAdmin 登录页自行输入，面板不保存数据库密码。</span>
+    </div>
+  </UiAlert>
+
+  <UiModal
+    :visible="installTarget !== null"
+    title="安装 Web App"
+    :width="520"
+    @cancel="installTarget = null"
+  >
+    <UiForm :model="form" layout="vertical">
+      <UiFormItem label="站点域名" required>
+        <UiInput v-model="form.domain" placeholder="例如 pma.example.com" />
+      </UiFormItem>
+      <UiFormItem label="MySQL / MariaDB 主机">
+        <UiInput v-model="form.dbHost" placeholder="127.0.0.1" />
+      </UiFormItem>
+      <UiFormItem label="端口">
+        <UiInput v-model="form.dbPort" type="number" placeholder="3306" />
+      </UiFormItem>
+      <p class="summary">
+        面板会为该域名签发证书并强制 HTTPS；未配置 security.acme.email 时安装会失败并回滚。
+        数据库用户名和密码不会写入面板。
+      </p>
+    </UiForm>
+    <template #footer>
+      <UiButton @click="installTarget = null">取消</UiButton>
+      <UiButton type="primary" :loading="installing" @click="confirmInstall">安装</UiButton>
+    </template>
+  </UiModal>
 </template>
 
 <style scoped>
@@ -144,5 +250,20 @@ onUnmounted(() => {
 .summary {
   font-size: var(--fs-hint);
   color: var(--color-text-3);
+}
+
+.link {
+  color: rgb(var(--primary-6));
+  text-decoration: none;
+}
+
+.credential {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+code {
+  font-family: var(--font-mono);
 }
 </style>

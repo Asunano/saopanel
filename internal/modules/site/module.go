@@ -171,6 +171,11 @@ type Deps struct {
 	// ConfDir is where the agent keeps site files. The panel only needs it to
 	// recognise its own blocks in `nginx -T`.
 	ConfDir string
+	// AppsRoot is where the app store unpacks packages. A Web App payload is
+	// copied from here by the agent.
+	AppsRoot string
+	// WebAppRoot is where Web App state, htpasswd files and secrets live.
+	WebAppRoot string
 	// WebRoot is the tree a new root defaults to, and the one the model
 	// accepts alongside /var/www.
 	WebRoot string
@@ -238,6 +243,9 @@ func New(d Deps) *Module {
 	}
 	if d.CertDir == "" {
 		d.CertDir = "/var/lib/saopanel/certs"
+	}
+	if d.WebAppRoot == "" {
+		d.WebAppRoot = "/var/lib/saopanel/webapps"
 	}
 	if d.Client == nil {
 		d.Client = probeClient()

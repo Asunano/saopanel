@@ -248,6 +248,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	}
 	handOverQueue(reg, a.jobs)
 	handOverNode(reg, a.hub)
+	handOverWebApps(reg)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -370,4 +371,40 @@ func handOverNode(reg *registry.Registry, hub *nodehub.Hub) {
 			sm.SetAgent(hub)
 		}
 	}
+}
+
+// handOverWebApps connects the two modules that know about a Web App without
+// letting either import the other: the app store installs, the site module
+// creates the site, the database module only links to it.
+func handOverWebApps(reg *registry.Registry) {
+	siteMod, ok := reg.Get(sitepkg.Name)
+	if !ok {
+		return
+	}
+	sm, ok := siteMod.(*sitepkg.Module)
+	if !ok {
+		return
+	}
+	if mod, ok := reg.Get(appstorepkg.Name); ok {
+		if am, ok := mod.(*appstorepkg.Module); ok {
+			am.SetWebApps(sm)
+		}
+	}
+	if mod, ok := reg.Get(databasepkg.Name); ok {
+		if dm, ok := mod.(*databasepkg.Module); ok {
+			if am := amFor(reg); am != nil {
+				dm.SetWebApps(am)
+			}
+		}
+	}
+}
+
+// amFor returns the app store module if it exists.
+func amFor(reg *registry.Registry) *appstorepkg.Module {
+	if mod, ok := reg.Get(appstorepkg.Name); ok {
+		if am, ok := mod.(*appstorepkg.Module); ok {
+			return am
+		}
+	}
+	return nil
 }
