@@ -182,9 +182,17 @@ func wireRun(j Job) protocol.JobRun {
 	run.Target, run.Dest, run.Command = j.Target, j.Dest, j.Command
 	run.RunAs = j.RunAs
 	if j.SpecJSON != "" && j.SpecJSON != "{}" {
-		var b protocol.BackupRun
-		if json.Unmarshal([]byte(j.SpecJSON), &b) == nil {
-			run.Backup = &b
+		switch j.Kind {
+		case KindDatabaseDump, KindDatabaseImport:
+			var d protocol.DatabaseRun
+			if json.Unmarshal([]byte(j.SpecJSON), &d) == nil {
+				run.Database = &d
+			}
+		default:
+			var b protocol.BackupRun
+			if json.Unmarshal([]byte(j.SpecJSON), &b) == nil {
+				run.Backup = &b
+			}
 		}
 	}
 	return run

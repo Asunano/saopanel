@@ -58,6 +58,10 @@ func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
 		if raw, err := json.Marshal(spec.Backup); err == nil {
 			specJSON = string(raw)
 		}
+	} else if spec.Database != nil {
+		if raw, err := json.Marshal(spec.Database); err == nil {
+			specJSON = string(raw)
+		}
 	}
 	j := Job{
 		ID: NewID(), Kind: spec.Kind, Target: spec.Target, Dest: spec.Dest,
