@@ -1,0 +1,7 @@
+>> stop Pebble to force a certificate failure
+install status=500
+>> failed install left no site, root or config
+>> restart Pebble and reinstall
+>> reinstall after failure: HTTPS 200
+
+phpMyAdmin failure rollback: PASS

@@ -151,3 +151,44 @@ UI:
 - Postgres phpMyAdmin (Adminer/pgAdmin is a later design);
 - phpMyAdmin for SQLite;
 - table/row editing inside the panel.
+
+## 9. v1 implementation notes
+
+The shipped vertical slice keeps the design's ownership boundary and makes the
+following concrete choices:
+
+- The manifest uses `kind: webapp` plus `web`:
+
+```yaml
+kind: webapp
+web:
+  root: /www/phpmyadmin
+  auth: basic
+  tls: true
+  hsts: false
+  admin_only: true
+  php_version: "8.3"
+```
+
+  The package has no `runtime.executable` and no unit; `runtime` is reserved for
+  service packages.
+- The downloaded tarball contains `payload/` and `manifest.json`. The panel
+  verifies and unpacks it under
+  `<apps>/<id>/<version>-<build>/payload`, then the agent copies it into the
+  site root through `site.webappStage`. The copy is staged and renamed; a root
+  without the panel's marker is never replaced.
+- The site is rendered from `php-webapp@2`, a PHP template that adds
+  `auth_basic` and `auth_basic_user_file` inside the application and PHP
+  locations. The ACME challenge location stays outside auth.
+- `<data>/webapps/<id>/` holds `htpasswd`, `blowfish_secret`, `webapp.json`
+  and the PHP temp directory. The htpasswd and secret files are `0600`; the API
+  returns the generated basic-auth password only in the install response.
+- The panel renders `config.inc.php` with cookie auth and a host/port only.
+  It never renders a database user, password or DSN.
+- Install is synchronous in the app-store request because it also creates the
+  site and issues the certificate. The app card records `installing` and then
+  `running`; the site module's normal six-step change remains the only writer
+  of nginx configuration.
+- A failed certificate or site step removes the site row, the nginx file and
+  the staged root. Uninstall removes the site and payload but keeps `/www` and
+  the site-conf snapshot in the trash.

@@ -1,0 +1,19 @@
+>> systemd
+running
+>> install nginx r3 and php-fpm r3
+>> app nginx is running
+>> app php-fpm is running
+>> install phpMyAdmin
+>> app phpmyadmin is running
+webapp_url https://pma.test:8443/
+auth_user pma_qzl3oJ_V
+>> HTTPS and basic auth
+>> HTTP redirect and challenge exemption
+>> files and permissions
+>> phpMyAdmin login and database browse
+>> database module Web App link
+webapp link is MySQL-only
+>> uninstall keeps /www and the site row disappears
+>> app phpmyadmin is not_installed
+
+phpMyAdmin clean room: PASS
