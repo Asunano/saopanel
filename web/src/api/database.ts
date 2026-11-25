@@ -5,6 +5,7 @@ export interface DatabaseSource {
   id: string
   engine: string
   display_name: string
+  database?: string
   sqlite_path?: string
   dsn_redacted?: string
   query_enabled: boolean
@@ -248,5 +249,38 @@ export async function restoreDatabaseBackup(id: string, name: string, approval: 
         body: JSON.stringify({ approval }),
       },
     ),
+  )
+}
+
+export async function approveDatabaseImport(
+  id: string,
+  filename: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/import/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, confirm }),
+    }),
+  )
+  return body.nonce
+}
+
+export async function importDatabaseFile(
+  id: string,
+  file: File,
+  approval: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/sql',
+        'X-SAOPanel-Filename': file.name,
+        'X-SAOPanel-Approval': approval,
+      },
+      body: file,
+    }),
   )
 }

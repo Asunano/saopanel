@@ -185,6 +185,13 @@ func scanSource(row interface{ Scan(...any) error }) (Source, error) {
 	v.HasSecret = secretRef != ""
 	v.ManagementEnabled = managementEnabled != 0
 	v.HasAdminSecret = adminSecretRef != ""
+	if v.Engine != engineSQLite && v.DSNRedacted != "" {
+		// The database name is not secret; expose it so import/delete prompts
+		// can ask for exactly the target the credentials point at.
+		if info, err := remoteDialInfo(v.Engine, v.DSNRedacted); err == nil {
+			v.Database = info.Database
+		}
+	}
 	v.CreatedAt = time.UnixMilli(created).UTC()
 	v.UpdatedAt = time.UnixMilli(updated).UTC()
 	if lastOK > 0 {

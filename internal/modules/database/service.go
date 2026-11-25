@@ -86,6 +86,7 @@ func (m *Module) Start(context.Context) error {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		m.deps.Logger.Warn("database.secret_dir.chmod", "path", dir, "err", err)
 	}
+	m.sweepJobSecrets(m.deps.Now())
 	return nil
 }
 

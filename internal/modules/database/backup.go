@@ -106,13 +106,15 @@ func (m *Module) CreateBackup(ctx context.Context, id, kind string) (jobs.Job, e
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	defer cleanup()
 	job, _, err := m.deps.Jobs.Submit(ctx, jobs.Spec{
 		Kind: jobs.KindDatabaseDump, Target: src.ID, Priority: jobs.PriorityManual,
 		RuntimeMaxSec: 1800, IdempotencyKey: "database_" + kind + ":" + id + ":" + name,
 		Database: run,
 	})
 	if err != nil {
+		// The child owns the password file once the job is queued; it removes
+		// the file after reading it. A failed submit must clean up here.
+		cleanup()
 		return jobs.Job{}, err
 	}
 	m.audit(ctx, "database.backup", id, src.Engine, map[string]any{"job": job.ID, "kind": kind})
@@ -179,13 +181,13 @@ func (m *Module) RestoreBackup(ctx context.Context, id, name, nonce string) (job
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	defer cleanup()
 	job, _, err := m.deps.Jobs.Submit(ctx, jobs.Spec{
 		Kind: jobs.KindDatabaseImport, Target: src.ID, Priority: jobs.PriorityManual,
 		RuntimeMaxSec: 1800, IdempotencyKey: "database_restore:" + id + ":" + name,
 		Database: run,
 	})
 	if err != nil {
+		cleanup()
 		return jobs.Job{}, err
 	}
 	m.audit(ctx, "database.restore", id, src.Engine, map[string]any{"job": job.ID, "backup": name})
@@ -250,5 +252,5 @@ func (m *Module) databaseRun(ctx context.Context, src Source, operation, archive
 		return nil, noop, err
 	}
 	run.Host, run.Port, run.User, run.Database, run.Secret = info.Host, info.Port, info.User, info.Database, secret
-	return run, func() { _ = os.Remove(secret) }, nil
+	return run, func() { discardPanelTemp(secret) }, nil
 }

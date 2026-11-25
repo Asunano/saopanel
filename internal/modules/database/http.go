@@ -131,6 +131,42 @@ func (m *Module) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"job": job})
 }
 
+func (m *Module) handleImportApproval(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Filename string `json:"filename"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
+		return
+	}
+	nonce, err := m.ImportApproval(r.Context(), pathID(r), in.Filename, in.Confirm)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nonce": nonce})
+}
+
+// handleImport accepts the SQL file as the raw request body. Headers carry the
+// original file name and the approval nonce; this avoids buffering a 512 MiB
+// multipart upload into a second temporary file.
+func (m *Module) handleImport(w http.ResponseWriter, r *http.Request) {
+	filename := r.Header.Get("X-SAOPanel-Filename")
+	nonce := r.Header.Get("X-SAOPanel-Approval")
+	r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes+1)
+	size := r.ContentLength
+	if size < 0 {
+		size = 0
+	}
+	job, err := m.StartImport(r.Context(), pathID(r), filename, nonce, r.Body, size)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
 func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
 	var in PreviewInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
@@ -196,6 +232,8 @@ func statusFor(code string) int {
 		return http.StatusForbidden
 	case CodeManagementDisabled:
 		return http.StatusConflict
+	case CodeImportTooLarge:
+		return http.StatusRequestEntityTooLarge
 	case CodeJobsUnavailable:
 		return http.StatusServiceUnavailable
 	case CodeBackupNotFound:

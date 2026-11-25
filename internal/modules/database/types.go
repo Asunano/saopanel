@@ -7,6 +7,7 @@ type Source struct {
 	ID                string    `json:"id"`
 	Engine            string    `json:"engine"`
 	DisplayName       string    `json:"display_name"`
+	Database          string    `json:"database,omitempty"`
 	SQLitePath        string    `json:"sqlite_path,omitempty"`
 	DSNRedacted       string    `json:"dsn_redacted,omitempty"`
 	QueryEnabled      bool      `json:"query_enabled"`

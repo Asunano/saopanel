@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Database DSNs are panel-owned credential files, like the agent token and
@@ -66,6 +67,16 @@ func (m *Module) discardSecret(tmp string) {
 	}
 }
 
+// discardPanelTemp removes a panel-owned temporary file: a one-job password,
+// an uploaded import or a pre-restore safety copy. These live under the panel
+// data dir and never describe a user file, so they stay in this one mutation
+// file rather than going through the site write pipeline.
+func discardPanelTemp(path string) {
+	if path != "" {
+		_ = os.Remove(path)
+	}
+}
+
 func renameSecret(tmp, final string) error {
 	if err := os.Rename(tmp, final); err != nil {
 		return coded(CodeSecretCleanup, "cannot store database secret")
@@ -92,6 +103,31 @@ func (m *Module) stageJobPassword(name, password string) (string, error) {
 		return "", err
 	}
 	return final, nil
+}
+
+// sweepJobSecrets removes password files left behind by a submit that never
+// reached a child (queue shutdown, canceled job). Live jobs read and remove
+// their own file, so anything older than a day is an orphan.
+func (m *Module) sweepJobSecrets(now time.Time) {
+	if strings.TrimSpace(m.deps.DataDir) == "" {
+		return
+	}
+	dir := filepath.Join(m.deps.DataDir, "tmp", "db-jobs")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := now.Add(-24 * time.Hour)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, e.Name()))
+	}
 }
 
 func (m *Module) readSecret(id string) (string, error) {

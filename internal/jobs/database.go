@@ -2,9 +2,11 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,8 @@ import (
 
 	bkp "saopanel/internal/backup"
 	"saopanel/pkg/protocol"
+
+	_ "modernc.org/sqlite"
 )
 
 const databaseRate = 50 << 20
@@ -55,7 +59,14 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 		return errors.New("database_import: missing payload")
 	}
 	if d.Engine == "sqlite" {
+		if d.Operation == "import" {
+			return errors.New("database_import: sqlite import is not supported")
+		}
 		return sqliteRestore(ctx, d, rep, logw)
+	}
+	if d.Operation == "import" {
+		// The uploaded staging file is not a retained backup.
+		defer os.Remove(d.Archive)
 	}
 	if err := checkDatabaseDisk(d, 1<<20); err != nil {
 		return err
@@ -72,15 +83,24 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 		return fmt.Errorf("pre-restore safety dump: %w", err)
 	}
 	defer os.Remove(d.Staging)
-	if err := runImportCommand(ctx, d, secret, d.Archive, logw); err != nil {
+	if err := importFile(ctx, d, secret, d.Archive, logw); err != nil {
 		fmt.Fprintf(logw, "import failed; restoring pre-restore safety dump\n")
-		if rbErr := runImportCommand(ctx, d, secret, d.Staging, logw); rbErr != nil {
+		if rbErr := importFile(ctx, d, secret, d.Staging, logw); rbErr != nil {
 			return fmt.Errorf("import failed and rollback failed: %v (rollback: %w)", err, rbErr)
 		}
 		return fmt.Errorf("import failed; original data restored: %w", err)
 	}
 	rep(100, "database import ready")
 	return nil
+}
+
+func importFile(ctx context.Context, d *protocol.DatabaseRun, password, input string, logw io.Writer) error {
+	f, err := os.Open(input)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return runImportCommand(ctx, d, password, f, logw)
 }
 
 func sqliteDump(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, logw io.Writer) error {
@@ -92,11 +112,18 @@ func sqliteDump(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, lo
 		return err
 	}
 	tmp := d.Archive + ".tmp"
-	var copied int64
-	lim := newLimiter(databaseRate)
-	if err := copyFile(ctx, d.SQLite, tmp, info.Mode(), rep, &copied, info.Size(), lim); err != nil {
+	_ = os.Remove(tmp) // VACUUM INTO refuses to overwrite an existing file
+	if err := sqliteVacuumInto(ctx, d.SQLite, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if f, err := os.OpenFile(tmp, os.O_RDWR, 0); err == nil {
+		_ = f.Sync()
+		_ = f.Close()
 	}
 	if err := os.Rename(tmp, d.Archive); err != nil {
 		_ = os.Remove(tmp)
@@ -108,6 +135,33 @@ func sqliteDump(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, lo
 	return nil
 }
 
+// sqliteVacuumInto writes a consistent snapshot through SQLite itself instead
+// of copying the main database file. A plain copy misses transactions still in
+// the WAL; VACUUM INTO includes them and works on a read-only source.
+func sqliteVacuumInto(ctx context.Context, source, target string) error {
+	p := filepath.ToSlash(source)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	u := url.URL{Scheme: "file", Path: p}
+	q := u.Query()
+	q.Set("mode", "ro")
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return fmt.Errorf("sqlite snapshot: %w", err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, "VACUUM INTO "+sqliteString(target)); err != nil {
+		return fmt.Errorf("sqlite snapshot: %w", err)
+	}
+	return nil
+}
+
+func sqliteString(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
 func sqliteRestore(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, logw io.Writer) error {
 	if err := checkDatabaseDisk(d, fileSize(d.Archive)); err != nil {
 		return err
@@ -117,9 +171,13 @@ func sqliteRestore(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc,
 		safety = d.SQLite + ".saopanel-safety"
 	}
 	if _, err := os.Stat(d.SQLite); err == nil {
-		if err := copyRestoreFile(ctx, d.SQLite, safety); err != nil {
+		// A byte copy of the main file would miss transactions still in the
+		// WAL, so the rollback snapshot has to come from SQLite itself.
+		_ = os.Remove(safety)
+		if err := sqliteVacuumInto(ctx, d.SQLite, safety); err != nil {
 			return fmt.Errorf("pre-restore safety copy: %w", err)
 		}
+		_ = os.Chmod(safety, 0o600)
 		defer os.Remove(safety)
 	}
 	tmp := d.SQLite + ".tmp"
@@ -131,10 +189,17 @@ func sqliteRestore(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc,
 		_ = os.Remove(tmp)
 		if _, safetyErr := os.Stat(safety); safetyErr == nil {
 			_ = copyRestoreFile(context.Background(), safety, d.SQLite+".rollback")
-			_ = os.Rename(d.SQLite+".rollback", d.SQLite)
+			if rollbackErr := os.Rename(d.SQLite+".rollback", d.SQLite); rollbackErr == nil {
+				_ = os.Remove(d.SQLite + "-wal")
+				_ = os.Remove(d.SQLite + "-shm")
+			}
 		}
 		return fmt.Errorf("sqlite restore: %w", err)
 	}
+	// The restored file is a complete snapshot. A stale WAL from the previous
+	// database would otherwise be replayed on top of it.
+	_ = os.Remove(d.SQLite + "-wal")
+	_ = os.Remove(d.SQLite + "-shm")
 	rep(100, "sqlite restore ready")
 	fmt.Fprintf(logw, "sqlite restore ready: %s\n", d.SQLite)
 	return nil
@@ -177,7 +242,7 @@ func runDumpCommand(ctx context.Context, d *protocol.DatabaseRun, password, outp
 	defer out.Close()
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Env = databaseEnv(d, password)
-	cmd.Stdout = &rateWriter{w: out, lim: newLimiter(databaseRate)}
+	cmd.Stdout = &rateWriter{ctx: ctx, w: out, lim: newLimiter(databaseRate)}
 	cmd.Stderr = logw
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", tool, err)
@@ -185,21 +250,14 @@ func runDumpCommand(ctx context.Context, d *protocol.DatabaseRun, password, outp
 	return out.Sync()
 }
 
-func runImportCommand(ctx context.Context, d *protocol.DatabaseRun, password, input string, logw io.Writer) error {
-	tool, args := importCommand(d, input)
+func runImportCommand(ctx context.Context, d *protocol.DatabaseRun, password string, input io.Reader, logw io.Writer) error {
+	tool, args := importCommand(d)
 	if _, err := exec.LookPath(tool); err != nil {
 		return fmt.Errorf("database_import_tool_missing: %s", tool)
 	}
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Env = databaseEnv(d, password)
-	if d.Engine == "mysql" {
-		f, err := os.Open(input)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		cmd.Stdin = f
-	}
+	cmd.Stdin = &rateReader{ctx: ctx, r: input, lim: newLimiter(databaseRate)}
 	cmd.Stdout = logw
 	cmd.Stderr = logw
 	if err := cmd.Run(); err != nil {
@@ -219,14 +277,15 @@ func dumpCommand(d *protocol.DatabaseRun) (string, []string) {
 	case "postgres":
 		return "pg_dump", []string{
 			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
-			"--dbname=" + d.Database, "--no-owner", "--no-privileges", "--format=plain",
+			"--dbname=" + d.Database, "--no-owner", "--no-privileges",
+			"--clean", "--if-exists", "--format=plain",
 		}
 	default:
 		return "", nil
 	}
 }
 
-func importCommand(d *protocol.DatabaseRun, input string) (string, []string) {
+func importCommand(d *protocol.DatabaseRun) (string, []string) {
 	switch d.Engine {
 	case "mysql":
 		return "mysql", []string{
@@ -235,7 +294,7 @@ func importCommand(d *protocol.DatabaseRun, input string) (string, []string) {
 	case "postgres":
 		return "psql", []string{
 			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
-			"--dbname=" + d.Database, "-v", "ON_ERROR_STOP=1", "-f", input,
+			"--dbname=" + d.Database, "-v", "ON_ERROR_STOP=1",
 		}
 	default:
 		return "", nil
@@ -254,6 +313,7 @@ func databaseEnv(d *protocol.DatabaseRun, password string) []string {
 }
 
 type rateWriter struct {
+	ctx context.Context
 	w   io.Writer
 	lim *limiter
 }
@@ -264,11 +324,27 @@ func (w *rateWriter) Write(p []byte) (int, error) {
 		return n, err
 	}
 	if w.lim != nil {
-		if err := w.lim.wait(context.Background(), n); err != nil {
+		if err := w.lim.wait(w.ctx, n); err != nil {
 			return n, err
 		}
 	}
 	return n, nil
+}
+
+type rateReader struct {
+	ctx context.Context
+	r   io.Reader
+	lim *limiter
+}
+
+func (r *rateReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if n > 0 && r.lim != nil {
+		if waitErr := r.lim.wait(r.ctx, n); waitErr != nil {
+			return n, waitErr
+		}
+	}
+	return n, err
 }
 
 func pruneDatabaseBackups(dir, prefix string, keep int) {

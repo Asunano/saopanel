@@ -29,6 +29,8 @@ const (
 	CodeBackupNotFound        = "database_backup_not_found"
 	CodeBackupInvalid         = "database_backup_invalid"
 	CodeApprovalRequired      = "database_approval_required"
+	CodeImportInvalid         = "database_import_invalid"
+	CodeImportTooLarge        = "database_import_too_large"
 	CodeReadOnly              = "database_read_only"
 	CodeQueryDisabled         = "database_query_disabled"
 	CodeQueryDenied           = "database_query_denied"

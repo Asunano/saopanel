@@ -51,6 +51,8 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /databases/{id}/backups", m.handleCreateBackup)
 	mux.HandleFunc("POST /databases/{id}/backups/{name}/approval", m.handleBackupApproval)
 	mux.HandleFunc("POST /databases/{id}/backups/{name}/restore", m.handleRestoreBackup)
+	mux.HandleFunc("POST /databases/{id}/import/approval", m.handleImportApproval)
+	mux.HandleFunc("POST /databases/{id}/import", m.handleImport)
 	mux.HandleFunc("POST /databases/{id}/preview", m.handlePreview)
 	mux.HandleFunc("POST /databases/{id}/query", m.handleQuery)
 	mux.HandleFunc("PUT /databases/{id}/query-enabled", m.handleSetQueryEnabled)
