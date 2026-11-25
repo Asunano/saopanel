@@ -3,6 +3,9 @@
 Date: 2026-11-26
 Branch: `feat/phpmyadmin-webapp`
 Code under test: `ba088c8` (after the size-gate refactor; no behaviour change)
+Docs commit: `06dd35b`
+Panel PR: #29
+Apps packaging PR: `saopanel-apps#4`
 
 ## 1. Environment
 
@@ -84,7 +87,7 @@ Linux `golang:1.23` host (`/root/pma-src` at `ba088c8`):
 - `make build` PASS
 - `make verify-version` PASS
 
-Web on Windows development host:
+Web on Windows development host (no Node on the Linux test host):
 
 - `pnpm typecheck` PASS
 - `pnpm build` PASS (the resulting `web/dist` is in the first app commit)
