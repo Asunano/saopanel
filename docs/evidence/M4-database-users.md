@@ -20,6 +20,7 @@ Post-walkthrough fixes and evidence:
 ab169b8 web: refresh the database management copy
 6eddf1a web: rebuild dist for the database UI walkthrough fixes
 2cfed82 docs: record the database UI walkthrough
+beacefc jobs: split database job helpers
 ```
 
 ## 1. Scope
@@ -83,7 +84,7 @@ are fixed on the backup PR branch so PR #25 ships a working backup job.
 
 ## 4. Gates
 
-Linux, Go 1.23.4, clean bundle clone at `c0caa0b`:
+Linux, Go 1.23.4, clean bundle clone at `beacefc`:
 
 ```text
 go test ./...            42 ok packages, 0 FAIL
@@ -92,7 +93,7 @@ make lint-arch           lint-arch: 0 violation(s)
 go vet ./...             PASS
 make verify-clean        tree matches HEAD
 GOOS=linux make build    PASS
-make verify-version      c0caa0b == HEAD
+make verify-version      beacefc == HEAD
 pnpm typecheck           PASS
 pnpm build               PASS
 lint-web                 0 violation(s)
