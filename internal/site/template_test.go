@@ -306,14 +306,17 @@ func TestLookupRefusesAnUnknownTemplate(t *testing.T) {
 	}
 }
 
-// TestTheThreeTemplatesAreRegistered: the registry holds exactly the three
-// the design names.
+// TestTheThreeTemplatesAreRegistered: the registry holds exactly the site
+// templates the design names. php-webapp is the managed Web App variant of the
+// PHP template, not a fourth runtime.
 func TestTheThreeTemplatesAreRegistered(t *testing.T) {
 	refs := Templates()
-	if len(refs) != 3 {
-		t.Fatalf("templates = %d, want 3: %+v", len(refs), refs)
+	if len(refs) != 4 {
+		t.Fatalf("templates = %d, want 4: %+v", len(refs), refs)
 	}
-	want := map[string]int{TemplateStatic: 2, TemplatePHP: 2, TemplateProxy: 2}
+	want := map[string]int{
+		TemplateStatic: 2, TemplatePHP: 2, TemplateProxy: 2, TemplatePHPWebApp: 2,
+	}
 	for _, r := range refs {
 		if want[r.ID] != r.Version {
 			t.Fatalf("template %s is version %d, want %d", r.ID, r.Version, want[r.ID])

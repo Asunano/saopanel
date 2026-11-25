@@ -19,8 +19,11 @@ func TestPHPWebAppRendersBasicAuthOutsideTheChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	if n := strings.Count(conf, "auth_basic_user_file /var/lib/saopanel/webapps/phpmyadmin/htpasswd;"); n != 2 {
-		t.Fatalf("auth_user_file appears %d times, want once per non-challenge block:\n%s", n, conf)
+	// The HTTP block's PHP location is unreachable while force HTTPS redirects,
+	// but it still renders the auth lines. The TLS block has two protected
+	// locations. Three is the complete count.
+	if n := strings.Count(conf, "auth_basic_user_file /var/lib/saopanel/webapps/phpmyadmin/htpasswd;"); n != 3 {
+		t.Fatalf("auth_user_file appears %d times, want three protected locations:\n%s", n, conf)
 	}
 	if !strings.Contains(conf, "fastcgi_pass unix:/var/run/saopanel/php/php-fpm83.sock;") {
 		t.Fatalf("the Web App lost its PHP socket:\n%s", conf)
