@@ -316,6 +316,8 @@ func mysqlError(err error) error {
 	switch myErr.Number {
 	case 1045, 1698:
 		return coded(CodeAuthFailed, "database authentication failed")
+	case 1007:
+		return coded(CodeExists, "database already exists")
 	case 1044, 1142, 1227, 1370:
 		return coded(CodePermission, "database permission denied")
 	case 1146:
@@ -341,6 +343,8 @@ func postgresError(err error) error {
 	switch pgErr.Code {
 	case "28P01", "28000":
 		return coded(CodeAuthFailed, "database authentication failed")
+	case "42P04":
+		return coded(CodeExists, "database already exists")
 	case "42501":
 		return coded(CodePermission, "database permission denied")
 	case "42P01":

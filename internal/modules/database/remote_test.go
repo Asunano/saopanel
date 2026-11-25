@@ -4,7 +4,19 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	mysql "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+func TestDatabaseExistsErrorMapping(t *testing.T) {
+	if code := codeOf(mysqlError(&mysql.MySQLError{Number: 1007})); code != CodeExists {
+		t.Fatalf("mysql 1007 code = %s", code)
+	}
+	if code := codeOf(postgresError(&pgconn.PgError{Code: "42P04"})); code != CodeExists {
+		t.Fatalf("postgres 42P04 code = %s", code)
+	}
+}
 
 func TestParseRemoteDSNRedactsSecrets(t *testing.T) {
 	mysqlSpec, err := parseRemoteDSN(engineMySQL,
