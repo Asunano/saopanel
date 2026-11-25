@@ -117,20 +117,20 @@ func sqliteRestore(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc,
 		safety = d.SQLite + ".saopanel-safety"
 	}
 	if _, err := os.Stat(d.SQLite); err == nil {
-		if err := copyFile(ctx, d.SQLite, safety, 0o600, noopReport, nil, fileSize(d.SQLite), newLimiter(databaseRate)); err != nil {
+		if err := copyRestoreFile(ctx, d.SQLite, safety); err != nil {
 			return fmt.Errorf("pre-restore safety copy: %w", err)
 		}
 		defer os.Remove(safety)
 	}
 	tmp := d.SQLite + ".tmp"
-	if err := copyFile(ctx, d.Archive, tmp, 0o600, noopReport, nil, fileSize(d.Archive), newLimiter(databaseRate)); err != nil {
+	if err := copyRestoreFile(ctx, d.Archive, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, d.SQLite); err != nil {
 		_ = os.Remove(tmp)
 		if _, safetyErr := os.Stat(safety); safetyErr == nil {
-			_ = copyFile(context.Background(), safety, d.SQLite+".rollback", 0o600, noopReport, nil, fileSize(safety), nil)
+			_ = copyRestoreFile(context.Background(), safety, d.SQLite+".rollback")
 			_ = os.Rename(d.SQLite+".rollback", d.SQLite)
 		}
 		return fmt.Errorf("sqlite restore: %w", err)
@@ -311,3 +311,12 @@ func fileSize(path string) int64 {
 }
 
 func noopReport(int, string) {}
+
+func copyRestoreFile(ctx context.Context, src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	var copied int64
+	return copyFile(ctx, src, dst, 0o600, noopReport, &copied, info.Size(), newLimiter(databaseRate))
+}
