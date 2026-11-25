@@ -110,6 +110,17 @@ func TestRuntimeMappingParses(t *testing.T) {
 	}
 }
 
+func TestRuntimeLogDirValidation(t *testing.T) {
+	body := strings.Replace(sample, "runtime: systemd", "runtime:\n  executable: sbin/nginx\n  log_dir: /var/log/saopanel", 1)
+	if err := load(t, body).Runtime.Validate(); err != nil {
+		t.Fatalf("valid log dir refused: %v", err)
+	}
+	bad := Runtime{Kind: "systemd", Executable: "sbin/nginx", LogDir: "../../etc"}
+	if err := bad.Validate(); err == nil {
+		t.Fatal("relative log dir accepted")
+	}
+}
+
 // TestRuntimeRejectsUnsafeFields: a manifest is root-owned, but an executable
 // path or signal is still not allowed to escape the app tree or name an
 // arbitrary signal.

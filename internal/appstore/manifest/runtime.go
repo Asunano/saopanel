@@ -34,6 +34,9 @@ type Runtime struct {
 	// RuntimeDirectory is a path under /run that systemd creates for the
 	// service, owned by the service account. PHP-FPM uses it for its socket.
 	RuntimeDirectory string `yaml:"runtime_directory,omitempty"`
+	// LogDir is a directory under /var/log/saopanel that the installer creates
+	// and hands to the service account before the config test.
+	LogDir string `yaml:"log_dir,omitempty"`
 	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
 	Capabilities []string `yaml:"capabilities,omitempty"`
 }
@@ -91,6 +94,12 @@ func (r Runtime) Validate() error {
 	if r.RuntimeDirectory != "" {
 		if err := validateRuntimeRelativePath("runtime.runtime_directory", r.RuntimeDirectory); err != nil {
 			return err
+		}
+	}
+	if r.LogDir != "" {
+		clean := path.Clean(r.LogDir)
+		if !strings.HasPrefix(clean, "/") || clean == "/" || strings.Contains(clean, "..") {
+			return fmt.Errorf("runtime.log_dir must be an absolute path below /var/log/saopanel")
 		}
 	}
 	for _, args := range [][]string{r.Args, r.TestArgs} {

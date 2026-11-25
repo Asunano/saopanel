@@ -223,11 +223,34 @@ func (i *Installer) stage(ctx context.Context, app manifest.Manifest, dir string
 	}
 
 	progress(p, 65, "校验配置")
-	if err := i.testConfig(ctx, app, dir); err != nil {
+	if err := i.testConfigWithCurrent(ctx, app, dir); err != nil {
 		os.RemoveAll(dir)
 		return err
 	}
 	return nil
+}
+
+// testConfigWithCurrent points current at the newly unpacked tree for the
+// duration of the config test, then restores the previous link. Packages such
+// as PHP-FPM keep paths relative to current/; a first install has no current/
+// yet, so testing before activate used to fail every clean install.
+func (i *Installer) testConfigWithCurrent(ctx context.Context, app manifest.Manifest, dir string) error {
+	previous, hadPrevious := i.currentTarget(app.ID)
+	if hadPrevious && !usable(app, previous) {
+		hadPrevious = false
+	}
+	if err := i.pointCurrent(app.ID, dir); err != nil {
+		return err
+	}
+	testErr := i.testConfig(ctx, app, dir)
+	if hadPrevious {
+		if restoreErr := i.pointCurrent(app.ID, previous); restoreErr != nil {
+			i.log.Warn("restore current after config test", "app", app.ID, "err", restoreErr)
+		}
+	} else if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
+		i.log.Warn("remove current after config test", "app", app.ID, "err", err)
+	}
+	return testErr
 }
 
 // activate registers the unit, starts it, probes it and points current at it.

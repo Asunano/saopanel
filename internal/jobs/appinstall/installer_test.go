@@ -29,11 +29,12 @@ import (
 // fakeEnv is the host: it serves artefacts, records systemctl calls and lets a
 // test decide what the config test and the probe answer.
 type fakeEnv struct {
-	artefact map[string][]byte
-	calls    []string
-	failRun  bool
-	probe    int
-	arch     string
+	artefact  map[string][]byte
+	calls     []string
+	failRun   bool
+	probe     int
+	arch      string
+	runAsHook func() error
 }
 
 func (f *fakeEnv) Fetch(_ context.Context, url, dst string, limit int64) (int64, error) {
@@ -61,6 +62,11 @@ func (f *fakeEnv) Run(_ context.Context, path string, args ...string) (string, e
 // config test happens as the service account and not as root.
 func (f *fakeEnv) RunAs(_ context.Context, user, path string, args ...string) (string, error) {
 	f.calls = append(f.calls, "runas "+user+" "+path)
+	if f.runAsHook != nil {
+		if err := f.runAsHook(); err != nil {
+			return "", err
+		}
+	}
 	return f.Run(context.Background(), path, args...)
 }
 
@@ -219,6 +225,31 @@ func TestInstallPutsEverythingInPlace(t *testing.T) {
 	body, _ := os.ReadFile(filepath.Join(h.unit, "saopanel-nginx.service"))
 	if !strings.Contains(string(body), "current/sbin/nginx") {
 		t.Fatalf("unit does not use current:\n%s", body)
+	}
+}
+
+func TestConfigTestSeesCurrentSymlink(t *testing.T) {
+	art := tarball(t, "#!/bin/sh\nexit 0\n")
+	url := "https://github.com/o/r/releases/download/nginx-v1.31.9-sao-r1/nginx-1.31.9-sao-r1-linux-amd64.tar.gz"
+	env := &fakeEnv{artefact: map[string][]byte{url: art}, probe: 200, arch: "amd64"}
+	h := newHarness(t, env)
+	m := appFor(h, art, url)
+	env.runAsHook = func() error {
+		target, err := os.Readlink(h.inst.Current(m.ID))
+		if err != nil {
+			return fmt.Errorf("current symlink: %w", err)
+		}
+		if target != h.versionDir(m) {
+			return fmt.Errorf("current -> %q, want %q", target, h.versionDir(m))
+		}
+		return nil
+	}
+	if err := h.inst.Install(context.Background(), m, nil); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	target, err := os.Readlink(h.inst.Current(m.ID))
+	if err != nil || target != h.versionDir(m) {
+		t.Fatalf("current after install -> %q, %v", target, err)
 	}
 }
 

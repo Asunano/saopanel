@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"saopanel/internal/appstore/manifest"
 )
@@ -41,6 +42,28 @@ func (i *Installer) makeRuntimeDirs(app manifest.Manifest, dir string) error {
 		if err := os.Chown(d, uid, gid); err != nil {
 			return coded(CodeUnpack, "chown "+d, err)
 		}
+	}
+	if app.Runtime.LogDir != "" {
+		if err := i.makeLogDir(app.Runtime.LogDir, uid, gid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// makeLogDir prepares the manifest-declared log directory. It is deliberately
+// limited to /var/log/saopanel: a root-owned manifest must not be able to chown
+// an arbitrary host directory.
+func (i *Installer) makeLogDir(dir string, uid, gid int) error {
+	clean := filepath.Clean(dir)
+	if clean != "/var/log/saopanel" && !strings.HasPrefix(clean, "/var/log/saopanel/") {
+		return coded(CodeManifest, "runtime.log_dir must be under /var/log/saopanel", nil)
+	}
+	if err := os.MkdirAll(clean, 0o750); err != nil {
+		return coded(CodeUnpack, "create log dir "+clean, err)
+	}
+	if err := os.Chown(clean, uid, gid); err != nil {
+		return coded(CodeUnpack, "chown log dir "+clean, err)
 	}
 	return nil
 }
