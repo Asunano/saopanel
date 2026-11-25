@@ -194,6 +194,31 @@ func (m *Module) RestoreBackup(ctx context.Context, id, name, nonce string) (job
 	return job, nil
 }
 
+// DeleteBackup removes one retained database backup. The backup name is the
+// typed confirmation; the target database is untouched.
+func (m *Module) DeleteBackup(ctx context.Context, id, name, confirm string) error {
+	if err := requireAdmin(ctx); err != nil {
+		return err
+	}
+	src, err := m.managedSource(ctx, id)
+	if err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if strings.TrimSpace(confirm) != name {
+		return coded(CodeConfirmInvalid, "confirm must equal the backup name")
+	}
+	path, err := m.backupPath(id, name)
+	if err != nil {
+		return err
+	}
+	if err := bkp.RemoveArtifact(path); err != nil {
+		return coded(CodeBackupInvalid, "cannot delete database backup")
+	}
+	m.audit(ctx, "database.backup_delete", id, src.Engine, map[string]any{"backup": name})
+	return nil
+}
+
 func (m *Module) managedSource(ctx context.Context, id string) (Source, error) {
 	src, err := m.source(ctx, id)
 	if err != nil {

@@ -131,6 +131,47 @@ func (m *Module) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"job": job})
 }
 
+func (m *Module) handleDeleteBackup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
+	name := r.PathValue("name")
+	if err := m.DeleteBackup(r.Context(), pathID(r), name, in.Confirm); err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": name})
+}
+
+func (m *Module) handleCloneApproval(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Target  string `json:"target"`
+		Confirm string `json:"confirm"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&in)
+	nonce, err := m.CloneBackupApproval(r.Context(), pathID(r), r.PathValue("name"), in.Target, in.Confirm)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nonce": nonce})
+}
+
+func (m *Module) handleClone(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Target   string `json:"target"`
+		Approval string `json:"approval"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&in)
+	job, err := m.CloneBackup(r.Context(), pathID(r), r.PathValue("name"), in.Target, in.Approval)
+	if err != nil {
+		writeDatabaseError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
 func (m *Module) handleImportApproval(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Filename string `json:"filename"`

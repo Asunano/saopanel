@@ -76,6 +76,14 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 		return err
 	}
 	defer os.Remove(d.Secret)
+	success := false
+	if d.DropOnFailure != "" {
+		defer func() {
+			if !success {
+				dropCloneTarget(ctx, d, secret, logw)
+			}
+		}()
+	}
 	if d.Staging == "" {
 		d.Staging = d.Archive + ".safety"
 	}
@@ -90,8 +98,40 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 		}
 		return fmt.Errorf("import failed; original data restored: %w", err)
 	}
+	success = true
 	rep(100, "database import ready")
 	return nil
+}
+
+// dropCloneTarget removes the database a failed clone created. The clone
+// module has already validated the name; quoting here is defense in depth.
+func dropCloneTarget(ctx context.Context, d *protocol.DatabaseRun, password string, logw io.Writer) {
+	target := d.DropOnFailure
+	if target == "" {
+		return
+	}
+	var args []string
+	var tool string
+	if d.Engine == "mysql" {
+		tool = "mysql"
+		args = []string{"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User,
+			"--execute=DROP DATABASE IF EXISTS `" + strings.ReplaceAll(target, "`", "``") + "`"}
+	} else {
+		tool = "psql"
+		args = []string{"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
+			"--dbname=postgres", "-c", `DROP DATABASE IF EXISTS "` + strings.ReplaceAll(target, `"`, `""`) + `"`}
+	}
+	if _, err := exec.LookPath(tool); err != nil {
+		fmt.Fprintf(logw, "clone cleanup tool missing: %s\n", tool)
+		return
+	}
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Env = databaseEnv(d, password)
+	cmd.Stdout = logw
+	cmd.Stderr = logw
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(logw, "clone cleanup failed for %s: %v\n", target, err)
+	}
 }
 
 func importFile(ctx context.Context, d *protocol.DatabaseRun, password, input string, logw io.Writer) error {

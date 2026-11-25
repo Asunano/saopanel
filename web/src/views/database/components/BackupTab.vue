@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import {
   UiAlert,
   UiButton,
@@ -10,16 +10,18 @@ import {
   toast,
 } from '../../../components/ui'
 import {
-  approveDatabaseImport,
+  approveDatabaseClone,
   approveDatabaseRestore,
+  cloneDatabaseBackup,
   createDatabaseBackup,
   DatabaseError,
-  importDatabaseFile,
+  deleteDatabaseBackup,
   listDatabaseBackups,
   restoreDatabaseBackup,
   type DatabaseBackup,
   type DatabaseSource,
 } from '../../../api/database'
+import BackupImportDialog from './BackupImportDialog.vue'
 
 const props = defineProps<{ source: DatabaseSource }>()
 
@@ -29,15 +31,12 @@ const busy = ref('')
 const error = ref('')
 const selected = ref<DatabaseBackup | null>(null)
 const confirm = ref('')
-const showImport = ref(false)
-const importFile = ref<File | null>(null)
-const importConfirm = ref('')
-const importInput = ref<HTMLInputElement | null>(null)
-
-const target = computed(() => props.source.database || '')
-const canImport = computed(
-  () => Boolean(importFile.value) && Boolean(target.value) && importConfirm.value.trim() === target.value,
-)
+const importDialog = ref<InstanceType<typeof BackupImportDialog> | null>(null)
+const cloneItem = ref<DatabaseBackup | null>(null)
+const cloneTarget = ref('')
+const cloneConfirm = ref('')
+const deleteItem = ref<DatabaseBackup | null>(null)
+const deleteConfirm = ref('')
 
 async function refresh() {
   loading.value = true
@@ -72,39 +71,46 @@ function restore(b: DatabaseBackup) {
   confirm.value = ''
 }
 
-function openImport() {
-  if (!target.value) {
-    error.value = 'database_import_invalid: 注册信息里没有目标数据库名'
-    return
-  }
-  importFile.value = null
-  importConfirm.value = ''
-  showImport.value = true
+function openClone(b: DatabaseBackup) {
+  cloneItem.value = b
+  cloneTarget.value = ''
+  cloneConfirm.value = ''
 }
 
-function onImportFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  importFile.value = input.files?.[0] ?? null
-}
-
-function closeImport() {
-  showImport.value = false
-  if (importInput.value) importInput.value.value = ''
-  importFile.value = null
-  importConfirm.value = ''
-}
-
-async function doImport() {
-  const file = importFile.value
-  const db = target.value
-  if (!file || !db || !canImport.value) return
-  busy.value = 'import'
+async function doClone() {
+  const b = cloneItem.value
+  const target = cloneTarget.value.trim()
+  if (!b || !target || cloneConfirm.value.trim() !== target) return
+  busy.value = 'clone'
   error.value = ''
   try {
-    const nonce = await approveDatabaseImport(props.source.id, file.name, db)
-    await importDatabaseFile(props.source.id, file, nonce)
-    toast.success('导入任务已提交，失败时会尝试恢复导入前的数据')
-    closeImport()
+    const nonce = await approveDatabaseClone(props.source.id, b.name, target, cloneConfirm.value.trim())
+    await cloneDatabaseBackup(props.source.id, b.name, target, nonce)
+    toast.success(`克隆任务已提交到 ${target}`)
+    cloneItem.value = null
+    await refresh()
+  } catch (e) {
+    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+function openDelete(b: DatabaseBackup) {
+  deleteItem.value = b
+  deleteConfirm.value = ''
+}
+
+async function doDelete() {
+  const b = deleteItem.value
+  if (!b || deleteConfirm.value.trim() !== b.name) return
+  busy.value = 'delete'
+  error.value = ''
+  try {
+    await deleteDatabaseBackup(props.source.id, b.name, deleteConfirm.value.trim())
+    toast.success('备份已删除')
+    deleteItem.value = null
+    await refresh()
   } catch (e) {
     error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
   } finally {
@@ -157,8 +163,7 @@ onMounted(refresh)
         <UiButton
           v-if="source.engine !== 'sqlite'"
           :disabled="!source.management_enabled"
-          :loading="busy === 'import'"
-          @click="openImport"
+          @click="importDialog?.open()"
         >
           导入 SQL
         </UiButton>
@@ -175,6 +180,22 @@ onMounted(refresh)
           <UiTag size="small">{{ b.kind }}</UiTag>
           <UiButton size="small" :disabled="!source.management_enabled" @click="restore(b)">
             恢复
+          </UiButton>
+          <UiButton
+            v-if="source.engine !== 'sqlite'"
+            size="small"
+            :disabled="!source.management_enabled"
+            @click="openClone(b)"
+          >
+            克隆
+          </UiButton>
+          <UiButton
+            size="small"
+            status="danger"
+            :disabled="!source.management_enabled"
+            @click="openDelete(b)"
+          >
+            删除
           </UiButton>
         </div>
       </div>
@@ -210,32 +231,53 @@ onMounted(refresh)
     </UiModal>
 
     <UiModal
-      :visible="showImport"
-      title="导入 SQL 文件"
-      :width="560"
+      :visible="Boolean(cloneItem)"
+      title="克隆数据库备份"
+      :width="520"
       :footer="false"
-      @cancel="closeImport"
+      @cancel="cloneItem = null"
     >
       <UiAlert type="warning">
-        导入会覆盖目标数据库中的同名对象。服务端先做安全 dump，失败时尝试还原；导入文件在任务结束后删除。
+        克隆会新建目标数据库并导入该备份；失败时任务会删除新建的目标库。源库不会被修改。
       </UiAlert>
-      <p class="target">目标数据库：{{ target || '—' }}</p>
-      <input
-        ref="importInput"
-        class="file"
-        type="file"
-        accept=".sql"
-        @change="onImportFile"
-      />
-      <p class="hint">先选择 .sql 文件，再逐字输入目标数据库名确认。</p>
-      <UiInput v-model="importConfirm" :placeholder="target" autocomplete="off" />
+      <p class="target">备份：{{ cloneItem?.name }}</p>
+      <UiInput v-model="cloneTarget" placeholder="新数据库名" autocomplete="off" />
+      <p class="hint">再次输入新数据库名确认。</p>
+      <UiInput v-model="cloneConfirm" :placeholder="cloneTarget" autocomplete="off" />
       <div class="actions">
-        <UiButton @click="closeImport">取消</UiButton>
-        <UiButton type="primary" :loading="busy === 'import'" :disabled="!canImport" @click="doImport">
-          审批并导入
-        </UiButton>
+        <UiButton @click="cloneItem = null">取消</UiButton>
+        <UiButton
+          type="primary"
+          :loading="busy === 'clone'"
+          :disabled="!cloneTarget.trim() || cloneConfirm.trim() !== cloneTarget.trim()"
+          @click="doClone"
+        >审批并克隆</UiButton>
       </div>
     </UiModal>
+
+    <UiModal
+      :visible="Boolean(deleteItem)"
+      title="删除数据库备份"
+      :width="480"
+      :footer="false"
+      @cancel="deleteItem = null"
+    >
+      <UiAlert type="warning">只删除面板保留的备份文件，不删除目标数据库。输入备份文件名确认。</UiAlert>
+      <p class="target">{{ deleteItem?.name }}</p>
+      <UiInput v-model="deleteConfirm" :placeholder="deleteItem?.name" autocomplete="off" />
+      <div class="actions">
+        <UiButton @click="deleteItem = null">取消</UiButton>
+        <UiButton
+          type="primary"
+          status="danger"
+          :loading="busy === 'delete'"
+          :disabled="deleteConfirm.trim() !== deleteItem?.name"
+          @click="doDelete"
+        >删除</UiButton>
+      </div>
+    </UiModal>
+
+    <BackupImportDialog ref="importDialog" :source="source" @done="refresh" />
   </div>
 </template>
 
@@ -293,12 +335,6 @@ onMounted(refresh)
 .target {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
-}
-
-.file {
-  display: block;
-  margin: var(--sp-8) 0;
-  color: var(--color-text-2);
 }
 
 .hint {

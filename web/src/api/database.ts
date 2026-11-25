@@ -289,6 +289,53 @@ export async function restoreDatabaseBackup(id: string, name: string, approval: 
   )
 }
 
+export async function deleteDatabaseBackup(id: string, name: string, confirm: string): Promise<void> {
+  await read<unknown>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm }),
+    }),
+  )
+}
+
+export async function approveDatabaseClone(
+  id: string,
+  name: string,
+  target: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/clone/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, confirm }),
+      },
+    ),
+  )
+  return body.nonce
+}
+
+export async function cloneDatabaseBackup(
+  id: string,
+  name: string,
+  target: string,
+  approval: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/clone`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, approval }),
+      },
+    ),
+  )
+}
+
 export async function approveDatabaseImport(
   id: string,
   filename: string,

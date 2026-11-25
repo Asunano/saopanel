@@ -20,4 +20,7 @@ type DatabaseRun struct {
 	Estimate  int64  `json:"estimate,omitempty"`
 	Actor     string `json:"actor,omitempty"`
 	Tool      string `json:"tool,omitempty"`
+	// DropOnFailure names a freshly created database that must be removed when
+	// a clone import fails. It is never the source database.
+	DropOnFailure string `json:"drop_on_failure,omitempty"`
 }
