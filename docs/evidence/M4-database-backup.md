@@ -11,6 +11,13 @@ ui:    6937187 web: rebuild dist for the database backup tab
 base:  ce41e88
 ```
 
+Post-walkthrough fixes:
+
+```text
+39ff102 jobs: carry database payloads across the agent wire
+4cb9643 jobs: route database jobs through the agent
+```
+
 ## 1. Scope
 
 This slice adds:
@@ -93,7 +100,7 @@ approval binding.
 
 ## 5. Gates
 
-Linux, Go 1.23.4, clean bundle clone at `6937187`:
+Linux, Go 1.23.4, clean bundle clone at `4cb9643`:
 
 ```text
 go test ./...            42 ok packages, 0 FAIL
@@ -102,7 +109,7 @@ make lint-arch           lint-arch: 0 violation(s)
 go vet ./...             PASS
 make verify-clean        tree matches HEAD
 GOOS=linux make build    PASS
-make verify-version      commit 6937187 == HEAD
+make verify-version      commit 4cb9643 == HEAD
 pnpm typecheck           PASS
 pnpm build               PASS
 lint-web                 0 violation(s)
@@ -128,3 +135,19 @@ then compiled into the Linux binary.
 - MySQL 8.4 was tested; MariaDB 11 was not run separately.
 - SQLite import is not implemented (restore only).
 - Remote-agent database jobs and remote backup providers are out of scope.
+
+## 7. UI walkthrough regression fixes
+
+The browser walkthrough on the stacked candidate found two product bugs that
+made every database job stay `starting`:
+
+- `jobs.Submit` persisted only a site backup payload; `Spec.Database` was
+  dropped, so the agent got a job without paths or credentials. Fixed by
+  `39ff102`.
+- `jobs.privileged` did not list `database_dump` / `database_import`, so
+  dispatch marked the row starting and never handed it to the agent. Fixed by
+  `4cb9643`.
+
+The full walkthrough, including real MySQL/Postgres/SQLite backup, restore,
+clone and delete, is recorded in
+`docs/evidence/M4-database-ui-walkthrough.md`.
