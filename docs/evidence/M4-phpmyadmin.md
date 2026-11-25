@@ -53,6 +53,9 @@ Passed:
 
 1. Installed nginx `1.31.9-sao-r3` and PHP-FPM `8.3.36-sao-r3` from the public
    app mirror; both units active.
+1a. Created a separate `phpcheck` PHP site and served a real `index.php`
+   through PHP-FPM: HTTP `200`, body `php-ok` (see
+   `logs/M4-phpmyadmin-php-page.log`).
 2. Installed phpMyAdmin from the public app mirror with domain `pma.test`.
    App state became `running`, URL `https://pma.test:8443/`.
 3. HTTPS without basic auth returned `401`; with the one-time credential
@@ -116,4 +119,5 @@ Log: `logs/M4-phpmyadmin-gate.log`.
 - `logs/M4-phpmyadmin-failure.log`
 - `logs/M4-phpmyadmin-gate.log`
 - `logs/M4-phpmyadmin-app-build.log`
+- `logs/M4-phpmyadmin-php-page.log`
 
