@@ -29,6 +29,12 @@ if [ "$AGENT" = "off" ]; then
 	exec saopanel $panel_args
 fi
 
+# The share and manifests slots are where the app store reads from; a container
+# gets them from a mounted volume, but the directory has to exist.
+mkdir -p "$ROOT/share/manifests" "$ROOT/state/site-conf" "$ROOT/state/site-trash" \
+	"$ROOT/state/certs" "$ROOT/state/acme" "$ROOT/state/backups" "$ROOT/state/snapshots" \
+	"$ROOT/state/work" "$ROOT/log/sites" "$ROOT/log/apps" "$ROOT/data" "$ROOT/apps" "$ROOT/www"
+
 # The agent's config is generated once and kept: a deployment that mounts its own
 # agent.yaml (a different node name, a remote panel) wins.
 if [ ! -f "$AGENT_CONF" ]; then

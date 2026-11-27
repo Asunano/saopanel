@@ -53,6 +53,16 @@ FROM alpine:3.20
 # readable for the operator.
 RUN apk add --no-cache ca-certificates tzdata
 
+# The accounts the app manifests name in runtime.user. On a host, install.sh
+# creates them; a container has no install.sh, so the image is the deployment.
+# Without them php-fpm and the database servers would fall back to root, and
+# both refuse to run as root.
+RUN addgroup -S www-php && adduser -S -D -H -G www-php www-php \
+    && addgroup -S mysql && adduser -S -D -H -G mysql mysql \
+    && addgroup -S postgres && adduser -S -D -H -G postgres postgres \
+    && mkdir -p /opt/saopanel/www /opt/saopanel/log/apps /opt/saopanel/data \
+    && chown -R www-php:www-php /opt/saopanel/www
+
 COPY --from=build /out/saopanel /usr/local/bin/saopanel
 COPY --from=build /out/saopanel-agent /usr/local/bin/saopanel-agent
 COPY deploy/entrypoint.sh /usr/local/bin/entrypoint
