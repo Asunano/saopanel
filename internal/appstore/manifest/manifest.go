@@ -106,7 +106,9 @@ type Uninstall struct {
 const PrefixPlaceholder = "{prefix}"
 
 var (
-	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	// Two parts is a version too: PostgreSQL releases 16.3, nginx 1.31.9. The
+	// rule is "numbers, dot-separated", not "exactly three of them".
+	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
 	buildRe   = regexp.MustCompile(`^sao-r[0-9]+$`)
 	shaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	archRe    = regexp.MustCompile(`-linux-(amd64|arm64)\.tar\.gz$`)

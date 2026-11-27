@@ -57,3 +57,20 @@ func TestRequiresMustBeCapabilityNames(t *testing.T) {
 		})
 	}
 }
+
+// TestTwoPartVersionsAreVersions: PostgreSQL releases 16.3, and the panel's job
+// is to name a build, not to police how many dots upstream uses.
+func TestTwoPartVersionsAreVersions(t *testing.T) {
+	body := strings.Replace(sample, "version: 1.31.9", "version: 16.3", 1)
+	if m := load(t, body); m.Version != "16.3" {
+		t.Fatalf("version = %q", m.Version)
+	}
+	bad := strings.Replace(sample, "version: 1.31.9", "version: 16", 1)
+	path := t.TempDir() + "/app.yaml"
+	if err := writeFile(path, bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("a single number was accepted as a version")
+	}
+}
