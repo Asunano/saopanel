@@ -58,8 +58,9 @@ docker compose -f deploy/docker-compose.yml up -d
 - 卷挂在单根 `/opt/saopanel` 上（不是某一个子目录）：面板的 state 与 agent 的 trees 都在里面，
   换镜像不丢数据。
 - `HEALTHCHECK` 调 `saopanel healthcheck`：镜像里没有 curl。
-- **容器里没有 systemd**：应用启停、`nginx -t`、`journalctl` 日志源都不可用（能下载解包，
-  `systemctl start` 失败会回滚）。要管本机就把 agent 装成宿主 unit，并设 `SAOPANEL_AGENT=off`：
+- **容器里没有 systemd**，所以 agent 用 `direct` 后端直接起应用进程（`setsid` 子进程 + pid 文件 +
+  `log/apps/<id>.log`）：商店的安装与启停在这个容器里可用。仍然没有的是 `journalctl` 日志源、
+  宿主机的 unit（要管本机就把 agent 装成宿主 unit 并设 `SAOPANEL_AGENT=off`）：
   `sudo bash install.sh --agent-only --server ws://<panel-host>:8080/agent`。
   特权容器（挂 `docker.sock`）仍然不提供。
 - 容器里没有 `panel.yaml` 时，入口门禁默认**关闭**（等价 `--no-secret`）：

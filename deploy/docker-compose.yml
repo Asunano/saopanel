@@ -6,8 +6,9 @@ name: saopanel
 #   docker compose -f deploy/docker-compose.yml up -d
 #
 # What this container cannot do: systemd. There is no systemctl inside it, so
-# starting an app, reloading nginx or managing a unit fails here. If you need
-# those, run the agent as a host unit (mode B) and set SAOPANEL_AGENT=off:
+# apps run through the agent's direct backend (its own child process, pid file,
+# log file) instead of units, and host units are out of reach. If you need the
+# host managed, run the agent as a host unit (mode B) and set SAOPANEL_AGENT=off:
 #
 #   sudo bash install.sh --agent-only --server ws://<panel-host>:8080/agent
 #
