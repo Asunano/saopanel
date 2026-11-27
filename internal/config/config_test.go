@@ -188,6 +188,17 @@ func TestEnvOverridesFile(t *testing.T) {
 	if cfg.DataDir != "/srv/b" || cfg.Listen != ":8080" {
 		t.Fatalf("env did not win: %+v", cfg)
 	}
+	// SAOPANEL_ROOT is the documented name; when both are set it wins, because a
+	// deployment that migrated its unit to -root should not be silently overridden
+	// by an old SAOPANEL_DATA left in the environment.
+	t.Setenv("SAOPANEL_ROOT", "/srv/c")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.DataDir != "/srv/c" {
+		t.Fatalf("SAOPANEL_ROOT lost to SAOPANEL_DATA: %q", cfg.DataDir)
+	}
 	if cfg.LogLevel != "" {
 		t.Fatalf("untouched key changed: %q", cfg.LogLevel)
 	}

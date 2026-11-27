@@ -68,7 +68,7 @@ flags:
   -path <segment>     entrance path for this run (overrides security.entrance.path)
 
 environment (wins over the config file, 06 §2):
-  SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+  SAOPANEL_ROOT (alias: SAOPANEL_DATA), SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
   SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
   SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 `, paths.DefaultRoot)

@@ -165,7 +165,10 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// applyEnv overlays SAOPANEL_DATA / SAOPANEL_LISTEN / SAOPANEL_LOG_LEVEL.
+// applyEnv overlays SAOPANEL_ROOT / SAOPANEL_LISTEN / SAOPANEL_LOG_LEVEL.
+// SAOPANEL_DATA is the pre-single-root name for the same value and stays as an
+// alias; SAOPANEL_ROOT is applied last, so a deployment that sets both gets the
+// documented name.
 // An empty value counts as unset: an exported-but-blank variable must not blank
 // the listen address and make the panel unreachable.
 func (c *Config) applyEnv(lookup func(string) (string, bool)) {
@@ -177,6 +180,7 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 		}
 	}
 	override("SAOPANEL_DATA", &c.DataDir)
+	override("SAOPANEL_ROOT", &c.DataDir)
 	override("SAOPANEL_LISTEN", &c.Listen)
 	override("SAOPANEL_LOG_LEVEL", &c.LogLevel)
 	override("SAOPANEL_ACME_DIRECTORY", &c.Security.ACME.Directory)
