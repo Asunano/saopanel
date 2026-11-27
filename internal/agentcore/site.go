@@ -50,6 +50,12 @@ type SiteOptions struct {
 	// User=). Config tests drop to it, so the log files they create belong to
 	// the account that has to reopen them.
 	ServiceUser string
+	// WebUser is the account that executes site code (PHP-FPM's user). Site
+	// roots it owns are the ones site code may write, and the reason it is not
+	// ServiceUser: a site sharing the panel's account can read the panel's
+	// database and keys. install.sh creates it; a machine without the account
+	// falls back to ServiceUser so a site still gets created.
+	WebUser string
 	// TrashDir is where a deleted site's configuration waits for its thirty
 	// days. It is under the agent's own data directory by default, because
 	// that is the only tree the agent's unit grants for writing besides the
@@ -88,9 +94,11 @@ const (
 	// defaultServiceUser is the account install.sh creates and the store's
 	// units run as.
 	defaultServiceUser = "saopanel"
-	nginxTimeout       = 30 * time.Second
-	maxNginxDump       = 8 << 20
-	maxNginxOutput     = 64 << 10
+	// defaultWebUser is the account install.sh creates for site code.
+	defaultWebUser = "www-php"
+	nginxTimeout   = 30 * time.Second
+	maxNginxDump   = 8 << 20
+	maxNginxOutput = 64 << 10
 )
 
 // NewSiteManager fills the defaults and returns the manager.
@@ -118,6 +126,9 @@ func NewSiteManager(o SiteOptions, lg *slog.Logger) *SiteManager {
 	}
 	if o.ServiceUser == "" {
 		o.ServiceUser = defaultServiceUser
+	}
+	if o.WebUser == "" {
+		o.WebUser = defaultWebUser
 	}
 	if o.TrashDir == "" {
 		o.TrashDir = defaultTrashDir
@@ -184,7 +195,7 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 		return SiteApplyResult{Code: "write_failed", Msg: "create site-conf dir: " + err.Error()}
 	}
 	if req.Root != "" {
-		if err := ensureRoot(req.Root, req.ID); err != nil {
+		if err := ensureRoot(req.Root, req.ID, m.webOwner()); err != nil {
 			return SiteApplyResult{Code: "root_failed", Msg: err.Error()}
 		}
 	}

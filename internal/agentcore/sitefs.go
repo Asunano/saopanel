@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -82,7 +83,41 @@ func ownLogFiles(dir string, uid, gid int) error {
 // operator and may hold a site that is merely not indexed yet. A directory the
 // panel just created holds nothing, and a fresh site that answers 403 because
 // the root is empty looks broken to the person who just clicked "create".
-func ensureRoot(root, id string) error {
+// owner is a uid/gid pair; a negative uid means "leave the ownership alone".
+type owner struct {
+	uid int
+	gid int
+}
+
+// webOwner resolves the account site files belong to.
+//
+// WebUser first, then ServiceUser. The isolated account is created by the
+// deployment's installer, so a checkout, a container or a test without it can
+// still create a site; the fallback is what keeps "the account is missing" from
+// becoming "the site cannot be created".
+func (m *SiteManager) webOwner() owner {
+	for _, name := range []string{m.opts.WebUser, m.opts.ServiceUser} {
+		if name == "" || m.lookupUser == nil {
+			continue
+		}
+		u, err := m.lookupUser(name)
+		if err != nil {
+			continue
+		}
+		uid, err := strconv.Atoi(u.Uid)
+		if err != nil {
+			continue
+		}
+		gid, err := strconv.Atoi(u.Gid)
+		if err != nil {
+			continue
+		}
+		return owner{uid: uid, gid: gid}
+	}
+	return owner{uid: -1, gid: -1}
+}
+
+func ensureRoot(root, id string, o owner) error {
 	created := false
 	if fi, err := os.Stat(root); os.IsNotExist(err) {
 		created = true
@@ -111,6 +146,18 @@ func ensureRoot(root, id string) error {
 		"</body></html>\n"
 	if err := writeAtomic(index, []byte(body), 0o644); err != nil {
 		return fmt.Errorf("write index.html: %w", err)
+	}
+	// A root we created belongs to the account that serves it. Left as
+	// root:root, every upload fails with EACCES while the page still renders,
+	// and the operator has no file to point at.
+	if o.uid < 0 {
+		return nil
+	}
+	if err := os.Chown(root, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("own web root: %w", err)
+	}
+	if err := os.Chown(index, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("own index.html: %w", err)
 	}
 	return nil
 }

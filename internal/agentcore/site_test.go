@@ -306,3 +306,35 @@ func TestReadReportsAMissingNginx(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 }
+
+// TestWebOwnerPrefersTheSiteAccount: the root we create belongs to the account
+// that executes site code. A machine without that account falls back to the
+// panel's account rather than failing the site; when neither exists the caller
+// leaves the ownership alone.
+func TestWebOwnerPrefersTheSiteAccount(t *testing.T) {
+	m, _, _ := newTestSite(t)
+	m.opts.WebUser = "www-php"
+	m.opts.ServiceUser = "saopanel"
+	accounts := map[string]*user.User{
+		"www-php":  {Uid: "4242", Gid: "4242"},
+		"saopanel": {Uid: "1000", Gid: "1000"},
+	}
+	m.lookupUser = func(name string) (*user.User, error) {
+		if u, ok := accounts[name]; ok {
+			return u, nil
+		}
+		return nil, errors.New("unknown user")
+	}
+
+	if got := m.webOwner(); got.uid != 4242 || got.gid != 4242 {
+		t.Fatalf("web owner = %+v, want the site account", got)
+	}
+	delete(accounts, "www-php")
+	if got := m.webOwner(); got.uid != 1000 {
+		t.Fatalf("web owner = %+v, want the fallback to the service account", got)
+	}
+	m.lookupUser = noServiceUser
+	if got := m.webOwner(); got.uid != -1 || got.gid != -1 {
+		t.Fatalf("web owner = %+v, want no owner when neither account exists", got)
+	}
+}
