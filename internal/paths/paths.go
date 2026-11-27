@@ -14,8 +14,13 @@
 package paths
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -84,6 +89,24 @@ func (l Layout) Log() string       { return l.join("log") }
 
 // LayoutFile is the file that records LayoutVersion.
 func (l Layout) LayoutFile() string { return l.join(".layout") }
+
+// OnDiskVersion reads LayoutFile. ok is false when the file is absent, which a
+// checkout, a test and a container all are: that is not an error. The caller
+// decides what a missing file means for it.
+func (l Layout) OnDiskVersion() (version int, ok bool, err error) {
+	raw, err := os.ReadFile(l.LayoutFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return 0, false, fmt.Errorf("%s: %w", l.LayoutFile(), err)
+	}
+	return v, true, nil
+}
 
 // Configuration.
 func (l Layout) PanelConfig() string { return l.join("etc", "panel.yaml") }

@@ -75,6 +75,8 @@ func runCommand(args []string) error {
 		return runJobCmd(args[1:])
 	case "cron":
 		return runCronCmd(args[1:])
+	case "paths":
+		return runPathsCmd(args[1:])
 	case "serve":
 		// 06 §3.6 writes `saopanel serve --config ...` in the unit; the flag
 		// set below is that same server. Accepting the word keeps the
@@ -165,6 +167,14 @@ func resolve(opts cliOptions) (*boot, error) {
 	rt.dataDir = resolveDataDir(opts, cfg, rt.logger)
 	// Everything the process derives from now on comes from one root.
 	paths.SetRoot(rt.dataDir)
+	// A tree built by another layout is not something this binary can serve:
+	// saying so at startup beats writing the new files into the old tree.
+	if v, ok, err := paths.Default().OnDiskVersion(); err != nil {
+		rt.logger.Warn("layout: cannot read .layout", "err", err)
+	} else if ok && v != paths.LayoutVersion {
+		return nil, fmt.Errorf("layout %d on disk, this binary speaks %d: reinstall instead of upgrading across layouts",
+			v, paths.LayoutVersion)
+	}
 	rt.listen = resolveListen(opts, cfg, rt.logger)
 	if p := strings.Trim(opts.path, "/"); p != "" {
 		cfg.Security.Entrance.Path = p

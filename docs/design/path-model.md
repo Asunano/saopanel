@@ -211,9 +211,9 @@ func NginxConfDir() string              // /etc/nginx/conf.d
 | 机制 | 作用 | 生效时机 |
 |---|---|---|
 | lint-arch 第 14 条 | `internal/paths` 之外的 Go 字符串出现根路径字面量即失败；测试文件豁免（fixture 里的 `/www` 是它在模拟的宿主，不是面板要用的树） | 已开启 |
-| `saopanel paths` | 打印整张槽位表；文档、运维、排障同源 | WP-2 |
-| `saopanel paths --check` | 核对属主/模式，漂移只告警（升级期容忍） | WP-2 |
-| 启动自检 | 读 `.layout`，版本不符拒绝启动 | WP-2 |
+| `saopanel paths` | 打印整张槽位表；文档、运维、排障同源 | 已实现 |
+| `saopanel paths --check` | 核对属主/模式，漂移时非零退出（显式校验用；启动不做） | 已实现 |
+| 启动自检 | 读 `.layout`，版本不符拒绝启动；文件缺失视为未部署（checkout/容器/测试） | 已实现 |
 | manifest 校验 | `uninstall.remove` 只允许落在自己的 id 下；禁止写 `state/`、`www/` | WP-2 |
 
 ## 10. 不变量

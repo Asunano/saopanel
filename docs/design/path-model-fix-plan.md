@@ -68,7 +68,7 @@ WP-7 的开发可以与 WP-2 并行，但**上线**必须在 WP-2 之后。
 范围：把 34 个面板文件、6 个 apps 文件里的路径常量收到 `internal/paths`，根切到 `/opt/saopanel`。
 
 进度（2026-11-27，分支 `feat/path-model`）：Go 侧与部署层已切到单根（`internal/envpaths` 删除，
-lint-arch 第 14 条已开启）。**剩余**：`saopanel paths` 子命令与 `--check`、启动时读 `.layout` 的版本自检、
+lint-arch 第 14 条已开启，`saopanel paths` 与启动时的 `.layout` 自检已实现）。**剩余**：
 `saopanel-apps` 里 nginx / php-fpm 的路径与 `sao-r4` 重出、`deploy/systemd/README.md` 与
 `scripts/accept-*.sh` 里的旧路径。
 
