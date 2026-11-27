@@ -2,8 +2,10 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -92,6 +94,44 @@ func TestStreamDeltasAndUsage(t *testing.T) {
 	}
 }
 
+// TestModelControlsAreOptional: auto/empty adds nothing, while an explicit
+// thinking switch, effort and output cap travel in the OpenAI-compatible body.
+func TestModelControlsAreOptional(t *testing.T) {
+	srv := newSSE(t,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	)
+	req := testReq(srv.URL)
+	_, err := New().Stream(context.Background(), req, Callbacks{})
+	if err != nil {
+		t.Fatalf("Stream default: %v", err)
+	}
+	for _, unwanted := range []string{"thinking", "reasoning_effort", "max_tokens"} {
+		if strings.Contains(srv.body, unwanted) {
+			t.Fatalf("default request unexpectedly has %q: %s", unwanted, srv.body)
+		}
+	}
+
+	srv2 := newSSE(t,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	)
+	req2 := testReq(srv2.URL)
+	req2.Thinking, req2.ReasoningEffort, req2.MaxTokens = "on", "xhigh", 8192
+	if _, err := New().Stream(context.Background(), req2, Callbacks{}); err != nil {
+		t.Fatalf("Stream controls: %v", err)
+	}
+	for _, wanted := range []string{
+		`"thinking":{"type":"enabled"}`,
+		`"reasoning_effort":"xhigh"`,
+		`"max_tokens":8192`,
+	} {
+		if !strings.Contains(srv2.body, wanted) {
+			t.Fatalf("request body missing %s: %s", wanted, srv2.body)
+		}
+	}
+}
+
 // TestToolCallIsAssembledFromFragments: OpenAI sends name and arguments in
 // pieces; a partial argument list is not callable, so they are joined.
 func TestToolCallIsAssembledFromFragments(t *testing.T) {
@@ -154,6 +194,29 @@ func TestStatusClassification(t *testing.T) {
 		if ce.RetryAfter != tc.wantAfter {
 			t.Fatalf("status %d: retry_after = %v, want %v", tc.status, ce.RetryAfter, tc.wantAfter)
 		}
+	}
+}
+
+// TestUpstreamEchoedKeyIsNotInError: a gateway that quotes Authorization in
+// its error body must not put that body into the classified message.
+func TestUpstreamEchoedKeyIsNotInError(t *testing.T) {
+	const key = "sk-live-echoed-ABCDEF1234"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprintf(w, `{"error":{"message":"invalid token %s"}}`, r.Header.Get("Authorization"))
+	}))
+	defer srv.Close()
+
+	req := testReq(srv.URL)
+	req.APIKey = key
+	_, err := New().Stream(context.Background(), req, Callbacks{})
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Code != CodeUnauthorized {
+		t.Fatalf("err = %v, want provider_unauthorized", err)
+	}
+	if strings.Contains(ce.Msg, key) || strings.Contains(ce.Msg, "sk-live") ||
+		strings.Contains(err.Error(), key) {
+		t.Fatalf("the echoed key survived into the error: msg=%q err=%q", ce.Msg, err)
 	}
 }
 
@@ -285,5 +348,63 @@ func TestBadFrameIsReported(t *testing.T) {
 	var ce *Error
 	if !errors.As(err, &ce) || ce.Code != CodeBadResponse {
 		t.Fatalf("err = %v, want provider_bad_response", err)
+	}
+}
+
+func TestRedactSinglePassTerminates(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"bad token sk-", "bad token sk-***"},
+		{"sk-***", "sk-***"},
+		{"note sk-.", "note sk-***."},
+		{"sk-live-ABCDEF1234", "sk-***"},
+		{"sk-live-ABCDEF1234 and sk-other_99", "sk-*** and sk-***"},
+	}
+	for _, tc := range cases {
+		if got := redact(tc.in); got != tc.want {
+			t.Fatalf("redact(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := redact("sk-***"); got != "sk-***" {
+		t.Fatalf("redact is not idempotent: %q", got)
+	}
+}
+
+func TestHTTP200WithoutSSEFrameIsBadResponse(t *testing.T) {
+	cases := []struct{ name, contentType, body string }{
+		{"json", "application/json", `{"choices":[{"message":{"content":"hello"}}]}`},
+		{"html", "text/html", `<html><body>gateway error</body></html>`},
+		{"empty", "text/event-stream", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(srv.Close)
+			c := &Client{HTTP: srv.Client()}
+			res, err := c.Stream(context.Background(), Request{
+				BaseURL: srv.URL + "/v1", Model: "m",
+			}, Callbacks{})
+			if err == nil {
+				t.Fatalf("non-SSE 200 became success: %+v", res)
+			}
+			var ce *Error
+			if !errors.As(err, &ce) || ce.Code != CodeBadResponse {
+				t.Fatalf("error = %v, want %s", err, CodeBadResponse)
+			}
+		})
+	}
+}
+
+func TestAssistantToolCallsUsesWireName(t *testing.T) {
+	calls := []ToolCall{{
+		ID: "call_1", Name: "site.list", WireName: "site_list",
+		Args: json.RawMessage(`{}`),
+	}}
+	got := AssistantToolCalls(calls)
+	if len(got) != 1 || got[0].Function.Name != "site_list" {
+		t.Fatalf("assistant tool name = %+v, want site_list", got)
 	}
 }

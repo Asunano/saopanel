@@ -8,6 +8,7 @@ package loop
 // optional one; title, default and example never reach the model.
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -135,16 +136,69 @@ func CatalogueBudget(n int) int {
 // measured, and if they do not fit the tier the schemas collapse to
 // {"type":"object"} so the model must ask for the one it needs.
 func ToolSpecs(list []aitools.Tool) []client.Tool {
+	specs, _ := ToolSpecsAndNames(list)
+	return specs
+}
+
+// ToolSpecsAndNames also returns the wire-name lookup the loop uses to turn a
+// model call back into the panel's dotted tool identity. OpenAI-compatible
+// function names may only contain letters, digits, underscores and hyphens;
+// dots are accepted by some gateways but rejected by stricter ones.
+func ToolSpecsAndNames(list []aitools.Tool) ([]client.Tool, map[string]string) {
 	slim := !fitsTier(list)
 	out := make([]client.Tool, 0, len(list))
+	names := make(map[string]string, len(list))
+	used := make(map[string]bool, len(list))
 	for _, t := range list {
 		params := compactSchema(t.Schema)
 		if slim {
 			params = json.RawMessage(`{"type":"object"}`)
 		}
-		out = append(out, client.Tool{Name: t.Name, Description: t.Desc, Parameters: params})
+		name := providerToolName(t.Name, used)
+		names[name] = t.Name
+		out = append(out, client.Tool{Name: name, Description: t.Desc, Parameters: params})
 	}
-	return out
+	return out, names
+}
+
+// providerToolName is the provider-facing spelling of a tool. The transformation
+// is deterministic so the same registry produces the same catalogue every turn.
+func providerToolName(original string, used map[string]bool) string {
+	var b strings.Builder
+	for _, r := range original {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	base := b.String()
+	if base == "" {
+		base = "tool"
+	}
+	if len(base) > 64 {
+		base = base[:64]
+	}
+	name := base
+	if used[name] {
+		suffix := "_" + fmt.Sprintf("%x", sha256.Sum256([]byte(original)))[:8]
+		trimmed := base
+		if len(trimmed)+len(suffix) > 64 {
+			trimmed = trimmed[:64-len(suffix)]
+		}
+		name = trimmed + suffix
+		for n := 2; used[name]; n++ {
+			suffix = fmt.Sprintf("_%d", n)
+			trimmed = base
+			if len(trimmed)+len(suffix) > 64 {
+				trimmed = trimmed[:64-len(suffix)]
+			}
+			name = trimmed + suffix
+		}
+	}
+	used[name] = true
+	return name
 }
 
 // fitsTier reports whether this list's two halves fit their budget as-is.

@@ -44,7 +44,11 @@ const (
 	CodeTurnTimeout      = "turn_timeout"
 	CodeApprovalNotFound = "approval_not_found"
 	CodeApprovalDecided  = "approval_already_decided"
-	CodeNotWired         = "orchestrator_not_wired"
+	CodeApprovalExpired  = "approval_expired"
+	// CodeApprovalSessionLost means the approval row survived but the session
+	// (and its batch) did not. The tool was not executed and its result is gone.
+	CodeApprovalSessionLost = "approval_session_lost"
+	CodeNotWired            = "orchestrator_not_wired"
 )
 
 // actorAI is the audit actor for anything the model asks for; a human decision
@@ -55,8 +59,10 @@ const (
 )
 
 // maxModelCalls bounds how many times one turn may ask the model, so a model
-// that keeps calling tools cannot hold a stream open for 90s doing nothing.
-const maxModelCalls = 8
+// that keeps calling tools cannot hold a stream open forever. The explicit
+// extra-call grant can take the tool budget up to PerTurn + maxExtraTurnCalls,
+// so one tool per model round remains a legitimate long-task pattern.
+const maxModelCalls = 512
 
 // Emitter receives one event. The module adapts it to SSE; the loop never
 // imports the transport.
@@ -71,14 +77,17 @@ type Limits struct {
 	ToolResultBytes int
 }
 
-// DefaultLimits is the documented set: 90s, 3 per turn, 20 per session,
-// 24k tokens approximated at four characters each, 8KB per tool result.
+// DefaultLimits is the long-task set: 15 minutes, 128 calls per turn and 512
+// per session, 512k characters of context (about 128k tokens), 8KB per tool
+// result. The previous 16/20/90s set cut off a normal inventory at the 17th
+// tool call and forced the operator to start over; these ceilings still stop a
+// runaway loop, but no longer mistake a multi-step task for one.
 func DefaultLimits() Limits {
 	return Limits{
-		Turn:            90 * time.Second,
-		PerTurn:         3,
-		PerSession:      20,
-		ContextChars:    96 * 1024,
+		Turn:            15 * time.Minute,
+		PerTurn:         128,
+		PerSession:      512,
+		ContextChars:    512 * 1024,
 		ToolResultBytes: 8 * 1024,
 	}
 }
@@ -163,10 +172,13 @@ type TurnInput struct {
 type TurnResult struct {
 	SessionID string
 	Model     string
+	Provider  string
 	Tokens    int
 	ToolCalls int
 	Pending   string
 	Error     string
+	Committed bool
+	Decision  string
 }
 
 // CodedError is a failure with a stable code for the wire.

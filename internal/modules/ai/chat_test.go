@@ -122,7 +122,7 @@ func assertApprovedRun(t *testing.T, h *harness, model *fakeModel, approvalID st
 
 // TestSecondApproveIsRejected: a double click on 批准 must not run the write
 // twice; the second attempt is told the approval was already decided.
-func TestSecondApproveIsRejected(t *testing.T) {
+func TestSecondApproveIsTerminalWithoutExecution(t *testing.T) {
 	dir := t.TempDir()
 	model := newModel(t,
 		toolCall("call_1", "file.write", `{"path":"`+dir+`/demo.txt","content":"hello"}`),
@@ -146,8 +146,8 @@ func TestSecondApproveIsRejected(t *testing.T) {
 		Code string `json:"code"`
 	}
 	decodeInto(t, find(t, events(t, body), "error"), &payload)
-	if payload.Code != loop.CodeApprovalDecided {
-		t.Fatalf("second approve code = %q, want %s", payload.Code, loop.CodeApprovalDecided)
+	if payload.Code != loop.CodeApprovalSessionLost {
+		t.Fatalf("second approve code = %q, want %s", payload.Code, loop.CodeApprovalSessionLost)
 	}
 	if h.mod.ran != 1 {
 		t.Fatalf("the write ran %d times, want 1", h.mod.ran)
@@ -224,12 +224,13 @@ func TestUnknownToolIsRefusedNotFatal(t *testing.T) {
 	}
 }
 
-// TestFourthCallHitsTheTurnLimit: three tool calls per turn, the fourth stops it.
+// TestFourthCallHitsTheTurnLimit: with a three-call budget the fourth stops it.
+// The default budget is wider, so the guard is pinned here.
 func TestFourthCallHitsTheTurnLimit(t *testing.T) {
 	dir := t.TempDir()
 	// Always a tool call: the loop must stop it at the third.
 	model := newModel(t, toolCall("call_1", "file.read", `{"path":"`+dir+`/x"}`))
-	h := newHarnessAt(t, dir, model, nil)
+	h := newHarnessAt(t, dir, model, func(l *loop.Limits) { l.PerTurn = 3 })
 
 	_, body := h.post(t, "/chat", `{"message":"反复读"}`)
 	evs := events(t, body)

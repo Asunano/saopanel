@@ -8,15 +8,10 @@
 package client
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -67,11 +62,16 @@ type MessageToolCall struct {
 }
 
 // AssistantToolCalls converts assembled calls into an assistant message body.
+// WireName is the provider-safe spelling sent in the tools catalogue; Name stays
+// the panel's dotted identity for policy and execution.
 func AssistantToolCalls(calls []ToolCall) []MessageToolCall {
 	out := make([]MessageToolCall, 0, len(calls))
 	for _, c := range calls {
 		m := MessageToolCall{ID: c.ID, Type: "function"}
 		m.Function.Name = c.Name
+		if c.WireName != "" {
+			m.Function.Name = c.WireName
+		}
 		m.Function.Arguments = string(c.Args)
 		out = append(out, m)
 	}
@@ -86,10 +86,13 @@ type Tool struct {
 }
 
 // ToolCall is one function call the model asked for.
+// WireName is only for assistant history: providers that enforce the OpenAI
+// function-name grammar cannot accept the panel's dotted names.
 type ToolCall struct {
-	ID   string          `json:"id"`
-	Name string          `json:"name"`
-	Args json.RawMessage `json:"args"`
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Args     json.RawMessage `json:"args"`
+	WireName string          `json:"-"`
 }
 
 // Usage is what the provider reports at the end of a stream.
@@ -101,7 +104,6 @@ type Usage struct {
 
 // Result is what a completed stream produced.
 type Result struct {
-	// Content is the whole answer, assembled from the deltas.
 	Content      string
 	FinishReason string
 	Usage        Usage
@@ -118,6 +120,10 @@ type Request struct {
 	APIKey   string
 	Messages []Message
 	Tools    []Tool
+	// Optional model controls. Empty / zero means "leave it to the provider".
+	Thinking        string
+	ReasoningEffort string
+	MaxTokens       int64
 }
 
 // Callbacks receives the stream as it arrives. Both are optional.
@@ -130,18 +136,29 @@ type Client struct {
 	HTTP *http.Client
 }
 
-// New returns a client with a 60s per-attempt timeout: one HTTP exchange, not
-// the whole turn (the turn is bounded at 90s by the caller).
+// New returns a client with a 5m per-attempt timeout: one HTTP exchange, not
+// the whole turn (the turn is bounded at 15 minutes by the caller). Thinking
+// models can spend minutes on a long tool result before the first token.
 func New() *Client {
-	return &Client{HTTP: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{HTTP: &http.Client{Timeout: 5 * time.Minute}}
 }
 
 type completionRequest struct {
-	Model         string          `json:"model"`
-	Messages      []Message       `json:"messages"`
-	Stream        bool            `json:"stream"`
-	StreamOptions map[string]bool `json:"stream_options,omitempty"`
-	Tools         []toolSpec      `json:"tools,omitempty"`
+	Model           string          `json:"model"`
+	Messages        []Message       `json:"messages"`
+	Stream          bool            `json:"stream"`
+	StreamOptions   map[string]bool `json:"stream_options,omitempty"`
+	Tools           []toolSpec      `json:"tools,omitempty"`
+	Thinking        *thinkingSpec   `json:"thinking,omitempty"`
+	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+	MaxTokens       int64           `json:"max_tokens,omitempty"`
+}
+
+// thinkingSpec is the OpenAI-compatible spelling DeepSeek uses for the
+// on/off switch: {"thinking":{"type":"enabled"}}. Auto omits it so the model's
+// own default wins.
+type thinkingSpec struct {
+	Type string `json:"type"`
 }
 
 type toolSpec struct {
@@ -227,6 +244,17 @@ func buildBody(req Request) completionRequest {
 		// token counts and the audit line has nothing to record.
 		StreamOptions: map[string]bool{"include_usage": true},
 	}
+	switch strings.ToLower(strings.TrimSpace(req.Thinking)) {
+	case "on":
+		body.Thinking = &thinkingSpec{Type: "enabled"}
+	case "off":
+		body.Thinking = &thinkingSpec{Type: "disabled"}
+	}
+	body.ReasoningEffort = strings.ToLower(strings.TrimSpace(req.ReasoningEffort))
+	if body.Thinking != nil && body.Thinking.Type == "disabled" {
+		body.ReasoningEffort = ""
+	}
+	body.MaxTokens = req.MaxTokens
 	for _, t := range req.Tools {
 		body.Tools = append(body.Tools, toolSpec{Type: "function",
 			Function: toolFunction{Name: t.Name, Description: t.Description, Parameters: t.Parameters}})
@@ -238,137 +266,6 @@ func endpoint(base string) string {
 	return strings.TrimRight(base, "/") + "/chat/completions"
 }
 
-// parseStream reads SSE frames until [DONE] or EOF.
-func parseStream(r io.Reader, cb Callbacks) (Result, error) {
-	var out Result
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	// tool calls arrive in fragments keyed by index; they are emitted once the
-	// stream ends, because a partial argument list is not callable.
-	calls := map[int]*ToolCall{}
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, ":") {
-			continue
-		}
-		payload, ok := strings.CutPrefix(line, "data:")
-		if !ok {
-			continue
-		}
-		payload = strings.TrimSpace(payload)
-		if payload == "[DONE]" {
-			break
-		}
-		var chunk streamChunk
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-			return out, &Error{Code: CodeBadResponse, Msg: "stream frame is not JSON: " + err.Error()}
-		}
-		applyChunk(&out, chunk, calls, cb)
-	}
-	if err := sc.Err(); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return out, err
-		}
-		return out, classifyTransport(context.Background(), err)
-	}
-	out.ToolCalls = collectCalls(calls)
-	return out, nil
-}
-
-func applyChunk(out *Result, chunk streamChunk, calls map[int]*ToolCall, cb Callbacks) {
-	if chunk.Usage != nil {
-		out.Usage = Usage{Prompt: chunk.Usage.PromptTokens,
-			Completion: chunk.Usage.CompletionTokens, Total: chunk.Usage.TotalTokens}
-	}
-	for _, choice := range chunk.Choices {
-		if text := choice.Delta.Content; text != "" {
-			out.Content += text
-			out.Deltas++
-			if cb.OnDelta != nil {
-				cb.OnDelta(text)
-			}
-		}
-		for _, tc := range choice.Delta.ToolCalls {
-			cur := calls[tc.Index]
-			if cur == nil {
-				cur = &ToolCall{}
-				calls[tc.Index] = cur
-			}
-			if tc.ID != "" {
-				cur.ID = tc.ID
-			}
-			cur.Name += tc.Function.Name
-			cur.Args = append(cur.Args, tc.Function.Arguments...)
-		}
-		if choice.FinishReason != "" {
-			out.FinishReason = choice.FinishReason
-		}
-	}
-}
-
-func collectCalls(calls map[int]*ToolCall) []ToolCall {
-	if len(calls) == 0 {
-		return nil
-	}
-	out := make([]ToolCall, 0, len(calls))
-	for i := 0; i < len(calls); i++ {
-		if c, ok := calls[i]; ok {
-			out = append(out, *c)
-		}
-	}
-	return out
-}
-
-// classifyStatus maps an HTTP failure to a code and says whether to retry.
-func classifyStatus(resp *http.Response) error {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	msg := strings.TrimSpace(string(body))
-	if msg == "" {
-		msg = resp.Status
-	}
-	switch resp.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return &Error{Code: CodeUnauthorized, Msg: msg, status: resp.StatusCode}
-	case http.StatusTooManyRequests:
-		return &Error{Code: CodeRateLimited, Msg: msg, RetryAfter: retryAfter(resp), status: resp.StatusCode}
-	}
-	if resp.StatusCode >= 500 {
-		return &Error{Code: CodeUnreachable, Msg: msg, Retryable: true, status: resp.StatusCode}
-	}
-	return &Error{Code: CodeBadResponse, Msg: msg, status: resp.StatusCode}
-}
-
-func retryAfter(resp *http.Response) time.Duration {
-	v := strings.TrimSpace(resp.Header.Get("Retry-After"))
-	if v == "" {
-		return 0
-	}
-	if secs, err := strconv.Atoi(v); err == nil && secs >= 0 {
-		return time.Duration(secs) * time.Second
-	}
-	if when, err := http.ParseTime(v); err == nil {
-		if d := time.Until(when); d > 0 {
-			return d
-		}
-	}
-	return 0
-}
-
-// classifyTransport separates "took too long" from "could not reach".
-func classifyTransport(ctx context.Context, err error) error {
-	if errors.Is(err, context.Canceled) {
-		return err
-	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &Error{Code: CodeTimeout, Msg: "upstream did not answer in time", Retryable: true}
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return &Error{Code: CodeTimeout, Msg: err.Error(), Retryable: true}
-	}
-	return &Error{Code: CodeUnreachable, Msg: err.Error(), Retryable: true}
-}
-
 // StatusOf returns the upstream status of an Error, or 0.
 func StatusOf(err error) int {
 	var e *Error
@@ -377,7 +274,3 @@ func StatusOf(err error) int {
 	}
 	return 0
 }
-
-// String keeps error messages out of logs when the message may echo the
-// request body: providers sometimes quote the Authorization header back.
-func (e *Error) String() string { return fmt.Sprintf("%s (status %d)", e.Code, e.status) }

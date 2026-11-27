@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	aihist "saopanel/internal/ai/history"
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	appstate "saopanel/internal/appstore/state"
@@ -278,6 +279,15 @@ func aiDepsFor(b *boot, c *core, streams *sse.Hub) aipkg.Deps {
 		return d
 	}
 	d.Providers = prov
+	if hist, err := aihist.New(aihist.Options{
+		DB: c.db.SQL(), Writer: c.w, Logger: b.logger,
+	}); err != nil {
+		// The transcript is an enhancement; a broken history table must not
+		// stop chat from working. The routes report history_unavailable.
+		b.logger.Warn("ai history unavailable", "err", err)
+	} else {
+		d.History = hist
+	}
 	return d
 }
 

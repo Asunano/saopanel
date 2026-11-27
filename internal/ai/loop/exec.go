@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"saopanel/internal/ai/approvalargs"
 	"saopanel/internal/ai/client"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
@@ -22,54 +24,90 @@ import (
 // handleCall validates and either runs the call or asks a human first. The bool
 // says the turn must suspend.
 func (r *Runner) handleCall(ctx context.Context, s *Session, call client.ToolCall, emit Emitter) (bool, error) {
-	s.CallsThisTurn++
-	s.CallsTotal++
-	// Budgets are checked before anything is announced or run: a refused call
-	// is not a tool_call event, it is an error.
-	if s.CallsThisTurn > r.limits.PerTurn {
-		return false, coded(CodeTurnLimit, "at most %d tool calls per turn", r.limits.PerTurn)
+	// normalizeToolCalls runs before the assistant message is written. An empty
+	// id here means history and result would diverge, so refuse instead of
+	// minting a second id space.
+	if strings.TrimSpace(call.ID) == "" {
+		return false, coded("tool_call_id_missing", "tool call %q has no id", call.Name)
 	}
-	if s.CallsTotal > r.limits.PerSession {
-		return false, coded(CodeSessionLimit, "at most %d tool calls per session", r.limits.PerSession)
+	if call.Name == RequestMoreCallsTool {
+		return r.handleMoreCalls(ctx, s, call, emit)
 	}
-	emit(EventToolCall, toolCallPayload{
-		ID: call.ID, Name: call.Name, Args: preview(call.Args, 400), Risk: r.riskOf(call.Name),
-	})
-	audit.Emit(ctx, audit.Event{Event: "ai.tool_call", Module: "ai", SessionID: s.ID,
-		Tool: call.Name, Extra: map[string]any{
-			"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
-		}})
+	if err := r.beginCall(s); err != nil {
+		return false, err
+	}
+	cardID := nextCardID(s)
+	argsText := r.emitCall(ctx, s, call, cardID, emit)
 
 	t, err := r.validate(call.Name, call.Args)
 	if err != nil {
 		// A refused tool is a tool result, not a dead turn: the model can read
 		// the reason and try something else.
-		r.appendToolResult(ctx, s, emit, call, false, err.Error())
+		r.appendToolResult(ctx, s, emit, call, cardID, false, err.Error())
 		return false, nil
 	}
-
 	if !t.Risk.NeedsApproval() {
 		env, _ := r.invoker.Invoke(ctx, invoke.Request{Tool: call.Name, Args: call.Args, Actor: actorAI})
-		r.appendToolResult(ctx, s, emit, call, env.OK, renderEnvelope(env))
+		r.appendToolResult(ctx, s, emit, call, cardID, env.OK, renderEnvelope(env))
 		return false, nil
 	}
+	if approvalargs.TooLarge(argsText) {
+		r.appendToolResult(ctx, s, emit, call, cardID, false,
+			fmt.Sprintf("error approval_args_too_large: 参数超过 %d 字节，请拆成多次调用", approvalargs.Limit))
+		return false, nil
+	}
+	return r.askApproval(ctx, s, call, cardID, argsText, t.Risk.String(), emit)
+}
 
+func (r *Runner) beginCall(s *Session) error {
+	s.CallsThisTurn++
+	s.CallsTotal++
+	// Budgets are checked before anything is announced or run: a refused call
+	// is not a tool_call event, it is an error.
+	if s.CallsThisTurn > r.limits.PerTurn+s.ExtraTurnCalls {
+		return coded(CodeTurnLimit, "at most %d tool calls per turn", r.limits.PerTurn+s.ExtraTurnCalls)
+	}
+	if s.CallsTotal > r.limits.PerSession {
+		return coded(CodeSessionLimit, "at most %d tool calls per session", r.limits.PerSession)
+	}
+	return nil
+}
+
+func (r *Runner) emitCall(ctx context.Context, s *Session, call client.ToolCall,
+	cardID string, emit Emitter) string {
+	argsText := approvalargs.Text(call.Args)
+	previewText := preview(call.Args, 400)
+	emit(EventToolCall, toolCallPayload{
+		ID: call.ID, CardID: cardID, Name: call.Name, Args: previewText,
+		ArgsBytes: len(argsText), ArgsTruncated: len(previewText) != len(argsText),
+		Risk: r.riskOf(call.Name),
+	})
+	audit.Emit(ctx, audit.Event{Event: "ai.tool_call", Module: "ai", SessionID: s.ID,
+		Tool: call.Name, Extra: map[string]any{
+			"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
+		}})
+	return argsText
+}
+
+func (r *Runner) askApproval(ctx context.Context, s *Session, call client.ToolCall,
+	cardID, argsText, risk string, emit Emitter) (bool, error) {
 	a, err := r.approvals.Create(ctx, approval.Request{
 		Tool: call.Name, ArgsHash: approval.HashArgs(call.Name, call.Args),
-		Risk: t.Risk.String(), Actor: actorAI, Reason: "AI 请求写操作",
+		Risk: risk, Actor: actorAI, Reason: "AI 请求写操作",
 	})
 	if err != nil {
 		return false, coded("approval_create_failed", "%v", err)
 	}
-	s.Pending = &Pending{ApprovalID: a.ID, Nonce: a.Nonce, CallID: call.ID, Tool: call.Name, Args: call.Args}
+	s.Pending = &Pending{ApprovalID: a.ID, Nonce: a.Nonce, CallID: call.ID,
+		CardID: cardID, Tool: call.Name, Args: call.Args}
 	s.ApprovalIDs = append(s.ApprovalIDs, a.ID)
 	audit.Emit(ctx, audit.Event{
 		Event: "ai.approval_requested", Module: "ai", SessionID: s.ID,
 		Tool: call.Name, ApprovalID: a.ID,
 	})
 	emit(EventApproval, approvalPayload{
-		ApprovalID: a.ID, Tool: call.Name, Args: preview(call.Args, 400),
-		Roots: r.rootsFor(call.Name),
+		ApprovalID: a.ID, CallID: call.ID, CardID: cardID, Tool: call.Name,
+		Args: argsText, ArgsBytes: len(argsText), Roots: r.rootsFor(call.Name),
 	})
 	return true, nil
 }
@@ -139,18 +177,27 @@ func (r *Runner) expandRoots(owner string) []string {
 	return roots
 }
 
+func nextCardID(s *Session) string {
+	s.CardSeq++
+	return fmt.Sprintf("card_%d", s.CardSeq)
+}
+
 // appendToolResult wraps the output, truncates it and feeds it back as a tool
 // message. The wrapper is what the system prompt tells the model to treat as
 // data.
-func (r *Runner) appendToolResult(ctx context.Context, s *Session, emit Emitter, call client.ToolCall, ok bool, text string) {
+func (r *Runner) appendToolResult(ctx context.Context, s *Session, emit Emitter,
+	call client.ToolCall, cardID string, ok bool, text string) {
 	body, truncated := truncate(text, r.limits.ToolResultBytes)
 	s.Messages = append(s.Messages, client.Message{
 		Role: "tool", ToolCallID: call.ID,
 		Content: "<tool_output>\n" + body + "\n</tool_output>",
 	})
 	emit(EventToolResult, toolResultPayload{
-		ID: call.ID, Name: call.Name, OK: ok,
-		Summary: firstLine(body, 200), Truncated: truncated,
+		ID: call.ID, CardID: cardID, Name: call.Name, OK: ok,
+		// The card needs the same body the model saw so it can parse and fold the
+		// result. first-line(200) cut long JSON into an unparsable fragment,
+		// which is exactly the raw dump users saw in chat.
+		Summary: body, Truncated: truncated,
 	})
 	audit.Emit(ctx, audit.Event{Event: "ai.tool_result", Module: "ai", SessionID: s.ID,
 		Tool: call.Name, Extra: map[string]any{"ok": ok, "bytes": len(body), "truncated": truncated}})

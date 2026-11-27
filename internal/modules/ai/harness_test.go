@@ -40,6 +40,9 @@ type fakeModel struct {
 	hits     int
 	bodies   []string
 	requests []map[string]any
+	// failFrom makes every hit at or after this index return HTTP 500; zero
+	// keeps the scripted SSE behaviour.
+	failFrom int
 }
 
 func newModel(t *testing.T, script ...string) *fakeModel {
@@ -59,6 +62,10 @@ func newModel(t *testing.T, script ...string) *fakeModel {
 			reply = f.script[idx]
 		}
 		f.mu.Unlock()
+		if f.failFrom > 0 && idx >= f.failFrom {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, reply)
 	}))
@@ -137,6 +144,9 @@ type harness struct {
 	module *Module
 	model  *fakeModel
 	mod    *writeModule
+	prov   *provider.Service
+	store  *loop.Store
+	logs   *bytes.Buffer
 	dir    string
 	srv    *httptest.Server
 	limits loop.Limits
@@ -150,6 +160,14 @@ func newHarness(t *testing.T, model *fakeModel, tweak func(*loop.Limits)) *harne
 // newHarnessAt uses a caller-provided dir, so a test can script a path that
 // points inside the sandbox it is about to assert on.
 func newHarnessAt(t *testing.T, dir string, model *fakeModel, tweak func(*loop.Limits)) *harness {
+	t.Helper()
+	return newHarnessFull(t, dir, model, tweak, nil)
+}
+
+// newHarnessFull lets a test wrap the approval service while keeping the real
+// store, loop, policy and HTTP module in the path.
+func newHarnessFull(t *testing.T, dir string, model *fakeModel, tweak func(*loop.Limits),
+	wrap func(loop.Approvals) loop.Approvals) *harness {
 	t.Helper()
 	db, err := store.Open(context.Background(), dir+"/test.db")
 	if err != nil {
@@ -188,11 +206,16 @@ func newHarnessAt(t *testing.T, dir string, model *fakeModel, tweak func(*loop.L
 	if tweak != nil {
 		tweak(&limits)
 	}
+	st := loop.NewStore(loop.DefaultTTL)
+	var approvals loop.Approvals = appr
+	if wrap != nil {
+		approvals = wrap(approvals)
+	}
 	runner, err := loop.New(loop.Options{
 		Providers: prov, Registry: reg, Policy: pol,
 		Invoker:   invoke.NewDispatcher(reg, slog.Default(), appr, pol),
-		Approvals: appr, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Limits: limits,
+		Approvals: approvals, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: st, Limits: limits,
 	})
 	if err != nil {
 		t.Fatalf("loop.New: %v", err)
@@ -201,7 +224,7 @@ func newHarnessAt(t *testing.T, dir string, model *fakeModel, tweak func(*loop.L
 	m := New(Deps{Providers: prov, Policy: pol, Streams: sse.NewHub(),
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Loop:   runner})
-	h := &harness{module: m, model: model, mod: mod, dir: dir, limits: limits}
+	h := &harness{module: m, model: model, mod: mod, prov: prov, store: st, logs: logs, dir: dir, limits: limits}
 	h.srv = httptest.NewServer(m.HTTP())
 	t.Cleanup(h.srv.Close)
 	return h
@@ -262,6 +285,11 @@ func decodeInto(t *testing.T, ev event, dst any) {
 // newServerFor builds a bare module server (no loop, no database).
 func newServerFor(t *testing.T, m *Module) *httptest.Server {
 	t.Helper()
+	// The streaming handlers need a hub; production always supplies one. Tests
+	// that build a bare module get a real hub instead of a nil dereference.
+	if m.deps.Streams == nil {
+		m.deps.Streams = sse.NewHub()
+	}
 	srv := httptest.NewServer(m.HTTP())
 	t.Cleanup(srv.Close)
 	return srv

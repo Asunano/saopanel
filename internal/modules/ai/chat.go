@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"saopanel/internal/ai/client"
 	ailp "saopanel/internal/ai/loop"
@@ -75,11 +76,14 @@ func (m *Module) handleApprove(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "args_invalid", "approval_id is required")
 		return
 	}
-	if body.Decision == "" {
-		body.Decision = "approve"
+	decision := strings.ToLower(strings.TrimSpace(body.Decision))
+	if decision != "approve" && decision != "deny" {
+		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_decision",
+			"decision must be approve or deny")
+		return
 	}
 	m.stream(w, r, "", func(ctx context.Context, emit ailp.Emitter) (ailp.TurnResult, error) {
-		return m.deps.Loop.Resume(ctx, body.ApprovalID, body.Decision, emit)
+		return m.deps.Loop.Resume(ctx, body.ApprovalID, decision, emit)
 	})
 }
 
@@ -90,15 +94,86 @@ func (m *Module) stream(w http.ResponseWriter, r *http.Request, session string, 
 	err := sse.Serve(w, r, m.deps.Streams, "panel", sse.Chat, m.log(), func(ctx context.Context, send func(sse.Event)) {
 		// The loop emits transport-agnostic events; this closure is the only
 		// place that knows they travel as SSE frames.
-		emit := func(event string, payload any) { send(sse.Event{Name: event, Data: payload}) }
-		if _, err := fn(ctx, emit); err != nil && !errors.Is(err, context.Canceled) {
-			code, msg, _ := classifyLoopError(err)
+		var sentError, sentDone bool
+		emit := func(event string, payload any) {
+			if event == ailp.EventError {
+				sentError = true
+			}
+			if event == ailp.EventDone {
+				sentDone = true
+			}
+			send(sse.Event{Name: event, Data: payload})
+		}
+		res, fnErr := fn(ctx, emit)
+		if errors.Is(fnErr, context.Canceled) {
+			return
+		}
+		// A stream that opened must end with terminal frames. If the loop
+		// already sent them this is a no-op; if it returned early they are
+		// synthesized here so the browser never sees a silent 200.
+		if fnErr != nil {
+			code, msg, _ := classifyLoopError(fnErr)
 			m.log().Warn("ai turn ended", "session", session, "code", code, "msg", msg)
+			if !sentError {
+				emit(ailp.EventError, sseErrorPayload(code, msg, res))
+			}
+			if !sentDone {
+				emit(ailp.EventDone, sseDonePayload(res))
+			}
+			return
+		}
+		if !sentError && !sentDone {
+			emit(ailp.EventError, sseErrorPayload("turn_incomplete",
+				"the turn ended without a terminal frame", res))
+		}
+		if !sentDone {
+			emit(ailp.EventDone, sseDonePayload(res))
 		}
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		m.log().Debug("ai stream ended", "err", err, "session", session)
 	}
+}
+
+// sseErrorPayload mirrors the loop's error frame. The module cannot use the
+// loop's unexported payload type, but the JSON field names are part of the wire.
+func sseErrorPayload(code, msg string, res ailp.TurnResult) map[string]any {
+	out := map[string]any{"code": code, "msg": msg}
+	if res.Pending != "" {
+		out["pending_approval"] = res.Pending
+	}
+	if res.Committed {
+		out["approval_committed"] = true
+	}
+	if res.Decision != "" {
+		out["decision"] = res.Decision
+	}
+	if res.Provider != "" {
+		out["provider_id"] = res.Provider
+	}
+	return out
+}
+
+func sseDonePayload(res ailp.TurnResult) map[string]any {
+	out := map[string]any{
+		"finish_reason": "error",
+		"model":         res.Model,
+		"tool_calls":    res.ToolCalls,
+		"session_id":    res.SessionID,
+	}
+	if res.Provider != "" {
+		out["provider_id"] = res.Provider
+	}
+	if res.Pending != "" {
+		out["pending_approval"] = res.Pending
+	}
+	if res.Committed {
+		out["approval_committed"] = true
+	}
+	if res.Decision != "" {
+		out["decision"] = res.Decision
+	}
+	return out
 }
 
 // ready enforces the two preconditions: the layer must be usable at all.
@@ -132,13 +207,14 @@ func classifyLoopError(err error) (string, string, bool) {
 	if errors.As(err, &ce) {
 		return ce.Code, ce.Msg, ce.Retryable
 	}
-	var le interface {
-		Error() string
+	var coded *ailp.CodedError
+	if errors.As(err, &coded) {
+		return coded.Code, coded.Msg, false
 	}
-	if errors.As(err, &le) {
-		return "turn_failed", le.Error(), false
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ailp.CodeTurnTimeout, "the turn timed out", false
 	}
-	return "", "", false
+	return "turn_failed", err.Error(), false
 }
 
 func writeJSONError(w http.ResponseWriter, status int, code, msg string) {

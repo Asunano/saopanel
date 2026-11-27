@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"saopanel/internal/ai/client"
+	aihist "saopanel/internal/ai/history"
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	"saopanel/internal/core/policy"
@@ -28,9 +29,18 @@ const Name = "ai"
 // provider_not_configured instead of panicking.
 type Deps struct {
 	Providers *provider.Service
-	Policy    *policy.Policy
-	Streams   *sse.Hub
-	Logger    *slog.Logger
+	// History is the durable transcript store. It is optional so tests and a
+	// panel built without the AI database layer still run; the history routes
+	// answer 503 rather than panicking when it is nil.
+	History *aihist.Store
+	// Store is the test seam for the settings page's provider routes. It is
+	// nil in production, where the routes use Providers. The field is separate
+	// because the orchestrator in cmd/saopanel still needs the concrete service
+	// (Secret is deliberately not on ProviderStore).
+	Store   ProviderStore
+	Policy  *policy.Policy
+	Streams *sse.Hub
+	Logger  *slog.Logger
 	// Client is injectable so tests can point the module at a fake endpoint
 	// without going through the database.
 	Client *client.Client
@@ -110,6 +120,17 @@ func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /chat", m.handleChat)
 	mux.HandleFunc("POST /approve", m.handleApprove)
+	// Model configuration for the settings page. Only masked rows leave here.
+	mux.HandleFunc("GET /providers", m.handleProvidersList)
+	mux.HandleFunc("PUT /providers", m.handleProviderSave)
+	mux.HandleFunc("POST /providers/test", m.handleProviderTest)
+	mux.HandleFunc("DELETE /providers/{id}", m.handleProviderDelete)
+	// Durable transcript routes. The loop still owns execution state; these
+	// endpoints only list, reopen and remove what the browser showed.
+	mux.HandleFunc("GET /conversations", m.handleConversationsList)
+	mux.HandleFunc("GET /conversations/{id}", m.handleConversationGet)
+	mux.HandleFunc("PUT /conversations/{id}", m.handleConversationSave)
+	mux.HandleFunc("DELETE /conversations/{id}", m.handleConversationDelete)
 	return mux
 }
 
