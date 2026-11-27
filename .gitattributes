@@ -1,0 +1,23 @@
+# One repository, one line ending. Every text file is stored as LF and checked
+# out as LF on every machine: an autocrlf checkout turned 543 files into a
+# no-op diff once, and the one line that mattered was buried in it.
+* text=auto eol=lf
+
+# Bytes, not lines. `text=auto` usually recognises these on its own, but the
+# files that fooled it once do not get a second chance.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.gz binary
+*.tgz binary
+*.zip binary
+*.db binary
+
+# Generated, still text: reviewing a dependency bump is `git diff` on this file.
+pnpm-lock.yaml text eol=lf
