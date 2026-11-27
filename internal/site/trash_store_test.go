@@ -8,6 +8,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"saopanel/internal/paths"
 )
 
 // trashEntry makes a trash entry for a site.
@@ -194,7 +196,7 @@ func TestListTrashHidesTheConfiguration(t *testing.T) {
 // it was, not as it would be today.
 func TestSiteSnapshotRoundTrip(t *testing.T) {
 	want := Site{ID: "blog", Name: "博客", Domains: []string{"example.com"},
-		Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80, Version: 3}
+		Root: paths.SiteRoot("blog"), Runtime: RuntimeStatic, Listen: 80, Version: 3}
 	got, err := ParseSiteSnapshot(SiteSnapshot(want))
 	if err != nil {
 		t.Fatalf("parse: %v", err)

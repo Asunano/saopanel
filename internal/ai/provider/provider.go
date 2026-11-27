@@ -94,9 +94,11 @@ type Execer interface {
 
 // Options configures a Service.
 type Options struct {
-	DB      *sql.DB
-	Writer  Execer
-	DataDir string
+	DB     *sql.DB
+	Writer Execer
+	// KeyPath is the master key file. The layout decides where it lives
+	// (internal/paths), so this package never guesses a directory.
+	KeyPath string
 	Logger  *slog.Logger
 	Now     func() time.Time
 }
@@ -120,8 +122,8 @@ func New(o Options) (*Service, error) {
 	if o.Writer == nil {
 		return nil, errors.New("provider: writer is required")
 	}
-	if o.DataDir == "" {
-		return nil, errors.New("provider: data dir is required")
+	if o.KeyPath == "" {
+		return nil, errors.New("provider: key path is required")
 	}
 	hasCiphertext, err := storedCiphertexts(o.DB)
 	if err != nil {
@@ -130,7 +132,7 @@ func New(o Options) (*Service, error) {
 	// A database that holds ciphertexts must bring its own key: minting a new
 	// one would silently orphan every stored credential, so the panel reports
 	// the assistant as unavailable instead (08 §6 ⑥).
-	key, err := loadKey(o.DataDir, !hasCiphertext)
+	key, err := loadKey(o.KeyPath, !hasCiphertext)
 	if err != nil {
 		return nil, err
 	}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"sync/atomic"
 	"syscall"
@@ -32,6 +31,7 @@ import (
 	cronpkg "saopanel/internal/modules/cron"
 	databasepkg "saopanel/internal/modules/database"
 	sitepkg "saopanel/internal/modules/site"
+	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -166,10 +166,10 @@ func (c *core) close() {
 }
 
 func openCore(ctx context.Context, b *boot) (*core, error) {
-	if err := os.MkdirAll(b.dataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create data dir %s: %w", b.dataDir, err)
+	if err := os.MkdirAll(paths.State(), 0o700); err != nil {
+		return nil, fmt.Errorf("create state dir %s: %w", paths.State(), err)
 	}
-	db, err := store.Open(ctx, filepath.Join(b.dataDir, "saopanel.db"))
+	db, err := store.Open(ctx, paths.DB())
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -183,7 +183,7 @@ func openCore(ctx context.Context, b *boot) (*core, error) {
 	w.Start(ctx)
 
 	c.pol = policy.New(policy.Options{DataDir: b.dataDir})
-	c.snaps = snapshot.New(filepath.Join(b.dataDir, "snapshots"), snapshot.Options{})
+	c.snaps = snapshot.New(paths.Snapshots(), snapshot.Options{})
 	appr, err := approval.New(approval.Options{DB: db.SQL(), Writer: w, Logger: b.logger})
 	if err != nil {
 		c.close()
@@ -268,7 +268,7 @@ func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {
 	}
 	hub := nodehub.New(nodehub.Options{
 		Logger:      b.logger,
-		Token:       nodehub.LoadOrCreateToken(b.dataDir, b.logger),
+		Token:       nodehub.LoadOrCreateToken(paths.NodeToken(), b.logger),
 		DevToken:    devToken,
 		SampleEvery: b.prof.SampleEvery,
 		RingPoints:  b.prof.RingPoints,

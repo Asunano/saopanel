@@ -22,10 +22,13 @@ import (
 	"saopanel/internal/config"
 	"saopanel/internal/core/profile"
 	"saopanel/internal/gate"
+	"saopanel/internal/paths"
 )
 
 const (
-	defaultDataDir    = "/var/lib/saopanel"
+	// defaultDataDir is the installation root: programs, packages, state, site
+	// sources and logs live under it (docs/design/path-model.md).
+	defaultDataDir    = paths.DefaultRoot
 	defaultConfigPath = "/etc/saopanel/config.yaml"
 	defaultListen     = "127.0.0.1:8080"
 )
@@ -101,7 +104,10 @@ func parseFlags(args []string) (cliOptions, error) {
 	fs := flag.NewFlagSet("saopanel", flag.ContinueOnError)
 	var o cliOptions
 	fs.BoolVar(&o.showVersion, "version", false, "print version and exit")
-	fs.StringVar(&o.dataDir, "data", defaultDataDir, "data directory (db, snapshots, logs)")
+	fs.StringVar(&o.dataDir, "root", defaultDataDir, "installation root (programs, state, sites, logs)")
+	// -data is the pre-root name for the same thing. It stays as an alias so an
+	// existing unit or script keeps working; -root wins when both are typed.
+	fs.StringVar(&o.dataDir, "data", defaultDataDir, "alias of -root (deprecated)")
 	fs.StringVar(&o.configPath, "config", defaultConfigPath, "config file; wins over -data/-listen")
 	fs.StringVar(&o.listen, "listen", defaultListen, "listen address")
 	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile (01 §1.2, 05 §M0-5)")
@@ -155,6 +161,8 @@ func resolve(opts cliOptions) (*boot, error) {
 	slog.SetDefault(rt.logger)
 
 	rt.dataDir = resolveDataDir(opts, cfg, rt.logger)
+	// Everything the process derives from now on comes from one root.
+	paths.SetRoot(rt.dataDir)
 	rt.listen = resolveListen(opts, cfg, rt.logger)
 	if p := strings.Trim(opts.path, "/"); p != "" {
 		cfg.Security.Entrance.Path = p
@@ -201,8 +209,8 @@ func resolveDataDir(opts cliOptions, cfg config.Config, logger *slog.Logger) str
 	if cfg.DataDir == "" {
 		return opts.dataDir
 	}
-	if opts.explicit["data"] && cfg.DataDir != opts.dataDir {
-		logger.Warn("config overrides -data", "flag", opts.dataDir, "config", cfg.DataDir)
+	if (opts.explicit["root"] || opts.explicit["data"]) && cfg.DataDir != opts.dataDir {
+		logger.Warn("config overrides -root", "flag", opts.dataDir, "config", cfg.DataDir)
 	}
 	return cfg.DataDir
 }

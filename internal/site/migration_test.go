@@ -10,10 +10,12 @@ package site
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"saopanel/internal/core/store"
+	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
 )
 
@@ -74,16 +76,20 @@ func openMigrated(t *testing.T, path string) *Store {
 	return NewStore(opened.SQL(), w, nil)
 }
 
-// twoSites is the row set the old database is built with.
-const twoSites = `INSERT INTO sp_sites
+// twoSites is the row set the old database is built with. Its roots come from
+// internal/paths: a fixture that hard-codes where the tree used to be tests a
+// deployment that no longer exists.
+var twoSites = fmt.Sprintf(`INSERT INTO sp_sites
 	(id, name, domains, root, runtime, listen_port, created_at, updated_at)
-	VALUES ('blog', '博客', '["example.com"]', '/www/blog', 'static', 80, 1000, 2000),
-	       ('shop', '商店', '["shop.example"]', '/www/shop', 'static', 80, 1001, 2001)`
+	VALUES ('blog', '博客', '["example.com"]', '%s', 'static', 80, 1000, 2000),
+	       ('shop', '商店', '["shop.example"]', '%s', 'static', 80, 1001, 2001)`,
+	paths.SiteRoot("blog"), paths.SiteRoot("shop"))
 
 // oneSite is a single old site.
-const oneSite = `INSERT INTO sp_sites
+var oneSite = fmt.Sprintf(`INSERT INTO sp_sites
 	(id, name, domains, root, runtime, listen_port, created_at, updated_at)
-	VALUES ('blog', '博客', '["example.com"]', '/www/blog', 'static', 80, 1000, 2000)`
+	VALUES ('blog', '博客', '["example.com"]', '%s', 'static', 80, 1000, 2000)`,
+	paths.SiteRoot("blog"))
 
 // TestUpgradeKeepsTheOldSites: a database from S1 comes up with its sites
 // still in it, and the new columns carry their defaults.
@@ -102,7 +108,7 @@ func TestUpgradeKeepsTheOldSites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get blog: %v", err)
 	}
-	if blog.Name != "博客" || blog.Root != "/www/blog" || blog.Listen != 80 {
+	if blog.Name != "博客" || blog.Root != paths.SiteRoot("blog") || blog.Listen != 80 {
 		t.Fatalf("the site came back different: %+v", blog)
 	}
 	if len(blog.Domains) != 1 || blog.Domains[0] != "example.com" {

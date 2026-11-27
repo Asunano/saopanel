@@ -18,6 +18,7 @@ import (
 	"errors"
 	"testing"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -41,8 +42,8 @@ func newReconcileModule(t *testing.T, targetConf, baseConf string) (*Module, *fa
 		Versions: versions,
 		Trash:    trash,
 		Archiver: archiver,
-		ConfDir:  "/var/lib/saopanel/site-conf",
-		WebRoot:  "/www",
+		ConfDir:  paths.SiteConf(),
+		WebRoot:  paths.WWW(),
 		Logger:   testLogger(),
 	})
 	m.SetAgent(node)

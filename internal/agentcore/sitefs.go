@@ -25,15 +25,15 @@ import (
 // and a directory created root:root 0755 makes every reload fail asynchronously
 // with
 //
-//	open() "/var/log/saopanel/sites/blog.access.log" failed (13: Permission denied)
+//	open() "<site log dir>/blog.access.log" failed (13: Permission denied)
 //
 // while the master keeps serving the old configuration. The apply that caused it
 // reports success, because `nginx -s reload` only delivers a signal: the failure
 // happens afterwards, in the master. The clean-machine drill found it as a site
 // that existed in `nginx -T` and answered 404 on :80.
 //
-// The parent (/var/log/saopanel) is chowned to the service user by install.sh, so
-// its owner is by definition the account nginx runs as.
+// The parent of the site log directory is chowned to the service user by
+// install.sh, so its owner is by definition the account nginx runs as.
 //
 // The same argument applies to the log files already in it: an older build ran
 // the config test as root, which created them root:root, and a 0644 file root
@@ -127,9 +127,9 @@ func ensureRoot(root, id string, o owner) error {
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		// EROFS is not a permissions problem the operator can fix with chmod:
-		// the unit lists /www in ReadWritePaths, a path that does not exist when
-		// the unit starts stays read-only, and install.sh is what creates it.
-		// Say so instead of leaving a bare "read-only file system".
+		// the unit lists the web root in ReadWritePaths, a path that does not
+		// exist when the unit starts stays read-only, and install.sh is what
+		// creates it. Say so instead of leaving a bare "read-only file system".
 		if errors.Is(err, syscall.EROFS) {
 			return fmt.Errorf("create web root: %w: %s does not exist and cannot be created from here; "+
 				"create it before saopanel-agent starts (install.sh does)", err, root)
@@ -208,8 +208,8 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 //
 // The trash lives next to the site files rather than under the web root: the
 // web root is the operator's data and the panel does not write there at all,
-// and the agent's unit grants /var/lib/saopanel for writing but grants /www
-// only for the site roots it created.
+// and the agent's unit grants the state directory for writing but grants the
+// web root only for the site roots it created.
 func ensureTrashDir(dir string) error {
 	return os.MkdirAll(dir, 0o700)
 }

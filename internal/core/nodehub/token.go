@@ -9,26 +9,25 @@ import (
 	"strings"
 )
 
-// TokenFileName is where the node token lives under the data dir. The path is
-// on the non-grantable floor (01 §7.3), so no tool can read it back out.
-const TokenFileName = "agent.token"
-
 // LoadOrCreateToken returns the node token, generating one on first start.
+//
+// path is the token file, not a directory (internal/paths decides where it
+// lives). It is on the non-grantable floor (01 §7.3), so no tool can read it
+// back out.
 //
 // A missing token is not fatal — the panel still starts — but then no agent can
 // connect, so the failure is logged loudly rather than silently ignored.
-func LoadOrCreateToken(dataDir string, log *slog.Logger) string {
-	if dataDir == "" {
+func LoadOrCreateToken(path string, log *slog.Logger) string {
+	if strings.TrimSpace(path) == "" {
 		return ""
 	}
-	path := filepath.Join(dataDir, TokenFileName)
 	if raw, err := os.ReadFile(path); err == nil {
 		if tok := strings.TrimSpace(string(raw)); tok != "" {
 			return tok
 		}
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		log.Warn("cannot create data dir for agent token", "dir", dataDir, "err", err)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		log.Warn("cannot create dir for node token", "dir", filepath.Dir(path), "err", err)
 		return ""
 	}
 	tok, err := newToken()

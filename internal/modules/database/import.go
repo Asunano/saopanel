@@ -13,6 +13,7 @@ import (
 	bkp "saopanel/internal/backup"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 )
 
 // maxImportBytes bounds an uploaded SQL file. The file is streamed to the
@@ -157,7 +158,7 @@ func (m *Module) submitImport(ctx context.Context, src Source, staged, filename 
 }
 
 func (m *Module) stageImportUpload(id string, body io.Reader, size int64) (string, int64, error) {
-	dir := filepath.Join(m.deps.DataDir, "tmp", "db-imports")
+	dir := filepath.Join(paths.Under(m.deps.DataDir).Work(), "db-imports")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", 0, coded(CodeSecretCleanup, "cannot create database import directory")
 	}

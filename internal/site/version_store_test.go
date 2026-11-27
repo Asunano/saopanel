@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"saopanel/internal/core/store"
+	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
 )
 
@@ -41,7 +42,7 @@ func saveSite(t *testing.T, st *Store, id string) Site {
 	t.Helper()
 	saved, err := st.Save(context.Background(), Site{
 		ID: id, Name: id, Domains: []string{id + ".example"},
-		Root: "/www/" + id, Runtime: RuntimeStatic, Listen: 80,
+		Root: paths.SiteRoot(id), Runtime: RuntimeStatic, Listen: 80,
 	})
 	if err != nil {
 		t.Fatalf("save site %s: %v", id, err)

@@ -106,8 +106,8 @@ const setprivPath = "/usr/bin/setpriv"
 // Why: nginx opens its log files while testing the configuration, and creates
 // them owned by whoever ran the test. The panel's nginx never runs as root — its
 // unit is User=saopanel with CAP_NET_BIND_SERVICE — so a root-run `nginx -t`
-// leaves /var/log/saopanel/sites/blog.access.log as root:root 0644, and every
-// reload afterwards fails *in the master*, asynchronously, with
+// leaves the site's access log root:root 0644, and every reload afterwards
+// fails *in the master*, asynchronously, with
 //
 //	open() ".../blog.access.log" failed (13: Permission denied)
 //

@@ -163,13 +163,15 @@ func DefaultSources(dataDir string) []Source {
 
 // DefaultSourcesWithSiteLogs includes the per-site access/error files. The
 // site log directory is separate from dataDir because nginx runs as the
-// service account and writes under /var/log/saopanel/sites.
-func DefaultSourcesWithSiteLogs(dataDir, siteLogDir string) []Source {
+// service account and writes under the layout's site log slot (paths.SiteLogs).
+func DefaultSourcesWithSiteLogs(logRoot, siteLogDir string) []Source {
 	out := []Source{
 		{ID: "panel", Title: "面板", Kind: KindJournal, Unit: "saopanel"},
 		{ID: "agent", Title: "节点 agent", Kind: KindJournal, Unit: "saopanel-agent"},
 	}
-	for _, dir := range []string{filepath.Join(dataDir, "logs"), filepath.Join(dataDir, "site-conf", "logs")} {
+	// App logs live in <log root>/apps/<id>.log (path-model §6). The site log
+	// directory is scanned separately because its files are named per site.
+	for _, dir := range []string{filepath.Join(logRoot, "apps")} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue

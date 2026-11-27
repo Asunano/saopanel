@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"saopanel/internal/core/rt"
+	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -134,7 +135,7 @@ func New(o Options) (*Agent, error) {
 	return &Agent{
 		opts:     o,
 		log:      o.Logger,
-		id:       ensureNodeID(o.DataDir, o.Logger),
+		id:       ensureNodeID(paths.AgentDir(), o.Logger),
 		name:     name,
 		col:      NewCollector(o.ProcRoot),
 		dial:     dial,

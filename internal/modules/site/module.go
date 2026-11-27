@@ -4,11 +4,11 @@
 // The split is the point. The panel validates, renders and remembers; the
 // agent (root) writes the file, proves it with `nginx -t`, reloads, and puts
 // the old file back when either step fails. The panel has no write access to
-// /etc/nginx and no business having one.
+// the host's nginx tree and no business having one.
 //
 // S1 is static sites on port 80: no PHP, no proxy, no TLS, and no taking over
-// the host's nginx. The only file this feature puts under /etc/nginx is the
-// include pointer, and the agent refuses to replace one it did not write.
+// the host's nginx. The only host-side file is the include symlink; its body
+// lives in the panel root, and the agent refuses to replace one it did not write.
 package site
 
 import (
@@ -24,6 +24,7 @@ import (
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/tool"
 )
@@ -171,11 +172,10 @@ type Deps struct {
 	// ConfDir is where the agent keeps site files. The panel only needs it to
 	// recognise its own blocks in `nginx -T`.
 	ConfDir string
-	// WebRoot is the tree a new root defaults to, and the one the model
-	// accepts alongside /var/www.
+	// WebRoot is the tree a new root defaults to and must stay under.
 	WebRoot string
 	// LogDir is rendered into each site file; the agent creates it. Empty
-	// means sitemodel.DefaultLogDir, which is also the agent's default.
+	// means paths.SiteLogs(), which is also the agent's default.
 	LogDir string
 	// HTTPPort and TLSPort are the deployment's listeners. Production uses
 	// 80/443; an isolated test panel injects 5002/8443. They are not stored
@@ -228,16 +228,16 @@ func New(d Deps) *Module {
 		d.Logger = slog.Default()
 	}
 	if d.ConfDir == "" {
-		d.ConfDir = DefaultConfDir
+		d.ConfDir = paths.SiteConf()
 	}
 	if d.WebRoot == "" {
-		d.WebRoot = sitemodel.DefaultWebRoot
+		d.WebRoot = paths.WWW()
 	}
 	if d.AcmeRoot == "" {
-		d.AcmeRoot = "/var/lib/saopanel/acme"
+		d.AcmeRoot = paths.Acme()
 	}
 	if d.CertDir == "" {
-		d.CertDir = "/var/lib/saopanel/certs"
+		d.CertDir = paths.Certs()
 	}
 	if d.Client == nil {
 		d.Client = probeClient()

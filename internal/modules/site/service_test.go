@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -29,7 +30,7 @@ func TestSaveAppliesThenPersists(t *testing.T) {
 	if len(c.conf) != 1 || !strings.Contains(c.conf[0], "server_name example.com;") {
 		t.Fatalf("the rendered config did not reach the agent: %q", c.conf)
 	}
-	if v.ID != "blog" || v.Root != "/www/blog" {
+	if v.ID != "blog" || v.Root != paths.SiteRoot("blog") {
 		t.Fatalf("saved = %+v", v)
 	}
 	if len(st.rows) != 1 {
@@ -75,7 +76,7 @@ func TestSaveThatCannotPersistPutsTheFileBack(t *testing.T) {
 
 	t.Run("update", func(t *testing.T) {
 		st := newFakeStore()
-		old, err := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"old.example"}}, "/www")
+		old, err := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"old.example"}}, paths.WWW())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +101,7 @@ func TestSaveThatCannotPersistPutsTheFileBack(t *testing.T) {
 // serve whichever loaded first.
 func TestSaveRefusesATakenDomain(t *testing.T) {
 	st := newFakeStore()
-	first, err := sitemodel.Normalize(sitemodel.Site{ID: "shop", Domains: []string{"example.com"}}, "/www")
+	first, err := sitemodel.Normalize(sitemodel.Site{ID: "shop", Domains: []string{"example.com"}}, paths.WWW())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ server {
 // waits there, so a delete that was a mistake can be taken back.
 func TestDeleteKeepsTheRoot(t *testing.T) {
 	st := newFakeStore()
-	v, err := sitemodel.Normalize(wantSite(), "/www")
+	v, err := sitemodel.Normalize(wantSite(), paths.WWW())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestDeleteKeepsTheRoot(t *testing.T) {
 // aside must not leave a row that says the site is gone.
 func TestDeleteStopsWhenTheHostRefuses(t *testing.T) {
 	st := newFakeStore()
-	v, _ := sitemodel.Normalize(wantSite(), "/www")
+	v, _ := sitemodel.Normalize(wantSite(), paths.WWW())
 	st.rows["blog"] = v
 	c := &fakeCaller{archiveErr: &sitemodel.Error{CodeName: "archive_failed", Msg: "read-only file system"}}
 	m := newTestModule(t, st, c)

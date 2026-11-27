@@ -60,8 +60,8 @@ func TestAppNginxRunsWithItsOwnConfig(t *testing.T) {
 
 // TestConfigTestRunsAsTheServingAccount: nginx opens its log files while testing
 // the configuration and creates them owned by whoever ran the test. The store's
-// nginx serves as saopanel, so a root-run `nginx -t` leaves
-// /var/log/saopanel/sites/blog.access.log as root:root, and the master then fails
+// nginx serves as saopanel, so a root-run `nginx -t` leaves a site log as
+// root:root, and the master then fails
 // every reload with "Permission denied" — after `-s reload` already returned 0.
 // The clean-machine drill saw it as a 404 site that `nginx -T` listed, and as a
 // reinstall whose config test could not open the logs of the sites it inherited.
@@ -138,9 +138,9 @@ func TestApplyReownsLogsLeftByARootRun(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The parent stands in for /var/log/saopanel, which install.sh hands to the
-	// service account; the directory and the file are what the old root-run -t
-	// left behind.
+	// The parent stands in for the site log directory, which install.sh hands
+	// to the service account; the directory and the file are what the old
+	// root-run -t left behind.
 	for _, p := range []string{dir, filepath.Join(dir, "logs")} {
 		if err := os.Chown(p, service, service); err != nil {
 			t.Fatal(err)

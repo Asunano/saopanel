@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"saopanel/internal/core/audit"
+	"saopanel/internal/paths"
 )
 
 // Decision reasons. They are stable strings so tests and audit rows can assert
@@ -74,8 +75,9 @@ func (e *DeniedError) Code() string { return "permission_denied" }
 
 // Options configures a Policy.
 type Options struct {
-	// DataDir is the panel data directory; it is auto-enrolled as managed so
-	// "-data /tmp/p1" behaves like the production path.
+	// DataDir is the panel root: the tree internal/paths describes. The built-in
+	// managed roots and the non-grantable floor are derived from it, so
+	// "-data /tmp/p1" behaves like the production tree.
 	DataDir string
 	// Extra grants, typically module Resources() or test fixtures.
 	Extra []Grant
@@ -100,6 +102,7 @@ type Options struct {
 type Policy struct {
 	mu     sync.RWMutex
 	rules  []rule
+	floor  []string // exact non-grantable paths, derived from the layout root
 	mounts *mountCache
 	now    func() time.Time
 }
@@ -115,6 +118,7 @@ func New(o Options) *Policy {
 		mountInfo = "/proc/self/mountinfo"
 	}
 
+	layout := paths.Under(o.DataDir)
 	rules := defaults(o.DataDir)
 	for _, g := range o.Extra {
 		if r, err := grantToRule(g); err == nil {
@@ -134,6 +138,7 @@ func New(o Options) *Policy {
 	}
 	return &Policy{
 		rules:  rules,
+		floor:  floorExactFor(layout),
 		mounts: newMountCache(mountInfo, o.MountTTL, now, alert),
 		now:    now,
 	}
@@ -167,7 +172,7 @@ func (p *Policy) decide(input string, want Mode) Decision {
 // exist yet.
 func (p *Policy) classify(d *Decision, logical string, want Mode) {
 	// The non-grantable floor wins over every grant.
-	if isNonGrantable(d.Path) {
+	if isNonGrantable(d.Path, p.floor) {
 		d.Zone, d.Reason = ZoneSystem, ReasonNonGrantable
 		return
 	}

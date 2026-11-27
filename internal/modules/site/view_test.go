@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -18,17 +19,17 @@ import (
 func TestListAnnotatesAgainstTheDump(t *testing.T) {
 	st := newFakeStore()
 	for id, domain := range map[string]string{"blog": "example.com", "shop": "shop.example", "docs": "docs.example"} {
-		v, err := sitemodel.Normalize(sitemodel.Site{ID: id, Domains: []string{domain}}, "/www")
+		v, err := sitemodel.Normalize(sitemodel.Site{ID: id, Domains: []string{domain}}, paths.WWW())
 		if err != nil {
 			t.Fatal(err)
 		}
 		st.rows[id] = v
 	}
-	c := &fakeCaller{dump: `# configuration file /var/lib/saopanel/site-conf/blog.conf:
+	c := &fakeCaller{dump: `# configuration file ` + paths.SiteConfFile("blog") + `:
 server {
     listen 80;
     server_name example.com;
-    root /www/blog;
+    root ` + paths.SiteRoot("blog") + `;
 }
 # configuration file /etc/nginx/conf.d/legacy.conf:
 server {
@@ -64,7 +65,7 @@ server {
 // look like data loss.
 func TestListWithoutANodeStillLists(t *testing.T) {
 	st := newFakeStore()
-	v, _ := sitemodel.Normalize(wantSite(), "/www")
+	v, _ := sitemodel.Normalize(wantSite(), paths.WWW())
 	st.rows["blog"] = v
 	m := newTestModule(t, st, nil)
 	res, err := m.List(context.Background())
@@ -87,7 +88,7 @@ func TestListWithoutANodeStillLists(t *testing.T) {
 // only listens on 8080.
 func TestListDifferentPortIsNotAConflict(t *testing.T) {
 	st := newFakeStore()
-	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, "/www")
+	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, paths.WWW())
 	st.rows["blog"] = v
 	c := &fakeCaller{dump: `# configuration file /etc/nginx/conf.d/other.conf:
 server {
@@ -110,10 +111,10 @@ server {
 // server blocks, not two sites.
 func TestListSameFileTwoBlocksIsOneSite(t *testing.T) {
 	st := newFakeStore()
-	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, "/www")
+	v, _ := sitemodel.Normalize(sitemodel.Site{ID: "blog", Domains: []string{"example.com"}}, paths.WWW())
 	v.TLS = true
 	st.rows["blog"] = v
-	c := &fakeCaller{dump: `# configuration file /var/lib/saopanel/site-conf/blog.conf:
+	c := &fakeCaller{dump: `# configuration file ` + paths.SiteConfFile("blog") + `:
 server {
     listen 80;
     server_name example.com;
@@ -147,7 +148,7 @@ func TestProbeUsesTheSitesOwnHost(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 
 	st := newFakeStore()
-	st.rows["blog"] = sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog",
+	st.rows["blog"] = sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog"),
 		Runtime: sitemodel.RuntimeStatic, Listen: port}
 	m := newTestModule(t, st, &fakeCaller{readCode: "nginx_missing"})
 	p, err := m.Probe(context.Background(), "blog")
@@ -173,7 +174,7 @@ func TestProbeReportsARefusal(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 
 	st := newFakeStore()
-	st.rows["blog"] = sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog",
+	st.rows["blog"] = sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog"),
 		Runtime: sitemodel.RuntimeStatic, Listen: port}
 	m := newTestModule(t, st, &fakeCaller{readCode: "nginx_missing"})
 	p, err := m.Probe(context.Background(), "blog")

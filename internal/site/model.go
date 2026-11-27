@@ -3,8 +3,8 @@
 //
 // M3 S1 is deliberately narrow: static sites only, port 80 only, no PHP, no
 // proxy, no TLS. The file is the source of truth; the model indexes it. Nothing
-// here writes to /etc/nginx: only the include pointer lives there, and the
-// agent writes it.
+// here writes to the host's nginx tree: the include pointer lives in the panel
+// root, and the agent writes it.
 package site
 
 import (
@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"saopanel/internal/paths"
 )
 
 // Runtime is how nginx serves the site. S1 supports static only; php and proxy
@@ -109,20 +111,30 @@ var (
 // Defaults are what the panel chooses for a new site. WebRoot is a package
 // default; the agent re-checks the root against its own configured tree.
 const (
-	DefaultWebRoot = "/www"
-	DefaultPort    = 80
-	MaxDomains     = 16
-	// DefaultLogDir is where a site's access/error logs go. The agent creates
-	// it before the first -t: nginx opens its log files while testing the
-	// config, so a missing directory fails the test, not the first request.
-	DefaultLogDir = "/var/log/saopanel/sites"
+	DefaultPort = 80
+	MaxDomains  = 16
 )
 
+// WebRoot and LogDir come from internal/paths, which is the only place that
+// knows where the root lives.
+//
+// They are functions, not variables: the root is pinned at startup (--root), and
+// a value computed at package init would answer with the deployment default
+// instead of the one this process is running against.
+
+// DefaultWebRoot is the tree a new site's root goes under.
+func DefaultWebRoot() string { return paths.WWW() }
+
+// DefaultLogDir is where a site's access/error logs go. The agent creates it
+// before the first -t: nginx opens its log files while testing the config, so a
+// missing directory fails the test, not the first request.
+func DefaultLogDir() string { return paths.SiteLogs() }
+
 // Normalize validates a site and fills the defaults. webRoot may be empty, in
-// which case /www is assumed.
+// which case the panel's web root is assumed.
 func Normalize(s Site, webRoot string) (Site, error) {
 	if webRoot == "" {
-		webRoot = DefaultWebRoot
+		webRoot = paths.WWW()
 	}
 	s.ID = strings.TrimSpace(strings.ToLower(s.ID))
 	s.Name = strings.TrimSpace(s.Name)
@@ -247,11 +259,11 @@ func normalizeRoot(raw, webRoot, id string) (string, error) {
 	if clean == "" || clean == "/" {
 		return "", invalid("root_invalid", "root must name a directory")
 	}
-	if !under(clean, webRoot) && !under(clean, "/var/www") {
+	if !under(clean, webRoot) {
 		return "", invalid("root_outside_web_root",
-			fmt.Sprintf("root must be under %s or /var/www", webRoot))
+			fmt.Sprintf("root must be under %s", webRoot))
 	}
-	if clean == strings.TrimSuffix(webRoot, "/") || clean == "/var/www" {
+	if clean == strings.TrimSuffix(webRoot, "/") {
 		return "", invalid("root_invalid", "root must be below the web root, not the web root itself")
 	}
 	return clean, nil
@@ -269,9 +281,10 @@ func invalid(code, msg string) error {
 // Render returns the site's nginx config. The header is part of the contract:
 // a human who opens the file must know that the next save overwrites it.
 //
-// logDir is where the access and error logs go; "" uses DefaultLogDir. The
-// panel and the agent must be told the same directory (site.log_dir), which is
-// why the argument is explicit rather than read from a package variable.
+// logDir is where the access and error logs go; "" uses the panel's own site
+// log directory. The panel and the agent must be told the same directory
+// (site.log_dir), which is why the argument is explicit rather than read from a
+// package variable.
 //
 // The rendering itself is the template's job. This function keeps S1's
 // signature and S1's bytes - the static template renders exactly what this

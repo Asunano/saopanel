@@ -13,6 +13,7 @@ import (
 	bkp "saopanel/internal/backup"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -25,7 +26,7 @@ func (m *Module) backupDir(id string) (string, error) {
 	if strings.TrimSpace(m.deps.DataDir) == "" {
 		return "", coded(CodeNoStore, "this panel has no backup directory")
 	}
-	return filepath.Join(m.deps.DataDir, "backups", "databases", id), nil
+	return paths.Under(m.deps.DataDir).DatabaseBackups(id), nil
 }
 
 func (m *Module) ListBackups(ctx context.Context, id string) (BackupList, error) {

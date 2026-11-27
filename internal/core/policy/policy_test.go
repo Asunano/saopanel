@@ -16,7 +16,7 @@ type fixture struct {
 	// sibling is "<ws>2": a path that shares the string prefix of the grant but
 	// not its components. It must stay outside the allowlist.
 	sibling string
-	// dataDir is a managed root.
+	// dataDir is the layout root the managed ring is derived from.
 	dataDir string
 }
 
@@ -208,7 +208,7 @@ func TestPolicyAllowsInsideGrant(t *testing.T) {
 
 func TestPolicyManagedZoneIsWritable(t *testing.T) {
 	f := newFixture(t)
-	dir := filepath.Join(f.dataDir, "site-conf")
+	dir := filepath.Join(f.dataDir, "state", "site-conf")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

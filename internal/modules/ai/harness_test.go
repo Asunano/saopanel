@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -219,7 +220,7 @@ func newHarnessFull(t *testing.T, dir string, model *fakeModel, tweak func(*loop
 	if err != nil {
 		t.Fatalf("approval.New: %v", err)
 	}
-	prov, err := provider.New(provider.Options{DB: db.SQL(), Writer: w, DataDir: dir})
+	prov, err := provider.New(provider.Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(dir, "ai", "master.key")})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
 	}

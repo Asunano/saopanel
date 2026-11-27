@@ -8,12 +8,11 @@ package agentcore
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"sync"
 
 	"saopanel/internal/core/rt"
-	"saopanel/internal/envpaths"
 	"saopanel/internal/jobs/appinstall"
+	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -153,17 +152,17 @@ func jobResultFrame(id, code string, err error) protocol.Frame {
 type JobKind string
 
 const (
-	KindAppInstall   JobKind = "app_install"
-	KindAppUninstall JobKind = "app_uninstall"
-	KindAppStart     JobKind = "app_start"
-	KindAppStop      JobKind = "app_stop"
-	KindCronRun      JobKind = "cron_run"
-	KindBackup       JobKind = "backup"
-	KindScan         JobKind = "scan"
-	KindProbe        JobKind = "probe"
-	KindSiteBackup   JobKind = "site_backup"
-	KindSiteRestore  JobKind = "site_restore"
-	KindSiteClone    JobKind = "site_clone"
+	KindAppInstall     JobKind = "app_install"
+	KindAppUninstall   JobKind = "app_uninstall"
+	KindAppStart       JobKind = "app_start"
+	KindAppStop        JobKind = "app_stop"
+	KindCronRun        JobKind = "cron_run"
+	KindBackup         JobKind = "backup"
+	KindScan           JobKind = "scan"
+	KindProbe          JobKind = "probe"
+	KindSiteBackup     JobKind = "site_backup"
+	KindSiteRestore    JobKind = "site_restore"
+	KindSiteClone      JobKind = "site_clone"
 	KindDatabaseDump   JobKind = "database_dump"
 	KindDatabaseImport JobKind = "database_import"
 )
@@ -199,9 +198,9 @@ type appPaths struct {
 // pathsFromOptions resolves the three directories, letting a test override each.
 func pathsFromOptions(o Options) appPaths {
 	p := appPaths{
-		ManifestDir: envpaths.AppManifestDir(),
-		AppsRoot:    envpaths.AppsRoot(filepath.Dir(o.DataDir)),
-		UnitDir:     envpaths.UnitDir(),
+		ManifestDir: paths.Manifests(),
+		AppsRoot:    paths.Apps(),
+		UnitDir:     paths.UnitDir(),
 	}
 	if o.AppPaths != nil {
 		if o.AppPaths.ManifestDir != "" {

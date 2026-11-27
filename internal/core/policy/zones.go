@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"saopanel/internal/paths"
 )
 
 // Zone is one of the three ownership rings (01 §7.3). Anything that does not
@@ -73,26 +75,25 @@ type rule struct {
 	expires    int64
 }
 
-// defaults returns the built-in allowlist. Order does not matter: rules are
-// sorted by depth so the most specific root wins.
-func defaults(dataDir string) []rule {
-	if dataDir == "" {
-		dataDir = "/var/lib/saopanel"
-	}
+// defaults returns the built-in allowlist derived from the layout rooted at
+// root: the panel root, which is the data directory the options carry. Order
+// does not matter: rules are sorted by depth so the most specific root wins.
+func defaults(root string) []rule {
+	l := paths.Under(root)
 	managed := []string{
-		"/www",
-		"/var/www",
-		filepath.Join(dataDir, "site-conf"),
-		filepath.Join(dataDir, "acme"),
-		filepath.Join(dataDir, "certs"),
-		filepath.Join(dataDir, "snapshots"),
+		l.WWW(),
+		l.SiteConf(),
+		l.Acme(),
+		l.Certs(),
+		l.Snapshots(),
 		// site-trash, not trash: the agent's default (internal/agentcore/site.go)
 		// is the directory that actually exists, and an allowlist entry for a
 		// directory nobody creates is a grant that only looks harmless.
-		filepath.Join(dataDir, "site-trash"),
-		filepath.Join(dataDir, "backups"),
-		filepath.Join(dataDir, "apps"),
-		"/var/log/saopanel",
+		l.SiteTrash(),
+		l.Backups(),
+		l.Apps(),
+		l.Data(),
+		l.Log(),
 	}
 	workspace := []string{"/data", "/srv", "/mnt", "/opt/projects", "/home"}
 	system := []string{"/etc", "/usr", "/bin", "/sbin", "/boot", "/proc", "/sys", "/dev", "/root"}
@@ -113,21 +114,32 @@ func defaults(dataDir string) []rule {
 
 // nonGrantableFloor is the system invariant of 01 §7.3: entries that no user
 // grant can ever open. It is not a denylist for decisions — it is a floor.
-var (
-	floorExact = []string{
+//
+// The panel database and the node token live under the layout root, so they are
+// derived from it instead of being written down: a policy built for
+// "-root /tmp/p1" has to protect /tmp/p1/state/saopanel.db, not the production
+// tree. There is deliberately no Options.Root for that: in this model the data
+// directory *is* the root, and a second field would be two spellings of the
+// same value. The derived part is therefore computed once per policy
+// (floorExactFor) and carried on the Policy, next to the rules it guards.
+var floorTrees = []string{"/root/.ssh"}
+
+// floorExactFor returns the exact part of the floor for one layout.
+func floorExactFor(l paths.Layout) []string {
+	return []string{
 		"/etc/shadow",
 		"/etc/gshadow",
-		"/var/lib/saopanel/saopanel.db",
-		"/var/lib/saopanel/agent.token",
+		l.DB(),
+		l.NodeToken(),
 		"/proc/kcore",
 		"/dev/mem",
 	}
-	floorTrees = []string{"/root/.ssh"}
-)
+}
 
-// isNonGrantable reports whether p hits the non-grantable floor.
-func isNonGrantable(p string) bool {
-	for _, f := range floorExact {
+// isNonGrantable reports whether p hits the non-grantable floor. exact is the
+// policy's own list, derived from its layout root.
+func isNonGrantable(p string, exact []string) bool {
+	for _, f := range exact {
 		if p == f {
 			return true
 		}
@@ -164,7 +176,7 @@ func matchReadOnlyGroup(p string) bool {
 
 // containsPath reports whether p equals root or lies below it, comparing whole
 // path components. String prefixes must never be used here: with prefix
-// matching, "/wwwroot" would match "/www" and "/data2" would match "/data".
+// matching, "/homepage" would match "/home" and "/data2" would match "/data".
 func containsPath(root, p string) bool {
 	rc := splitPath(root)
 	pc := splitPath(p)

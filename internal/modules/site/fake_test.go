@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -152,7 +153,7 @@ func (f *fakeCaller) Call(_ context.Context, name string, args json.RawMessage) 
 		}
 		_ = json.Unmarshal(args, &req)
 		f.archived = append(f.archived, req.ID)
-		return "n1", json.RawMessage(`{"ok":true,"trash_path":"/var/lib/saopanel/site-trash/` + req.ID + `.1.conf"}`), nil
+		return "n1", json.RawMessage(`{"ok":true,"trash_path":"` + paths.SiteTrash() + "/" + req.ID + `.1.conf"}`), nil
 	case "site.unarchive":
 		return "n1", json.RawMessage(`{"ok":true}`), nil
 	case "site.stat":
@@ -186,8 +187,8 @@ func newTestModule(t *testing.T, st *fakeStore, c *fakeCaller) *Module {
 		Versions: versions,
 		Trash:    trash,
 		Archiver: archiver,
-		ConfDir:  "/var/lib/saopanel/site-conf",
-		WebRoot:  "/www",
+		ConfDir:  paths.SiteConf(),
+		WebRoot:  paths.WWW(),
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if c != nil {

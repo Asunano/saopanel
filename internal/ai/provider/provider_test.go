@@ -46,7 +46,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
-	svc, err := New(Options{DB: db.SQL(), Writer: w, DataDir: dir,
+	svc, err := New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(dir, "ai", "master.key"),
 		Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
@@ -77,7 +77,7 @@ func (h *harness) reopen(t *testing.T) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
 	t.Cleanup(func() { cancel(); w.Close(); db.Close() })
-	svc, err := New(Options{DB: db.SQL(), Writer: w, DataDir: h.dataDir})
+	svc, err := New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(h.dataDir, "ai", "master.key")})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestWrongMasterKeyFailsLoudly(t *testing.T) {
 // TestMasterKeyPermissions: 0600 file inside a 0700 directory, from creation.
 func TestMasterKeyPermissions(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := MasterKey(dir); err != nil {
+	if _, err := MasterKey(filepath.Join(dir, "ai", "master.key")); err != nil {
 		t.Fatalf("MasterKey: %v", err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, "ai", "master.key"))

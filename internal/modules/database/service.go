@@ -15,6 +15,7 @@ import (
 	"saopanel/internal/core/audit"
 	"saopanel/internal/jobs"
 	"saopanel/internal/store/writer"
+	"saopanel/internal/paths"
 )
 
 var sourceID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -283,7 +284,7 @@ func (m *Module) secretDir() string {
 	if strings.TrimSpace(m.deps.DataDir) == "" {
 		return ""
 	}
-	return filepath.Join(m.deps.DataDir, "secrets", "databases")
+	return paths.Under(m.deps.DataDir).DatabaseSecrets()
 }
 
 func (m *Module) secretPath(id string) (string, error) {

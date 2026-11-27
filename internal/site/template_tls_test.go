@@ -3,6 +3,8 @@ package site
 import (
 	"strings"
 	"testing"
+
+	"saopanel/internal/paths"
 )
 
 // v2Data is the template input used by the TLS tests. The ports differ from
@@ -12,14 +14,14 @@ func v2Data() TemplateData {
 	return TemplateData{
 		ID:            "blog",
 		Domains:       []string{"example.com", "www.example.com"},
-		Root:          "/www/blog",
+		Root:          paths.SiteRoot("blog"),
 		Listen:        80,
 		HTTPListen:    5002,
 		TLSListen:     8443,
-		LogBase:       "/var/log/saopanel/sites/blog",
-		ChallengeRoot: "/var/lib/saopanel/acme",
-		CertPath:      "/var/lib/saopanel/certs/example.com/fullchain.pem",
-		KeyPath:       "/var/lib/saopanel/certs/example.com/privkey.pem",
+		LogBase:       paths.SiteLogs() + "/blog",
+		ChallengeRoot: paths.Acme(),
+		CertPath:      paths.Certs() + "/example.com/fullchain.pem",
+		KeyPath:       paths.Certs() + "/example.com/privkey.pem",
 	}
 }
 
@@ -30,7 +32,8 @@ func TestStaticV2HTTPOnlyHasTheChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
-	conf, _, err := RenderTemplate(tpl, v2Data())
+	d := v2Data()
+	conf, _, err := RenderTemplate(tpl, d)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -45,7 +48,7 @@ func TestStaticV2HTTPOnlyHasTheChallenge(t *testing.T) {
 	}
 	for _, want := range []string{
 		"location ^~ /.well-known/acme-challenge/ {",
-		"root /var/lib/saopanel/acme;",
+		"root " + d.ChallengeRoot + ";",
 		"try_files $uri =404;",
 	} {
 		if !strings.Contains(conf, want) {
@@ -79,8 +82,8 @@ func TestStaticV2TLSRendersExactlyTwoBlocks(t *testing.T) {
 	for _, want := range []string{
 		"listen 5002;",
 		"listen 8443 ssl;",
-		"ssl_certificate /var/lib/saopanel/certs/example.com/fullchain.pem;",
-		"ssl_certificate_key /var/lib/saopanel/certs/example.com/privkey.pem;",
+		"ssl_certificate " + d.CertPath + ";",
+		"ssl_certificate_key " + d.KeyPath + ";",
 	} {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("the TLS configuration is missing %q:\n%s", want, conf)
@@ -149,9 +152,9 @@ func TestPHPV2UsesTheUnixSocketAndChallenge(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	for _, want := range []string{
-		"fastcgi_pass unix:/var/run/saopanel/php/php-fpm83.sock;",
+		"fastcgi_pass unix:" + PHPSocketForOrEmpty("8.3") + ";",
 		"location ^~ /.well-known/acme-challenge/",
-		"root /var/lib/saopanel/acme;",
+		"root " + d.ChallengeRoot + ";",
 	} {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("the PHP v2 configuration is missing %q:\n%s", want, conf)
@@ -224,7 +227,7 @@ func TestCheckRenderedAcceptsOnlyTheTwoShapes(t *testing.T) {
 // TestTemplateDataForPortsKeepsThePortsOutOfTheRow: the deployment's ports
 // reach the renderer; the site row still says 80.
 func TestTemplateDataForPortsKeepsThePortsOutOfTheRow(t *testing.T) {
-	s := Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog", Listen: 80}
+	s := Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog"), Listen: 80}
 	d := TemplateDataForPorts(s, "", 5002, 8443, "/tmp/acme")
 	if d.HTTPListen != 5002 || d.TLSListen != 8443 {
 		t.Fatalf("ports = %d/%d, want 5002/8443", d.HTTPListen, d.TLSListen)

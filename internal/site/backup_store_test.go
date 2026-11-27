@@ -2,15 +2,18 @@ package site
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"saopanel/internal/paths"
 )
 
 func backupRow(id, siteID string) Backup {
 	return Backup{
 		ID: id, SiteID: siteID, Node: "local", State: BackupCreating,
-		Path:     "/var/lib/saopanel/backups/" + siteID + "/" + id + ".tar.gz",
-		SiteJSON: SiteSnapshot(Site{ID: siteID, Name: siteID, Root: "/www/" + siteID}),
+		Path:     filepath.Join(paths.Backups(), siteID, id+".tar.gz"),
+		SiteJSON: SiteSnapshot(Site{ID: siteID, Name: siteID, Root: paths.SiteRoot(siteID)}),
 		Conf:     "server { " + siteID + "; }",
 		Actor:    "admin", Tool: "site.backup",
 		CreatedAt: time.Now().UTC(),
@@ -92,4 +95,3 @@ func TestBackupFailureAndReadyRetention(t *testing.T) {
 		t.Fatalf("failed = %+v", failed)
 	}
 }
-
