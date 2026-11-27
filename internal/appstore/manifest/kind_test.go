@@ -21,8 +21,8 @@ func TestFilesKindIsAnInstallShape(t *testing.T) {
 	for name, body := range map[string]string{
 		"executable": strings.Replace(sample, "runtime: systemd",
 			"kind: files\nruntime:\n  executable: sbin/php-fpm", 1),
-		"services": strings.Replace(sample, "services:", "kind: files\nservices:", 1),
-		"kind":     strings.Replace(sample, "runtime: systemd", "kind: webapp\nruntime: {}", 1),
+		"kind": strings.Replace(sample, "runtime: systemd", "kind: webapp\nruntime: {}", 1),
+		"port": strings.Replace(sample, "capabilities:", "ports: [0]\ncapabilities:", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := t.TempDir() + "/app.yaml"

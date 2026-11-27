@@ -10,6 +10,7 @@ import (
 
 	"saopanel/internal/appstore/manifest"
 	"saopanel/internal/appstore/state"
+	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 )
 
@@ -72,5 +73,18 @@ func TestStoppedAppsStillProvideCapabilities(t *testing.T) {
 	}
 	if len(missing) != 0 {
 		t.Fatalf("missing = %v", missing)
+	}
+}
+
+// TestFilesAppHasNoLifecycle: start/stop on a files app would aim at a unit that
+// is not its own.
+func TestFilesAppHasNoLifecycle(t *testing.T) {
+	m := New(Deps{State: newMemoryState(), Jobs: &fakeQueue{}})
+	err := m.lifecycle(context.Background(), manifest.Manifest{
+		ID: "phpmyadmin", Name: "phpMyAdmin", Version: "5.2.2", Build: "sao-r1",
+		Kind: manifest.KindFiles,
+	}, jobs.KindAppStart)
+	if err == nil {
+		t.Fatal("a files app accepted a lifecycle command")
 	}
 }

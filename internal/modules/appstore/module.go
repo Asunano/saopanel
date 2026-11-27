@@ -290,6 +290,11 @@ func unitOf(m manifest.Manifest) string {
 
 // lifecycle submits a start or a stop through the queue.
 func (m *Module) lifecycle(ctx context.Context, mf manifest.Manifest, kind jobs.Kind) error {
+	// A files app has no process of its own; the server that serves it belongs to
+	// another app and is started from that app's card.
+	if mf.IsFiles() {
+		return appinstall.Coded("not_a_service", "kind files has no service to start or stop", nil)
+	}
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}

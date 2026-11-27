@@ -40,6 +40,10 @@ type Manifest struct {
 	Homepage     string   `yaml:"homepage"`
 	Install      Install  `yaml:"install"`
 	Capabilities []string `yaml:"capabilities"`
+	// Ports are the TCP ports this app expects something to listen on. For a
+	// service that is its own unit; for a files app it is the server that serves
+	// the files (nginx), and it is what the panel turns into a link.
+	Ports []int `yaml:"ports,omitempty"`
 	// Requires names the capabilities this app needs before it can run: a web
 	// server, a PHP runtime, a database. The store refuses an install whose
 	// requirements are unmet instead of unpacking something that cannot work.
@@ -180,13 +184,15 @@ func (m Manifest) Validate() error {
 		return err
 	}
 	if m.IsFiles() {
-		// A files app is served by something else: a unit or an executable here
-		// would be a second, unowned process.
+		// A files app is served by something else: an executable here would be a
+		// second, unowned process.
 		if strings.TrimSpace(m.Runtime.Executable) != "" {
 			return errors.New("kind files must not declare runtime.executable; nothing is started")
 		}
-		if len(m.Services) > 0 {
-			return errors.New("kind files must not declare services; the port belongs to the server that serves it")
+	}
+	for _, port := range m.Ports {
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("ports: %d is not a TCP port", port)
 		}
 	}
 	for _, s := range m.Services {
