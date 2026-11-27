@@ -7,6 +7,7 @@ import (
 
 	"saopanel/internal/core/registry"
 	"saopanel/internal/modules"
+	"saopanel/internal/paths"
 )
 
 // buildRegistry assembles the module registry. Shared by serve and module list
