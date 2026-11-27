@@ -45,6 +45,13 @@ WEB_ROOT=/www
 PANEL_SVC=saopanel
 AGENT_SVC=saopanel-agent
 SVC_USER=saopanel
+# WEB_USER is the account site PHP runs as. An app names it in its manifest
+# (runtime.user) and the installer is the only thing that creates it: a package
+# that could mint its own UID would be choosing its own privileges. No home (the
+# path is a placeholder that is never created) and no login shell - nothing ever
+# logs in as this account, it only runs php-fpm.
+WEB_USER=www-php
+WEB_HOME=/nonexistent
 MIN_DISK_KB=204800   # 200 MB
 
 # ---- defaults -------------------------------------------------------------
@@ -515,6 +522,64 @@ ensure_user() {
 		run adduser -S -H -h "$DATA_DIR" -s /sbin/nologin "$SVC_USER"
 	fi
 	note "user    : $SVC_USER created (control plane only)"
+}
+
+# ensure_web_user creates the account the manifests name in runtime.user. The
+# app package never creates it, so this is the one place it comes from - on a
+# fresh install and on every upgrade alike.
+#
+# Uninstall keeps it on purpose: the site files under $WEB_ROOT stay owned by
+# this account after --purge, and an account with no home and no login has
+# nothing in it worth losing. Deleting it would orphan the operator's files.
+ensure_web_user() {
+	# The group is created explicitly instead of trusting useradd's same-name
+	# default: that default follows USERGROUPS_ENAB, and both the usermod below
+	# and the 0770 site roots need the group to exist on every distribution.
+	if getent group "$WEB_USER" >/dev/null 2>&1 ||
+		grep -q "^${WEB_USER}:" /etc/group 2>/dev/null; then
+		note "group   : $WEB_USER already exists (not recreated)"
+	else
+		if command -v groupadd >/dev/null 2>&1; then
+			run groupadd --system "$WEB_USER"
+		else
+			run addgroup -S "$WEB_USER"
+		fi
+		note "group   : $WEB_USER created (site files)"
+	fi
+
+	if id -u "$WEB_USER" >/dev/null 2>&1; then
+		note "user    : $WEB_USER already exists (not recreated)"
+	else
+		if command -v useradd >/dev/null 2>&1; then
+			run useradd --system --no-create-home --home-dir "$WEB_HOME" \
+				--gid "$WEB_USER" \
+				--shell "$(command -v nologin || echo /sbin/nologin)" "$WEB_USER"
+		else
+			run adduser -S -H -h "$WEB_HOME" -G "$WEB_USER" -s /sbin/nologin "$WEB_USER"
+		fi
+		note "user    : $WEB_USER created (site PHP only: no home, no login)"
+	fi
+
+	# The panel writes site files through the group, not as their owner:
+	# www/<site> is www-php:www-php 0770 and saopanel is a member (path-model §4),
+	# so the panel's file module can write what PHP wrote. The restart in 9/12 is
+	# what hands the new group to an already-running process.
+	local groups
+	groups=$(id -nG "$SVC_USER" 2>/dev/null || true)
+	case " $groups " in
+	*" $WEB_USER "*)
+		note "group   : $SVC_USER is already in $WEB_USER (not re-added)"
+		return 0
+		;;
+	esac
+	if command -v usermod >/dev/null 2>&1; then
+		run usermod -aG "$WEB_USER" "$SVC_USER" ||
+			die "could not add $SVC_USER to group $WEB_USER (usermod failed)"
+	else
+		run gpasswd -a "$SVC_USER" "$WEB_USER" ||
+			die "could not add $SVC_USER to group $WEB_USER (gpasswd failed)"
+	fi
+	note "group   : $SVC_USER added to $WEB_USER"
 }
 
 ensure_dirs() {
@@ -1055,6 +1120,7 @@ install_panel() {
 
 	step "6/12 user and directories"
 	ensure_user
+	ensure_web_user
 	ensure_dirs
 	migrate_agent_files
 
