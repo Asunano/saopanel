@@ -35,6 +35,17 @@ mkdir -p "$ROOT/share/manifests" "$ROOT/state/site-conf" "$ROOT/state/site-trash
 	"$ROOT/state/certs" "$ROOT/state/acme" "$ROOT/state/backups" "$ROOT/state/snapshots" \
 	"$ROOT/state/work" "$ROOT/log/sites" "$ROOT/log/apps" "$ROOT/data" "$ROOT/apps" "$ROOT/www"
 
+# systemd creates RuntimeDirectory= per unit; a direct-run app has no systemd, so
+# the shared socket directories are the image's job. php-fpm binds
+# /run/saopanel/php/php-fpm83.sock and refuses to start if the directory is
+# missing or not writable by its account.
+for d in /run/saopanel/php /run/saopanel/mariadb /run/saopanel/postgresql; do
+	mkdir -p "$d"
+done
+chown -R www-php:www-php /run/saopanel/php 2>/dev/null || true
+chown -R mysql:mysql /run/saopanel/mariadb 2>/dev/null || true
+chown -R postgres:postgres /run/saopanel/postgresql 2>/dev/null || true
+
 # The agent's config is generated once and kept: a deployment that mounts its own
 # agent.yaml (a different node name, a remote panel) wins.
 if [ ! -f "$AGENT_CONF" ]; then
