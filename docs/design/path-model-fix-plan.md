@@ -142,8 +142,11 @@ lint-arch 第 14 条已开启，`saopanel paths` 与启动时的 `.layout` 自�
   nginx 包改为 include `apps/*/current/conf/nginx/*.conf`；
 - 前端：安装前弹窗（依赖清单、端口、HTTP 风险），数据库页在已安装时出现「打开 phpMyAdmin」。
 
-剩余：`sao-r4` 包的实际构建与发布；**接管探测**（宿主已装 nginx/php/mysql 时把 `requires`
-判定为满足）——这需要 agent 侧探针，属 WP-7b，未开始。
+接管（宿主自带 nginx/PHP/MySQL）：**单机版已完成**——面板自检本机的 nginx 路径、
+`/run/php/php<ver>-fpm.sock`（能力名按版本生成，`php83_fpm`）与 `mysql`（socket 或 3306），
+与商店安装的能力合并后再判 `requires`。远端节点上的接管需要 agent 上报能力（协议改动），未开始。
+
+剩余：`sao-r4` 包的实际构建与发布（需要 Docker）。
 
 ---
 

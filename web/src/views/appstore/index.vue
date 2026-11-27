@@ -165,11 +165,9 @@ onUnmounted(() => {
     @cancel="dialog = { open: false, app: null }"
   >
     <template v-if="dialog.app">
-      <p>安装前请确认：</p>
+      <p>安装前请确认这些能力已经具备（商店安装的，或系统自带的）：</p>
       <ul class="checks">
-        <li v-for="need in dialog.app.requires" :key="need">
-          {{ capabilityText[need] ?? need }} —— 未安装时安装会失败并列出缺少项
-        </li>
+        <li v-for="need in dialog.app.requires" :key="need">{{ capabilityText[need] ?? need }}</li>
       </ul>
       <p v-if="dialog.app.ports.length">
         安装后由 Nginx 提供：<code>http://&lt;本机地址&gt;:{{ dialog.app.ports.join(' / ') }}/</code>

@@ -38,7 +38,11 @@ type Deps struct {
 	ManifestDir string
 	AppsRoot    string
 	UnitDir     string
-	Logger      *slog.Logger
+	// HostCapabilities reports what the machine provides by itself, so an app can
+	// be installed on a host that runs nginx/PHP/MySQL from its own packages.
+	// Nil means "managed apps only", which is what tests want.
+	HostCapabilities func() []string
+	Logger           *slog.Logger
 }
 
 // Queue is the part of the job service this module uses.

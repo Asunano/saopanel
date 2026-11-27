@@ -32,15 +32,18 @@ func (m *Module) missingRequires(ctx context.Context, mf manifest.Manifest) ([]s
 	if err != nil {
 		return nil, err
 	}
-	have := map[string]bool{}
+	var installed []string
 	for _, r := range records {
 		if r.State != state.Running && r.State != state.Stopped {
 			continue
 		}
-		for _, c := range r.Capabilities {
-			have[c] = true
-		}
+		installed = append(installed, r.Capabilities...)
 	}
+	var host []string
+	if m.deps.HostCapabilities != nil {
+		host = m.deps.HostCapabilities()
+	}
+	have := mergeCapabilities(installed, host)
 	var missing []string
 	for _, want := range mf.Requires {
 		if !have[want] {

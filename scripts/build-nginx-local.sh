@@ -67,12 +67,12 @@ services:
     ports: [80]
 uninstall:
   remove:
-    - /var/lib/saopanel/apps/nginx/1.31.9-sao-r1
+    - /opt/saopanel/apps/nginx/1.31.9-sao-r1
     - /etc/systemd/system/saopanel-nginx.service
   keep:
-    - /var/lib/saopanel/site-conf
-    - /var/www
-    - /var/lib/saopanel/certs
+    - /opt/saopanel/state/site-conf
+    - /opt/saopanel/www
+    - /opt/saopanel/state/certs
 YAML
 cat apps/nginx.yaml
 echo "MANIFEST_DIR=/root/saopanel-apps/dist/apps"

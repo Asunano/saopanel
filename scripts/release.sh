@@ -71,7 +71,7 @@ for arch in $ARCHES; do
 
 	# App manifests come from the saopanel-apps release, not from this repo: the
 	# panel reads them and never writes them, so they have to arrive with the
-	# package and land in /usr/share/saopanel/apps (root:root 0644).
+	# package and land in /opt/saopanel/share/manifests (root:root 0644).
 	# APPS_MANIFEST_DIR points at a checked-out apps tree (or its dist/apps).
 	app_manifests=$(ls "${APPS_MANIFEST_DIR:-../saopanel-apps/dist/apps}"/*.yaml 2>/dev/null || true)
 	if [ -n "$app_manifests" ]; then

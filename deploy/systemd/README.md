@@ -9,6 +9,12 @@ The installer writes exactly two filenames, `saopanel.service` and
 second filename. The `-tiny` reference files therefore carry the tiny render
 for the same two units.
 
+Where the units live: the installer writes the real bodies into
+`/opt/saopanel/units/` and leaves a symlink per unit in `/etc/systemd/system/`
+(systemd only reads units it knows about). `systemctl status`/`journalctl` follow
+the symlink, so a manual install is "copy into units/, link, daemon-reload", not
+"copy into /etc/systemd/system" — `docs/design/path-model.md` §5 says why.
+
 `scripts/gen-units.sh` renders all four references through
 `install.sh --print-unit panel|agent [--tiny]`, and `make units-check` compares
 the committed references byte-for-byte with that render. Run `make units` after

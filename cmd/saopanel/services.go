@@ -183,12 +183,15 @@ func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 		return appstorepkg.Deps{}, err
 	}
 	return appstorepkg.Deps{
-		Installer:   inst,
-		State:       appstate.New(c.db.SQL(), c.w, nil),
-		ManifestDir: manifestDir(b),
-		AppsRoot:    appsRoot(b),
-		UnitDir:     unitDir(),
-		Logger:      b.logger,
+		Installer: inst,
+		// The store installs on this host, so its own nginx/PHP/MySQL satisfy an
+		// app's requirements just as a store install would.
+		HostCapabilities: appstorepkg.HostCapabilities,
+		State:            appstate.New(c.db.SQL(), c.w, nil),
+		ManifestDir:      manifestDir(b),
+		AppsRoot:         appsRoot(b),
+		UnitDir:          unitDir(),
+		Logger:           b.logger,
 	}, nil
 }
 
