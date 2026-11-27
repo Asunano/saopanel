@@ -10,7 +10,7 @@ StartLimitBurst=5
 Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
-ExecStart=/usr/local/bin/saopanel-agent -config /var/lib/saopanel/agent/agent.yaml -token-file /var/lib/saopanel/agent/token
+ExecStart=/opt/saopanel/bin/saopanel-agent -config /opt/saopanel/etc/agent/agent.yaml -token-file /opt/saopanel/etc/agent/token
 Environment=SAOPANEL_GOGC=40
 Environment=SAOPANEL_GOMEMLIMIT=32MiB
 Restart=always
@@ -25,24 +25,29 @@ TasksMax=256
 LimitNOFILE=8192
 
 # The agent is the privileged half: it installs app packages, writes the units
-# it manages (/etc/systemd/system/saopanel-*.service) and edits site config.
-# strict makes /etc read-only even for root, so both directories are granted
-# explicitly here instead of widening the whole of /etc:
-#   /etc/systemd/system  the units the app store manages
-#   the nginx include dir  site config includes (only nginx reads them)
-#   /var/log/saopanel             the managed nginx error log (conf points at it)
-#   /run                  nginx -t creates and removes its pid file there
-#   /var/log/nginx        nginx -t also opens the logs its own nginx.conf
-#                         declares. Under strict both are read-only and -t fails
-#                         with open() EROFS before it ever reads a site file.
-#                         These are nginx's own paths, not ours: the agent is
-#                         root and already writes /etc/systemd/system, which is a
-#                         far larger grant than a tmpfs and a log directory.
-# It still cannot touch /etc/shadow, /etc/ssh or the panel's own unit.
+# it manages and edits site config. strict makes /etc read-only even for root,
+# so each directory it needs is granted explicitly instead of widening /etc:
+#   state/          site configs, the trash, certs, ACME tokens
+#   log/            site and application logs (nginx opens them, conf names them)
+#   www/            site roots; the agent creates them and chowns them to www-php
+#   apps/ data/     the store's version tree and an application's mutable data
+#   units/          the unit bodies it writes; /etc/systemd/system holds only
+#                   the symlinks to them (both are granted for that reason)
+#   etc/agent/      its config, the node token and the node id it persists
+#                   (agent.id). 0700 root:root: the panel user cannot enter it,
+#                   and the agent is root already, so this grants no new power.
+#   /etc/nginx/conf.d  the include pointer a distro nginx reads
+#   /run            nginx -t creates and removes its pid file there
+#   /var/log/nginx  nginx -t also opens the logs its own nginx.conf declares.
+#                   Under strict they are read-only and -t fails with open()
+#                   EROFS before it ever reads a site file. These are nginx's
+#                   own paths, not ours: the agent is root and already writes
+#                   systemd units, which is a far larger grant.
+# It still cannot touch /etc/shadow, /etc/ssh, the panel's own unit or its config.
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/www -/var/www -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]

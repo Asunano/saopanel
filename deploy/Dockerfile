@@ -33,8 +33,8 @@ COPY . .
 RUN go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
 		-o /out/saopanel ./cmd/saopanel \
-	&& mkdir -p /out/data \
-	&& printf 'nobody:x:65534:65534:nobody:/var/lib/saopanel:/sbin/nologin\n' > /out/passwd \
+	&& mkdir -p /out/state \
+	&& printf 'nobody:x:65534:65534:nobody:/opt/saopanel/state:/sbin/nologin\n' > /out/passwd \
 	&& printf 'nobody:x:65534:\n' > /out/group
 
 FROM scratch
@@ -48,13 +48,17 @@ COPY --from=build /out/group /etc/group
 
 COPY --from=build /out/saopanel /saopanel
 
-# The data dir must exist and belong to the runtime user: a named volume
-# inherits the ownership of the image path on first use.
-COPY --from=build --chown=65534:65534 /out/data /var/lib/saopanel
+# One root, and the volume is mounted on it (path-model §1). Only the state slot
+# is written by the panel, so only it has to belong to the runtime user - a named
+# volume inherits the ownership of the image path on first use.
+COPY --from=build --chown=65534:65534 /out/state /opt/saopanel/state
 
 USER 65534:65534
 
-ENV SAOPANEL_DATA=/var/lib/saopanel \
+# data_dir is the installation root: the panel derives state/, log/ and the site
+# tree from it (path-model §2). Only state/ is writable by the runtime user, and
+# the volume is mounted on the root below.
+ENV SAOPANEL_DATA=/opt/saopanel \
 	SAOPANEL_LISTEN=:8080 \
 	SAOPANEL_GOGC=50 \
 	SAOPANEL_GOMEMLIMIT=64MiB

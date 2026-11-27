@@ -1,7 +1,12 @@
 # saopanel configuration example.
 #
-# install.sh writes /etc/saopanel/config.yaml the first time and never rewrites
-# it: edit that file, or point -config somewhere else. Permissions must be 0600.
+# install.sh writes /opt/saopanel/etc/panel.yaml the first time and never
+# rewrites it: edit that file, or point -config somewhere else. Permissions must
+# be 0600.
+#
+# Paths: docs/design/path-model.md. Everything the panel owns lives under
+# /opt/saopanel; the only pointers outside it are the systemd units, the host
+# nginx include and /run/saopanel.
 #
 # Precedence: defaults < flags < this file < environment.
 # Environment: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
@@ -12,7 +17,10 @@
 # Unknown keys are rejected at startup: a typo fails loudly instead of being
 # silently ignored.
 
-data_dir: /var/lib/saopanel
+# data_dir is the installation root (path-model §1), despite the name: every
+# other path is derived from it - state/ (database, node token, certs, site
+# configs, backups, job scratch), log/, www/, apps/ and data/.
+data_dir: /opt/saopanel
 log_level: info
 
 # http.port is what install.sh persists; the panel then listens on all
@@ -47,8 +55,10 @@ security:
 # disabled_modules:
 #   - logs
 
-# Node token. Leave it empty on the panel: the panel owns <data_dir>/agent.token
-# and prints it nowhere. The agent reads /etc/saopanel/agent.token (0600).
+# Node token. Leave it empty on the panel: the panel generates
+# <data_dir>/node.token and prints it nowhere. The agent reads its copy from
+# /opt/saopanel/etc/agent/token (0600 root:root, directory 0700) and the panel
+# user cannot read either file.
 # token: ""
 
 # M4-A read-only database inventory. MySQL/Postgres use an operator-supplied

@@ -33,7 +33,9 @@ services:
       - "8080:8080"
     environment:
       SAOPANEL_LISTEN: ":8080"
-      SAOPANEL_DATA: "/var/lib/saopanel"
+      # The installation root (path-model §1): the panel derives state/, log/
+      # and the site tree from it, and the volume below is mounted on it.
+      SAOPANEL_DATA: "/opt/saopanel"
       # Container mode A sits behind a reverse proxy, so the entrance gate is
       # off by default (equivalent to install.sh --no-secret). To turn it on:
       #   SAOPANEL_ENTRANCE_PATH=$(head -c48 /dev/urandom | tr -dc 'A-Za-z2-9' | head -c10) \
@@ -43,7 +45,10 @@ services:
       SAOPANEL_GOGC: "50"
       SAOPANEL_GOMEMLIMIT: "64MiB"
     volumes:
-      - saopanel-data:/var/lib/saopanel
+      # One volume for the whole root: backup, restore and migration are one
+      # rsync of /opt/saopanel. Only state/ is owned by 65534 inside it (the
+      # image creates it that way); the rest is root-owned and read-only.
+      - saopanel-root:/opt/saopanel
     # 128m is the hard stop; the panel idles around 14MB in the tiny profile.
     mem_limit: 128m
     # Nothing is written outside the data volume, so the root fs can be read-only.
@@ -62,4 +67,4 @@ services:
       retries: 3
 
 volumes:
-  saopanel-data:
+  saopanel-root:

@@ -17,7 +17,7 @@ Group=saopanel
 # permissions" and the AI logs tools return only "exit status 1".
 SupplementaryGroups=systemd-journal
 UMask=0077
-ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
+ExecStart=/opt/saopanel/bin/saopanel serve -config /opt/saopanel/etc/panel.yaml -tiny
 # 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
 # (profile.Apply). Keeping them here means a hand-started process behaves the
 # same as the service.
@@ -39,17 +39,23 @@ ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
 # "-" keeps the unit startable when a managed path does not exist yet; the
-# installer creates them before enabling the service.
-# The panel rewrites its own config.yaml at runtime (reset entrance, change
-# gate_ttl), so its config directory is writable. The agent's token and config
-# live under /var/lib/saopanel/agent (root:root 0700), which the panel user cannot
-# enter, so this does not hand the panel root's node credentials.
+# installer creates them before enabling the service (path-model §2).
+#
+# The panel gets exactly the three slots the path model grants it (§4):
+#   state/  the database, the node token it issues, certs, site configs
+#   log/    the logs it reads back to the operator
+#   www/    the site sources, through the www-php group
+# Everything else in the root is read-only to it. etc/ is not a writable tree:
+# a process that could write etc/nginx or etc/agent would be able to change what
+# nginx serves or what the root agent trusts. The one file it must rewrite in
+# place is its own config (the entrance reset), so that file — not its directory
+# — is granted below.
 # The panel does not install anything, does not write units and does not write
 # site config: all of that belongs to the agent (M2-A2/A3). A process that can
 # write a unit can ask systemd to run anything as root, and a process that can
 # write a site include can serve anything — so this unit gets neither the unit
 # directory nor the nginx include directory, and never deploy/ or its own unit.
-ReadWritePaths=-/var/lib/saopanel -/var/log/saopanel -/etc/saopanel -/www -/var/www
+ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/etc/panel.yaml
 NoNewPrivileges=true
 
 [Install]
