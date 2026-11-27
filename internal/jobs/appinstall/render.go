@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/paths"
 )
 
 func (i *Installer) renderFiles(app manifest.Manifest, dir string) error {
@@ -99,7 +100,14 @@ func (i *Installer) writeRendered(app manifest.Manifest, r manifest.Render, dest
 	}
 	owner := r.Owner
 	if owner == "" {
-		owner = i.userFor(app)
+		// A files app is read by the account that serves it, not by the account
+		// that installed it: phpMyAdmin's config is read by php-fpm (www-php), and
+		// a file owned by the panel's account is a file php cannot open.
+		if app.IsFiles() {
+			owner = paths.WebUser
+		} else {
+			owner = i.userFor(app)
+		}
 	}
 	if owner != "root" {
 		if u, err := user.Lookup(owner); err == nil {
