@@ -86,11 +86,13 @@ func defaults(dataDir string) []rule {
 		filepath.Join(dataDir, "acme"),
 		filepath.Join(dataDir, "certs"),
 		filepath.Join(dataDir, "snapshots"),
-		filepath.Join(dataDir, "trash"),
+		// site-trash, not trash: the agent's default (internal/agentcore/site.go)
+		// is the directory that actually exists, and an allowlist entry for a
+		// directory nobody creates is a grant that only looks harmless.
+		filepath.Join(dataDir, "site-trash"),
 		filepath.Join(dataDir, "backups"),
 		filepath.Join(dataDir, "apps"),
 		"/var/log/saopanel",
-		"/opt/saopanel/apps",
 	}
 	workspace := []string{"/data", "/srv", "/mnt", "/opt/projects", "/home"}
 	system := []string{"/etc", "/usr", "/bin", "/sbin", "/boot", "/proc", "/sys", "/dev", "/root"}
