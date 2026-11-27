@@ -55,7 +55,10 @@ func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run
 	}
 	defer reader.close()
 	relay := &scopeRelay{id: run.ID, out: out, ctx: ctx}
-	relay.log("info", "scope "+jobScopePrefix+run.ID+".scope slice="+jobs.ScopeSlice)
+	// Say which isolation the job actually got: a container has no systemd and
+	// the job runs as a plain child, which is the difference between "capped at
+	// 256M" and "not capped at all".
+	relay.log("info", "job isolation="+proc.Isolation()+" unit="+proc.Unit)
 	stop := make(chan struct{})
 	defer close(stop)
 	w := newScopeWait(ctx, proc, stop)

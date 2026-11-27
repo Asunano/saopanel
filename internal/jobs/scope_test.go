@@ -1,7 +1,9 @@
 package jobs
 
 import (
+	"bytes"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -97,5 +99,59 @@ func TestARootScopeKeepsTheAgentIdentity(t *testing.T) {
 func TestAnUnknownRunAsIsRefusedBeforeSystemd(t *testing.T) {
 	if _, _, err := scopePayload("/bin/true", nil, "no-such-user-xyz"); err == nil {
 		t.Fatal("an unknown run_as was accepted")
+	}
+}
+
+// TestStartDirectScopeWhenThereIsNoManager: a container has no systemd-run, and
+// a panel there must still be able to run a job. It gets a plain child in its
+// own session, and the process says so instead of claiming an envelope.
+func TestStartDirectScopeWhenThereIsNoManager(t *testing.T) {
+	prev := systemdRun
+	systemdRun = func() (string, bool) { return "", false }
+	t.Cleanup(func() { systemdRun = prev })
+
+	var out bytes.Buffer
+	proc, err := StartScope(ScopeRequest{
+		Unit: "saopanel-job-test", Path: "/bin/sh",
+		Args: []string{"-c", "echo hello"}, Stdout: &out,
+	})
+	if err != nil {
+		t.Fatalf("StartScope: %v", err)
+	}
+	if proc.Isolation() != "degraded" {
+		t.Fatalf("isolation = %q, want degraded", proc.Isolation())
+	}
+	if err := proc.Wait(); err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != "hello" {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+// TestDirectScopeKillsTheGroup: the job leads its own process group, so a
+// cancel reaches what the job started, not just the shell that started it.
+func TestDirectScopeKillsTheGroup(t *testing.T) {
+	prev := systemdRun
+	systemdRun = func() (string, bool) { return "", false }
+	t.Cleanup(func() { systemdRun = prev })
+
+	proc, err := StartScope(ScopeRequest{
+		Unit: "saopanel-job-kill", Path: "/bin/sh",
+		Args: []string{"-c", "sleep 30 & wait"},
+	})
+	if err != nil {
+		t.Fatalf("StartScope: %v", err)
+	}
+	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- proc.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		_ = proc.Signal(syscall.SIGKILL)
+		t.Fatal("the job survived SIGTERM")
 	}
 }
