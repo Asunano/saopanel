@@ -14,7 +14,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"saopanel/internal/core/rt"
-	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -40,7 +39,7 @@ type DialFunc func(ctx context.Context, url string, hdr http.Header) (*websocket
 type Options struct {
 	Server    string // ws:// or wss:// URL of the panel's /agent endpoint
 	Token     string // node token, sent as "Authorization: Bearer …"
-	DataDir   string // where the node id is persisted
+	DataDir   string // the agent's own directory: the node id is persisted here
 	Logger    *slog.Logger
 	Version   string
 	Dial      DialFunc
@@ -135,7 +134,7 @@ func New(o Options) (*Agent, error) {
 	return &Agent{
 		opts:     o,
 		log:      o.Logger,
-		id:       ensureNodeID(paths.AgentDir(), o.Logger),
+		id:       ensureNodeID(o.DataDir, o.Logger),
 		name:     name,
 		col:      NewCollector(o.ProcRoot),
 		dial:     dial,

@@ -25,12 +25,14 @@ import (
 	"saopanel/internal/paths"
 )
 
-const (
+const defaultListen = "127.0.0.1:8080"
+
+var (
 	// defaultDataDir is the installation root: programs, packages, state, site
 	// sources and logs live under it (docs/design/path-model.md).
-	defaultDataDir    = paths.DefaultRoot
-	defaultConfigPath = "/etc/saopanel/config.yaml"
-	defaultListen     = "127.0.0.1:8080"
+	defaultDataDir = paths.DefaultRoot
+	// defaultConfigPath is the layout's panel.yaml; the unit passes it anyway.
+	defaultConfigPath = paths.PanelConfig()
 )
 
 func main() {

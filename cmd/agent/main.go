@@ -137,7 +137,7 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 	agent, err := agentcore.New(agentcore.Options{
 		Server:      server,
 		Token:       token,
-		DataDir:     dataDir,
+		DataDir:     paths.AgentDir(),
 		Logger:      logger,
 		Version:     Version,
 		Tiny:        o.tiny,
