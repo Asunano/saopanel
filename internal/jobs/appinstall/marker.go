@@ -125,11 +125,13 @@ func (i *Installer) restore(ctx context.Context, app manifest.Manifest, previous
 	if err := i.pointCurrent(app.ID, previous); err != nil {
 		return err
 	}
-	unit := unitName(app)
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
-	if err := i.startUnit(ctx, unit); err != nil {
-		i.log.Error("restore after a cancelled install", "app", app.ID, "unit", unit, "err", err)
+	// The unit may have been written a moment ago and never loaded; settle first
+	// so systemd reads the file it is about to start.
+	if err := i.backend.Settle(ctx, app); err != nil {
+		i.log.Warn("settle before restore", "app", app.ID, "err", err)
+	}
+	if err := i.backend.Start(ctx, app); err != nil {
+		i.log.Error("restore after a cancelled install", "app", app.ID, "err", err)
 		return err
 	}
 	if err := i.probe(ctx, ports(app)); err != nil {

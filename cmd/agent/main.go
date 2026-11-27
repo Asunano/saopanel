@@ -19,6 +19,7 @@ import (
 	"saopanel/internal/agentcore"
 	"saopanel/internal/config"
 	"saopanel/internal/core/profile"
+	"saopanel/internal/jobs/appinstall"
 	"saopanel/internal/paths"
 )
 
@@ -163,6 +164,10 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 		return err
 	}
 
+	// Which half runs an app's process: systemd when the machine has it, the
+	// agent itself in a container. Worth one line: an operator should not have to
+	// guess why `systemctl status` knows nothing about an app that is running.
+	logger.Info("service backend", "backend", appinstall.DefaultBackendKind())
 	logger.Info("saopanel-agent started",
 		"version", Version, "server", server, "data", dataDir,
 		"node_id", agent.NodeID(), "tiny", o.tiny,

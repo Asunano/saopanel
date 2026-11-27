@@ -1,0 +1,242 @@
+package appinstall
+
+// The direct backend: the agent starts the app's process itself.
+//
+// It exists for machines without systemd — a container, mostly. What systemd
+// would have given us is reimplemented in the small: a config test before the
+// start, a detached child with its own process group, stdout/stderr in the log
+// slot, a pid file for Stop/Running, and the manifest's reload signal. What is
+// deliberately not reimplemented: restart-on-crash and boot-time start. A
+// container's restart policy covers the second, and a service that dies stays
+// down until the operator or the panel starts it again.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"saopanel/internal/appstore/manifest"
+)
+
+type directBackend struct{ i *Installer }
+
+func (d directBackend) Kind() string { return BackendDirect }
+
+// Register has nothing to install: no unit, no daemon-reload. The log directory
+// is the only thing the start needs to exist beforehand.
+func (d directBackend) Register(ctx context.Context, app manifest.Manifest) error {
+	return os.MkdirAll(filepath.Dir(d.logPath(app)), 0o750)
+}
+
+func (d directBackend) Unregister(ctx context.Context, app manifest.Manifest) error {
+	_ = os.Remove(d.pidPath(app))
+	return nil
+}
+
+// Settle has nothing to reload: there is no daemon holding a file open.
+func (d directBackend) Settle(ctx context.Context, app manifest.Manifest) error {
+	_ = os.Remove(d.pidPath(app))
+	return nil
+}
+
+func (d directBackend) Start(ctx context.Context, app manifest.Manifest) error {
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
+	dir := d.i.Current(app.ID)
+	bin := filepath.Join(dir, app.Runtime.Executable)
+	if _, err := os.Stat(bin); err != nil {
+		return coded(CodeNotInstalled, app.ID+" is not installed", err)
+	}
+	if pid, ok := d.pid(app); ok && processAlive(pid) {
+		return nil
+	}
+	if err := d.configTest(ctx, app, dir, bin); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(d.logPath(app)), 0o750); err != nil {
+		return coded(CodeUnpack, "create log dir", err)
+	}
+	logFile, err := os.OpenFile(d.logPath(app), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	if err != nil {
+		return coded(CodeUnpack, "open app log", err)
+	}
+	cmd := exec.Command(bin, expandRuntimeArgs(app.Runtime.Args, dir)...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	// Own session: the job child that starts the service exits immediately, and a
+	// service in the caller's process group would die with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	d.dropPrivileges(cmd, app)
+
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return coded(CodeStartFailed, "start "+app.ID, err)
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	_ = logFile.Close()
+
+	if err := os.WriteFile(d.pidPath(app), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		return coded(CodeStartFailed, "write pid file", err)
+	}
+	if err := d.i.probe(ctx, ports(app)); err != nil {
+		_ = d.Stop(ctx, app)
+		return err
+	}
+	return nil
+}
+
+func (d directBackend) Stop(ctx context.Context, app manifest.Manifest) error {
+	pid, ok := d.pid(app)
+	if !ok {
+		return nil
+	}
+	if !processAlive(pid) {
+		_ = os.Remove(d.pidPath(app))
+		return nil
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return coded(CodeStopFailed, "signal "+app.ID, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processAlive(pid) {
+			_ = os.Remove(d.pidPath(app))
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return coded(CodeStopFailed, "stop cancelled", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	_ = os.Remove(d.pidPath(app))
+	return nil
+}
+
+func (d directBackend) Reload(ctx context.Context, app manifest.Manifest) error {
+	pid, ok := d.pid(app)
+	if !ok || !processAlive(pid) {
+		return coded(CodeNotInstalled, app.ID+" is not running", nil)
+	}
+	sig, ok := reloadSignal(app.Runtime.ReloadSignal)
+	if !ok {
+		return coded(CodeManifest, "reload_signal "+app.Runtime.ReloadSignal+" is not supported", nil)
+	}
+	if err := syscall.Kill(pid, sig); err != nil {
+		return coded(CodeStartFailed, "signal "+app.ID, err)
+	}
+	return nil
+}
+
+func (d directBackend) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
+	pid, ok := d.pid(app)
+	if !ok {
+		return false, nil
+	}
+	return processAlive(pid), nil
+}
+
+// configTest runs the manifest's test args exactly as the service will run: the
+// same binary, the same arguments, the same account.
+func (d directBackend) configTest(ctx context.Context, app manifest.Manifest, dir, bin string) error {
+	if len(app.Runtime.TestArgs) == 0 {
+		return nil
+	}
+	cmd := exec.CommandContext(ctx, bin, expandRuntimeArgs(app.Runtime.TestArgs, dir)...)
+	cmd.Dir = dir
+	d.dropPrivileges(cmd, app)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return coded(CodeConfigTest, "runtime test refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out))))
+	}
+	return nil
+}
+
+// dropPrivileges makes the child run as the app's account. A missing account is
+// not fatal here: it is a container without the host's service users, and the
+// child then runs as the agent (root inside that container).
+func (d directBackend) dropPrivileges(cmd *exec.Cmd, app manifest.Manifest) {
+	name := d.i.userFor(app)
+	if name == "" || name == "root" || os.Geteuid() != 0 {
+		return
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return
+	}
+	uid, err1 := strconv.Atoi(u.Uid)
+	gid, err2 := strconv.Atoi(u.Gid)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+}
+
+func (d directBackend) pidPath(app manifest.Manifest) string {
+	return filepath.Join(d.i.root, app.ID, ".service.pid")
+}
+
+func (d directBackend) pid(app manifest.Manifest) (int, bool) {
+	raw, err := os.ReadFile(d.pidPath(app))
+	if err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
+// logPath is the app's log in the layout's log slot: <root>/log/apps/<id>.log.
+func (d directBackend) logPath(app manifest.Manifest) string {
+	root := filepath.Dir(d.i.root) // <root>/apps -> <root>
+	return filepath.Join(root, "log", "apps", app.ID+".log")
+}
+
+// processAlive is kill(0) plus one correction: a zombie is dead. The child is
+// released so the agent does not wait on it, and until its parent reaps it
+// kill(0) still succeeds — counting that as "running" made Stop wait out its
+// full timeout on a process that had already exited.
+func processAlive(pid int) bool {
+	if err := syscall.Kill(pid, 0); err != nil {
+		return errors.Is(err, syscall.EPERM)
+	}
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	if i := strings.LastIndexByte(string(raw), ')'); i >= 0 && i+2 < len(raw) {
+		return raw[i+2] != 'Z'
+	}
+	return true
+}
+
+func reloadSignal(name string) (syscall.Signal, bool) {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "HUP":
+		return syscall.SIGHUP, true
+	case "USR1":
+		return syscall.SIGUSR1, true
+	case "USR2":
+		return syscall.SIGUSR2, true
+	case "QUIT":
+		return syscall.SIGQUIT, true
+	case "TERM":
+		return syscall.SIGTERM, true
+	default:
+		return 0, false
+	}
+}

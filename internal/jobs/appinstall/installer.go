@@ -45,6 +45,10 @@ const (
 	// executable: a unit that can never start, wearing the label of an
 	// installed app.
 	CodeCurrentDangling = "current_dangling"
+	// CodeStartFailed and CodeStopFailed are the direct backend's answers: there
+	// is no systemd to blame, the child either came up or it did not.
+	CodeStartFailed = "start_failed"
+	CodeStopFailed  = "stop_failed"
 )
 
 // Error is a coded install failure.
@@ -97,6 +101,10 @@ type Options struct {
 	// ServiceUser is the account the managed units run as. Empty means
 	// "saopanel", the account install.sh creates.
 	ServiceUser string
+	// ServiceBackend picks how an app's process is run: auto (systemd when the
+	// machine has it, the direct supervisor when it does not), systemd, or
+	// direct. Empty means auto.
+	ServiceBackend string
 }
 
 // Installer installs, upgrades and removes one app at a time per id.
@@ -107,6 +115,7 @@ type Installer struct {
 	log         *slog.Logger
 	now         func() time.Time
 	serviceUser string
+	backend     serviceBackend
 	locks       sync.Map // id → *sync.Mutex
 }
 
@@ -127,8 +136,14 @@ func New(o Options) (*Installer, error) {
 	if user == "" {
 		user = "saopanel"
 	}
-	return &Installer{root: o.AppsRoot, unit: o.UnitDir, env: o.Env, log: log, now: now,
-		serviceUser: user}, nil
+	inst := &Installer{root: o.AppsRoot, unit: o.UnitDir, env: o.Env, log: log, now: now,
+		serviceUser: user}
+	backend, err := resolveBackend(o.ServiceBackend, inst)
+	if err != nil {
+		return nil, err
+	}
+	inst.backend = backend
+	return inst, nil
 }
 
 // lock takes the per-app mutex, or reports that another operation holds it.
@@ -240,7 +255,6 @@ func (i *Installer) testConfigWithCurrent(ctx context.Context, app manifest.Mani
 
 // activate registers the unit, starts it, probes it and points current at it.
 func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir string, p Progress) error {
-	unit := unitName(app)
 	// current/ is what the unit executes, so it has to point at the new tree
 	// before anything starts. Doing this last meant a first install exec'd a
 	// dangling symlink (203/EXEC) and an upgrade restarted the old binary.
@@ -267,19 +281,19 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 		}
 	}
 	progress(p, 80, "注册服务")
-	if err := i.writeUnit(app); err != nil {
+	if err := i.backend.Register(ctx, app); err != nil {
 		_ = os.Remove(dir)
 		rollback()
 		return err
 	}
-	if err := i.startUnit(ctx, unit); err != nil {
-		i.cleanupFailed(ctx, unit, dir)
+	if err := i.backend.Start(ctx, app); err != nil {
+		i.cleanupFailed(ctx, app, dir)
 		rollback()
 		return err
 	}
 	progress(p, 95, "探活")
 	if err := i.probe(ctx, ports(app)); err != nil {
-		i.cleanupFailed(ctx, unit, dir)
+		i.cleanupFailed(ctx, app, dir)
 		rollback()
 		return err
 	}
@@ -307,9 +321,8 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	// "start" left an nginx master running with no unit pointing at it, and the
 	// next install fought it for port 80.
 	if !app.IsFiles() {
-		unit := unitName(app)
-		if _, err := i.env.Systemctl(ctx, "disable", "--now", unit); err != nil {
-			i.log.Warn("stop the unit being cancelled", "unit", unit, "err", err)
+		if err := i.backend.Stop(ctx, app); err != nil {
+			i.log.Warn("stop the service being cancelled", "app", app.ID, "err", err)
 		}
 	}
 
@@ -332,12 +345,9 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 		i.log.Warn("remove current after a cancelled first install", "app", app.ID, "err", err)
 	}
 	if !app.IsFiles() {
-		unit := unitName(app)
-		if err := os.Remove(i.UnitPath(unit)); err != nil && !os.IsNotExist(err) {
-			i.log.Warn("remove unit after a cancelled first install", "app", app.ID, "err", err)
+		if err := i.backend.Unregister(ctx, app); err != nil {
+			i.log.Warn("unregister after a cancelled first install", "app", app.ID, "err", err)
 		}
-		_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-		_, _ = i.env.Systemctl(ctx, "daemon-reload")
 	}
 	if err := i.verifyCurrent(app); err != nil {
 		i.log.Error("current is not honest after cleanup", "app", app.ID, "err", err)

@@ -32,9 +32,9 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 	// 20: it is an error, not a success with nothing to do.
 	progress(p, 20, "停止服务")
 	if !app.IsFiles() {
-		if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
-			// A unit that is not running is not a reason to refuse the uninstall.
-			i.log.Warn("disable unit", "unit", unitName(app), "err", err)
+		if err := i.backend.Stop(ctx, app); err != nil {
+			// A service that is not running is not a reason to refuse the uninstall.
+			i.log.Warn("stop before uninstall", "app", app.ID, "err", err)
 		}
 	}
 	for _, path := range plan {
@@ -46,7 +46,9 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 		i.log.Info("uninstall.remove", "path", path, "err", nil)
 	}
 	if !app.IsFiles() {
-		_, _ = i.env.Systemctl(ctx, "daemon-reload")
+		if err := i.backend.Settle(ctx, app); err != nil {
+			i.log.Warn("settle service", "app", app.ID, "err", err)
+		}
 	}
 
 	// current/ is not in the manifest's remove list - it is not a version - but a
@@ -156,7 +158,7 @@ func (i *Installer) Upgrade(ctx context.Context, app manifest.Manifest, p Progre
 		// Restart rather than reload: a reload forks the old binary, so the
 		// running process would keep serving the version being replaced.
 		progress(p, 98, "切换到新版本")
-		if err := i.startUnit(ctx, unitName(app)); err != nil {
+		if err := i.backend.Start(ctx, app); err != nil {
 			i.rollback(ctx, app, previous)
 			return err
 		}
@@ -176,8 +178,7 @@ func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
 	if _, err := os.Stat(filepath.Join(i.Current(app.ID), app.Runtime.Executable)); err != nil {
 		return coded(CodeNotInstalled, app.ID+" is not installed", err)
 	}
-	_, err := i.env.Systemctl(ctx, "start", unitName(app))
-	return err
+	return i.backend.Start(ctx, app)
 }
 
 // Stop stops the unit.
@@ -185,18 +186,12 @@ func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
 	if stale := i.staleAttempt(app); stale {
 		return nil
 	}
-	_, err := i.env.Systemctl(ctx, "stop", unitName(app))
-	return err
+	return i.backend.Stop(ctx, app)
 }
 
-// Running reports whether systemd says the unit is active.
+// Running reports whether the service is up, through whichever backend runs it.
 func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
-	out, err := i.env.Systemctl(ctx, "is-active", unitName(app))
-	state := strings.TrimSpace(out)
-	if err != nil && state == "" {
-		return false, err
-	}
-	return state == "active", nil
+	return i.backend.Running(ctx, app)
 }
 
 // rollback restores the symlink and restarts.
@@ -205,16 +200,18 @@ func (i *Installer) rollback(ctx context.Context, app manifest.Manifest, previou
 	if err := i.pointCurrent(app.ID, previous); err != nil {
 		i.log.Error("rollback symlink", "err", err)
 	}
-	if _, err := i.env.Systemctl(ctx, "restart", unitName(app)); err != nil {
-		i.log.Error("rollback restart", "err", err)
+	if err := i.backend.Stop(ctx, app); err != nil {
+		i.log.Error("rollback stop", "err", err)
+	}
+	if err := i.backend.Start(ctx, app); err != nil {
+		i.log.Error("rollback start", "err", err)
 	}
 }
 
 // cleanupFailed removes what this attempt created and resets the unit.
-func (i *Installer) cleanupFailed(ctx context.Context, unit, dir string) {
+func (i *Installer) cleanupFailed(ctx context.Context, app manifest.Manifest, dir string) {
 	os.RemoveAll(dir)
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	_ = i.backend.Unregister(ctx, app)
 }
 
 func (i *Installer) currentTarget(id string) (string, bool) {
