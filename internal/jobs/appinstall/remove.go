@@ -31,9 +31,11 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 	// 20 stop, 40 per path, 80 verify, 100 done. An empty plan never gets past
 	// 20: it is an error, not a success with nothing to do.
 	progress(p, 20, "停止服务")
-	if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
-		// A unit that is not running is not a reason to refuse the uninstall.
-		i.log.Warn("disable unit", "unit", unitName(app), "err", err)
+	if !app.IsFiles() {
+		if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
+			// A unit that is not running is not a reason to refuse the uninstall.
+			i.log.Warn("disable unit", "unit", unitName(app), "err", err)
+		}
 	}
 	for _, path := range plan {
 		progress(p, 40, "删除 "+path)
@@ -43,7 +45,9 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 		}
 		i.log.Info("uninstall.remove", "path", path, "err", nil)
 	}
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	if !app.IsFiles() {
+		_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	}
 
 	// current/ is not in the manifest's remove list - it is not a version - but a
 	// full uninstall must not leave a symlink into the tree it just deleted.

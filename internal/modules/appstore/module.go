@@ -248,6 +248,12 @@ func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
+	// An app whose requirements nothing provides is refused here: the install
+	// would unpack bytes that nothing serves, and the operator would be looking at
+	// a page that cannot work.
+	if err := m.checkRequires(ctx, mf); err != nil {
+		return err
+	}
 	// No in-process busy flag: a second click must show the job that is already
 	// running (the queue deduplicates on the key and returns it), and the agent
 	// refuses a concurrent job for the same app itself. A map here would need a

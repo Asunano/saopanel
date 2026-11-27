@@ -168,6 +168,9 @@ func (i *Installer) Install(ctx context.Context, app manifest.Manifest, p Progre
 	if _, err := i.uninstallPlan(app); err != nil {
 		return err
 	}
+	if app.IsFiles() {
+		return i.installFiles(ctx, app, p)
+	}
 	if strings.TrimSpace(app.Runtime.Executable) == "" {
 		return coded(CodeRuntimeMissing,
 			"manifest has no runtime.executable; re-render the app manifest", nil)
@@ -191,26 +194,8 @@ func (i *Installer) Install(ctx context.Context, app manifest.Manifest, p Progre
 
 // stage puts the new version on disk: download, checksum, unpack, config test.
 func (i *Installer) stage(ctx context.Context, app manifest.Manifest, dir string, p Progress) error {
-	// The app directory has to exist before the download can land in it, and the
-	// archive is cleaned up even when the checksum rejects it: a failed install
-	// must leave the app directory exactly as it found it.
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return coded(CodeDownload, "create app dir", err)
-	}
-	archive := dir + ".tar.gz"
-	defer os.Remove(archive)
-	progress(p, 15, "下载安装包")
-	if err := i.fetch(ctx, app, archive); err != nil {
+	if err := i.fetchAndUnpack(ctx, app, dir, p); err != nil {
 		return err
-	}
-	progress(p, 45, "解包")
-	if err := i.unpack(archive, dir+".tmp"); err != nil {
-		os.RemoveAll(dir + ".tmp")
-		return err
-	}
-	if err := os.Rename(dir+".tmp", dir); err != nil {
-		os.RemoveAll(dir + ".tmp")
-		return coded(CodeUnpack, "move into place", err)
 	}
 	// The managed config keeps its pid and temp files inside the prefix, and
 	// nginx only creates the leaf directory: without these the config test (and
@@ -321,9 +306,11 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	// it started: without this, cancelling an install that had already reached
 	// "start" left an nginx master running with no unit pointing at it, and the
 	// next install fought it for port 80.
-	unit := unitName(app)
-	if _, err := i.env.Systemctl(ctx, "disable", "--now", unit); err != nil {
-		i.log.Warn("stop the unit being cancelled", "unit", unit, "err", err)
+	if !app.IsFiles() {
+		unit := unitName(app)
+		if _, err := i.env.Systemctl(ctx, "disable", "--now", unit); err != nil {
+			i.log.Warn("stop the unit being cancelled", "unit", unit, "err", err)
+		}
 	}
 
 	previous, recorded := i.readPrevious(app.ID)
@@ -344,11 +331,14 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
 		i.log.Warn("remove current after a cancelled first install", "app", app.ID, "err", err)
 	}
-	if err := os.Remove(i.UnitPath(unit)); err != nil && !os.IsNotExist(err) {
-		i.log.Warn("remove unit after a cancelled first install", "app", app.ID, "err", err)
+	if !app.IsFiles() {
+		unit := unitName(app)
+		if err := os.Remove(i.UnitPath(unit)); err != nil && !os.IsNotExist(err) {
+			i.log.Warn("remove unit after a cancelled first install", "app", app.ID, "err", err)
+		}
+		_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
+		_, _ = i.env.Systemctl(ctx, "daemon-reload")
 	}
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
 	if err := i.verifyCurrent(app); err != nil {
 		i.log.Error("current is not honest after cleanup", "app", app.ID, "err", err)
 	}
