@@ -46,7 +46,7 @@ func runModuleCmd(args []string) error {
 }
 
 func usage() {
-	fmt.Print(`saopanel — lightweight AI server panel
+	fmt.Printf(`saopanel — lightweight AI server panel
 
 usage:
   saopanel [flags]                  start the control plane
@@ -59,7 +59,7 @@ usage:
 
 flags:
   -version            print version and exit
-  -data <dir>         data directory (default /var/lib/saopanel)
+  -root <dir>         installation root (default %s; -data is an alias)
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
   -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
@@ -69,5 +69,5 @@ environment (wins over the config file, 06 §2):
   SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
   SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
   SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
-`)
+`, paths.DefaultRoot)
 }

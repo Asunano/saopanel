@@ -180,7 +180,7 @@ func validateUninstallPath(p string) error {
 		if clean != p {
 			return fmt.Errorf("uninstall.remove %q is not clean (%s)", p, clean)
 		}
-		if clean == "/" || clean == "/var" || clean == "/var/www" {
+		if tooBroad(clean) {
 			return fmt.Errorf("uninstall.remove %q is too broad", p)
 		}
 		for _, part := range strings.Split(clean, "/") {
@@ -191,6 +191,17 @@ func validateUninstallPath(p string) error {
 		return nil
 	}
 	return validateCleanRelative(p, p)
+}
+
+// tooBroad refuses a removal that names a tree rather than something in one.
+// Three components is the floor: /opt/saopanel/www is a tree to keep, and
+// /var/www (two components) is exactly the kind of entry a package must not be
+// able to delete.
+func tooBroad(clean string) bool {
+	if clean == "/" {
+		return true
+	}
+	return len(strings.Split(strings.Trim(clean, "/"), "/")) < 3
 }
 
 func validateCleanRelative(p, original string) error {

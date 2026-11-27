@@ -40,8 +40,8 @@ type Runtime struct {
 	// names its own account: PHP-FPM runs site PHP, and a site sharing the
 	// panel's UID can read the panel's database, keys and node token.
 	User string `yaml:"user,omitempty"`
-	// LogDir is a directory under /var/log/saopanel that the installer creates
-	// and hands to the service account before the config test.
+	// LogDir is a directory under the layout's log slot that the installer
+	// creates and hands to the service account before the config test.
 	LogDir string `yaml:"log_dir,omitempty"`
 	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
 	Capabilities []string `yaml:"capabilities,omitempty"`
@@ -111,7 +111,7 @@ func (r Runtime) Validate() error {
 	if r.LogDir != "" {
 		clean := path.Clean(r.LogDir)
 		if !strings.HasPrefix(clean, "/") || clean == "/" || strings.Contains(clean, "..") {
-			return fmt.Errorf("runtime.log_dir must be an absolute path below /var/log/saopanel")
+			return fmt.Errorf("runtime.log_dir must be an absolute path below the log slot")
 		}
 	}
 	for _, args := range [][]string{r.Args, r.TestArgs} {

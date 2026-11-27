@@ -165,10 +165,10 @@ func matchReadOnlyGroup(p string) bool {
 	if containsPath("/proc/net", p) {
 		return true
 	}
-	if containsPath("/etc/nginx", p) && strings.HasSuffix(p, ".conf") {
+	if containsPath(paths.NginxConfDir(), p) && strings.HasSuffix(p, ".conf") {
 		return true
 	}
-	if containsPath("/etc/systemd/system", p) && strings.HasSuffix(p, ".service") {
+	if containsPath(paths.UnitDir(), p) && strings.HasSuffix(p, ".service") {
 		return true
 	}
 	return false
