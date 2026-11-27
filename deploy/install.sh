@@ -1057,7 +1057,7 @@ LimitNOFILE=8192
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$APPS_DIR -$APP_DATA_DIR -$UNIT_SRC_DIR -$ETC_DIR/agent -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$APPS_DIR -$APP_DATA_DIR -$UNIT_SRC_DIR -$ETC_DIR/agent -$ETC_DIR/nginx -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]
@@ -1234,17 +1234,12 @@ rollback() {
 }
 
 # ---- 11/12 local agent ----------------------------------------------------
-# panel_token_file prints where the panel keeps the node token it issued. The
-# documented name is state/node.token (path-model §8); a panel built before the
-# root migration writes state/agent.token. Only the path is printed, never the
-# value (06 §3.5).
+# panel_token_file prints where the panel keeps the node token it issued:
+# state/node.token (path-model §8). Only the path is printed, never the value
+# (06 §3.5).
 panel_token_file() {
 	if [ -s "$STATE_DIR/node.token" ]; then
 		printf '%s\n' "$STATE_DIR/node.token"
-		return 0
-	fi
-	if [ -s "$STATE_DIR/agent.token" ]; then
-		printf '%s\n' "$STATE_DIR/agent.token"
 		return 0
 	fi
 	printf '%s\n' "$STATE_DIR/node.token"
@@ -1265,11 +1260,6 @@ wire_agent() {
 			warn "the panel has not written $src yet; the agent unit is installed but not started"
 			return 0
 		fi
-		case "$src" in
-		"$STATE_DIR/agent.token")
-			note "token   : panel wrote $src (name from before the root migration)"
-			;;
-		esac
 	fi
 
 	# install(1) copies without echoing: the token never reaches stdout, a log
@@ -1319,7 +1309,7 @@ url_lines() {
 }
 
 write_url_file() {
-	local content=$1 file=/root/saopanel-url.txt
+	local content=$1 file=$ETC_DIR/url.txt
 	if $DRY_RUN; then
 		note "[dry-run] would write $file (0600)"
 		return 0
@@ -1496,6 +1486,10 @@ install_agent_only() {
 
 	step "4/6 directories"
 	ensure_agent_dirs
+	# Site code runs as its own account on a node too: the roots this agent
+	# creates are chowned to it, and a node without it falls back to root-owned
+	# roots that PHP cannot write.
+	ensure_web_user
 	note "token   : expected at $AGENT_TOKEN (0600, copied from the panel host)"
 
 	step "5/6 unit"

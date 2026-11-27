@@ -47,7 +47,7 @@ LimitNOFILE=8192
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/opt/saopanel/etc/nginx -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]
