@@ -686,6 +686,36 @@ ensure_web_user() {
 	note "group   : $SVC_USER added to $WEB_USER"
 }
 
+# ensure_app_accounts creates the accounts database packages name in
+# runtime.user. MySQL and PostgreSQL refuse to run as root, and running them as
+# the panel's account would hand the panel's database and keys to the database
+# server; each gets its own account, created here and only here.
+ensure_app_accounts() {
+	local name
+	for name in mysql postgres; do
+		if getent group "$name" >/dev/null 2>&1 ||
+			grep -q "^${name}:" /etc/group 2>/dev/null; then
+			note "group   : $name already exists (not recreated)"
+		elif command -v groupadd >/dev/null 2>&1; then
+			run groupadd --system "$name"
+		else
+			run addgroup -S "$name"
+		fi
+		if id -u "$name" >/dev/null 2>&1; then
+			note "user    : $name already exists (not recreated)"
+			continue
+		fi
+		if command -v useradd >/dev/null 2>&1; then
+			run useradd --system --no-create-home --home-dir /nonexistent \
+				--gid "$name" \
+				--shell "$(command -v nologin || echo /sbin/nologin)" "$name"
+		else
+			run adduser -S -H -h /nonexistent -G "$name" -s /sbin/nologin "$name"
+		fi
+		note "user    : $name created (database runtime only: no home, no login)"
+	done
+}
+
 ensure_dirs() {
 	# The tree from path-model §2. Every path a unit lists in ReadWritePaths has
 	# to exist before the unit starts: a path that is absent when the unit
@@ -1412,6 +1442,7 @@ install_panel() {
 	step "6/12 user and directories"
 	ensure_user
 	ensure_web_user
+	ensure_app_accounts
 	ensure_dirs
 
 	step "7/12 config"
@@ -1490,6 +1521,7 @@ install_agent_only() {
 	# creates are chowned to it, and a node without it falls back to root-owned
 	# roots that PHP cannot write.
 	ensure_web_user
+	ensure_app_accounts
 	note "token   : expected at $AGENT_TOKEN (0600, copied from the panel host)"
 
 	step "5/6 unit"

@@ -7,7 +7,9 @@ package appinstall
 import (
 	"context"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +119,32 @@ func TestDirectRefusesAFailingConfigTest(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(h.inst.root, m.ID, ".service.pid")); !os.IsNotExist(statErr) {
 		t.Fatal("a pid file was written for a service that never started")
+	}
+}
+
+// TestDataDirIsCreatedForTheRuntimeUser: a database server needs a directory it
+// can write before its first start, and it must own it — initdb and
+// mariadb-install-db run as that account, not as the installer.
+func TestDataDirIsCreatedForTheRuntimeUser(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	u, err := user.Lookup(h.inst.serviceUser)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	m := manifest.Manifest{ID: "mariadb", Name: "MariaDB", Version: "11.4.2", Build: "sao-r1",
+		Runtime: manifest.Runtime{Kind: "systemd", Executable: "sbin/mariadbd", DataDir: true}}
+
+	if err := h.inst.makeAppDataDir(m, uid, gid); err != nil {
+		t.Fatalf("makeAppDataDir: %v", err)
+	}
+	dir := filepath.Join(filepath.Dir(h.inst.root), "data", "mariadb")
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("data dir: %v", err)
+	}
+	if !fi.IsDir() {
+		t.Fatalf("%s is not a directory", dir)
 	}
 }

@@ -50,6 +50,25 @@ func (i *Installer) makeRuntimeDirs(app manifest.Manifest, dir string) error {
 			return err
 		}
 	}
+	if app.Runtime.DataDir {
+		if err := i.makeAppDataDir(app, uid, gid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// makeAppDataDir creates <root>/data/<id> and hands it to the app's account.
+// The directory is what an uninstall keeps: the manifest's plan removes the
+// version tree, never the data slot.
+func (i *Installer) makeAppDataDir(app manifest.Manifest, uid, gid int) error {
+	dir := filepath.Join(filepath.Dir(i.root), "data", app.ID)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return coded(CodeUnpack, "create data dir "+dir, err)
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return coded(CodeUnpack, "chown data dir "+dir, err)
+	}
 	return nil
 }
 

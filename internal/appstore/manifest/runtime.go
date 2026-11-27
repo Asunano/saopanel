@@ -43,6 +43,10 @@ type Runtime struct {
 	// LogDir is a directory under the layout's log slot that the installer
 	// creates and hands to the service account before the config test.
 	LogDir string `yaml:"log_dir,omitempty"`
+	// DataDir asks the installer for <root>/data/<id>, owned by the runtime
+	// user. A database server needs a directory it can write before its first
+	// start (initdb, mariadb-install-db); nothing else does.
+	DataDir bool `yaml:"data_dir,omitempty"`
 	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
 	Capabilities []string `yaml:"capabilities,omitempty"`
 }
