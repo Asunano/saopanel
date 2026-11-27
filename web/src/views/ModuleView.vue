@@ -9,6 +9,7 @@ import AppStoreView from './appstore/index.vue'
 import CronView from './cron/index.vue'
 import SiteView from './site/index.vue'
 import DatabaseView from './database/index.vue'
+import SettingsView from './settings/index.vue'
 import { PageShell, UiEmpty, UiError, resolveTemplate } from '../components/ui'
 
 // One route resolves every registered module. Which view renders is decided by
@@ -32,6 +33,7 @@ const template = computed(() => resolveTemplate(current.value?.page))
   <CronView v-else-if="current?.component === 'cron'" />
   <SiteView v-else-if="current?.component === 'site'" />
   <DatabaseView v-else-if="current?.component === 'database'" />
+  <SettingsView v-else-if="current?.component === 'settings'" />
 
   <component
     :is="template"

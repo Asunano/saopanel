@@ -1,0 +1,76 @@
+import type { Banner } from '../../composables/useChatStream'
+
+export type ProviderState =
+  | 'loading'
+  | 'ready'
+  | 'empty'
+  | 'invalid'
+  | 'unavailable'
+  | 'unauthorized'
+  | 'error'
+
+// The client speaks the OpenAI-compatible API only. base_url_valid is the
+// server's endpoint.NormalizeBaseURL result: a legacy row with a bare host,
+// /v1beta or query is not usable even if its kind is openai.
+export function isUsableProvider(provider: {
+  kind: string
+  base_url_valid?: boolean
+}): boolean {
+  if (provider.kind !== 'openai' && provider.kind !== 'ollama') return false
+  return provider.base_url_valid !== false
+}
+
+// When a transcript exists but no model is usable, the page must say so and
+// offer settings. The chat-level banner wins when there is one (for example the
+// last turn failed with provider_unauthorized).
+export function offlineBannerFor(
+  state: ProviderState,
+  hasMessages: boolean,
+  hasBanner: boolean,
+): Banner | null {
+  if (hasBanner || state === 'ready' || !hasMessages) return null
+  if (state === 'unauthorized') {
+    return {
+      code: 'login_required',
+      kind: 'fatal',
+      title: '登录已失效，请重新登录',
+      message: '这次没读到模型配置；重新登录后历史消息还在，不需要重新配置模型。',
+      action: 'login',
+    }
+  }
+  if (state === 'invalid') {
+    return {
+      code: 'provider_base_url_invalid',
+      kind: 'settings',
+      title: '模型地址不合规',
+      message: '当前启用的模型地址不带合法的 /v1；到设置里停用它，或删掉后重新添加。',
+      action: 'settings',
+    }
+  }
+  if (state === 'empty') {
+    return {
+      code: 'provider_not_configured',
+      kind: 'settings',
+      title: '模型已停用或不可用',
+      message: '当前没有可用的模型，历史消息还在；到设置里启用一个地址合规的模型就能继续。',
+      action: 'settings',
+    }
+  }
+  if (state === 'unavailable') {
+    return {
+      code: 'provider_list_failed',
+      kind: 'settings',
+      title: 'AI 模块未启用',
+      message: '这次没读到模型列表；请先在模块配置里启用 AI，再来设置模型。',
+      action: 'settings',
+    }
+  }
+  return {
+    code: 'provider_list_failed',
+    kind: 'error',
+    title: '读取模型配置失败',
+    message: '这次没读到模型列表，不能断言 AI 模块没开；请到设置页重试。',
+    action: 'settings',
+    settingsLabel: '去设置重试',
+  }
+}
