@@ -110,3 +110,25 @@ func TestPHPSocketChecksTheVersionFirst(t *testing.T) {
 		}
 	}
 }
+
+// TestUnderCarriesItsOwnRoot: a caller that holds a root (the policy with an
+// injected data directory, a test) derives paths from it without touching the
+// process's root. This is what keeps policy tests from writing to /opt.
+func TestUnderCarriesItsOwnRoot(t *testing.T) {
+	t.Cleanup(func() { SetRoot("") })
+	SetRoot("/opt/elsewhere")
+
+	l := Under("/tmp/saopanel-under/")
+	if l.Root() != "/tmp/saopanel-under" {
+		t.Fatalf("Root = %q", l.Root())
+	}
+	if got := l.DB(); got != "/tmp/saopanel-under/state/saopanel.db" {
+		t.Fatalf("DB = %q", got)
+	}
+	if got := l.SiteRoot("blog"); got != "/tmp/saopanel-under/www/blog" {
+		t.Fatalf("SiteRoot = %q", got)
+	}
+	if Under("").Root() != DefaultRoot {
+		t.Fatalf("Under(\"\") = %q, want the deployment default", Under("").Root())
+	}
+}
