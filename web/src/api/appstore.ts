@@ -14,6 +14,10 @@ export interface AppView {
   build: string
   summary: string
   capabilities: string[]
+  /** 'files' has no process of its own: the server that serves it is another app. */
+  kind: '' | 'files'
+  /** Capabilities that must exist before this app can be installed. */
+  requires: string[]
   ports: number[]
   state: 'not_installed' | 'installing' | 'running' | 'stopped' | 'removing'
   installed_version?: string

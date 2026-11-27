@@ -125,12 +125,16 @@ func (m *Module) Manifests() ([]manifest.Manifest, error) {
 
 // View is one card: the manifest plus what is installed and what is happening.
 type View struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version"`
-	Build        string    `json:"build"`
-	Summary      string    `json:"summary"`
-	Capabilities []string  `json:"capabilities"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	Build        string   `json:"build"`
+	Summary      string   `json:"summary"`
+	Capabilities []string `json:"capabilities"`
+	// Kind and Requires are what the install dialog needs: a files app has no
+	// start/stop, and the requirements say what has to exist first.
+	Kind         string    `json:"kind"`
+	Requires     []string  `json:"requires"`
 	Ports        []int     `json:"ports"`
 	State        string    `json:"state"`
 	InstalledVer string    `json:"installed_version,omitempty"`
@@ -209,8 +213,12 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 	out := make([]View, 0, len(manifests))
 	for _, mf := range manifests {
 		v := View{ID: mf.ID, Name: mf.Name, Version: mf.Version, Build: mf.Build,
-			Summary: mf.Summary, Capabilities: mf.Capabilities, State: string(state.NotInstalled)}
-		if len(mf.Services) > 0 {
+			Summary: mf.Summary, Capabilities: mf.Capabilities, Requires: mf.Requires,
+			Ports: mf.Ports, State: string(state.NotInstalled)}
+		if mf.IsFiles() {
+			v.Kind = manifest.KindFiles
+		}
+		if len(v.Ports) == 0 && len(mf.Services) > 0 {
 			v.Ports = mf.Services[0].Ports
 		}
 		if rec, ok := byID[mf.ID]; ok {

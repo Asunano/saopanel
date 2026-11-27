@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ListPage, UiButton, UiTag } from '../../components/ui'
+import { listApps } from '../../api/appstore'
 import {
   DatabaseError,
   listDatabases,
@@ -60,7 +61,34 @@ function onUnregistered() {
   refresh()
 }
 
-onMounted(refresh)
+// phpMyAdmin is an app, not a feature of this page: it is linked here when it is
+// installed, and the link is the only thing this page knows about it.
+const webAppPort = ref(0)
+const webAppURL = computed(() =>
+  webAppPort.value ? `http://${window.location.hostname}:${webAppPort.value}/` : '',
+)
+
+function openWebApp() {
+  window.open(webAppURL.value, '_blank', 'noopener')
+}
+
+async function loadWebApp() {
+  try {
+    const apps = await listApps()
+    const app = apps.find(
+      (a) => a.capabilities.includes('phpmyadmin') && (a.state === 'running' || a.state === 'stopped'),
+    )
+    webAppPort.value = app?.ports[0] ?? 0
+  } catch {
+    // The store is optional here: a panel without it still lists databases.
+    webAppPort.value = 0
+  }
+}
+
+onMounted(() => {
+  refresh()
+  loadWebApp()
+})
 </script>
 
 <template>
@@ -82,6 +110,10 @@ onMounted(refresh)
     :error="error"
     row-key="id"
   >
+    <template #extra>
+      <UiButton v-if="webAppURL" @click="openWebApp">打开 phpMyAdmin</UiButton>
+    </template>
+
     <template #toolbar>
       <UiButton type="primary" @click="registerOpen = true">注册数据库</UiButton>
       <span v-if="!sqliteEnabled" class="hint warn">
