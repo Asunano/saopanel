@@ -68,6 +68,9 @@ type Install struct {
 	SHA256    string     `yaml:"sha256"`
 	Size      int64      `yaml:"size"`
 	Artefacts []Artefact `yaml:"artefacts,omitempty"`
+	// Render lists the templates to fill after unpacking (a config file with a
+	// generated secret, typically). Optional: most apps ship their own config.
+	Render []Render `yaml:"render,omitempty"`
 }
 
 // Artefact is one architecture's bytes: where they are, how big, and the only
@@ -214,6 +217,11 @@ func validateRequires(list []string) error {
 // validate refuses an install block the fetcher would have to guess about: one
 // described artefact, or a table of them with a checksum and a size each.
 func (i Install) validate() error {
+	for _, r := range i.Render {
+		if err := r.validate(); err != nil {
+			return err
+		}
+	}
 	if len(i.Artefacts) == 0 {
 		switch {
 		case i.URL == "":

@@ -36,6 +36,12 @@ func (i *Installer) fetchAndUnpack(ctx context.Context, app manifest.Manifest, d
 		os.RemoveAll(dir + ".tmp")
 		return coded(CodeUnpack, "move into place", err)
 	}
+	// Templates are filled before anything points at the tree: a config with an
+	// unfilled placeholder must not become the running version.
+	if err := i.renderFiles(app, dir); err != nil {
+		os.RemoveAll(dir)
+		return err
+	}
 	return nil
 }
 
