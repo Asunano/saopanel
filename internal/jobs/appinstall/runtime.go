@@ -72,20 +72,35 @@ func (i *Installer) makeAppDataDir(app manifest.Manifest, uid, gid int) error {
 	return nil
 }
 
-// makeLogDir prepares the manifest-declared log directory. It is deliberately
-// limited to the layout's log slot: a root-owned manifest must not be able to chown
-// an arbitrary host directory.
+// makeLogDir prepares the manifest-declared log directory.
+//
+// The directory is shared: every app logs into log/apps, with one file each. So
+// it is group-writable and setgid rather than owned by whichever app happened to
+// install last — a chown to the installing account locks the next app out of the
+// directory it was told to log into, which php-fpm found the hard way
+// ("failed to open error_log: Permission denied" right after MariaDB installed).
+// The group is the web account's: install.sh puts the panel in it, and the log
+// files are the only thing the accounts share.
 func (i *Installer) makeLogDir(dir string, uid, gid int) error {
 	root := filepath.Clean(paths.Log())
 	clean := filepath.Clean(dir)
 	if clean != root && !strings.HasPrefix(clean, root+"/") {
 		return coded(CodeManifest, "runtime.log_dir must be under "+root, nil)
 	}
-	if err := os.MkdirAll(clean, 0o750); err != nil {
+	if err := os.MkdirAll(clean, 0o775); err != nil {
 		return coded(CodeUnpack, "create log dir "+clean, err)
 	}
-	if err := os.Chown(clean, uid, gid); err != nil {
-		return coded(CodeUnpack, "chown log dir "+clean, err)
+	group := gid
+	if u, err := user.Lookup(paths.WebUser); err == nil {
+		if g, err := strconv.Atoi(u.Gid); err == nil {
+			group = g
+		}
+	}
+	if err := os.Chown(clean, -1, group); err != nil {
+		return coded(CodeUnpack, "chgrp log dir "+clean, err)
+	}
+	if err := os.Chmod(clean, 0o775|os.ModeSetgid); err != nil {
+		return coded(CodeUnpack, "chmod log dir "+clean, err)
 	}
 	return nil
 }
