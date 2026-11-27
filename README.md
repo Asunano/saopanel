@@ -44,9 +44,9 @@ saopanel 不把站点看成“几个 Nginx 命令”，而是一个可版本化�
 - **三种站点类型**：静态站、PHP 站、反向代理。
 - **接管现有 Nginx**：读取 `nginx -T` 的真实输出，识别已有 `server` 块；原配置不删，先备份，再迁移到面板的配置目录。
 - **六步变更协议**：预检 → 渲染 → 生成 pending 版本 → agent 落盘 → `nginx -t` → reload → 提交版本。任一步失败都会回滚，并保留 `nginx -t` 原文。
-- **不可变配置版本**：每次成功变更保存一份 Nginx 配置快照，**不含 `/www` 网站源码**；可查看 diff、恢复旧配置。恢复只恢复配置字节，不恢复站点行字段（域名、root、runtime 等），并会生成新版本。
-- **删除进回收站**：站点配置进入 30 天回收站，`/www` 站点文件保留；可恢复，也可永久删除。
-- **配置放在面板数据目录**：`/var/lib/saopanel/site-conf/` 是事实源，Nginx 里只留一行 include 指针。卸载或重装 Nginx 不会带走站点配置。
+- **不可变配置版本**：每次成功变更保存一份 Nginx 配置快照，**不含 `www/` 网站源码**；可查看 diff、恢复旧配置。恢复只恢复配置字节，不恢复站点行字段（域名、root、runtime 等），并会生成新版本。
+- **删除进回收站**：站点配置进入 30 天回收站，`www/` 站点文件保留；可恢复，也可永久删除。
+- **配置放在面板自己的树里**：`/opt/saopanel/state/site-conf/` 是事实源，Nginx 只 include 它。卸载或重装 Nginx 不会带走站点配置。
 
 ### 2. AI 助手：能执行，但每一步都能收住
 
@@ -69,7 +69,7 @@ Nginx、PHP-FPM、MySQL、Redis 等运行时由应用商店安装，面板本身
 
 - **manifest 驱动**：安装、卸载、启停、状态、版本回滚都由应用包描述。
 - **能力登记**：`nginx` 提供 `web-server` 能力，站点模块声明依赖；没有安装时站点页给出明确空态，而不是假装可用。
-- **数据与程序分离**：程序归包管理器，数据归 `/var/lib/saopanel/apps/<id>/`；站点配置归 `/var/lib/saopanel/site-conf/`。
+- **数据与程序分离**：程序在 `/opt/saopanel/apps/<id>/`（版本化、不可变），应用的可变数据在 `/opt/saopanel/data/<id>/`，站点配置在 `/opt/saopanel/state/site-conf/`。
 - **卸载不删数据**：卸载 Nginx 最多让站点暂时不可访问；重装后站点列表、配置、证书、日志、备份原样恢复。
 - **应用清单位于独立仓库**：[saopanel-apps](https://github.com/Asunano/saopanel-apps) 维护可安装应用与模板。
 
@@ -294,18 +294,21 @@ sudo bash deploy/install.sh --uninstall --purge
 
 ## 配置与数据目录
 
-配置文件默认是 `/etc/saopanel/config.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
+配置文件默认是 `/opt/saopanel/etc/panel.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
 
-常用环境变量：`SAOPANEL_LISTEN`、`SAOPANEL_DATA`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。
+常用环境变量：`SAOPANEL_ROOT`（安装根，`SAOPANEL_DATA` 是它的旧名）、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。
+
+整个安装只有一棵树：`/opt/saopanel`（可用 `--root` 换）。树外只留三处指针——`/etc/systemd/system/saopanel-*.service`（软链）、接管宿主 nginx 时的 `/etc/nginx/conf.d/saopanel.conf`（软链）、以及 `/run/saopanel` 的 socket。`saopanel paths` 会把这张表打出来，`saopanel paths --check` 核对属主与模式。
 
 | 路径 | 内容 |
 |---|---|
-| `/etc/saopanel/config.yaml` | 面板配置；安装脚本首次写入，之后不覆盖 |
-| `/var/lib/saopanel/` | SQLite、站点配置、证书、快照、回收站、agent token |
-| `/var/lib/saopanel/site-conf/` | 站点配置事实源；Nginx 只留 include 指针 |
-| `/var/lib/saopanel/apps/<id>/` | 应用数据；卸载应用不删除 |
-| `/var/log/saopanel/` | 面板日志 |
-| `/www/<site>/` | 站点文件根目录 |
+| `/opt/saopanel/etc/panel.yaml` | 面板配置；安装脚本首次写入 |
+| `/opt/saopanel/etc/agent/` | 节点 agent 的配置、token 与 node id（root-only） |
+| `/opt/saopanel/state/` | SQLite、节点 token、AI 主密钥、数据库 DSN、站点配置、证书、快照、回收站 |
+| `/opt/saopanel/apps/<id>/` | 应用包（版本化，`current` 指向当前版本） |
+| `/opt/saopanel/data/<id>/` | 应用的可变数据；卸载应用不删除 |
+| `/opt/saopanel/www/<site>/` | 站点文件根目录 |
+| `/opt/saopanel/log/` | 站点日志与托管应用的日志 |
 
 ## 快速开始
 
