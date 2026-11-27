@@ -42,6 +42,13 @@ mkdir -p "$ROOT/share/manifests" "$ROOT/state/site-conf" "$ROOT/state/site-trash
 for d in /run/saopanel/php /run/saopanel/mariadb /run/saopanel/postgresql; do
 	mkdir -p "$d"
 done
+# log/apps is written by two accounts: nginx runs as saopanel, php-fpm and the
+# database servers as their own. A shared group is what a host gets from
+# install.sh (saopanel joins www-php); in the image the directory is group-writable
+# and setgid so a new file keeps the group.
+chgrp www-php "$ROOT/log/apps" 2>/dev/null || true
+chmod 2775 "$ROOT/log/apps" 2>/dev/null || true
+
 chown -R www-php:www-php /run/saopanel/php 2>/dev/null || true
 chown -R mysql:mysql /run/saopanel/mariadb 2>/dev/null || true
 chown -R postgres:postgres /run/saopanel/postgresql 2>/dev/null || true
