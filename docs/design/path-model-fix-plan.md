@@ -33,6 +33,10 @@ WP-7 的开发可以与 WP-2 并行，但**上线**必须在 WP-2 之后。
 
 范围：把「执行用户 PHP 的 UID」与「面板 UID」分开，这是唯一一条安全性质的工作包。
 
+进度（2026-11-27，第一步已完成）：`manifest.runtime.user` 字段与校验、安装器按应用取账号
+（unit 的 `User=`/`Group=`、runtime dirs 的 chown、安装前的配置测试、卸载时的 `RunAs`），
+`root` 被拒绝。对应测试：`TestRuntimeUserMustBeAnOwnAccount`、`TestUnitRunsAsTheManifestUser`。
+
 改动点：
 
 - `saopanel-apps/apps/php-fpm/build.sh`：pool `user/group` 改 `www-php`，`listen.owner/group` 同步；
