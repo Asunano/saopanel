@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/paths"
 )
 
 type directBackend struct{ i *Installer }
@@ -85,7 +86,11 @@ func (d directBackend) Start(ctx context.Context, app manifest.Manifest) error {
 	_ = cmd.Process.Release()
 	_ = logFile.Close()
 
-	if err := os.WriteFile(d.pidPath(app), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Dir(d.pidPath(app)), 0o755); err != nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		return coded(CodeStartFailed, "create pid dir", err)
+	}
+	if err := os.WriteFile(d.pidPath(app), []byte(strconv.Itoa(pid)+"\n"), 0o644); err != nil {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		return coded(CodeStartFailed, "write pid file", err)
 	}
@@ -207,8 +212,12 @@ func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr
 	return attr
 }
 
+// pidPath lives on tmpfs, not in the app tree: a pid is meaningful only while
+// the machine has not restarted, and a stale file on a volume made a recreated
+// container believe the service was already up (the old pid belonged to
+// something else by then).
 func (d directBackend) pidPath(app manifest.Manifest) string {
-	return filepath.Join(d.i.root, app.ID, ".service.pid")
+	return filepath.Join(paths.RunDir(), "apps", app.ID+".pid")
 }
 
 func (d directBackend) pid(app manifest.Manifest) (int, bool) {
@@ -218,6 +227,20 @@ func (d directBackend) pid(app manifest.Manifest) (int, bool) {
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	// A pid reused by another process would answer "still running" for a service
+	// that is gone, so the command line has to name this app's tree.
+	cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil {
+		return 0, false
+	}
+	// An empty command line means the child is between fork and exec, not that
+	// the pid belongs to someone else: Running() right after Start() sees exactly
+	// that window.
+	marker := filepath.Join(d.i.root, app.ID) + string(os.PathSeparator)
+	if len(cmdline) > 0 && !strings.Contains(string(cmdline), marker) {
+		_ = os.Remove(d.pidPath(app))
 		return 0, false
 	}
 	return pid, true

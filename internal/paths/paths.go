@@ -167,8 +167,17 @@ func (l Layout) AppCurrent(id string) string      { return l.join("apps", id, "c
 // purpose: an upgrade replaces the tree, a reinstall keeps the data.
 func (l Layout) AppData(id string) string { return l.join("data", id) }
 
+// RunDir is where sockets and pid files live: tmpfs, because neither survives a
+// reboot and a stale pid lying about a running service is worse than no pid.
+// SAOPANEL_RUN_DIR exists so a test does not write into the machine's /run.
+func RunDir() string {
+	if v := strings.TrimSpace(os.Getenv("SAOPANEL_RUN_DIR")); v != "" {
+		return filepath.Clean(v)
+	}
+	return "/run/saopanel"
+}
+
 // Pointers the host dictates, identical for every layout.
-func RunDir() string       { return "/run/saopanel" }
 func UnitDir() string      { return "/etc/systemd/system" }
 func NginxConfDir() string { return "/etc/nginx/conf.d" }
 

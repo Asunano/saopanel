@@ -173,6 +173,9 @@ func newHarness(t *testing.T, env *fakeEnv) *harness {
 	})
 	root := t.TempDir()
 	unit := t.TempDir()
+	// The direct backend keeps pid files in the run directory; a test must not
+	// write into the machine's /run.
+	t.Setenv("SAOPANEL_RUN_DIR", t.TempDir())
 	// The service account has to exist: the installer chowns the runtime dirs to
 	// it, and a wrong account is a broken unit rather than a warning.
 	me, err := user.Current()

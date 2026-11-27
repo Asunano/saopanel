@@ -88,7 +88,7 @@ func TestDirectStartStopAndRunning(t *testing.T) {
 	if err != nil || !running {
 		t.Fatalf("running = %v, %v", running, err)
 	}
-	if _, err := os.Stat(filepath.Join(h.inst.root, m.ID, ".service.pid")); err != nil {
+	if _, err := os.Stat(directBackend{i: h.inst}.pidPath(m)); err != nil {
 		t.Fatalf("pid file: %v", err)
 	}
 	logPath := filepath.Join(filepath.Dir(h.inst.root), "log", "apps", m.ID+".log")
@@ -118,7 +118,7 @@ func TestDirectRefusesAFailingConfigTest(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "config_test_failed") {
 		t.Fatalf("err = %v, want a config test failure", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(h.inst.root, m.ID, ".service.pid")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(directBackend{i: h.inst}.pidPath(m)); !os.IsNotExist(statErr) {
 		t.Fatal("a pid file was written for a service that never started")
 	}
 }
