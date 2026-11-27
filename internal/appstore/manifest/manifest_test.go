@@ -348,3 +348,33 @@ func TestMultiArtefactRejectsHalfFinished(t *testing.T) {
 		}
 	}
 }
+
+// TestRuntimeUserMustBeAnOwnAccount: a manifest may name the account its unit
+// and workers run as, but not root -- a unit running as root is the one mistake
+// this field must not be able to express.
+func TestRuntimeUserMustBeAnOwnAccount(t *testing.T) {
+	body := strings.Replace(sample, "runtime: systemd",
+		"runtime:\n  executable: sbin/php-fpm\n  user: www-php", 1)
+	if got := load(t, body).Runtime.User; got != "www-php" {
+		t.Fatalf("runtime.user = %q", got)
+	}
+	for name, user := range map[string]string{
+		"root":      "root",
+		"uppercase": "Web",
+		"dash":      "-x",
+		"dot":       "www.php",
+		"too long":  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := t.TempDir() + "/app.yaml"
+			body := strings.Replace(sample, "runtime: systemd",
+				"runtime:\n  executable: sbin/php-fpm\n  user: "+user, 1)
+			if err := writeFile(path, body); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatalf("runtime.user %q was accepted", user)
+			}
+		})
+	}
+}

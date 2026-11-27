@@ -30,6 +30,20 @@ func ports(m manifest.Manifest) []int {
 	return m.Services[0].Ports
 }
 
+// userFor is the account the app's unit and everything it starts run as.
+//
+// Most apps keep the panel's service account. An app that executes other
+// people's code names its own account in the manifest, because a process that
+// can read the panel's data directory can read its database, its AI master key
+// and the node token. The installer never creates the account: an app may only
+// name one that the deployment already provides.
+func (i *Installer) userFor(app manifest.Manifest) string {
+	if u := strings.TrimSpace(app.Runtime.User); u != "" {
+		return u
+	}
+	return i.serviceUser
+}
+
 // unitBody renders a minimal, hardened unit from the manifest's runtime block.
 // ExecStart points at the current symlink, so an upgrade switches the binary
 // without rewriting the unit.
@@ -58,8 +72,8 @@ func (i *Installer) unitBody(m manifest.Manifest) (string, error) {
 	b.WriteString("Wants=network-online.target\n\n")
 	b.WriteString("[Service]\n")
 	b.WriteString("Type=simple\n")
-	b.WriteString("User=" + i.serviceUser + "\n")
-	b.WriteString("Group=" + i.serviceUser + "\n")
+	b.WriteString("User=" + i.userFor(m) + "\n")
+	b.WriteString("Group=" + i.userFor(m) + "\n")
 	if len(caps) > 0 {
 		b.WriteString("AmbientCapabilities=" + strings.Join(caps, " ") + "\n")
 		b.WriteString("CapabilityBoundingSet=" + strings.Join(caps, " ") + "\n")

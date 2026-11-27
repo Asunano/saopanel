@@ -255,7 +255,7 @@ func (i *Installer) testConfig(ctx context.Context, app manifest.Manifest, dir s
 	// (an unreadable include, a directory only root may write) fails here rather
 	// than at the first restart at 3am. setpriv is part of util-linux, present on
 	// every Debian/Ubuntu base.
-	out, err := i.env.RunAs(ctx, i.serviceUser, bin, args...)
+	out, err := i.env.RunAs(ctx, i.userFor(app), bin, args...)
 	if err != nil {
 		return coded(CodeConfigTest, "runtime test refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
 	}

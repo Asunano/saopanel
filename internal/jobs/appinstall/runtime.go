@@ -30,9 +30,10 @@ func (i *Installer) makeRuntimeDirs(app manifest.Manifest, dir string) error {
 	for _, k := range []string{"client_body", "proxy", "fastcgi", "uwsgi", "scgi"} {
 		dirs = append(dirs, filepath.Join(dir, "tmp", k))
 	}
-	u, err := user.Lookup(i.serviceUser)
+	account := i.userFor(app)
+	u, err := user.Lookup(account)
 	if err != nil {
-		return coded(CodeUnpack, "service account "+i.serviceUser+" does not exist", err)
+		return coded(CodeUnpack, "account "+account+" does not exist (an app may only name an account the deployment already provides)", err)
 	}
 	uid, gid := atoi(u.Uid), atoi(u.Gid)
 	for _, d := range dirs {

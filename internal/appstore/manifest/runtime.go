@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -34,6 +35,11 @@ type Runtime struct {
 	// RuntimeDirectory is a path under /run that systemd creates for the
 	// service, owned by the service account. PHP-FPM uses it for its socket.
 	RuntimeDirectory string `yaml:"runtime_directory,omitempty"`
+	// User is the account the unit and everything it starts runs as. Empty means
+	// the panel's service account. An app that executes other people's code
+	// names its own account: PHP-FPM runs site PHP, and a site sharing the
+	// panel's UID can read the panel's database, keys and node token.
+	User string `yaml:"user,omitempty"`
 	// LogDir is a directory under /var/log/saopanel that the installer creates
 	// and hands to the service account before the config test.
 	LogDir string `yaml:"log_dir,omitempty"`
@@ -64,7 +70,7 @@ func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
 	allowed := map[string]bool{
 		"kind": true, "executable": true, "args": true, "test_args": true,
 		"reload_signal": true, "runtime_directory": true, "log_dir": true,
-		"capabilities": true,
+		"capabilities": true, "user": true,
 	}
 	for i := 0; i+1 < len(value.Content); i += 2 {
 		if key := value.Content[i].Value; !allowed[key] {
@@ -94,6 +100,11 @@ func (r Runtime) Validate() error {
 	}
 	if r.RuntimeDirectory != "" {
 		if err := validateRuntimeRelativePath("runtime.runtime_directory", r.RuntimeDirectory); err != nil {
+			return err
+		}
+	}
+	if r.User != "" {
+		if err := validateRuntimeUser(r.User); err != nil {
 			return err
 		}
 	}
@@ -144,6 +155,26 @@ func (r Runtime) SystemdCapabilities() []string {
 
 func validateRuntimeExecutable(p string) error {
 	return validateRuntimeRelativePath("runtime.executable", p)
+}
+
+// runtimeUserPattern is what an account name may look like. systemd accepts the
+// same characters, and the panel never creates the account from a manifest: the
+// installer only names one that already exists.
+var runtimeUserPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
+// validateRuntimeUser refuses an account the panel will not run an app as.
+//
+// root is refused even though a manifest is root-owned data: a unit that runs
+// as root is the one mistake this field must not be able to express, and the
+// agent's own unit already writes files as root for a different purpose.
+func validateRuntimeUser(name string) error {
+	if name == "root" {
+		return errors.New("runtime.user must not be root; a managed unit runs as its own account")
+	}
+	if !runtimeUserPattern.MatchString(name) {
+		return fmt.Errorf("runtime.user %q is not a lowercase account name", name)
+	}
+	return nil
 }
 
 func validateRuntimeRelativePath(field, p string) error {

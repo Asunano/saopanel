@@ -112,3 +112,32 @@ func TestUnitBodyRejectsInvalidRuntime(t *testing.T) {
 		})
 	}
 }
+
+// TestUnitRunsAsTheManifestUser: an app that executes other people's code names
+// its own account. The panel account can read the data directory, so a unit
+// that runs site PHP as saopanel hands every site the panel's database, its AI
+// master key and the node token.
+func TestUnitRunsAsTheManifestUser(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	app := manifest.Manifest{
+		ID: "php-fpm", Name: "PHP-FPM", Version: "8.3.0", Build: "sao-r1",
+		Runtime: manifest.Runtime{
+			Kind:       "systemd",
+			Executable: "sbin/php-fpm",
+			User:       "www-php",
+		},
+		Services: []manifest.Service{{Unit: "saopanel-php-fpm"}},
+	}
+	body, err := h.inst.unitBody(app)
+	if err != nil {
+		t.Fatalf("unitBody: %v", err)
+	}
+	for _, want := range []string{"User=www-php\n", "Group=www-php\n"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unit is missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "User="+h.inst.serviceUser+"\n") {
+		t.Fatalf("unit still runs as the panel account:\n%s", body)
+	}
+}
