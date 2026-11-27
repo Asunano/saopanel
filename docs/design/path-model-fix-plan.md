@@ -22,7 +22,7 @@
 | WP-4 | agent 配置/token 收敛到 `etc/agent/`，删代码里的旧默认值 | P1 | ✅ |
 | WP-5 | nginx 两条 include 路径写进事实源，代码注释与 02 文档对齐 | P1 | 待做 |
 | WP-6 | 收尾：socket 拼写、两套 snapshots 改名、`/var/www` 处置、`www/` 权限 | P2 | 进行中（前三项已完成） |
-| WP-7 | phpMyAdmin：`kind: files` + `requires` + `install.render` + 安装弹窗 + 按钮 | P1 | 待做 |
+| WP-7 | phpMyAdmin：`kind: files` + `requires` + `install.render` + 安装弹窗 + 按钮 | P1 | 进行中（面板侧与包定义已完成，待发版与接管探测） |
 
 执行顺序：`WP-3（已完成）→ WP-1 → WP-2 → WP-4/5/6 → WP-7`。
 WP-7 的开发可以与 WP-2 并行，但**上线**必须在 WP-2 之后。
@@ -132,8 +132,18 @@ lint-arch 第 14 条已开启，`saopanel paths` 与启动时的 `.layout` 自�
 
 ## 7. WP-7 phpMyAdmin
 
-见 `path-model.md` 之外的独立设计（待写）：`kind: files`、`requires`、`install.render`、
-安装弹窗（监听范围/端口/数据源）、数据库页按钮。前置：WP-1（隔离）与 WP-2（布局）。
+已完成（2026-11-27）：
+
+- manifest 的 `kind: files`（无 unit、无端口探测、无配置测试）与 `ports`；
+- `requires` 预检：缺少能力时返回 `environment_missing` 并列出缺项，已安装（含已停止）的应用提供能力；
+- `install.render`：安装时渲染 `config.inc.php`，blowfish secret 每个安装独立生成，0640，模板里残留占位符则拒绝安装；
+- `saopanel-apps`：phpMyAdmin 包改为 `kind: files` + `requires: [web-server, php83_fpm, mysql]` +
+  `ports: [8081]`，随包提供 `conf/config.inc.php.tmpl` 与 `conf/nginx/phpmyadmin.conf`（8081 vhost），
+  nginx 包改为 include `apps/*/current/conf/nginx/*.conf`；
+- 前端：安装前弹窗（依赖清单、端口、HTTP 风险），数据库页在已安装时出现「打开 phpMyAdmin」。
+
+剩余：`sao-r4` 包的实际构建与发布；**接管探测**（宿主已装 nginx/php/mysql 时把 `requires`
+判定为满足）——这需要 agent 侧探针，属 WP-7b，未开始。
 
 ---
 

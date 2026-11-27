@@ -128,9 +128,12 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 **新增一个应用** = 新增一个 `<id>`，永远不新增一级目录。五步：
 
 1. manifest 写 `id`、`capabilities`（我提供什么）、`requires`（我需要什么）；
+   只放文件、没有自己进程的应用写 `kind: files`，并用 `ports` 声明它由哪个端口提供；
 2. 程序落 `apps/<id>/<version>-<build>/`，用 `{prefix}` 占位，不写绝对路径；
 3. 数据落 `data/<id>/`；只读资产落 `share/`；配置落 `etc/<id>/`；日志落 `log/apps/<id>.log`；
-4. 需要端口就 `services[].ports`，需要被 nginx 托管就 `conf/nginx/*.conf`；
+4. 自己的守护进程用 `services[].ports` 声明端口；`kind: files` 的应用用 `ports`；
+   需要被 nginx 托管就把 server 块放在 `conf/nginx/*.conf`，仓库里的 nginx 包会
+   `include /opt/saopanel/apps/*/current/conf/nginx/*.conf` 收进来；
 5. `uninstall.remove` 必须显式列出，且只能落在 `<id>` 自己的 `apps/`、`data/` 与已登记的宿主指针上；
    **任何包都不能写 `state/` 与 `www/`**（要写 `www/` 的必须单独登记）。
 
