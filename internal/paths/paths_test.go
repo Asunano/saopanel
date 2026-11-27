@@ -60,6 +60,8 @@ func TestEverythingIsUnderOneRoot(t *testing.T) {
 // without SAOPANEL_ROOT still has one answer, not a scattering of defaults.
 func TestRootFallsBackToTheDeploymentDefault(t *testing.T) {
 	t.Cleanup(func() { SetRoot("") })
+	t.Setenv("SAOPANEL_ROOT", "")
+	t.Setenv("SAOPANEL_DATA", "")
 	SetRoot("")
 	if got := Root(); got != DefaultRoot {
 		t.Fatalf("Root() = %q, want %q", got, DefaultRoot)
@@ -130,5 +132,22 @@ func TestUnderCarriesItsOwnRoot(t *testing.T) {
 	}
 	if Under("").Root() != DefaultRoot {
 		t.Fatalf("Under(\"\") = %q, want the deployment default", Under("").Root())
+	}
+}
+
+// TestRootReadsTheDocumentedEnvironmentVariable: the help text promises
+// SAOPANEL_ROOT, so the command line has to honour it without a flag.
+func TestRootReadsTheDocumentedEnvironmentVariable(t *testing.T) {
+	t.Cleanup(func() { SetRoot("") })
+	SetRoot("")
+	t.Setenv("SAOPANEL_DATA", "")
+	t.Setenv("SAOPANEL_ROOT", "/tmp/saopanel-env-root")
+	if got := Root(); got != "/tmp/saopanel-env-root" {
+		t.Fatalf("Root() = %q", got)
+	}
+	// A pinned root still wins: SetRoot is what serve() does with -root.
+	SetRoot("/tmp/saopanel-pinned")
+	if got := Root(); got != "/tmp/saopanel-pinned" {
+		t.Fatalf("Root() = %q, want the pin", got)
 	}
 }

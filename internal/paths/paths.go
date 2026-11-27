@@ -44,12 +44,20 @@ func SetRoot(dir string) {
 	root = strings.TrimSpace(dir)
 }
 
-// Root is the tree everything else in this package is derived from.
+// Root is the tree everything else in this package is derived from: what
+// SetRoot pinned, else SAOPANEL_ROOT (the name the help text documents), else
+// the deployment default. SAOPANEL_DATA is the pre-single-root alias the panel's
+// config loader still accepts, so the command line honours it too.
 func Root() string {
-	if root == "" {
-		return DefaultRoot
+	if root != "" {
+		return filepath.Clean(root)
 	}
-	return filepath.Clean(root)
+	for _, key := range []string{"SAOPANEL_ROOT", "SAOPANEL_DATA"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return filepath.Clean(v)
+		}
+	}
+	return DefaultRoot
 }
 
 // Layout is one rooted tree. Under("") is the deployment default.
