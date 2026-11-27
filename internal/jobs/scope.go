@@ -120,8 +120,16 @@ func startDirectScope(req ScopeRequest, path string, payload []string) (*ScopePr
 		if err1 != nil || err2 != nil {
 			return nil, fmt.Errorf("jobs: run_as %q has no numeric id", req.User)
 		}
+		var groups []uint32
+		if ids, err := u.GroupIds(); err == nil {
+			for _, id := range ids {
+				if g, err := strconv.Atoi(id); err == nil && g != gid {
+					groups = append(groups, uint32(g))
+				}
+			}
+		}
 		cmd.SysProcAttr.Credential = &syscall.Credential{
-			Uid: uint32(uid), Gid: uint32(gid), NoSetGroups: true,
+			Uid: uint32(uid), Gid: uint32(gid), Groups: groups,
 		}
 	}
 	if err := cmd.Start(); err != nil {

@@ -191,7 +191,19 @@ func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr
 	if err1 != nil || err2 != nil {
 		return attr
 	}
-	attr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+	// Supplementary groups come too: the socket php-fpm opens is 0660 owned by
+	// its group, and nginx connects to it through membership. Dropping to the
+	// bare gid made every fastcgi request fail with EACCES on a box where
+	// `id saopanel` showed the right group — the process did not have it.
+	var groups []uint32
+	if ids, err := u.GroupIds(); err == nil {
+		for _, id := range ids {
+			if g, err := strconv.Atoi(id); err == nil && g != gid {
+				groups = append(groups, uint32(g))
+			}
+		}
+	}
+	attr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}
 	return attr
 }
 

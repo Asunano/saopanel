@@ -130,8 +130,18 @@ func (h *Host) runAsCredential(ctx context.Context, name, path string, args ...s
 	} else {
 		cmd = exec.CommandContext(ctx, path, args...)
 	}
+	// The account's supplementary groups matter here too: the config test opens
+	// the same socket and log files the service will.
+	var groups []uint32
+	if ids, err := u.GroupIds(); err == nil {
+		for _, id := range ids {
+			if g, err := strconv.Atoi(id); err == nil && g != gid {
+				groups = append(groups, uint32(g))
+			}
+		}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), NoSetGroups: true},
+		Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups},
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
