@@ -94,7 +94,7 @@ func (m *Module) errorsTool() tool.Tool {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"source": src.ID, "buckets": aggregate(lines, 20)}, nil
+			return map[string]any{"source": src.ID, "buckets": aggregate(errorLines(lines), 20)}, nil
 		},
 	}
 }

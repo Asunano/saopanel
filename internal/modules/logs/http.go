@@ -53,7 +53,7 @@ func (m *Module) handleErrors(w http.ResponseWriter, r *http.Request) {
 		writeLogError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": src.ID, "buckets": aggregate(lines, 20)})
+	writeJSON(w, http.StatusOK, map[string]any{"source": src.ID, "buckets": aggregate(errorLines(lines), 20)})
 }
 
 func (m *Module) handleSummary(w http.ResponseWriter, r *http.Request) {

@@ -12,6 +12,10 @@ Type=simple
 # done by saopanel-agent.
 User=saopanel
 Group=saopanel
+# journalctl is the panel's only log reader. Without this group, a correctly
+# running panel gets "No journal files were opened due to insufficient
+# permissions" and the AI logs tools return only "exit status 1".
+SupplementaryGroups=systemd-journal
 UMask=0077
 ExecStart=/usr/local/bin/saopanel serve -config /etc/saopanel/config.yaml -tiny
 # 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
