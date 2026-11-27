@@ -17,11 +17,11 @@
 |---|---|---|---|
 | WP-0 | 写 `path-model.md` 与本文 | P0 | ✅ 本次 |
 | WP-1 | php-fpm 换 `www-php`，站点目录组权限，PHP 会话目录 | **P0** | 待做 |
-| WP-2 | 根迁移到 `/opt/saopanel`（含 `www`）、`internal/paths` 包、`saopanel paths`、`.layout` | **P0** | 待做 |
+| WP-2 | 根迁移到 `/opt/saopanel`（含 `www`）、`internal/paths` 包、`saopanel paths`、`.layout` | **P0** | 进行中（代码与部署已切；CLI 与启动自检待做） |
 | WP-3 | policy 修正：删 `/opt/saopanel/apps` 死授权，`trash` → `site-trash` | P0 | ✅ 本次 |
-| WP-4 | agent 配置/token 收敛到 `etc/agent/`，删代码里的旧默认值 | P1 | 待做 |
+| WP-4 | agent 配置/token 收敛到 `etc/agent/`，删代码里的旧默认值 | P1 | ✅ |
 | WP-5 | nginx 两条 include 路径写进事实源，代码注释与 02 文档对齐 | P1 | 待做 |
-| WP-6 | 收尾：socket 拼写、两套 snapshots 改名、`/var/www` 处置、`www/` 权限 | P2 | 待做 |
+| WP-6 | 收尾：socket 拼写、两套 snapshots 改名、`/var/www` 处置、`www/` 权限 | P2 | 进行中（前三项已完成） |
 | WP-7 | phpMyAdmin：`kind: files` + `requires` + `install.render` + 安装弹窗 + 按钮 | P1 | 待做 |
 
 执行顺序：`WP-3（已完成）→ WP-1 → WP-2 → WP-4/5/6 → WP-7`。
@@ -66,6 +66,11 @@ WP-7 的开发可以与 WP-2 并行，但**上线**必须在 WP-2 之后。
 ## 2. WP-2 根迁移与 `internal/paths`
 
 范围：把 34 个面板文件、6 个 apps 文件里的路径常量收到 `internal/paths`，根切到 `/opt/saopanel`。
+
+进度（2026-11-27，分支 `feat/path-model`）：Go 侧与部署层已切到单根（`internal/envpaths` 删除，
+lint-arch 第 14 条已开启）。**剩余**：`saopanel paths` 子命令与 `--check`、启动时读 `.layout` 的版本自检、
+`saopanel-apps` 里 nginx / php-fpm 的路径与 `sao-r4` 重出、`deploy/systemd/README.md` 与
+`scripts/accept-*.sh` 里的旧路径。
 
 改动点：
 
