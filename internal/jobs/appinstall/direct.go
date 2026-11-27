@@ -168,20 +168,31 @@ func (d directBackend) configTest(ctx context.Context, app manifest.Manifest, di
 // not fatal here: it is a container without the host's service users, and the
 // child then runs as the agent (root inside that container).
 func (d directBackend) dropPrivileges(cmd *exec.Cmd, app manifest.Manifest) {
-	name := d.i.userFor(app)
+	cmd.SysProcAttr = withCredential(cmd.SysProcAttr, d.i.userFor(app))
+}
+
+// withCredential returns attr with the account's uid/gid attached, allocating
+// the struct when the caller had none. It is pure so the nil case can be tested
+// without root: the config test builds a bare exec.Cmd, and assigning into a nil
+// SysProcAttr is a panic, not a fallback.
+func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr {
+	if attr == nil {
+		attr = &syscall.SysProcAttr{}
+	}
 	if name == "" || name == "root" || os.Geteuid() != 0 {
-		return
+		return attr
 	}
 	u, err := user.Lookup(name)
 	if err != nil {
-		return
+		return attr
 	}
 	uid, err1 := strconv.Atoi(u.Uid)
 	gid, err2 := strconv.Atoi(u.Gid)
 	if err1 != nil || err2 != nil {
-		return
+		return attr
 	}
-	cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+	attr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+	return attr
 }
 
 func (d directBackend) pidPath(app manifest.Manifest) string {

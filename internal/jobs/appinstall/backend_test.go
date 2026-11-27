@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -146,5 +147,20 @@ func TestDataDirIsCreatedForTheRuntimeUser(t *testing.T) {
 	}
 	if !fi.IsDir() {
 		t.Fatalf("%s is not a directory", dir)
+	}
+}
+
+// TestWithCredentialToleratesANilAttr: the config test builds a bare exec.Cmd, so
+// the first privilege drop had no SysProcAttr to write into — a nil dereference
+// that only a container run found, because every other path allocates it first.
+func TestWithCredentialToleratesANilAttr(t *testing.T) {
+	got := withCredential(nil, "root")
+	if got == nil {
+		t.Fatal("withCredential(nil) returned nil")
+	}
+	kept := syscall.SysProcAttr{Setsid: true}
+	out := withCredential(&kept, "")
+	if out != &kept || !out.Setsid {
+		t.Fatalf("withCredential dropped the caller's attributes: %+v", out)
 	}
 }
