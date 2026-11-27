@@ -48,6 +48,11 @@ done
 # and setgid so a new file keeps the group.
 chgrp www-php "$ROOT/log/apps" 2>/dev/null || true
 chmod 2775 "$ROOT/log/apps" 2>/dev/null || true
+# A log file created by an earlier run belongs to whoever ran it then (a root
+# config test creates one). Group-write on the files is what lets the next
+# account append instead of failing with EACCES at startup.
+chgrp -R www-php "$ROOT/log/apps" 2>/dev/null || true
+chmod -R g+w "$ROOT/log/apps" 2>/dev/null || true
 
 chown -R www-php:www-php /run/saopanel/php 2>/dev/null || true
 chown -R mysql:mysql /run/saopanel/mariadb 2>/dev/null || true
