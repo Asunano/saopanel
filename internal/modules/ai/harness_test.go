@@ -103,6 +103,22 @@ func toolCall(id, name, args string) string {
 		"data: [DONE]\n\n", id, name, args)
 }
 
+func multiRead(idPrefix string, n int) string {
+	return multiToolCall("file.read", `{"path":"x"}`, idPrefix, n)
+}
+
+// multiToolCall scripts one assistant response with n calls of the same tool.
+func multiToolCall(name, args, idPrefix string, n int) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"%s%d",`+
+			`"function":{"name":%q,"arguments":%q}}]}}]}`+"\n\n", i, idPrefix, i, name, args)
+	}
+	b.WriteString(`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n")
+	b.WriteString("data: [DONE]\n\n")
+	return b.String()
+}
+
 // writeModule is a stand-in for the file module: one read tool, one write tool
 // that really appends to a file, and a declared managed ring.
 type writeModule struct {
@@ -164,10 +180,10 @@ func newHarnessAt(t *testing.T, dir string, model *fakeModel, tweak func(*loop.L
 	return newHarnessFull(t, dir, model, tweak, nil)
 }
 
-// newHarnessFull lets a test wrap the approval service while keeping the real
-// store, loop, policy and HTTP module in the path.
-func newHarnessFull(t *testing.T, dir string, model *fakeModel, tweak func(*loop.Limits),
-	wrap func(loop.Approvals) loop.Approvals) *harness {
+// openHarnessStore opens the harness database and its single writer, and stops
+// both when the test ends. The handles stay valid until cleanup, so the approval
+// and provider services below are built on the same database the test asserts on.
+func openHarnessStore(t *testing.T, dir string) (*store.DB, *writer.Writer) {
 	t.Helper()
 	db, err := store.Open(context.Background(), dir+"/test.db")
 	if err != nil {
@@ -180,6 +196,16 @@ func newHarnessFull(t *testing.T, dir string, model *fakeModel, tweak func(*loop
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
 	t.Cleanup(func() { cancel(); w.Close(); db.Close() })
+	return db, w
+}
+
+// newHarnessFull lets a test wrap the approval service while keeping the real
+// store, loop, policy and HTTP module in the path.
+func newHarnessFull(t *testing.T, dir string, model *fakeModel, tweak func(*loop.Limits),
+	wrap func(loop.Approvals) loop.Approvals) *harness {
+	t.Helper()
+	db, w := openHarnessStore(t, dir)
+	ctx := context.Background()
 
 	reg := registry.New()
 	mod := &writeModule{path: dir + "/demo.txt"}
