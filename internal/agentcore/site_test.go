@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -336,5 +337,31 @@ func TestWebOwnerPrefersTheSiteAccount(t *testing.T) {
 	m.lookupUser = noServiceUser
 	if got := m.webOwner(); got.uid != -1 || got.gid != -1 {
 		t.Fatalf("web owner = %+v, want no owner when neither account exists", got)
+	}
+}
+
+// TestApplyMakesTheCreatedRootWritableByTheServingAccount: a root we create as
+// root:root 0755 renders the page and refuses every upload. The serving account
+// owns it, and the panel's account writes through the group, so both sides of
+// "who may write this site" come from one chown and one mode.
+func TestApplyMakesTheCreatedRootWritableByTheServingAccount(t *testing.T) {
+	m, _, dir := newTestSite(t)
+	m.lookupUser = func(name string) (*user.User, error) {
+		return &user.User{Username: name, Uid: strconv.Itoa(os.Getuid()), Gid: strconv.Itoa(os.Getgid())}, nil
+	}
+	root := filepath.Join(dir, "www", "blog")
+	res := m.Apply(context.Background(), SiteApplyRequest{ID: "blog", Conf: "server {\n    listen 80;\n}\n", Root: root})
+	if !res.OK {
+		t.Fatalf("apply failed: %+v", res)
+	}
+	fi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o770 {
+		t.Fatalf("root mode = %04o, want 0770", got)
+	}
+	if fi.Mode()&os.ModeSetgid == 0 {
+		t.Fatal("root lost its setgid bit: subdirectories would not inherit the group")
 	}
 }

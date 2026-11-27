@@ -156,6 +156,12 @@ func ensureRoot(root, id string, o owner) error {
 	if err := os.Chown(root, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
 		return fmt.Errorf("own web root: %w", err)
 	}
+	// 2770: the web account owns it, the panel's account is in its group and
+	// writes through it (path-model §4), and everyone else is out. setgid keeps
+	// the group on the subdirectories PHP creates below it.
+	if err := os.Chmod(root, 0o770|os.ModeSetgid); err != nil {
+		return fmt.Errorf("mode web root: %w", err)
+	}
 	if err := os.Chown(index, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
 		return fmt.Errorf("own index.html: %w", err)
 	}

@@ -88,7 +88,7 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 | `state/` | saopanel:saopanel | 0750 | **`www-php` 不在组里，读不到 DB 与密钥** |
 | `state/certs/`、`state/secrets/` | saopanel:saopanel | 0700 | 机密 |
 | `www/` | root:root | 0755 | 顶层由 agent 建 |
-| `www/<site>/` | www-php:www-php | 0770 | 站点可写；`saopanel` 在 `www-php` 组里，面板文件模块也能写 |
+| `www/<site>/` | www-php:www-php | 2770（setgid） | 站点可写；`saopanel` 在 `www-php` 组里，面板文件模块也能写；setgid 让子目录继承组 |
 | `apps/<id>/` | root:root | 0755 | 程序不可被面板改 |
 | `apps/phpmyadmin/payload/` | www-php:www-php | 0750 | PHP 要能读自己的代码 |
 | `data/<id>/` | 应用需要时 chown | 0750 | 按应用定 |

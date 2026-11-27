@@ -33,9 +33,18 @@ WP-7 的开发可以与 WP-2 并行，但**上线**必须在 WP-2 之后。
 
 范围：把「执行用户 PHP 的 UID」与「面板 UID」分开，这是唯一一条安全性质的工作包。
 
-进度（2026-11-27，第一步已完成）：`manifest.runtime.user` 字段与校验、安装器按应用取账号
-（unit 的 `User=`/`Group=`、runtime dirs 的 chown、安装前的配置测试、卸载时的 `RunAs`），
-`root` 被拒绝。对应测试：`TestRuntimeUserMustBeAnOwnAccount`、`TestUnitRunsAsTheManifestUser`。
+进度（2026-11-27）：面板侧与包侧都已完成，**只剩重建包 `sao-r4` 与容器内验收**。
+
+- `manifest.runtime.user` 字段与校验（拒绝 `root`）；安装器按应用取账号（unit 的 `User=`/`Group=`、
+  runtime dirs 的 chown、安装前的配置测试、卸载时的 `RunAs`）；
+- `deploy/install.sh` 创建 `www-php` 账号与同名组（显式建组，不依赖 `USERGROUPS_ENAB`），
+  把 `saopanel` 加入该组，卸载保留账号；
+- `internal/agentcore`：新建站点根 chown 给 `www-php` + `0770|setgid`，账号缺失时回退到服务账号；
+- `saopanel-apps/apps/php-fpm`：manifest 加 `user: www-php`，pool 去掉 `user/group/listen.owner/listen.group`，
+  构建期 `-t` 加 `-R`，`BUILD` 默认 `sao-r4`。
+
+待办：重建 `php-fpm-8.3.36-sao-r4` 两个架构的包并重新渲染清单；容器验收（以 `www-php` 读
+`state/saopanel.db` 必须 EACCES；站点上传/删除正常；备份恢复后属主仍正确）。
 
 改动点：
 
