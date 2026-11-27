@@ -10,7 +10,7 @@
 | 方式 | 入口 | 适用 |
 |---|---|---|
 | 一键脚本 | `install.sh` | 单机 VPS / NAS，有 systemd |
-| 容器 | `Dockerfile` + `docker-compose.yml` | 已有 Docker，想隔离（默认只跑控制面） |
+| 容器 | `Dockerfile` + `docker-compose.yml` | 已有 Docker，想隔离：默认**面板 + agent 同容器**（`SAOPANEL_AGENT=off` 可退回纯控制面） |
 | 手动 | `systemd/*.service` + `config.example.yaml` | 离线、特殊发行版 |
 
 ## 目录布局
@@ -44,54 +44,6 @@
 - 本产品不通过发行版包管理器分发，布局自成一套（`path-model.md` §1 说明了为什么偏离
   FHS 的 `/var/opt`）。
 
-## install.sh
-
-```bash
-sudo bash install.sh --dry-run            # 打印计划，不落盘
-sudo bash install.sh --tiny               # 1C1G 低内存档
-sudo bash install.sh --path MySecret1234  # 指定入口；默认随机 10 位
-sudo bash install.sh --no-secret          # 关闭入口门禁（内网 / 反代后）
-sudo bash install.sh --upgrade            # 同一条命令，幂等
-sudo bash install.sh --uninstall          # 删二进制与 unit，数据全留
-sudo bash install.sh --uninstall --purge  # 连数据一起删
-```
-
-- 12 步流程见 06 §3.3；失败自动回滚到 `*.prev`，回滚前会 `reset-failed` 清掉 StartLimit。
-- 只装 `saopanel` + `saopanel-agent`，**不装** nginx / PHP / MySQL / Redis / Docker，不动 SSH、防火墙、crontab。
-- 端口与入口：端口随机取 20000–31999（`--port` 优先），入口随机 10 位（`--path` 优先）；
-  两者写进 `/opt/saopanel/etc/panel.yaml` 的 `http.port` / `security.entrance.path`，重装沿用，不重新随机。
-- 装完打印两条地址（首次入口与门禁后的根路径），并写 `/root/saopanel-url.txt`（0600）。
-  入口**不**进 journal：面板访问日志里它是 `/***`。
-- 首次访问在入口页创建管理员（`/<path>` 上的服务端登录页，不经过 SPA）；脚本不生成、不打印任何口令或 token。
-- 节点 token 由面板生成在 `/opt/saopanel/state/node.token`，安装器复制到
-  `/opt/saopanel/etc/agent/token`（0600 root:root，目录 0700 仅 root），值不进 stdout 与 journal。
-  agent 的配置是同目录的 `agent.yaml`，面板账号读不到这个目录。
-- unit 真身写在 `/opt/saopanel/units/`，`/etc/systemd/system/` 下只放软链（安装、升级、卸载都维护它）。
-- 宿主有 nginx 时接管它的 include：真身 `/opt/saopanel/etc/nginx/saopanel.conf`，
-  `/etc/nginx/conf.d/saopanel.conf` 是软链；宿主没有这个目录就跳过并说明。
-
-### 入口门禁（一次性，不是前缀）
-
-```
-第一次  GET /<path>   → 登录页；命中未通过门禁的 "/" 一律 404
-登录后  sp_session + sp_gate，302 → /
-之后    GET /         → 面板；所有页面与 API 都在根路径，地址里不再出现 <path>
-```
-
-| 情况 | 行为 |
-|---|---|
-| 未过门禁 | `/` 404，不重定向、不提示 |
-| 门禁过期、会话有效 | `/` 302 到 `/<path>?next=…`，补门禁后 302 回原路径（无感） |
-| 门禁过期、会话也失效 | 404（和任意未命中路径一致） |
-| 退出登录 | 同时清 `sp_session` 与 `sp_gate` |
-| 重置入口 | 后台一键；`path_epoch + 1`，旧门禁全部失效，会话保留 |
-| `/healthz`、`/agent` | 永不受门禁影响 |
-| 门禁 Cookie | `HttpOnly`、`SameSite=Strict`、`Path=/`、HTTPS 下 `Secure`，默认 24h |
-| 日志 | 入口段脱敏为 `/***` |
-
-后台「安全 → 入口门禁」可开关、改 `gate_ttl`（1h / 24h / 7d / 30d）、重置入口；
-`path` 只读显示，只有「重置」会改它。`saopanel url` 可随时打印两条地址。
-
 ## 容器
 
 ```bash
@@ -99,11 +51,18 @@ docker build -f deploy/Dockerfile -t saopanel:v0.1.0 .
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-- 多阶段 + `FROM scratch`，镜像 11.8MB（预算 30MB），非 root（65534），只读根 + `cap_drop: ALL`。
-- 卷挂在单根 `/opt/saopanel` 上（不是某一个子目录）：只有 `state/` 属于 65534，其余 root 只读。
-- `HEALTHCHECK` 调 `/saopanel healthcheck`：scratch 里没有 curl。
-- 默认只跑控制面（模式 A）。要管本机，用宿主机 unit，而不是挂 `docker.sock`（模式 C 不提供）。
-- 容器里没有 `panel.yaml`，入口门禁默认**关闭**（等价 `--no-secret`）：
+- **一个容器，两个进程**：`deploy/entrypoint.sh` 先起面板，等它写出 `state/node.token`（0600）后
+  用回环地址起 agent；任一进程退出，容器退出并由 `restart` 策略把两个一起拉回来。
+- 镜像基于 alpine（`ca-certificates` + `tzdata`），root 只在容器内用；没有特权、不挂宿主路径，
+  除数据卷外不碰宿主机。
+- 卷挂在单根 `/opt/saopanel` 上（不是某一个子目录）：面板的 state 与 agent 的 trees 都在里面，
+  换镜像不丢数据。
+- `HEALTHCHECK` 调 `saopanel healthcheck`：镜像里没有 curl。
+- **容器里没有 systemd**：应用启停、`nginx -t`、`journalctl` 日志源都不可用（能下载解包，
+  `systemctl start` 失败会回滚）。要管本机就把 agent 装成宿主 unit，并设 `SAOPANEL_AGENT=off`：
+  `sudo bash install.sh --agent-only --server ws://<panel-host>:8080/agent`。
+  特权容器（挂 `docker.sock`）仍然不提供。
+- 容器里没有 `panel.yaml` 时，入口门禁默认**关闭**（等价 `--no-secret`）：
   compose 的 `SAOPANEL_ENTRANCE_PATH` 非空即开启，`SAOPANEL_ENTRANCE_TTL` 调有效期。
 - 网络受限时构建：`GOPROXY=https://goproxy.cn,direct docker compose build`。
 

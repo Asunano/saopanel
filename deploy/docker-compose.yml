@@ -1,15 +1,17 @@
 name: saopanel
-# saopanel — container mode A: control plane only (06 §4.2).
+# saopanel — one container, two processes: the control plane and the node agent
+# (06 §4.2 mode A). The agent connects to the panel over loopback, so a single
+# `docker compose up -d` gives you a node that is online out of the box.
 #
 #   docker compose -f deploy/docker-compose.yml up -d
 #
-# This file deliberately does NOT mount docker.sock and is NOT privileged.
-# To manage the host this container runs on, install the agent as a host
-# systemd unit (mode B) and let the container talk to it over the node link:
+# What this container cannot do: systemd. There is no systemctl inside it, so
+# starting an app, reloading nginx or managing a unit fails here. If you need
+# those, run the agent as a host unit (mode B) and set SAOPANEL_AGENT=off:
 #
 #   sudo bash install.sh --agent-only --server ws://<panel-host>:8080/agent
 #
-# Mode C (privileged + docker.sock) is not provided: it hands root to the
+# Mode C (privileged + docker.sock) is still not provided: it hands root to the
 # container and defeats the point of the permission rings.
 
 services:
@@ -33,11 +35,14 @@ services:
       - "8080:8080"
     environment:
       SAOPANEL_LISTEN: ":8080"
-      # The installation root (path-model §1): the panel derives state/, log/
-      # and the site tree from it, and the volume below is mounted on it.
-      SAOPANEL_DATA: "/opt/saopanel"
-      # Container mode A sits behind a reverse proxy, so the entrance gate is
-      # off by default (equivalent to install.sh --no-secret). To turn it on:
+      # The installation root (path-model §1): one directory for the panel's
+      # state and for the agent's trees, mounted below.
+      SAOPANEL_ROOT: "/opt/saopanel"
+      # on (default): panel + agent in this container. off: control plane only,
+      # for a deployment whose agent is a host unit (mode B).
+      SAOPANEL_AGENT: "on"
+      # Container mode usually sits behind a reverse proxy, so the entrance gate
+      # is off unless you set a path. To turn it on:
       #   SAOPANEL_ENTRANCE_PATH=$(head -c48 /dev/urandom | tr -dc 'A-Za-z2-9' | head -c10) \
       #     docker compose -f deploy/docker-compose.yml up -d
       SAOPANEL_ENTRANCE_PATH: ${SAOPANEL_ENTRANCE_PATH:-}
@@ -46,25 +51,14 @@ services:
       SAOPANEL_GOMEMLIMIT: "64MiB"
     volumes:
       # One volume for the whole root: backup, restore and migration are one
-      # rsync of /opt/saopanel. Only state/ is owned by 65534 inside it (the
-      # image creates it that way); the rest is root-owned and read-only.
+      # rsync of /opt/saopanel.
       - saopanel-root:/opt/saopanel
-    # 128m is the hard stop; the panel idles around 14MB in the tiny profile.
-    mem_limit: 128m
-    # Nothing is written outside the data volume, so the root fs can be read-only.
-    read_only: true
+    # 192m: panel (25MB) + agent (10MB) plus the headroom an app unpack needs.
+    mem_limit: 192m
     tmpfs:
       - /tmp
-    cap_drop:
-      - ALL
     security_opt:
       - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "/saopanel", "healthcheck", "-addr", "127.0.0.1:8080", "-timeout", "3s", "-quiet"]
-      interval: 30s
-      timeout: 5s
-      start_period: 15s
-      retries: 3
 
 volumes:
   saopanel-root:

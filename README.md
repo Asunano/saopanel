@@ -244,7 +244,7 @@ saopanel url
 
 ### 方式三：Docker Compose
 
-容器模式默认只运行控制面，适合放在反向代理之后：
+容器默认**同时运行控制面和节点 agent**（同一容器、回环连接），开箱即有节点；容器里没有 systemd，应用的启停与站点配置仍需宿主机 agent（见备注）：
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d

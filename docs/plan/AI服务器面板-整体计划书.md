@@ -17,7 +17,7 @@
 ## 30 秒速览
 
 - **技术**：Go 全栈；`saopanel` + `saopanel-agent` 两个二进制；SQLite；Vue3 + Arco Design Vue（原版主题）；REST+SSE / WSS。
-- **部署**：一键脚本（systemd）+ Docker Compose；容器默认只跑控制面，本机纳管靠宿主机 agent。
+- **部署**：一键脚本（systemd）+ Docker Compose；容器默认面板 + agent 同容器，systemd 依赖的功能靠宿主机 agent。
 - **扩展**：面板 = 模块化（14 个模块，编译集成、惰性启动）；软件 = 插件式应用商店（manifest 热更新）。
 - **AI**：工具自动注册、风险三档、审批 + 快照 + 校验 + 回滚；三环白名单（代管区自动登记、用户区就地授权）；BYOK 永久免费。
 - **路线**：M0 地基 → M1 AI+文件/日志 → M2 商店 v0+任务 → **M3 网站管理（v1.0）** → M4 容器+数据库 → M5 商店 v1+安全 → M6 发布。
