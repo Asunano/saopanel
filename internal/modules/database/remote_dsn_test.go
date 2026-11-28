@@ -62,3 +62,45 @@ func TestUnknownVariableIsRecognised(t *testing.T) {
 		t.Fatal("a non-driver error was swallowed")
 	}
 }
+
+// TestDSNShapesPeopleActuallyType: the same refusal twice over a different
+// character. net/url rejects a password containing # or %, and a bare word with
+// an '@' is not a URL at all — none of those should come back as "dsn is
+// invalid" without the panel saying which shape it wanted.
+func TestDSNShapesPeopleActuallyType(t *testing.T) {
+	ok := []string{
+		"mysql://ro:p@ss@db.internal:3306/shop",
+		"mysql://ro:p#ss@db.internal:3306/shop",
+		"mysql://ro:p%ss@db.internal:3306/shop",
+		"MySQL://ro:x@db.internal/shop",
+		"mysql://ro:x@db.internal:3306/shop?charset=utf8mb4",
+		"ro:x@tcp(db.internal)/shop",
+	}
+	for _, in := range ok {
+		if _, err := parseRemoteDSN(engineMySQL, in); err != nil {
+			t.Fatalf("%q was refused: %v", in, err)
+		}
+	}
+
+	// The engine selector wins the argument before the parser does.
+	_, err := parseRemoteDSN(engineMySQL, "postgres://ro:x@db.internal:5432/shop")
+	if err == nil || !strings.Contains(err.Error(), "pick postgres") {
+		t.Fatalf("a postgres dsn under the mysql engine = %v", err)
+	}
+
+	// A rejected dsn never echoes what might be a password.
+	secret := "Sup3rSecret"
+	for _, in := range []string{
+		"not-a-dsn",
+		secret + "@hostish",
+		"mysql://ro:" + secret + "@" + secret,
+	} {
+		_, err := parseRemoteDSN(engineMySQL, in)
+		if err == nil {
+			t.Fatalf("%q was accepted", in)
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("the refusal leaked the secret: %v", err)
+		}
+	}
+}

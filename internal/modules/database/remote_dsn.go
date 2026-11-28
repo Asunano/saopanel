@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"strconv"
@@ -27,10 +28,30 @@ type dialInfo struct {
 	Password string
 }
 
+// schemeOf names the URL scheme a dsn starts with, if any.
+func schemeOf(raw string) string {
+	idx := strings.Index(raw, "://")
+	if idx <= 0 {
+		return ""
+	}
+	switch s := strings.ToLower(strings.TrimSpace(raw[:idx])); s {
+	case "mysql", "mariadb":
+		return engineMySQL
+	case "postgres", "postgresql":
+		return enginePostgres
+	default:
+		return s
+	}
+}
+
 func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn is required for this engine")
+	}
+	if other := schemeOf(raw); other != "" && other != engine && !(engine == engineMySQL && other == "mariadb") {
+		return remoteSpec{}, coded(CodeEngine, fmt.Sprintf(
+			"this is a %s dsn but the engine selector says %s; pick %s", other, engine, other))
 	}
 	switch engine {
 	case engineMySQL:
@@ -47,56 +68,137 @@ func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 // and answering "dsn is invalid" to a correct URL was the panel's failure, not
 // the operator's. The Go driver's own form (user:pass@tcp(host:port)/db) passes
 // through untouched.
+//
+// The split is done by hand rather than with net/url: a password containing #,
+// %, ? or an unescaped / is a URL syntax error, and refusing it would be exactly
+// the same mistake in a smaller place. Everything before the last '@' is
+// credentials, everything after it is location.
 func normalizeMySQLDSN(raw string) string {
+	trimmed, isURL := stripMySQLScheme(raw)
+	if !isURL {
+		return strings.TrimSpace(raw)
+	}
+	cfg, ok := mysqlURIConfig(trimmed)
+	if !ok {
+		return strings.TrimSpace(raw)
+	}
+	return cfg.FormatDSN()
+}
+
+// stripMySQLScheme reports whether raw is written as a URL and returns it
+// without the scheme.
+func stripMySQLScheme(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	lower := strings.ToLower(raw)
-	var trimmed string
 	for _, scheme := range []string{"mysql://", "mariadb://"} {
 		if strings.HasPrefix(lower, scheme) {
-			trimmed = raw[len(scheme):]
-			break
+			return raw[len(scheme):], true
 		}
 	}
-	if trimmed == "" {
-		return raw
-	}
-	u, err := url.Parse("mysql://" + trimmed)
-	if err != nil || u.Host == "" {
-		return raw
-	}
+	return raw, false
+}
+
+// mysqlURIConfig splits user:pass@host:port/db?params without a URL parser.
+func mysqlURIConfig(rest string) (*mysql.Config, bool) {
 	cfg := mysql.NewConfig()
 	cfg.Net = "tcp"
-	cfg.Addr = u.Host
+
+	location := rest
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		userinfo, after := rest[:at], rest[at+1:]
+		user, pass, _ := strings.Cut(userinfo, ":")
+		cfg.User = user
+		cfg.Passwd = pass
+		location = after
+	}
+
+	if idx := strings.Index(location, "/"); idx >= 0 {
+		cfg.DBName = location[idx+1:]
+		location = location[:idx]
+	}
+	if idx := strings.Index(cfg.DBName, "?"); idx >= 0 {
+		cfg.Params = map[string]string{}
+		for _, pair := range strings.Split(cfg.DBName[idx+1:], "&") {
+			k, v, _ := strings.Cut(pair, "=")
+			if k != "" {
+				cfg.Params[k] = v
+			}
+		}
+		cfg.DBName = cfg.DBName[:idx]
+	}
+	location = strings.TrimSpace(location)
+	if location == "" {
+		return nil, false
+	}
+	cfg.Addr = location
 	if _, _, err := net.SplitHostPort(cfg.Addr); err != nil {
 		cfg.Addr = net.JoinHostPort(cfg.Addr, "3306")
 	}
-	if u.User != nil {
-		cfg.User = u.User.Username()
-		if pw, ok := u.User.Password(); ok {
-			cfg.Passwd = pw
+	return cfg, true
+}
+
+// redactDSN keeps the shape of what was typed and hides the secret.
+//
+// A rejected dsn has to be recognisable to the person who typed it — they need to
+// see which part the panel choked on — but the string is the one thing in this
+// flow that may be a password. So: the scheme survives, the user name survives
+// when it is separated by a colon, and everything else is masked. A bare word
+// with an '@' in it (somebody pasted a password) prints as «…@***», never as the
+// value itself.
+func redactDSN(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "(empty)"
+	}
+	scheme := ""
+	if idx := strings.Index(raw, "://"); idx > 0 {
+		scheme = raw[:idx] + "://"
+		raw = raw[idx+3:]
+	}
+	at := strings.LastIndex(raw, "@")
+	if at < 0 {
+		return fmt.Sprintf("%s«%d chars»", scheme, len(raw))
+	}
+	userinfo, location := raw[:at], raw[at+1:]
+	masked := "***"
+	if colon := strings.Index(userinfo, ":"); colon > 0 {
+		masked = userinfo[:colon] + ":***"
+	}
+	return fmt.Sprintf("%s%s@%s", scheme, masked, maskLocation(location))
+}
+
+// maskLocation keeps host:port/db only when it looks like one.
+func maskLocation(location string) string {
+	for _, r := range location {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '.', r == '-', r == ':', r == '/', r == '_', r == '[', r == ']', r == '?', r == '=', r == '&':
+		default:
+			return "***"
 		}
 	}
-	cfg.DBName = strings.TrimPrefix(u.Path, "/")
-	if u.RawQuery != "" {
-		cfg.Params = map[string]string{}
-		for k, v := range u.Query() {
-			if len(v) > 0 {
-				cfg.Params[k] = v[0]
-			}
-		}
+	host := location
+	if idx := strings.Index(host, "/"); idx >= 0 {
+		host = host[:idx]
 	}
-	return cfg.FormatDSN()
+	// A bare word is not a host: without a dot, a port or IPv6 brackets it is far
+	// more likely to be the password somebody pasted than a server name.
+	if !strings.ContainsAny(host, ".:[") {
+		return "***"
+	}
+	return location
 }
 
 func parseMySQLDSN(raw string) (remoteSpec, error) {
 	cfg, err := mysql.ParseDSN(normalizeMySQLDSN(raw))
 	if err != nil {
-		return remoteSpec{}, coded(CodeDSNInvalid,
-			"dsn is invalid: use mysql://user:pass@host:3306/dbname, or user:pass@tcp(host:3306)/dbname")
+		return remoteSpec{}, coded(CodeDSNInvalid, fmt.Sprintf(
+			"dsn is invalid: got %s; use mysql://user:pass@host:3306/dbname or user:pass@tcp(host:3306)/dbname",
+			redactDSN(raw)))
 	}
 	if cfg.DBName == "" {
-		return remoteSpec{}, coded(CodeDSNInvalid,
-			"dsn must name a database: mysql://user:pass@host:3306/dbname")
+		return remoteSpec{}, coded(CodeDSNInvalid, fmt.Sprintf(
+			"dsn must name a database: got %s; use mysql://user:pass@host:3306/dbname", redactDSN(raw)))
 	}
 	if cfg.MultiStatements || cfg.AllowAllFiles || cfg.AllowOldPasswords || cfg.AllowCleartextPasswords {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn contains unsafe options")
