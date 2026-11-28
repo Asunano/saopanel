@@ -6,7 +6,6 @@ import {
   UiForm,
   UiFormItem,
   UiInput,
-  UiInputPassword,
   UiModal,
   UiSelect,
   reportError, toast,
@@ -47,6 +46,29 @@ const engineOptions = computed(() => [
 ])
 const dirs = computed(() => props.allowDirs.join('、') || '（未配置）')
 const isSQLite = computed(() => form.value.engine === 'sqlite')
+const dsnPlaceholder = computed(() =>
+  form.value.engine === 'postgres'
+    ? 'postgres://user:password@127.0.0.1:5432/dbname'
+    : 'mysql://user:password@127.0.0.1:3306/dbname',
+)
+
+/**
+ * checkDSN rejects the two things that are not a dsn at all: a bare word (a
+ * password pasted into the wrong field) and a string without a database name.
+ * The server still decides; this only saves the round trip and says what is
+ * missing in the field where it is missing.
+ */
+function checkDSN(): boolean {
+  const raw = form.value.dsn.trim()
+  if (!raw || isSQLite.value) return true
+  const problem = !raw.includes('@')
+    ? '这不是 DSN：缺少 @ 后的主机地址'
+    : !raw.slice(raw.indexOf('@')).includes('/')
+      ? '这不是 DSN：@ 之后缺少 /库名'
+      : ''
+  if (problem) toast.error(`${problem}。例如 ${dsnPlaceholder.value}`)
+  return !problem
+}
 const canSubmit = computed(() => {
   if (!form.value.id.trim()) return false
   if (isSQLite.value) return props.sqliteEnabled && Boolean(form.value.sqlite_path.trim())
@@ -64,6 +86,7 @@ watch(
 
 async function submit() {
   if (!canSubmit.value) return
+  if (!checkDSN()) return
   busy.value = true
   try {
     const src = await registerDatabase({
@@ -133,10 +156,11 @@ function close() {
         />
       </UiFormItem>
       <UiFormItem v-else label="只读 DSN" required>
-        <UiInputPassword
+        <UiInput
           v-model="form.dsn"
-          placeholder="账号:密码@tcp(127.0.0.1:3306)/app 或 postgres://..."
+          :placeholder="dsnPlaceholder"
           autocomplete="off"
+          @blur="checkDSN"
         />
       </UiFormItem>
       <div class="actions">
