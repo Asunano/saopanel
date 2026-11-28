@@ -3,7 +3,7 @@
 // database page needs in one row of buttons. The layout follows the panels every
 // operator has used before — engine tabs above, toolbar, table, pager — because a
 // page that invents its own shape costs more to read than it gains.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ListPage,
   UiButton,
@@ -31,6 +31,13 @@ const search = ref('')
 const engineTab = ref('all')
 const page = ref(1)
 const pageSize = 10
+// The selection is a promise about rows the operator can still see, so it is
+// keyed by id and pruned whenever the list shrinks underneath it.
+const selectedKeys = ref<(string | number)[]>([])
+
+watch([search, engineTab], () => {
+  selectedKeys.value = []
+})
 
 const engineLabel: Record<string, string> = {
   mysql: 'MySQL',
@@ -74,6 +81,7 @@ async function refresh() {
   try {
     const res = await listDatabases()
     sources.value = res.sources
+    selectedKeys.value = selectedKeys.value.filter((k) => res.sources.some((s) => s.id === k))
     sqliteEnabled.value = res.sqlite_enabled
     allowDirs.value = res.allow_dirs ?? []
     error.value = ''
@@ -98,6 +106,26 @@ async function unregister(id: string) {
   } catch (e) {
     reportError(e)
   }
+}
+
+// The bulk action is the row action in a loop, not a new endpoint: one refused
+// id must not hide the ones that did land, so each failure names itself and the
+// successes are reported by count.
+async function batchUnregister() {
+  const keys = selectedKeys.value
+  if (!keys.length) return
+  let done = 0
+  for (const key of keys) {
+    try {
+      await unregisterDatabase(String(key))
+      done += 1
+    } catch (e) {
+      reportError(e, `移入回收站失败 ${key}`)
+    }
+  }
+  if (done) toast.success(`已移入回收站 ${done} 个数据库，30 天内可恢复`)
+  selectedKeys.value = []
+  await refresh()
 }
 
 function open(id: string) {
@@ -170,6 +198,8 @@ onMounted(() => {
     :page="page"
     :page-size="pageSize"
     row-key="id"
+    selectable
+    v-model:selected-keys="selectedKeys"
     @page-change="(p) => (page = p)"
   >
     <template #extra>
@@ -191,6 +221,13 @@ onMounted(() => {
       <div class="toolbar-row">
         <UiButton type="primary" @click="registerOpen = true">添加数据库</UiButton>
         <UiButton @click="trashOpen = true">回收站</UiButton>
+        <UiPopconfirm
+          v-if="selectedKeys.length"
+          content="批量移入回收站只影响面板记录，30 天内可恢复；目标数据库不受影响。"
+          @ok="batchUnregister"
+        >
+          <UiButton status="danger">批量移入回收站 ({{ selectedKeys.length }})</UiButton>
+        </UiPopconfirm>
         <UiInput v-model="search" placeholder="搜索名称或 ID" allow-clear class="search" />
         <UiButton @click="refresh">刷新</UiButton>
         <span v-if="!sqliteEnabled" class="hint warn">SQLite 注册未启用；MySQL/Postgres 不受影响。</span>
