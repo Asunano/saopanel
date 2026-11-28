@@ -36,8 +36,13 @@ func TestMySQLDSNAcceptsTheURLPeoplePaste(t *testing.T) {
 			}
 		})
 	}
-	if _, err := parseRemoteDSN(engineMySQL, "mysql://app:pw@host/db?allowAllFiles=true"); err == nil {
-		t.Fatal("an unsafe option smuggled through the URL form was accepted")
+	for _, raw := range []string{
+		"mysql://app:pw@host/db?allowAllFiles=true",
+		"mysql://app:pw@host/db?allowFallbackToPlaintext=true",
+	} {
+		if _, err := parseRemoteDSN(engineMySQL, raw); err == nil {
+			t.Fatalf("an unsafe option smuggled through the URL form was accepted: %s", raw)
+		}
 	}
 	for _, bad := range []string{"", "not a dsn", "mysql://", "/"} {
 		if _, err := parseRemoteDSN(engineMySQL, bad); err == nil {
@@ -94,6 +99,7 @@ func TestDSNShapesPeopleActuallyType(t *testing.T) {
 		"not-a-dsn",
 		secret + "@hostish",
 		"mysql://ro:" + secret + "@" + secret,
+		"mysql://p@ss:" + secret + "@host",
 	} {
 		_, err := parseRemoteDSN(engineMySQL, in)
 		if err == nil {
@@ -102,5 +108,147 @@ func TestDSNShapesPeopleActuallyType(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Fatalf("the refusal leaked the secret: %v", err)
 		}
+	}
+}
+
+// TestPasswordPunctuationRoundTrips: the structured form and the parser must
+// agree byte for byte for every character a URL would otherwise eat. Both
+// engines are checked because MySQL decodes in this package while Postgres
+// decodes inside pgx.
+func TestPasswordPunctuationRoundTrips(t *testing.T) {
+	passwords := []string{
+		"p@ss", "p:ss", "p/ss", "p?ss", "p#ss", "p%ss", "p%40ss", "p ss", "p@:/?#% ss",
+	}
+	for _, engine := range []string{engineMySQL, enginePostgres} {
+		for _, pass := range passwords {
+			in := ProbeInput{Engine: engine, Host: "db.internal", Port: "3307", User: "ro", Password: pass, Database: "shop"}
+			spec, err := parseRemoteDSN(engine, in.DSNString())
+			if err != nil {
+				t.Fatalf("%s password %q: refused: %v", engine, pass, err)
+			}
+			info, err := remoteDialInfo(engine, spec.secretDSN)
+			if err != nil {
+				t.Fatalf("%s password %q: dial info: %v", engine, pass, err)
+			}
+			if info.Password != pass {
+				t.Fatalf("%s password %q: stored %q", engine, pass, info.Password)
+			}
+			if strings.Contains(spec.redacted, pass) {
+				t.Fatalf("%s password %q leaked into redacted dsn %q", engine, pass, spec.redacted)
+			}
+		}
+	}
+}
+
+// TestRemoteDSNIPv6Host: the form asks for a bare address; the URL needs
+// brackets, and the driver's host must come back without them.
+func TestRemoteDSNIPv6Host(t *testing.T) {
+	for _, host := range []string{"::1", "[::1]"} {
+		for _, engine := range []string{engineMySQL, enginePostgres} {
+			in := ProbeInput{Engine: engine, Host: host, Port: "3307", User: "ro", Password: "p", Database: "shop"}
+			spec, err := parseRemoteDSN(engine, in.DSNString())
+			if err != nil {
+				t.Fatalf("%s host %q: %v", engine, host, err)
+			}
+			info, err := remoteDialInfo(engine, spec.secretDSN)
+			if err != nil {
+				t.Fatalf("%s host %q: dial info: %v", engine, host, err)
+			}
+			if info.Host != "::1" || info.Port != "3307" {
+				t.Fatalf("%s host %q: got %s:%s", engine, host, info.Host, info.Port)
+			}
+		}
+	}
+}
+
+// TestRemoteDSNRejectsUnsafeText: a dsn is one line. A CR/LF from a paste (or
+// from a percent-decoded credential) must not reach the 0600 secret file.
+func TestRemoteDSNRejectsUnsafeText(t *testing.T) {
+	cases := []struct{ engine, raw string }{
+		{engineMySQL, "mysql://ro:p\nss@db.internal/shop"},
+		{engineMySQL, "mysql://ro:p%0Ass@db.internal/shop"},
+		{engineMySQL, "mysql://ro:p\x00ss@db.internal/shop"},
+		{enginePostgres, "postgres://ro:p\nss@db.internal/shop"},
+		{enginePostgres, "postgres://ro:p%0Ass@db.internal/shop"},
+	}
+	for _, c := range cases {
+		if _, err := parseRemoteDSN(c.engine, c.raw); err == nil {
+			t.Fatalf("%s accepted a multi-line dsn", c.engine)
+		}
+	}
+	long := "mysql://ro:p@" + strings.Repeat("h", maxRemoteDSN) + "/shop"
+	if _, err := parseRemoteDSN(engineMySQL, long); err == nil {
+		t.Fatal("an over-long dsn was accepted")
+	}
+}
+
+// TestMySQLDSNRejectsNonTCPAndPasswordWithoutUser: unix(...) is a local socket,
+// not the host:port feature the form offers; a password without a user is
+// dropped by the driver when it reformats.
+func TestMySQLDSNRejectsNonTCPAndPasswordWithoutUser(t *testing.T) {
+	for _, raw := range []string{
+		"ro:p@unix(/tmp/mysql.sock)/shop",
+		"mysql://:p@db.internal/shop",
+		"mysql://a%3Ab:p@db.internal/shop",
+	} {
+		if _, err := parseRemoteDSN(engineMySQL, raw); err == nil {
+			t.Fatalf("%q was accepted", raw)
+		}
+	}
+}
+
+// TestMySQLURLDecodesCredentialsOnce: a structured password is encoded on the
+// way in; a hand-typed dsn that is not valid percent-encoding stays literal
+// instead of being rejected.
+func TestMySQLURLDecodesCredentialsOnce(t *testing.T) {
+	spec, err := parseRemoteDSN(engineMySQL, "mysql://ro:p%40ss@db.internal/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := mysql.ParseDSN(spec.secretDSN)
+	if err != nil || cfg.Passwd != "p@ss" {
+		t.Fatalf("decoded password = %q err=%v", cfg.Passwd, err)
+	}
+	spec, err = parseRemoteDSN(engineMySQL, "mysql://ro:p%ss@db.internal/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = mysql.ParseDSN(spec.secretDSN)
+	if cfg.Passwd != "p%ss" {
+		t.Fatalf("literal password = %q", cfg.Passwd)
+	}
+}
+
+// TestPostgresRejectsEncodedReadOnlyOverride: percent-encoding must not hide a
+// session setting the panel relies on.
+func TestPostgresRejectsEncodedReadOnlyOverride(t *testing.T) {
+	raw := "postgres://ro:p@db.internal/shop?%64efault_transaction_read_only=off"
+	if _, err := parseRemoteDSN(enginePostgres, raw); err == nil {
+		t.Fatal("an encoded read-only override was accepted")
+	}
+}
+
+// TestPostgresRejectsLocalFileSettings: pgx reads passfile/service/sslkey
+// before returning a config. A probe that can name any host must not also name
+// a panel-local file, or the credential in that file can be handed to a fake
+// server.
+func TestPostgresRejectsLocalFileSettings(t *testing.T) {
+	for _, raw := range []string{
+		"postgres://ro:p@db.internal/shop?passfile=/root/.pgpass",
+		"postgres://ro:p@db.internal/shop?%70assfile=%2Froot%2F.pgpass",
+		"postgres://ro:p@db.internal/shop?servicefile=/etc/passwd",
+		"postgres://ro:p@db.internal/shop?sslkey=/etc/ssl/private/db.key",
+		"host=db.internal user=ro password=p dbname=shop passfile=/root/.pgpass",
+		"host=db.internal user=ro password=p dbname=shop passfile = /root/.pgpass",
+		"postgres://ro:p@/shop?host=/var/run/postgresql",
+		"postgres://ro:p@127.0.0.1/shop?host=127.0.0.1,/var/run/postgresql",
+	} {
+		if _, err := parseRemoteDSN(enginePostgres, raw); err == nil {
+			t.Fatalf("%q was accepted", raw)
+		}
+	}
+	// A password that merely contains the word is not a setting.
+	if _, err := parseRemoteDSN(enginePostgres, "postgres://ro:passfilep@db.internal/shop"); err != nil {
+		t.Fatalf("a password containing 'passfile' was refused: %v", err)
 	}
 }

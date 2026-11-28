@@ -11,9 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// remoteSpec is the validated, one-time registration input. secretDSN is what
-// goes into the 0600 file; redacted is the only DSN-shaped value that leaves
-// the process.
+// remoteSpec is validated registration input: secretDSN goes into the 0600
+// file, redacted is the only DSN-shaped value that leaves the process.
 type remoteSpec struct {
 	engine    string
 	secretDSN string
@@ -44,10 +43,16 @@ func schemeOf(raw string) string {
 	}
 }
 
+// maxRemoteDSN bounds what a pasted dsn can make the panel scan and store.
+const maxRemoteDSN = 8 << 10
+
 func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn is required for this engine")
+	}
+	if err := checkDSNText(raw); err != nil {
+		return remoteSpec{}, err
 	}
 	if other := schemeOf(raw); other != "" && other != engine && !(engine == engineMySQL && other == "mariadb") {
 		return remoteSpec{}, coded(CodeEngine, fmt.Sprintf(
@@ -63,16 +68,22 @@ func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 	}
 }
 
-// normalizeMySQLDSN turns the shapes people actually paste into the driver's
-// form. `mysql://user:pass@host:port/db` is what every other database tool takes,
-// and answering "dsn is invalid" to a correct URL was the panel's failure, not
-// the operator's. The Go driver's own form (user:pass@tcp(host:port)/db) passes
-// through untouched.
-//
-// The split is done by hand rather than with net/url: a password containing #,
-// %, ? or an unescaped / is a URL syntax error, and refusing it would be exactly
-// the same mistake in a smaller place. Everything before the last '@' is
-// credentials, everything after it is location.
+// checkDSNText keeps the value one line: a CR/LF or NUL in a credential is never
+// intentional and makes the secret file look like more than one record.
+func checkDSNText(raw string) error {
+	if len(raw) > maxRemoteDSN {
+		return coded(CodeDSNInvalid, fmt.Sprintf("dsn is too long (max %d bytes)", maxRemoteDSN))
+	}
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return coded(CodeDSNInvalid, "dsn must be a single line without control characters")
+	}
+	return nil
+}
+
+// normalizeMySQLDSN turns `mysql://user:pass@host:port/db` into the driver's
+// form (user:pass@tcp(host:port)/db) and leaves the driver's form untouched.
+// The split is by hand because an unescaped / in a password is a URL syntax
+// error; user, password and database are percent-decoded.
 func normalizeMySQLDSN(raw string) string {
 	trimmed, isURL := stripMySQLScheme(raw)
 	if !isURL {
@@ -98,6 +109,36 @@ func stripMySQLScheme(raw string) (string, bool) {
 	return raw, false
 }
 
+// decodeURLPart decodes a well-formed escape; a bare '%' (already accepted by
+// this form) stays literal rather than invalidating the whole dsn.
+func decodeURLPart(value string) string {
+	if decoded, err := url.PathUnescape(value); err == nil {
+		return decoded
+	}
+	return value
+}
+
+// checkMySQLURLCredentials rejects shapes the driver would resolve differently:
+// a password without a user, and a user name containing ':'.
+func checkMySQLURLCredentials(raw string) error {
+	rest, isURL := stripMySQLScheme(raw)
+	if !isURL {
+		return nil
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return nil
+	}
+	user, pass, _ := strings.Cut(rest[:at], ":")
+	if user == "" && pass != "" {
+		return coded(CodeDSNInvalid, "dsn has a password but no user name")
+	}
+	if strings.Contains(decodeURLPart(user), ":") {
+		return coded(CodeDSNInvalid, "user name must not contain ':'")
+	}
+	return nil
+}
+
 // mysqlURIConfig splits user:pass@host:port/db?params without a URL parser.
 func mysqlURIConfig(rest string) (*mysql.Config, bool) {
 	cfg := mysql.NewConfig()
@@ -107,8 +148,8 @@ func mysqlURIConfig(rest string) (*mysql.Config, bool) {
 	if at := strings.LastIndex(rest, "@"); at >= 0 {
 		userinfo, after := rest[:at], rest[at+1:]
 		user, pass, _ := strings.Cut(userinfo, ":")
-		cfg.User = user
-		cfg.Passwd = pass
+		cfg.User = decodeURLPart(user)
+		cfg.Passwd = decodeURLPart(pass)
 		location = after
 	}
 
@@ -126,25 +167,42 @@ func mysqlURIConfig(rest string) (*mysql.Config, bool) {
 		}
 		cfg.DBName = cfg.DBName[:idx]
 	}
+	cfg.DBName = decodeURLPart(cfg.DBName)
 	location = strings.TrimSpace(location)
 	if location == "" {
 		return nil, false
 	}
 	cfg.Addr = location
-	if _, _, err := net.SplitHostPort(cfg.Addr); err != nil {
-		cfg.Addr = net.JoinHostPort(cfg.Addr, "3306")
+	if host, port, err := net.SplitHostPort(location); err == nil {
+		if port == "" {
+			cfg.Addr = joinHostPort(host, "3306")
+		} else if !validPort(port) {
+			return nil, false
+		}
+	} else {
+		cfg.Addr = joinHostPort(location, "3306")
 	}
 	return cfg, true
 }
 
+// joinHostPort brackets IPv6 exactly once: pasted `[::1]` must not become `[[::1]]`.
+func joinHostPort(host, port string) string {
+	host = strings.TrimSpace(host)
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return net.JoinHostPort(host, port)
+}
+
+func validPort(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n < 65536
+}
+
 // redactDSN keeps the shape of what was typed and hides the secret.
 //
-// A rejected dsn has to be recognisable to the person who typed it — they need to
-// see which part the panel choked on — but the string is the one thing in this
-// flow that may be a password. So: the scheme survives, the user name survives
-// when it is separated by a colon, and everything else is masked. A bare word
-// with an '@' in it (somebody pasted a password) prints as «…@***», never as the
-// value itself.
+// A rejected dsn must stay recognisable, but it may be a password: the scheme
+// and a plain user name survive; everything else is masked.
 func redactDSN(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -161,7 +219,10 @@ func redactDSN(raw string) string {
 	}
 	userinfo, location := raw[:at], raw[at+1:]
 	masked := "***"
-	if colon := strings.Index(userinfo, ":"); colon > 0 {
+	// A user name containing '@' is far more likely to be a password somebody
+	// pasted; printing its prefix would leak half a secret. Keep ordinary
+	// `user:password` recognisable, mask the rest.
+	if colon := strings.Index(userinfo, ":"); colon > 0 && !strings.Contains(userinfo[:colon], "@") {
 		masked = userinfo[:colon] + ":***"
 	}
 	return fmt.Sprintf("%s%s@%s", scheme, masked, maskLocation(location))
@@ -190,6 +251,9 @@ func maskLocation(location string) string {
 }
 
 func parseMySQLDSN(raw string) (remoteSpec, error) {
+	if err := checkMySQLURLCredentials(raw); err != nil {
+		return remoteSpec{}, err
+	}
 	cfg, err := mysql.ParseDSN(normalizeMySQLDSN(raw))
 	if err != nil {
 		return remoteSpec{}, coded(CodeDSNInvalid, fmt.Sprintf(
@@ -200,7 +264,16 @@ func parseMySQLDSN(raw string) (remoteSpec, error) {
 		return remoteSpec{}, coded(CodeDSNInvalid, fmt.Sprintf(
 			"dsn must name a database: got %s; use mysql://user:pass@host:3306/dbname", redactDSN(raw)))
 	}
-	if cfg.MultiStatements || cfg.AllowAllFiles || cfg.AllowOldPasswords || cfg.AllowCleartextPasswords {
+	// The form cannot produce unix(...); accepting it would make an authenticated
+	// registration a local socket probe.
+	if !strings.HasPrefix(strings.ToLower(cfg.Net), "tcp") {
+		return remoteSpec{}, coded(CodeDSNInvalid, "mysql dsn must connect over tcp (host:port)")
+	}
+	if hasDSNControl(cfg.User, cfg.Passwd, cfg.DBName, cfg.Addr) {
+		return remoteSpec{}, coded(CodeDSNInvalid, "dsn contains control characters")
+	}
+	if cfg.MultiStatements || cfg.AllowAllFiles || cfg.AllowOldPasswords ||
+		cfg.AllowCleartextPasswords || cfg.AllowFallbackToPlaintext {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn contains unsafe options")
 	}
 	cfg.ParseTime = true
@@ -215,6 +288,10 @@ func parseMySQLDSN(raw string) (remoteSpec, error) {
 }
 
 func parsePostgresDSN(raw string) (remoteSpec, error) {
+	// Refuse pgx's local-file settings before it opens any of them.
+	if postgresReadsLocalFile(raw) {
+		return remoteSpec{}, coded(CodeDSNInvalid, "dsn must not use local-file settings")
+	}
 	cfg, err := pgx.ParseConfig(raw)
 	if err != nil {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn is invalid")
@@ -222,12 +299,56 @@ func parsePostgresDSN(raw string) (remoteSpec, error) {
 	if strings.TrimSpace(cfg.Database) == "" {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn must name a database")
 	}
+	if postgresUsesSocket(cfg) {
+		return remoteSpec{}, coded(CodeDSNInvalid, "unix socket connections are not supported")
+	}
+	if hasDSNControl(cfg.User, cfg.Password, cfg.Database, cfg.Host) {
+		return remoteSpec{}, coded(CodeDSNInvalid, "dsn contains control characters")
+	}
 	lower := strings.ToLower(raw)
 	if strings.Contains(lower, "default_transaction_read_only") ||
-		strings.Contains(lower, "options=") && strings.Contains(lower, "read_only") {
+		strings.Contains(lower, "options=") && strings.Contains(lower, "read_only") ||
+		postgresReadOnlyOverride(cfg) {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn must not override read-only session settings")
 	}
 	return remoteSpec{engine: enginePostgres, secretDSN: raw, redacted: redactedPostgresDSN(cfg)}, nil
+}
+
+// hasDSNControl keeps line breaks out of the one-line secret file.
+func hasDSNControl(values ...string) bool {
+	for _, value := range values {
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return true
+		}
+	}
+	return false
+}
+
+// postgresReadOnlyOverride reads the decoded runtime parameters as well as the
+// raw string: percent-encoded keys would otherwise hide an override.
+func postgresReadOnlyOverride(cfg *pgx.ConnConfig) bool {
+	for name, value := range cfg.RuntimeParams {
+		switch strings.ToLower(name) {
+		case "default_transaction_read_only":
+			if !isOn(value) {
+				return true
+			}
+		case "options":
+			if strings.Contains(strings.ToLower(value), "read_only") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isOn(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on", "true", "1", "yes":
+		return true
+	default:
+		return false
+	}
 }
 
 func redactedPostgresDSN(cfg *pgx.ConnConfig) string {
@@ -256,12 +377,18 @@ func remoteDialInfo(engine, raw string) (dialInfo, error) {
 			return dialInfo{}, coded(CodeDSNInvalid,
 				"dsn is invalid: use mysql://user:pass@host:3306/dbname")
 		}
+		if !strings.HasPrefix(strings.ToLower(cfg.Net), "tcp") {
+			return dialInfo{}, coded(CodeDSNInvalid, "mysql dsn must use tcp(host:port)")
+		}
 		host, port, err := net.SplitHostPort(cfg.Addr)
 		if err != nil {
 			return dialInfo{}, coded(CodeDSNInvalid, "mysql dsn must use tcp(host:port)")
 		}
 		return dialInfo{Host: host, Port: port, User: cfg.User, Database: cfg.DBName, Password: cfg.Passwd}, nil
 	case enginePostgres:
+		if postgresReadsLocalFile(raw) {
+			return dialInfo{}, coded(CodeDSNInvalid, "dsn must not use local-file settings")
+		}
 		cfg, err := pgx.ParseConfig(strings.TrimSpace(raw))
 		if err != nil || cfg.Database == "" {
 			return dialInfo{}, coded(CodeDSNInvalid, "dsn is invalid")

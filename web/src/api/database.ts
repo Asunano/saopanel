@@ -169,6 +169,37 @@ export async function listDatabases(): Promise<DatabaseList> {
   return read<DatabaseList>(await fetch('/api/database/databases'))
 }
 
+export interface RemoteDSNParts {
+  engine: string
+  host: string
+  port: string
+  user: string
+  password: string
+  database: string
+}
+
+/**
+ * composeRemoteDSN builds the URL form sent as `dsn`. Credentials and the
+ * database name are percent-encoded: the URL is a transport shape, not the
+ * password, and an unescaped @ or # would move the host boundary. The server
+ * decodes exactly once (MySQL in parseRemoteDSN, Postgres in pgx).
+ */
+export function composeRemoteDSN(parts: RemoteDSNParts): string {
+  const host = parts.host.trim()
+  const database = parts.database.trim()
+  if (!host || !database) return ''
+  const postgres = parts.engine === 'postgres'
+  const port = parts.port.trim() || (postgres ? '5432' : '3306')
+  const scheme = postgres ? 'postgres' : 'mysql'
+  const user = parts.user.trim()
+  const credentials = user || parts.password
+    ? `${encodeURIComponent(user)}:${encodeURIComponent(parts.password)}@`
+    : ''
+  // An IPv6 literal is the one host shape that needs brackets in a URL.
+  const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+  return `${scheme}://${credentials}${address}:${port}/${encodeURIComponent(database)}`
+}
+
 export async function registerDatabase(input: RegisterDatabaseInput): Promise<DatabaseSource> {
   const body = await read<{ source: DatabaseSource }>(
     await fetch('/api/database/databases', {
@@ -582,6 +613,24 @@ export interface ProbeResult {
   redacted?: string
   code?: string
   message?: string
+}
+
+// The server collapses "wrong password", "no such account" and "host not
+// allowed" into one code on purpose: telling them apart would make the probe an
+// account oracle for anyone with a panel login. These sentences name both
+// causes and the next move without guessing which one it was.
+const HINTS: Record<string, string> = {
+  database_auth_failed:
+    '认证被拒绝。核对用户名和密码，并确认该账号允许从本面板所在主机连接（MySQL 的 user@host、PostgreSQL 的 pg_hba.conf）；面板不区分「密码错」和「主机不允许」，以免泄露账号是否存在。',
+  database_unreachable: '连不上。检查主机、端口和防火墙；面板必须能主动连接到该地址。',
+  database_timeout: '超时。检查网络和数据库负载；连接与语句的超时都是 5 秒。',
+  database_permission: '这个账号带写权限或管理权限。换一个只读账号：MySQL 用 SELECT/SHOW，PostgreSQL 用 CONNECT + USAGE + SELECT。',
+  database_error: '数据库返回了未分类错误。先确认账号的主机白名单（MySQL 1130）和库名是否存在（1049），再看面板日志。',
+}
+
+/** databaseHint returns the next step for a stable error code, or "". */
+export function databaseHint(code: string | undefined): string {
+  return code ? HINTS[code] ?? '' : ''
 }
 
 /**
