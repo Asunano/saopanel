@@ -4,9 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"saopanel/internal/paths"
 	"strings"
 	"time"
-	"saopanel/internal/paths"
 )
 
 // Database DSNs are panel-owned credential files, like the agent token and

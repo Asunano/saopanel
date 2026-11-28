@@ -42,13 +42,61 @@ func parseRemoteDSN(engine, raw string) (remoteSpec, error) {
 	}
 }
 
+// normalizeMySQLDSN turns the shapes people actually paste into the driver's
+// form. `mysql://user:pass@host:port/db` is what every other database tool takes,
+// and answering "dsn is invalid" to a correct URL was the panel's failure, not
+// the operator's. The Go driver's own form (user:pass@tcp(host:port)/db) passes
+// through untouched.
+func normalizeMySQLDSN(raw string) string {
+	raw = strings.TrimSpace(raw)
+	lower := strings.ToLower(raw)
+	var trimmed string
+	for _, scheme := range []string{"mysql://", "mariadb://"} {
+		if strings.HasPrefix(lower, scheme) {
+			trimmed = raw[len(scheme):]
+			break
+		}
+	}
+	if trimmed == "" {
+		return raw
+	}
+	u, err := url.Parse("mysql://" + trimmed)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	cfg := mysql.NewConfig()
+	cfg.Net = "tcp"
+	cfg.Addr = u.Host
+	if _, _, err := net.SplitHostPort(cfg.Addr); err != nil {
+		cfg.Addr = net.JoinHostPort(cfg.Addr, "3306")
+	}
+	if u.User != nil {
+		cfg.User = u.User.Username()
+		if pw, ok := u.User.Password(); ok {
+			cfg.Passwd = pw
+		}
+	}
+	cfg.DBName = strings.TrimPrefix(u.Path, "/")
+	if u.RawQuery != "" {
+		cfg.Params = map[string]string{}
+		for k, v := range u.Query() {
+			if len(v) > 0 {
+				cfg.Params[k] = v[0]
+			}
+		}
+	}
+	return cfg.FormatDSN()
+}
+
 func parseMySQLDSN(raw string) (remoteSpec, error) {
-	cfg, err := mysql.ParseDSN(raw)
+	cfg, err := mysql.ParseDSN(normalizeMySQLDSN(raw))
 	if err != nil {
-		return remoteSpec{}, coded(CodeDSNInvalid, "dsn is invalid")
+		return remoteSpec{}, coded(CodeDSNInvalid,
+			"dsn is invalid: use mysql://user:pass@host:3306/dbname, or user:pass@tcp(host:3306)/dbname")
 	}
 	if cfg.DBName == "" {
-		return remoteSpec{}, coded(CodeDSNInvalid, "dsn must name a database")
+		return remoteSpec{}, coded(CodeDSNInvalid,
+			"dsn must name a database: mysql://user:pass@host:3306/dbname")
 	}
 	if cfg.MultiStatements || cfg.AllowAllFiles || cfg.AllowOldPasswords || cfg.AllowCleartextPasswords {
 		return remoteSpec{}, coded(CodeDSNInvalid, "dsn contains unsafe options")
@@ -101,9 +149,10 @@ func redactedPostgresDSN(cfg *pgx.ConnConfig) string {
 func remoteDialInfo(engine, raw string) (dialInfo, error) {
 	switch engine {
 	case engineMySQL:
-		cfg, err := mysql.ParseDSN(strings.TrimSpace(raw))
+		cfg, err := mysql.ParseDSN(normalizeMySQLDSN(raw))
 		if err != nil || cfg.DBName == "" {
-			return dialInfo{}, coded(CodeDSNInvalid, "dsn is invalid")
+			return dialInfo{}, coded(CodeDSNInvalid,
+				"dsn is invalid: use mysql://user:pass@host:3306/dbname")
 		}
 		host, port, err := net.SplitHostPort(cfg.Addr)
 		if err != nil {

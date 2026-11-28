@@ -111,13 +111,14 @@ func openRemoteDB(engine, dsn string, readOnly bool) (*sql.DB, error) {
 	switch engine {
 	case engineMySQL:
 		var cfg *mysql.Config
-		cfg, err = mysql.ParseDSN(dsn)
+		cfg, err = mysql.ParseDSN(normalizeMySQLDSN(dsn))
 		if err != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid")
+			return nil, coded(CodeDSNInvalid,
+				"dsn is invalid: use mysql://user:pass@host:3306/dbname")
 		}
 		connectorDB, connectorErr := mysql.NewConnector(cfg)
 		if connectorErr != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid")
+			return nil, coded(CodeDSNInvalid, "dsn is invalid: "+connectorErr.Error())
 		}
 		db = sql.OpenDB(connectorDB)
 	case enginePostgres:

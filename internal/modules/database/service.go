@@ -14,8 +14,8 @@ import (
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/jobs"
-	"saopanel/internal/store/writer"
 	"saopanel/internal/paths"
+	"saopanel/internal/store/writer"
 )
 
 var sourceID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
