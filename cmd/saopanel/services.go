@@ -122,6 +122,7 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 		Trash:         st,
 		Archiver:      st,
 		Certificates:  certs,
+		DB:            c.db.SQL(),
 		Backups:       st,
 		BackupDir:     paths.Backups(),
 		BackupKeep:    7,

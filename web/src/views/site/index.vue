@@ -10,6 +10,7 @@ import {
   SiteError,
   type NginxState,
   type Site,
+  type SiteExtra,
 } from '../../api/site'
 import CreateWizard from './components/CreateWizard.vue'
 import TrashList from './components/TrashList.vue'
@@ -23,19 +24,26 @@ const error = ref('')
 const loading = ref(true)
 const busy = ref('')
 
+// The two aggregate columns are not part of a site row: the page asks for them
+// once, keyed by site id, so the list does not pay a request per row.
+const extras = ref<Record<string, SiteExtra>>({})
+
 const selected = ref<Site | null>(null)
 const wizardOpen = ref(false)
 const editingSite = ref<Site | null>(null)
 const trashOpen = ref(false)
 
-// The columns answer the four questions the list is opened for: which site, what
-// serves it, is it reachable, and is the certificate in place. Everything else
-// belongs to the site's own page.
+// The columns answer the questions the list is opened for: which site, what
+// serves it, is it reachable, is there a certificate and is it still good, and
+// is there anything to roll back to. Everything else belongs to the site's own
+// page.
 const columns = [
   { title: '站点', dataIndex: 'name', slotName: 'name' },
   { title: '运行时', dataIndex: 'runtime', slotName: 'runtime' },
   { title: '根目录', dataIndex: 'root', slotName: 'root' },
   { title: 'TLS', dataIndex: 'tls', slotName: 'tls' },
+  { title: '备份', dataIndex: 'backup_count', slotName: 'backup' },
+  { title: '证书', dataIndex: 'cert_not_after', slotName: 'cert' },
   { title: 'nginx', dataIndex: 'nginx_state', slotName: 'nginx' },
   { title: '探针', dataIndex: 'probe', slotName: 'probe' },
   { title: '操作', dataIndex: 'id', slotName: 'actions' },
@@ -62,6 +70,35 @@ const nginxText: Record<string, string> = {
   missing: '未加载',
 }
 
+const DAY_MS = 86_400_000
+
+// backupCell is the 备份 column: the catalog's size for this site, or "—" when
+// the page was given no answer at all (no database, or the aggregate failed).
+function backupCell(id: string): { text: string; color: string } {
+  const count = extras.value[id]?.backup_count
+  if (count === undefined) return { text: '—', color: 'gray' }
+  if (count === 0) return { text: '无备份', color: 'gray' }
+  return { text: `${count} 份`, color: 'arcoblue' }
+}
+
+// certCell is the 证书 column. The thresholds are the operator's three
+// questions in order: is it broken, do I have to act this week, this month.
+// Days round up - six hours left is still "1 天", not "0 天".
+//
+// The site being absent from extras and the expiry being absent from the site's
+// entry are different answers: the first is "this panel cannot say", the second
+// is "there is no certificate" (the API drops the zero).
+function certCell(id: string): { text: string; color: string } {
+  const extra = extras.value[id]
+  if (!extra) return { text: '—', color: 'gray' }
+  if (!extra.cert_not_after) return { text: '无', color: 'gray' }
+  const days = Math.ceil((extra.cert_not_after * 1000 - Date.now()) / DAY_MS)
+  if (days <= 0) return { text: '已过期', color: 'red' }
+  if (days <= 7) return { text: `${days} 天`, color: 'red' }
+  if (days <= 30) return { text: `${days} 天`, color: 'orange' }
+  return { text: `${days} 天`, color: 'green' }
+}
+
 const nginxBanner = computed(() => {
   if (nginx.value.ok) return ''
   const code = nginx.value.code ?? 'unknown'
@@ -75,6 +112,7 @@ async function refresh() {
     nginx.value = res.nginx
     confDir.value = res.conf_dir
     webRoot.value = res.web_root || '/www'
+    extras.value = res.extras ?? {}
     if (selected.value) {
       const found = res.sites.find((site) => site.id === selected.value?.id)
       if (found) selected.value = found
@@ -205,6 +243,18 @@ onMounted(refresh)
         证书{{ record.force_https ? ' · 强制 HTTPS' : '' }}
       </UiTag>
       <UiTag v-else size="small" color="gray">无</UiTag>
+    </template>
+
+    <!-- The two aggregates are text, not links: the detail page owns which
+         section is open, and the backup segment cannot be targeted without
+         changing it. A click that landed on 概览 would promise more than it
+         does. -->
+    <template #backup="{ record }">
+      <UiTag size="small" :color="backupCell(record.id).color">{{ backupCell(record.id).text }}</UiTag>
+    </template>
+
+    <template #cert="{ record }">
+      <UiTag size="small" :color="certCell(record.id).color">{{ certCell(record.id).text }}</UiTag>
     </template>
 
     <template #nginx="{ record }">

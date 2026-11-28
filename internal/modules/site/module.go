@@ -161,6 +161,9 @@ type Deps struct {
 	// Certificates is the certificate metadata. Nil means the SSL surface is
 	// unavailable rather than silently pretending there is no certificate.
 	Certificates CertificateStore
+	// DB answers the list's two aggregates (backup count, certificate
+	// expiry). Nil means both columns read "unknown"; see list_extra.go.
+	DB Queryer
 	// Backups is the local backup catalog. BackupDir is the data directory
 	// under which archives live; BackupKeep is the per-site retention count.
 	Backups    BackupStore

@@ -42,6 +42,11 @@ type ListResult struct {
 	Sites []sitemodel.Site `json:"sites"`
 	Count int              `json:"count"`
 	Nginx NginxState       `json:"nginx"`
+	// Extras carries the per-site aggregates the list shows beside a row,
+	// keyed by site id: how many backups the catalog holds and when the
+	// certificate expires. A site missing from the map has no answer, which
+	// the UI shows as unknown rather than as zero.
+	Extras map[string]SiteExtra `json:"extras"`
 	// ConfDir and WebRoot let the UI show the real paths instead of guessing
 	// them from each other: the conf dir is under the data directory, the web
 	// root is not, and a form that derives one from the other shows a default
@@ -62,7 +67,15 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 	}
 	blocks, state := m.nginx(ctx)
 	annotate(rows, blocks, m.confDir(), m.deps.HTTPPort, m.deps.TLSPort)
-	return ListResult{Sites: rows, Count: len(rows), Nginx: state,
+	// The two extra columns are an annotation, not a rule: a list that cannot
+	// count backups is still the list of sites, and losing the page to a
+	// failed aggregate would hide the rows it is about.
+	extras, err := m.extras(ctx, siteIDs(rows))
+	if err != nil {
+		m.log().Warn("site.list.extras", "err", err)
+		extras = nil
+	}
+	return ListResult{Sites: rows, Count: len(rows), Nginx: state, Extras: extras,
 		ConfDir: m.confDir(), WebRoot: m.webRoot()}, nil
 }
 
