@@ -144,7 +144,7 @@ func (m *Module) unregisterTool() tool.Tool {
 	return tool.Tool{
 		Name: "database.unregister", Title: "注销数据库",
 		Risk: tool.RiskRead, Idempotent: false,
-		Desc:   "只删除面板注册行，不删除、不修改目标数据库",
+		Desc:   "移入回收站，30 天内可恢复；不改目标库",
 		Schema: json.RawMessage(idSchema),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var in struct {

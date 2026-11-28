@@ -28,6 +28,8 @@ const (
 	CodeJobsUnavailable       = "database_jobs_unavailable"
 	CodeBackupNotFound        = "database_backup_not_found"
 	CodeBackupInvalid         = "database_backup_invalid"
+	CodeTrashNotFound         = "database_trash_not_found"
+	CodeTrashExpired          = "database_trash_expired"
 	CodeApprovalRequired      = "database_approval_required"
 	CodeImportInvalid         = "database_import_invalid"
 	CodeImportTooLarge        = "database_import_too_large"

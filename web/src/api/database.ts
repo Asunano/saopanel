@@ -90,6 +90,19 @@ export interface DatabaseBackups {
   backups: DatabaseBackup[]
 }
 
+/** One soft-deleted registration; purge_at is deleted_at + 30 days. */
+export interface DatabaseTrashEntry {
+  id: string
+  engine: string
+  display_name: string
+  deleted_at: string
+  purge_at: string
+}
+
+export interface DatabaseTrash {
+  items: DatabaseTrashEntry[]
+}
+
 export interface DatabaseUser {
   name: string
   host?: string
@@ -170,6 +183,24 @@ export async function registerDatabase(input: RegisterDatabaseInput): Promise<Da
 export async function unregisterDatabase(id: string): Promise<void> {
   await read<unknown>(
     await fetch(`/api/database/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  )
+}
+
+export async function listDatabaseTrash(): Promise<DatabaseTrash> {
+  return read<DatabaseTrash>(await fetch('/api/database/trash'))
+}
+
+export async function restoreDatabase(id: string): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  )
+  return body.source
+}
+
+export async function purgeDatabase(id: string, confirm: string): Promise<void> {
+  const q = `?confirm=${encodeURIComponent(confirm)}`
+  await read<unknown>(
+    await fetch(`/api/database/trash/${encodeURIComponent(id)}${q}`, { method: 'DELETE' }),
   )
 }
 

@@ -5,6 +5,7 @@ import {
   UiButton,
   UiPopconfirm,
   UiSwitch,
+  reportError,
   toast,
 } from '../../../components/ui'
 import {
@@ -85,13 +86,12 @@ function onManagementUpdated(src: DatabaseSource) {
 
 async function unregister() {
   busy.value = 'delete'
-  error.value = ''
   try {
     await unregisterDatabase(current.value.id)
-    toast.success(`已注销 ${current.value.id}`)
+    toast.success(`已移入回收站 ${current.value.id}，30 天内可恢复`)
     emit('unregistered', current.value.id)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -118,10 +118,10 @@ async function unregister() {
         />
       </span>
       <UiPopconfirm
-        content="只删除面板注册行，不删除、不修改目标数据库。确认注销？"
+        content="移入回收站后 30 天内可恢复；目标数据库不受影响。确认移入？"
         @ok="unregister"
       >
-        <UiButton status="danger" :loading="busy === 'delete'">注销</UiButton>
+        <UiButton status="danger" :loading="busy === 'delete'">移入回收站</UiButton>
       </UiPopconfirm>
     </template>
 

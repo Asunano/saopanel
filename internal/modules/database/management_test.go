@@ -99,7 +99,7 @@ func TestManagementRequiresAdminAndConfirm(t *testing.T) {
 	}
 }
 
-func TestUnregisterRemovesAdminSecret(t *testing.T) {
+func TestPurgeRemovesAdminSecret(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	src, err := h.module.st.Insert(ctx, Source{
@@ -133,7 +133,13 @@ func TestUnregisterRemovesAdminSecret(t *testing.T) {
 	if err := h.module.Unregister(ctx, src.ID); err != nil {
 		t.Fatalf("unregister: %v", err)
 	}
+	if _, err := os.Stat(adminPath); err != nil {
+		t.Fatalf("admin secret removed by soft delete: %v", err)
+	}
+	if err := h.module.PurgeTrash(ctx, src.ID, src.ID); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
 	if _, err := os.Stat(adminPath); !os.IsNotExist(err) {
-		t.Fatalf("admin secret still exists: %v", err)
+		t.Fatalf("admin secret still exists after purge: %v", err)
 	}
 }

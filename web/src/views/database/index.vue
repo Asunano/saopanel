@@ -17,6 +17,7 @@ import { listApps } from '../../api/appstore'
 import { listDatabases, unregisterDatabase, type DatabaseSource } from '../../api/database'
 import RegisterDialog from './components/RegisterDialog.vue'
 import SourceDetail from './components/SourceDetail.vue'
+import TrashDialog from './components/TrashDialog.vue'
 
 const sources = ref<DatabaseSource[]>([])
 const sqliteEnabled = ref(false)
@@ -25,6 +26,7 @@ const loading = ref(true)
 const error = ref('')
 const selected = ref<DatabaseSource | null>(null)
 const registerOpen = ref(false)
+const trashOpen = ref(false)
 const search = ref('')
 const engineTab = ref('all')
 const page = ref(1)
@@ -90,7 +92,7 @@ async function refresh() {
 async function unregister(id: string) {
   try {
     await unregisterDatabase(id)
-    toast.success(`已注销 ${id}`)
+    toast.success(`已移入回收站 ${id}，30 天内可恢复`)
     if (selected.value?.id === id) selected.value = null
     await refresh()
   } catch (e) {
@@ -188,6 +190,7 @@ onMounted(() => {
       </div>
       <div class="toolbar-row">
         <UiButton type="primary" @click="registerOpen = true">添加数据库</UiButton>
+        <UiButton @click="trashOpen = true">回收站</UiButton>
         <UiInput v-model="search" placeholder="搜索名称或 ID" allow-clear class="search" />
         <UiButton @click="refresh">刷新</UiButton>
         <span v-if="!sqliteEnabled" class="hint warn">SQLite 注册未启用；MySQL/Postgres 不受影响。</span>
@@ -227,10 +230,10 @@ onMounted(() => {
       <div class="actions">
         <UiButton size="mini" type="text" @click="open(record.id)">管理</UiButton>
         <UiPopconfirm
-          content="注销只删除面板记录与本地 secret，目标数据库不受影响。"
+          content="移入回收站只影响面板记录，30 天内可恢复；目标数据库不受影响。"
           @ok="unregister(record.id)"
         >
-          <UiButton size="mini" type="text" status="danger">注销</UiButton>
+          <UiButton size="mini" type="text" status="danger">移入回收站</UiButton>
         </UiPopconfirm>
       </div>
     </template>
@@ -252,6 +255,8 @@ onMounted(() => {
     :allow-dirs="allowDirs"
     @created="onCreated"
   />
+
+  <TrashDialog v-if="trashOpen" v-model:visible="trashOpen" @changed="refresh" />
 </template>
 
 <style scoped>

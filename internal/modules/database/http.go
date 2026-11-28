@@ -265,8 +265,10 @@ func writeDatabaseError(w http.ResponseWriter, err error) {
 
 func statusFor(code string) int {
 	switch code {
-	case CodeNotFound, CodeTableNotFound:
+	case CodeNotFound, CodeTableNotFound, CodeBackupNotFound, CodeTrashNotFound:
 		return http.StatusNotFound
+	case CodeTrashExpired:
+		return http.StatusGone
 	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs:
 		return http.StatusConflict
 	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission, CodeAdminRequired:
@@ -277,8 +279,6 @@ func statusFor(code string) int {
 		return http.StatusRequestEntityTooLarge
 	case CodeJobsUnavailable:
 		return http.StatusServiceUnavailable
-	case CodeBackupNotFound:
-		return http.StatusNotFound
 	case CodeApprovalRequired:
 		return http.StatusForbidden
 	case CodeTimeout:
