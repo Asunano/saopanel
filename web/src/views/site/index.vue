@@ -3,7 +3,7 @@
 // so editing, versions and the trash share one owner instead of four modals.
 
 import { computed, onMounted, ref } from 'vue'
-import { ListPage, UiButton, UiModal, UiTag, toast } from '../../components/ui'
+import { ListPage, UiButton, UiInput, UiModal, UiTag, toast } from '../../components/ui'
 import {
   listSites,
   probeSite,
@@ -28,13 +28,33 @@ const wizardOpen = ref(false)
 const editingSite = ref<Site | null>(null)
 const trashOpen = ref(false)
 
+// The columns answer the four questions the list is opened for: which site, what
+// serves it, is it reachable, and is the certificate in place. Everything else
+// belongs to the site's own page.
 const columns = [
   { title: '站点', dataIndex: 'name', slotName: 'name' },
+  { title: '运行时', dataIndex: 'runtime', slotName: 'runtime' },
   { title: '根目录', dataIndex: 'root', slotName: 'root' },
+  { title: 'TLS', dataIndex: 'tls', slotName: 'tls' },
   { title: 'nginx', dataIndex: 'nginx_state', slotName: 'nginx' },
   { title: '探针', dataIndex: 'probe', slotName: 'probe' },
   { title: '操作', dataIndex: 'id', slotName: 'actions' },
 ]
+
+const search = ref('')
+const filtered = computed(() => {
+  const needle = search.value.trim().toLowerCase()
+  if (!needle) return sites.value
+  return sites.value.filter((s) =>
+    [s.id, s.name, s.root, ...(s.domains ?? [])].some((v) => (v ?? '').toLowerCase().includes(needle)),
+  )
+})
+
+const runtimeLabel: Record<string, string> = {
+  static: '静态',
+  php: 'PHP-FPM',
+  proxy: '反向代理',
+}
 
 const nginxText: Record<string, string> = {
   managed: '已加载',
@@ -150,7 +170,7 @@ onMounted(refresh)
     title="网站"
     description="站点模型渲染为 site-conf 里的一个文件；校验与 reload 由节点 agent 执行，失败自动回滚。"
     :columns="columns"
-    :data="sites"
+    :data="filtered"
     :loading="loading"
     :error="error"
     row-key="id"
@@ -158,6 +178,8 @@ onMounted(refresh)
     <template #toolbar>
       <UiButton type="primary" @click="startCreate">新建站点</UiButton>
       <UiButton @click="trashOpen = true">回收站</UiButton>
+      <UiInput v-model="search" placeholder="搜索域名、名称或根目录" allow-clear class="search" />
+      <UiButton :loading="loading" @click="refresh">刷新</UiButton>
       <span v-if="nginxBanner" class="banner">{{ nginxBanner }}</span>
       <span v-else class="banner ok">nginx 就绪：{{ nginx.bin }} · 站点目录 {{ confDir }}</span>
     </template>
@@ -169,8 +191,20 @@ onMounted(refresh)
       </div>
     </template>
 
+    <template #runtime="{ record }">
+      <UiTag size="small">{{ runtimeLabel[record.runtime] ?? record.runtime }}</UiTag>
+      <span v-if="record.php_version" class="hint">PHP {{ record.php_version }}</span>
+    </template>
+
     <template #root="{ record }">
       <code>{{ record.root }}</code>
+    </template>
+
+    <template #tls="{ record }">
+      <UiTag v-if="record.tls" size="small" color="green">
+        证书{{ record.force_https ? ' · 强制 HTTPS' : '' }}
+      </UiTag>
+      <UiTag v-else size="small" color="gray">无</UiTag>
     </template>
 
     <template #nginx="{ record }">
@@ -236,6 +270,10 @@ onMounted(refresh)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.search {
+  width: 220px;
 }
 
 .banner {
