@@ -42,6 +42,7 @@ func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /databases", m.handleList)
 	mux.HandleFunc("POST /databases", m.handleRegister)
+	mux.HandleFunc("POST /databases/probe", m.handleProbe)
 	mux.HandleFunc("DELETE /databases/{id}", m.handleUnregister)
 	mux.HandleFunc("GET /databases/{id}/schema", m.handleSchema)
 	mux.HandleFunc("GET /databases/{id}/management", m.handleManagement)

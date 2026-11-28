@@ -533,3 +533,38 @@ export async function dropCatalog(
     ),
   )
 }
+
+/** What the structured form sends: fields, or a dsn when the operator typed one. */
+export interface ProbeInput {
+  engine: string
+  host?: string
+  port?: string
+  user?: string
+  password?: string
+  database?: string
+  dsn?: string
+}
+
+export interface ProbeResult {
+  ok: boolean
+  version?: string
+  redacted?: string
+  code?: string
+  message?: string
+}
+
+/**
+ * testConnection asks the server to open the connection without registering it.
+ * A refused connection is a result, not an exception: the form shows it next to
+ * the status dot.
+ */
+export async function testConnection(input: ProbeInput): Promise<ProbeResult> {
+  const body = await read<{ result: ProbeResult }>(
+    await fetch('/api/database/databases/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.result
+}
