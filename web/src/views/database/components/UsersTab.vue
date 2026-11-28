@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Accounts and what they may touch. The list is the primary object: every row
+// carries its own actions, so "which account does this apply to" is never a
+// question the dialog has to answer from memory.
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   UiAlert,
@@ -7,55 +10,59 @@ import {
   UiInput,
   UiInputPassword,
   UiModal,
+  UiPopconfirm,
   UiTag,
-  reportError, toast,
+  reportError,
+  toast,
 } from '../../../components/ui'
 import {
-  applyDatabaseGrant,
-  approveDatabaseGrant,
   approveDatabasePassword,
+  approveDatabaseUserDrop,
   changeDatabasePassword,
-  DatabaseError,
+  dropDatabaseUser,
   listDatabaseGrants,
   listDatabaseUsers,
+  type DatabaseAccount,
   type DatabaseGrant,
   type DatabaseSource,
   type DatabaseUser,
 } from '../../../api/database'
-import CatalogPanel from './CatalogPanel.vue'
+import CreateUserDialog from './CreateUserDialog.vue'
+import GrantDialog from './GrantDialog.vue'
+import { randomPassword } from './password'
 
-const props = defineProps<{ source: DatabaseSource }>()
+const props = defineProps<{ source: DatabaseSource; focusDatabase?: string }>()
 
 const users = ref<DatabaseUser[]>([])
 const selected = ref<DatabaseUser | null>(null)
 const grants = ref<DatabaseGrant[]>([])
 const loading = ref(false)
 const busy = ref('')
+const createOpen = ref(false)
 
 const passwordOpen = ref(false)
+const passwordTarget = ref<DatabaseUser | null>(null)
 const passwordConfirm = ref('')
 const newPassword = ref('')
 const grantOpen = ref(false)
 const grantRevoke = ref(false)
-const grantScope = ref('')
-const grantPrivileges = ref('')
-const grantConfirm = ref('')
 
 const supported = computed(() => props.source.engine !== 'sqlite')
 const ready = computed(() => supported.value && props.source.management_enabled)
-const target = computed(() => props.source.database || '')
-
-function fail(e: unknown) {
-  reportError(e)
-}
+const who = (u: DatabaseUser | null) => (u ? `${u.name}${u.host ? `@${u.host}` : ''}` : '')
+const status = (u: DatabaseUser) =>
+  u.locked ? '已锁定' : u.can_login === false ? '禁止登录' : '正常'
 
 async function load() {
-  if (!ready.value) return
+  if (!ready.value) {
+    users.value = []
+    return
+  }
   loading.value = true
   try {
     users.value = (await listDatabaseUsers(props.source.id)).users
   } catch (e) {
-    fail(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -68,71 +75,79 @@ async function select(user: DatabaseUser) {
     const res = await listDatabaseGrants(props.source.id, user.name, user.host ?? '')
     grants.value = res.grants
   } catch (e) {
-    fail(e)
+    reportError(e)
   }
 }
 
-function openPassword() {
+function openPassword(user: DatabaseUser) {
+  passwordTarget.value = user
   passwordConfirm.value = ''
   newPassword.value = ''
   passwordOpen.value = true
 }
 
 async function savePassword() {
-  const u = selected.value
+  const u = passwordTarget.value
   if (!u || passwordConfirm.value.trim() !== u.name) return
   busy.value = 'password'
   try {
-    const nonce = await approveDatabasePassword(props.source.id, u.name, u.host ?? '', passwordConfirm.value.trim())
+    const nonce = await approveDatabasePassword(props.source.id, u.name, u.host ?? '', u.name)
     await changeDatabasePassword(props.source.id, u.name, u.host ?? '', newPassword.value, nonce)
-    toast.success('密码已更新')
+    toast.success(`${who(u)} 的密码已更新`)
     passwordOpen.value = false
   } catch (e) {
-    fail(e)
+    reportError(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+/**
+ * The documented delete carries the account name and no nonce. A server that
+ * gates every destructive write answers approval_required; then mint the nonce
+ * and retry once, rather than leaving the row undeletable.
+ */
+async function dropAccount(user: DatabaseUser): Promise<DatabaseAccount> {
+  const host = user.host ?? ''
+  try {
+    return await dropDatabaseUser(props.source.id, user.name, host, user.name)
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== 'database_approval_required') throw e
+    const nonce = await approveDatabaseUserDrop(props.source.id, user.name, host, user.name)
+    return dropDatabaseUser(props.source.id, user.name, host, user.name, nonce)
+  }
+}
+
+async function drop(user: DatabaseUser) {
+  busy.value = `drop:${user.name}@${user.host ?? ''}`
+  try {
+    const dropped = await dropAccount(user)
+    toast.success(`已删除账号 ${dropped.user}${dropped.host ? `@${dropped.host}` : ''}`)
+    if (selected.value?.name === user.name && selected.value?.host === user.host) {
+      selected.value = null
+      grants.value = []
+    }
+    await load()
+  } catch (e) {
+    reportError(e)
   } finally {
     busy.value = ''
   }
 }
 
 function openGrant(revoke: boolean) {
-  const u = selected.value
-  if (!u) return
+  if (!selected.value) return
   grantRevoke.value = revoke
-  grantScope.value = props.source.engine === 'postgres' ? 'public.' : `${target.value || 'appdb'}.`
-  grantPrivileges.value = 'SELECT'
-  grantConfirm.value = ''
   grantOpen.value = true
 }
 
-function privilegeList(): string[] {
-  return grantPrivileges.value
-    .split(',')
-    .map((p) => p.trim().toUpperCase())
-    .filter(Boolean)
+/** A grant changes what the account may do, not the account list. */
+async function onGrantSaved() {
+  if (selected.value) await select(selected.value)
 }
 
-async function saveGrant() {
-  const u = selected.value
-  if (!u || grantConfirm.value.trim() !== u.name) return
-  busy.value = grantRevoke.value ? 'revoke' : 'grant'
-  try {
-    const input = {
-      user: u.name,
-      host: u.host ?? '',
-      scope: grantScope.value.trim(),
-      privileges: privilegeList(),
-      confirm: grantConfirm.value.trim(),
-    }
-    const nonce = await approveDatabaseGrant(props.source.id, input, grantRevoke.value)
-    await applyDatabaseGrant(props.source.id, input, nonce, grantRevoke.value)
-    toast.success(grantRevoke.value ? '授权已撤销' : '授权已添加')
-    grantOpen.value = false
-    await select(u)
-  } catch (e) {
-    fail(e)
-  } finally {
-    busy.value = ''
-  }
+function onCreated() {
+  load()
 }
 
 onMounted(load)
@@ -141,42 +156,64 @@ watch(() => [props.source.id, props.source.management_enabled], load)
 
 <template>
   <div class="users">
-    <UiAlert v-if="!supported" type="info">SQLite 没有用户、授权或数据库文件管理。</UiAlert>
+    <UiAlert v-if="!supported" type="info">SQLite 没有账号与授权，数据库就是一个文件。</UiAlert>
     <UiAlert v-else-if="!source.management_enabled" type="warning">
-      管理未开启。先在“管理”tab 开启管理，用户与授权操作才可用。
+      管理未开启：读账号、建账号、改密、删除账号都要管理员连接。先到「管理」段一键开启或填管理 DSN。
     </UiAlert>
 
     <template v-if="ready">
+      <UiAlert v-if="focusDatabase" type="info">
+        刚创建了 {{ focusDatabase }}。点「创建账号」时它会预先勾选，创建完即成可用账号。
+      </UiAlert>
+
       <UiCard :bordered="false" title="账号">
         <div class="tools">
+          <UiButton type="primary" @click="createOpen = true">创建账号</UiButton>
           <UiButton :loading="loading" @click="load">刷新</UiButton>
         </div>
-        <div v-if="!loading && !users.length" class="empty">暂无账号</div>
-        <div class="list">
-          <button
-            v-for="u in users"
-            :key="`${u.name}@${u.host || ''}`"
-            type="button"
-            class="user"
-            :class="{ active: selected?.name === u.name && selected?.host === u.host }"
-            @click="select(u)"
-          >
-            <span class="name">{{ u.name }}<span v-if="u.host">@{{ u.host }}</span></span>
-            <span class="tags">
+
+        <div class="table">
+          <div class="row head">
+            <span>用户</span>
+            <span>主机</span>
+            <span>插件</span>
+            <span>状态</span>
+            <span>操作</span>
+          </div>
+          <div v-if="!loading && !users.length" class="empty">暂无账号</div>
+          <div v-for="u in users" :key="`${u.name}@${u.host ?? ''}`" class="row">
+            <button type="button" class="name" @click="select(u)">{{ u.name }}</button>
+            <span class="host">{{ u.host || '—' }}</span>
+            <span class="host">{{ u.plugin || '—' }}</span>
+            <span>
+              <UiTag size="small" :color="u.locked || u.can_login === false ? 'orange' : 'green'">
+                {{ status(u) }}
+              </UiTag>
               <UiTag v-if="u.super" size="small" color="red">superuser</UiTag>
-              <UiTag v-if="u.locked" size="small" color="orange">locked</UiTag>
-              <UiTag v-if="u.can_login === false" size="small">no login</UiTag>
-              <UiTag v-if="u.plugin" size="small">{{ u.plugin }}</UiTag>
             </span>
-          </button>
+            <span class="acts">
+              <UiButton size="mini" type="text" @click="openPassword(u)">改密</UiButton>
+              <UiButton size="mini" type="text" @click="select(u)">授权</UiButton>
+              <UiPopconfirm
+                :content="`删除后，所有用 ${who(u)} 连接的应用会立刻失去权限，数据本身不受影响，但账号不可恢复。`"
+                @ok="drop(u)"
+              >
+                <UiButton
+                  size="mini"
+                  type="text"
+                  status="danger"
+                  :loading="busy === `drop:${u.name}@${u.host ?? ''}`"
+                >删除</UiButton>
+              </UiPopconfirm>
+            </span>
+          </div>
         </div>
       </UiCard>
 
-      <UiCard :bordered="false" :title="selected ? `授权 · ${selected.name}` : '授权'">
-        <UiAlert v-if="!selected" type="info">选择一个账号查看授权。</UiAlert>
+      <UiCard :bordered="false" :title="selected ? `授权 · ${who(selected)}` : '授权'">
+        <UiAlert v-if="!selected" type="info">点用户名（或「授权」）查看这个账号已拿到的权限。</UiAlert>
         <template v-else>
           <div class="tools">
-            <UiButton size="small" @click="openPassword">改密</UiButton>
             <UiButton size="small" @click="openGrant(false)">授权</UiButton>
             <UiButton size="small" status="danger" @click="openGrant(true)">撤权</UiButton>
           </div>
@@ -187,45 +224,47 @@ watch(() => [props.source.id, props.source.management_enabled], load)
           </div>
         </template>
       </UiCard>
-
-      <CatalogPanel :source="source" />
     </template>
+
+    <CreateUserDialog
+      v-model:visible="createOpen"
+      :source="source"
+      :focus-database="focusDatabase"
+      @created="onCreated"
+    />
 
     <UiModal :visible="passwordOpen" title="修改账号密码" :width="480" :footer="false" @cancel="passwordOpen = false">
       <UiAlert type="warning">密码只提交一次，不会回显、记录到审计或写入日志。</UiAlert>
-      <p class="target">{{ selected?.name }}<span v-if="selected?.host">@{{ selected.host }}</span></p>
-      <UiInput v-model="passwordConfirm" :placeholder="selected?.name" autocomplete="off" />
-      <UiInputPassword v-model="newPassword" placeholder="新密码（8..256 字节）" autocomplete="new-password" />
+      <p class="target">{{ who(passwordTarget) }}</p>
+      <div class="field">
+        <label>新密码</label>
+        <div class="row">
+          <UiInputPassword v-model="newPassword" autocomplete="new-password" />
+          <UiButton size="small" @click="newPassword = randomPassword()">随机生成</UiButton>
+        </div>
+      </div>
+      <div class="field">
+        <label>输入账号名确认</label>
+        <UiInput v-model="passwordConfirm" :placeholder="passwordTarget?.name" autocomplete="off" />
+      </div>
       <div class="actions">
         <UiButton @click="passwordOpen = false">取消</UiButton>
         <UiButton
           type="primary"
           :loading="busy === 'password'"
-          :disabled="passwordConfirm.trim() !== selected?.name || newPassword.length < 8"
+          :disabled="passwordConfirm.trim() !== passwordTarget?.name || newPassword.length < 8"
           @click="savePassword"
         >审批并改密</UiButton>
       </div>
     </UiModal>
 
-    <UiModal :visible="grantOpen" :title="grantRevoke ? '撤销授权' : '添加授权'" :width="560" :footer="false" @cancel="grantOpen = false">
-      <p class="target">{{ selected?.name }}<span v-if="selected?.host">@{{ selected.host }}</span></p>
-      <label class="field">Scope</label>
-      <UiInput v-model="grantScope" placeholder="appdb.* / appdb.users / public.users" autocomplete="off" />
-      <label class="field">权限（逗号分隔）</label>
-      <UiInput v-model="grantPrivileges" placeholder="SELECT, INSERT" autocomplete="off" />
-      <label class="field">输入账号名确认</label>
-      <UiInput v-model="grantConfirm" :placeholder="selected?.name" autocomplete="off" />
-      <div class="actions">
-        <UiButton @click="grantOpen = false">取消</UiButton>
-        <UiButton
-          type="primary"
-          :loading="busy === 'grant' || busy === 'revoke'"
-          :disabled="grantConfirm.trim() !== selected?.name || !grantScope.trim() || !privilegeList().length"
-          @click="saveGrant"
-        >审批并{{ grantRevoke ? '撤权' : '授权' }}</UiButton>
-      </div>
-    </UiModal>
-
+    <GrantDialog
+      v-model:visible="grantOpen"
+      :source="source"
+      :user="selected"
+      :revoke="grantRevoke"
+      @saved="onGrantSaved"
+    />
   </div>
 </template>
 
@@ -237,9 +276,11 @@ watch(() => [props.source.id, props.source.management_enabled], load)
 }
 
 .tools,
-.actions {
+.actions,
+.row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-8);
 }
 
@@ -248,44 +289,52 @@ watch(() => [props.source.id, props.source.management_enabled], load)
   margin-top: var(--sp-16);
 }
 
-.list {
-  display: flex;
-  flex-direction: column;
+.table {
   margin-top: var(--sp-8);
 }
 
-.user,
-.grant {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
+.table .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   padding: var(--sp-8);
   border-bottom: 1px solid var(--color-border-1);
-  background: none;
-  color: inherit;
-  text-align: left;
 }
 
-.user {
-  cursor: pointer;
-}
-
-.user.active {
-  background: var(--color-fill-2);
+.table .head {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 
 .name {
-  flex: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  color: rgb(var(--primary-6));
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.host {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.tags {
+.acts {
   display: flex;
   gap: var(--sp-4);
 }
 
-.meta,
+.grant {
+  padding: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-1);
+}
+
+.grant code {
+  overflow-wrap: anywhere;
+}
+
 .empty,
 .field {
   color: var(--color-text-3);
@@ -295,10 +344,6 @@ watch(() => [props.source.id, props.source.management_enabled], load)
 .field {
   display: block;
   margin: var(--sp-12) 0 var(--sp-4);
-}
-
-.grant code {
-  overflow-wrap: anywhere;
 }
 
 .target {

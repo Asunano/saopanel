@@ -103,6 +103,7 @@ export interface DatabaseTrash {
   items: DatabaseTrashEntry[]
 }
 
+/** One account of the managed server. PostgreSQL has no host and no plugin. */
 export interface DatabaseUser {
   name: string
   host?: string
@@ -115,6 +116,39 @@ export interface DatabaseUser {
 export interface DatabaseUsers {
   source: DatabaseSource
   users: DatabaseUser[]
+}
+
+/**
+ * The account list spells the account `name`; the management contract calls the
+ * same field `user`. Both are accepted so the page keeps working whichever one
+ * the server sends, and everything below this line reads `name`.
+ */
+type UserWire = Omit<DatabaseUser, 'name'> & { name?: string; user?: string }
+
+function toUser(wire: UserWire): DatabaseUser {
+  const { user, ...rest } = wire
+  return { ...rest, name: wire.name ?? user ?? '' }
+}
+
+export interface NewDatabaseUser {
+  user: string
+  host: string
+  password: string
+}
+
+/**
+ * The approval payload for a new account. The password travels with it because
+ * a server may validate it before minting a nonce (a typo should not cost an
+ * approval); a server that only reads user/host/confirm ignores the extra field.
+ */
+export interface NewDatabaseUserApproval extends NewDatabaseUser {
+  confirm: string
+}
+
+/** The account a create or drop reports back: user@host, never the password. */
+export interface DatabaseAccount {
+  user: string
+  host: string
 }
 
 export interface DatabaseGrant {
@@ -198,6 +232,23 @@ export function composeRemoteDSN(parts: RemoteDSNParts): string {
   // An IPv6 literal is the one host shape that needs brackets in a URL.
   const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
   return `${scheme}://${credentials}${address}:${port}/${encodeURIComponent(database)}`
+}
+
+/**
+ * remoteDSNHost pulls the host out of a redacted dsn, or "" when the shape is
+ * not a URL. MySQL comes from go-sql-driver (`user:***@tcp(host:port)/db`), so
+ * it has no scheme and does not parse as a URL; PostgreSQL is a real URL.
+ */
+export function remoteDSNHost(dsn: string | undefined): string {
+  const raw = (dsn ?? '').trim()
+  if (!raw) return ''
+  const tcp = /@tcp\((\[[^\]]+\]|[^:)]+)(?::\d+)?\)/.exec(raw)
+  if (tcp) return tcp[1].replace(/^\[|\]$/g, '')
+  try {
+    return new URL(raw).hostname.replace(/^\[|\]$/g, '')
+  } catch {
+    return ''
+  }
 }
 
 export async function registerDatabase(input: RegisterDatabaseInput): Promise<DatabaseSource> {
@@ -288,6 +339,26 @@ export async function enableDatabaseManagement(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ admin_dsn: adminDsn, confirm }),
+    }),
+  )
+  return body.source
+}
+
+/**
+ * enableManagementAuto stores the credential of the engine installed on this
+ * host: the server finds the socket / 127.0.0.1 account itself, so nothing is
+ * typed. `confirm` still carries the id, because the same endpoint validates it
+ * for the manual path and must keep accepting the field.
+ */
+export async function enableManagementAuto(
+  id: string,
+  confirm: string,
+): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/enable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto: true, confirm }),
     }),
   )
   return body.source
@@ -432,9 +503,83 @@ export async function importDatabaseFile(
 }
 
 export async function listDatabaseUsers(id: string): Promise<DatabaseUsers> {
-  return read<DatabaseUsers>(
+  const body = await read<{ source: DatabaseSource; users?: UserWire[] }>(
     await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`),
   )
+  return { source: body.source, users: (body.users ?? []).map(toUser) }
+}
+
+/** Mint the nonce for creating an account; confirm is the account name. */
+export async function approveDatabaseUserCreate(
+  id: string,
+  input: NewDatabaseUserApproval,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.nonce
+}
+
+export async function createDatabaseUser(
+  id: string,
+  input: NewDatabaseUser,
+  approval: string,
+): Promise<DatabaseAccount> {
+  const body = await read<{ created: DatabaseAccount }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, approval }),
+    }),
+  )
+  return body.created
+}
+
+/**
+ * dropDatabaseUser is confirmed with the account name, which is already in the
+ * path; the nonce is optional so a server that does not gate the delete needs
+ * no approval at all.
+ */
+export async function dropDatabaseUser(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+  approval = '',
+): Promise<DatabaseAccount> {
+  const nonce = approval ? `&approval=${encodeURIComponent(approval)}` : ''
+  const q = `?host=${encodeURIComponent(host)}&confirm=${encodeURIComponent(confirm)}${nonce}`
+  const body = await read<{ dropped: DatabaseAccount }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}${q}`,
+      { method: 'DELETE' },
+    ),
+  )
+  return body.dropped
+}
+
+/** Mint the nonce for dropping an account, for servers that gate the delete. */
+export async function approveDatabaseUserDrop(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/drop/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, confirm }),
+      },
+    ),
+  )
+  return body.nonce
 }
 
 export async function listDatabaseGrants(

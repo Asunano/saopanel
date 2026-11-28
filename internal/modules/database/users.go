@@ -84,7 +84,7 @@ func (m *Module) openAdminSession(ctx context.Context, src Source) (*remoteSessi
 	if err != nil {
 		return nil, err
 	}
-	spec, err := parseRemoteDSN(src.Engine, dsn)
+	spec, err := parseAdminDSN(src.Engine, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,9 @@ func (m *Module) openAdminSession(ctx context.Context, src Source) (*remoteSessi
 		return nil, err
 	}
 	if src.Engine == engineMySQL {
-		// MariaDB uses max_statement_time instead; a missing session knob
-		// must not make user/grant management unavailable.
-		_, _ = s.conn.ExecContext(ctx, "SET SESSION MAX_EXECUTION_TIME=30000")
+		// A missing session knob must not make user/grant management
+		// unavailable; the branch is the one place that knows both names.
+		_, _ = s.conn.ExecContext(ctx, sessionTimeoutSQL(s.isMariaDB(ctx), 30))
 	}
 	return s, nil
 }
@@ -152,23 +152,24 @@ func queryUsers(ctx context.Context, s *remoteSession) ([]User, error) {
 	if s.engine == enginePostgres {
 		return queryPostgresUsers(ctx, s)
 	}
-	rows, err := s.conn.QueryContext(ctx, `SELECT User, Host, plugin, account_locked
-		FROM mysql.user
-		WHERE User NOT IN ('mysql.sys','mysql.session','mysql.infoschema')
-		ORDER BY User, Host`)
+	query, hasLocked := mysqlUsersQuery(s.isMariaDB(ctx))
+	rows, err := s.conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, remoteError(s.engine, err)
 	}
 	defer rows.Close()
 	out := []User{}
 	for rows.Next() {
-		var u User
+		u := User{CanLogin: true}
 		var locked string
-		if err := rows.Scan(&u.Name, &u.Host, &u.Plugin, &locked); err != nil {
+		dest := []any{&u.Name, &u.Host, &u.Plugin}
+		if hasLocked {
+			dest = append(dest, &locked)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, remoteError(s.engine, err)
 		}
 		u.Locked = strings.EqualFold(locked, "Y")
-		u.CanLogin = true
 		out = append(out, u)
 	}
 	return out, remoteError(s.engine, rows.Err())
@@ -219,6 +220,12 @@ func queryGrants(ctx context.Context, s *remoteSession, user, host string) ([]Gr
 	}
 	rows, err := s.conn.QueryContext(ctx, "SHOW GRANTS FOR "+mysqlAccount(user, host))
 	if err != nil {
+		// 1141 is "no such grant defined for user", which SHOW GRANTS answers
+		// for an account that does not exist. MariaDB and MySQL agree on the
+		// number; without this it becomes a generic database_error.
+		if mysqlErrno(err) == 1141 {
+			return nil, coded(CodeUserNotFound, "no such account: "+user)
+		}
 		return nil, remoteError(s.engine, err)
 	}
 	defer rows.Close()

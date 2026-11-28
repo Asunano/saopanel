@@ -81,7 +81,31 @@ func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
 		AllowDirs: b.cfg.Database.SQLiteAllowDirs,
 		Logger:    b.logger,
 		Approvals: c.appr,
+		LocalApps: localAppsFor(appstate.New(c.db.SQL(), c.w, nil)),
 	}
+}
+
+// localAppsFor adapts the app store's state table to the database module's one
+// question: which apps are installed on this machine, and what do they provide.
+// The store's own record type stays in the store; only the answer crosses.
+//
+// Apps that are mid-install or mid-uninstall are left out: a socket that is
+// about to appear or disappear is not a management gate.
+func localAppsFor(store *appstate.Store) databasepkg.LocalApps {
+	return databasepkg.LocalAppsFunc(func(ctx context.Context) ([]databasepkg.InstalledApp, error) {
+		records, err := store.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]databasepkg.InstalledApp, 0, len(records))
+		for _, r := range records {
+			if r.State != appstate.Running && r.State != appstate.Stopped {
+				continue
+			}
+			out = append(out, databasepkg.InstalledApp{ID: r.ID, Capabilities: r.Capabilities})
+		}
+		return out, nil
+	})
 }
 
 // logsDepsFor keeps the site-log directory in the module wiring, not only in

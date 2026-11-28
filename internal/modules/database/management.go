@@ -24,9 +24,27 @@ func (m *Module) Management(ctx context.Context, id string) (ManagementInfo, err
 	}, nil
 }
 
-// EnableManagement is the explicit high-privilege gate. Remote engines need an
-// admin DSN; SQLite has no users/password and therefore no admin secret.
+// EnableManagement is the explicit high-privilege gate: the operator supplies the
+// admin DSN. SQLite has no users/password and therefore no admin secret.
 func (m *Module) EnableManagement(ctx context.Context, id, adminDSN, confirm string) (Source, error) {
+	src, err := m.managementGate(ctx, id, confirm)
+	if err != nil {
+		return Source{}, err
+	}
+	if src.Engine == engineSQLite {
+		return m.enableSQLiteManagement(ctx, src, adminDSN)
+	}
+	spec, err := parseAdminDSN(src.Engine, adminDSN)
+	if err != nil {
+		m.audit(ctx, "database.management_enable", src.ID, src.Engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	return m.enableRemoteManagement(ctx, src, spec)
+}
+
+// managementGate is the half every enable path shares: administrator role, the
+// source row, and the typed confirmation. A refusal is audited where it happens.
+func (m *Module) managementGate(ctx context.Context, id, confirm string) (Source, error) {
 	if err := requireAdmin(ctx); err != nil {
 		m.audit(ctx, "database.management_enable", id, "", map[string]any{"error": codeOf(err)})
 		return Source{}, err
@@ -41,29 +59,27 @@ func (m *Module) EnableManagement(ctx context.Context, id, adminDSN, confirm str
 		m.audit(ctx, "database.management_enable", id, src.Engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
 	}
-	if src.Engine == engineSQLite && strings.TrimSpace(adminDSN) != "" {
-		err := coded(CodeManagementUnsupported, "SQLite does not use an admin DSN")
-		m.audit(ctx, "database.management_enable", id, src.Engine, map[string]any{"error": codeOf(err)})
-		return Source{}, err
-	}
-	if src.Engine == engineSQLite {
-		src, err = m.st.SetManagement(ctx, id, true, false)
-		if err != nil {
-			m.audit(ctx, "database.management_enable", id, src.Engine, map[string]any{"error": codeOf(err)})
-			return Source{}, err
-		}
-		m.audit(ctx, "database.management_enable", id, src.Engine, map[string]any{"enabled": true})
-		return src, nil
-	}
-	return m.enableRemoteManagement(ctx, src, adminDSN)
+	return src, nil
 }
 
-func (m *Module) enableRemoteManagement(ctx context.Context, src Source, adminDSN string) (Source, error) {
-	spec, err := parseRemoteDSN(src.Engine, adminDSN)
+func (m *Module) enableSQLiteManagement(ctx context.Context, src Source, adminDSN string) (Source, error) {
+	if strings.TrimSpace(adminDSN) != "" {
+		err := coded(CodeManagementUnsupported, "SQLite does not use an admin DSN")
+		m.audit(ctx, "database.management_enable", src.ID, src.Engine, map[string]any{"error": codeOf(err)})
+		return Source{}, err
+	}
+	updated, err := m.st.SetManagement(ctx, src.ID, true, false)
 	if err != nil {
 		m.audit(ctx, "database.management_enable", src.ID, src.Engine, map[string]any{"error": codeOf(err)})
 		return Source{}, err
 	}
+	m.audit(ctx, "database.management_enable", src.ID, src.Engine, map[string]any{"enabled": true})
+	return updated, nil
+}
+
+// enableRemoteManagement proves the admin credential can read before it stores
+// it: a management gate that does not open is worse than a disabled one.
+func (m *Module) enableRemoteManagement(ctx context.Context, src Source, spec remoteSpec) (Source, error) {
 	s, err := openAdminSpec(ctx, spec)
 	if err != nil {
 		m.audit(ctx, "database.management_enable", src.ID, src.Engine, map[string]any{"error": codeOf(err)})

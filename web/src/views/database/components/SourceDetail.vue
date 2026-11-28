@@ -31,6 +31,10 @@ const emit = defineEmits<{
 }>()
 
 const current = ref<DatabaseSource>({ ...props.source })
+// The section is owned here, not inside DetailPage: a button in the catalog
+// panel ("go grant this database") has to move the reader to another section.
+const activeKey = ref('schema')
+const focusDatabase = ref('')
 const busy = ref('')
 const error = ref('')
 const serviceOpen = ref(false)
@@ -91,6 +95,7 @@ watch(
   () => props.source,
   (src) => {
     current.value = { ...src }
+    focusDatabase.value = ''
   },
 )
 
@@ -112,6 +117,12 @@ async function toggleQuery(value: string | number | boolean) {
 function onManagementUpdated(src: DatabaseSource) {
   current.value = { ...src }
   emit('updated', current.value)
+}
+
+/** A database was just created: finish the job where accounts are made. */
+function onGrant(database: string) {
+  focusDatabase.value = database
+  activeKey.value = 'users'
 }
 
 async function unregister() {
@@ -136,6 +147,7 @@ async function unregister() {
     :tabs="tabs"
     :column="2"
     :error="error"
+    v-model:active-key="activeKey"
   >
     <template #extra>
       <UiButton @click="emit('back')">返回</UiButton>
@@ -166,10 +178,10 @@ async function unregister() {
       <QueryPanel :source-id="current.id" :enabled="current.query_enabled" />
     </template>
     <template #tab-management>
-      <ManagementTab :source="current" @updated="onManagementUpdated" />
+      <ManagementTab :source="current" @updated="onManagementUpdated" @grant="onGrant" />
     </template>
     <template #tab-users>
-      <UsersTab :source="current" />
+      <UsersTab :source="current" :focus-database="focusDatabase" />
     </template>
     <template #tab-backups>
       <BackupTab :source="current" />

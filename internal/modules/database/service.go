@@ -38,6 +38,9 @@ type Deps struct {
 	Now       func() time.Time
 	Jobs      Queue
 	Approvals Approver
+	// LocalApps answers "what has the app store installed here", for the
+	// one-click management gate. Nil means the gate can only be opened by hand.
+	LocalApps LocalApps
 }
 
 // Module implements registry.Module.

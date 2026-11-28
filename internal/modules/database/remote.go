@@ -157,14 +157,9 @@ func startRemoteSession(ctx context.Context, s *remoteSession) error {
 	if s.engine == engineMySQL {
 		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
 		// A statement timeout is part of the contract, and the variable is not
-		// portable: MySQL calls it MAX_EXECUTION_TIME (milliseconds), MariaDB
-		// max_statement_time (seconds). Asking for the wrong one fails the whole
-		// registration with a generic database_error.
-		if s.isMariaDB(ctx) {
-			setup = append(setup, "SET SESSION max_statement_time=5")
-		} else {
-			setup = append(setup, "SET SESSION MAX_EXECUTION_TIME=5000")
-		}
+		// portable. Asking for the wrong one fails the whole registration with a
+		// generic database_error, so the choice lives in driver_quirks.go.
+		setup = append(setup, sessionTimeoutSQL(s.isMariaDB(ctx), 5))
 	} else {
 		begin = "BEGIN READ ONLY"
 	}

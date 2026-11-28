@@ -29,17 +29,31 @@ const props = withDefaults(
     items?: { label: string; value: string }[]
     column?: number | Record<string, number>
     tabs?: DetailTab[]
+    /** Optional controlled section, so a page can move the reader to one. */
+    activeKey?: string
   }>(),
   { items: () => [], column: () => ({ xs: 1, sm: 1, md: 2, lg: 2, xl: 3, xxl: 3 }), tabs: () => [] },
 )
 
-const active = ref(props.tabs[0]?.key ?? '')
+const emit = defineEmits<{ (e: 'update:activeKey', key: string): void }>()
+
+const active = ref(props.activeKey ?? props.tabs[0]?.key ?? '')
 watch(
   () => props.tabs,
   (tabs) => {
     if (!tabs.some((t) => t.key === active.value)) active.value = tabs[0]?.key ?? ''
   },
 )
+// A page that owns the section (it has a button saying "go to users") drives it
+// through activeKey; a page that does not ignores the event and keeps the old
+// uncontrolled behaviour.
+watch(
+  () => props.activeKey,
+  (key) => {
+    if (key && key !== active.value && props.tabs.some((t) => t.key === key)) active.value = key
+  },
+)
+watch(active, (key) => emit('update:activeKey', key))
 
 const hasTabs = computed(() => props.tabs.length > 0)
 
@@ -73,18 +87,6 @@ function selectSection(key: string) {
           <slot :name="`tab-${active}`" />
         </div>
       </div>
-      <slot v-else />
-    </UiCard>
-
-    <UiCard :bordered="false">
-      <!-- a-tab-pane is used directly, not wrapped: Arco's Tabs finds its panes
-           by component name, and a wrapper would hide that name. This file is
-           inside components/ui, the one place allowed to name Arco. -->
-      <UiTabs v-if="hasTabs" v-model:active-key="active">
-        <a-tab-pane v-for="tab in tabs" :key="tab.key" :title="tab.title">
-          <slot :name="`tab-${tab.key}`" />
-        </a-tab-pane>
-      </UiTabs>
       <slot v-else />
     </UiCard>
   </PageShell>

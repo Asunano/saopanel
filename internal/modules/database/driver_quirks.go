@@ -2,13 +2,16 @@ package database
 
 // Driver quirks that are not ours to fix but are ours to survive.
 //
-// MySQL and MariaDB disagree about the name of a session variable, and only one
-// of them is what this panel installs. The difference belongs in one place, not
-// in the middle of a probe.
+// MySQL and MariaDB share a wire protocol and disagree about the name of a
+// session variable, the columns of mysql.user and the argument escaping of a
+// pair of DDL statements. The differences belong in one place, not in the
+// middle of a probe: every one of them that was written inline has already
+// shipped as a database_error against the MariaDB this panel installs.
 
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	mysql "github.com/go-sql-driver/mysql"
@@ -30,22 +33,57 @@ func (s *remoteSession) isMariaDB(ctx context.Context) bool {
 	return v
 }
 
+// mysqlUsersQuery is the account list for one MySQL-family server, and whether
+// the statement returns account_locked.
+//
+// MariaDB's mysql.user is a view over global_priv and has no account_locked
+// column: that arrived with MySQL 5.7. Asking for it on MariaDB fails with 1054
+// (unknown column), which remoteError cannot classify, so a working MariaDB
+// answers the whole user list with database_error.
+func mysqlUsersQuery(mariaDB bool) (query string, hasLocked bool) {
+	const columns = `User, Host, plugin`
+	// mariadb.sys is MariaDB's own internal account, like mysql.sys on MySQL:
+	// both names are filtered on both servers because neither one is a user
+	// somebody would manage, and the missing one costs nothing.
+	const filter = `WHERE User NOT IN ('mysql.sys','mysql.session','mysql.infoschema','mariadb.sys')
+		ORDER BY User, Host`
+	if mariaDB {
+		return `SELECT ` + columns + ` FROM mysql.user ` + filter, false
+	}
+	return `SELECT ` + columns + `, account_locked FROM mysql.user ` + filter, true
+}
+
+// sessionTimeoutSQL is the one place that knows the two names of the
+// per-statement timeout: MySQL's MAX_EXECUTION_TIME counts milliseconds,
+// MariaDB's max_statement_time counts seconds.
+func sessionTimeoutSQL(mariaDB bool, seconds int) string {
+	if mariaDB {
+		return "SET SESSION max_statement_time=" + strconv.Itoa(seconds)
+	}
+	return "SET SESSION MAX_EXECUTION_TIME=" + strconv.Itoa(seconds*1000)
+}
+
+// mysqlErrno returns the server error number, or 0 for anything else.
+func mysqlErrno(err error) int {
+	var myErr *mysql.MySQLError
+	if errors.As(err, &myErr) {
+		return int(myErr.Number)
+	}
+	return 0
+}
+
 // isUnknownVariable reports MySQL/MariaDB's "Unknown system variable" (1193).
 // Any other error is a real failure and must not be swallowed.
 func isUnknownVariable(err error) bool {
-	var myErr *mysql.MySQLError
-	if errors.As(err, &myErr) {
-		return myErr.Number == 1193
-	}
-	return false
+	return mysqlErrno(err) == 1193
 }
 
 func mysqlError(err error) error {
-	var myErr *mysql.MySQLError
-	if !errors.As(err, &myErr) {
+	myErr := mysqlErrno(err)
+	if myErr == 0 {
 		return nil
 	}
-	switch myErr.Number {
+	switch myErr {
 	case 1045, 1698:
 		return coded(CodeAuthFailed, "database authentication failed")
 	case 1007:
