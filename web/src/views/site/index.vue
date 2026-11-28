@@ -3,7 +3,7 @@
 // so editing, versions and the trash share one owner instead of four modals.
 
 import { computed, onMounted, ref } from 'vue'
-import { ListPage, UiButton, UiInput, UiModal, UiTag, toast } from '../../components/ui'
+import { ListPage, UiButton, UiInput, UiModal, UiPopconfirm, UiTag, toast } from '../../components/ui'
 import {
   listSites,
   probeSite,
@@ -14,6 +14,7 @@ import {
 } from '../../api/site'
 import CreateWizard from './components/CreateWizard.vue'
 import TrashList from './components/TrashList.vue'
+import { useSiteBatch } from './components/useBatch'
 import SiteDetail from './detail.vue'
 
 const sites = ref<Site[]>([])
@@ -57,6 +58,10 @@ const filtered = computed(() => {
     [s.id, s.name, s.root, ...(s.domains ?? [])].some((v) => (v ?? '').toLowerCase().includes(needle)),
   )
 })
+
+// Selection is the list's own state and the two bulk actions are its only
+// readers, so both live beside the page rather than in it.
+const { selectedKeys, selectedSummary, busy: batchBusy, prune, batchProbe, batchArchive } = useSiteBatch(sites, search, refresh)
 
 const runtimeLabel: Record<string, string> = {
   static: '静态',
@@ -113,6 +118,7 @@ async function refresh() {
     confDir.value = res.conf_dir
     webRoot.value = res.web_root || '/www'
     extras.value = res.extras ?? {}
+    prune()
     if (selected.value) {
       const found = res.sites.find((site) => site.id === selected.value?.id)
       if (found) selected.value = found
@@ -212,10 +218,27 @@ onMounted(refresh)
     :loading="loading"
     :error="error"
     row-key="id"
+    selectable
+    v-model:selected-keys="selectedKeys"
   >
     <template #toolbar>
       <UiButton type="primary" @click="startCreate">新建站点</UiButton>
       <UiButton @click="trashOpen = true">回收站</UiButton>
+      <span v-if="selectedKeys.length" class="hint">已选 {{ selectedKeys.length }} 个站点</span>
+      <UiPopconfirm
+        v-if="selectedKeys.length"
+        :content="`逐个探测 ${selectedSummary}：每个站点问一次 nginx 的回环响应，失败的单独报出来，不中断后面的站点。`"
+        @ok="batchProbe"
+      >
+        <UiButton :loading="batchBusy">批量探测</UiButton>
+      </UiPopconfirm>
+      <UiPopconfirm
+        v-if="selectedKeys.length"
+        :content="`把 ${selectedSummary} 的配置移入回收站，30 天内可恢复；网站目录保留，不会被删除。`"
+        @ok="batchArchive"
+      >
+        <UiButton status="danger" :loading="batchBusy">批量移入回收站</UiButton>
+      </UiPopconfirm>
       <UiInput v-model="search" placeholder="搜索域名、名称或根目录" allow-clear class="search" />
       <UiButton :loading="loading" @click="refresh">刷新</UiButton>
       <span v-if="nginxBanner" class="banner">{{ nginxBanner }}</span>
