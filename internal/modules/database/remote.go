@@ -171,12 +171,22 @@ func startRemoteSession(ctx context.Context, s *remoteSession) error {
 func checkRemoteReadOnly(ctx context.Context, s *remoteSession) error {
 	switch s.engine {
 	case engineMySQL:
+		// MySQL spells it @@session.transaction_read_only; MariaDB has no such
+		// variable. Refusing a MariaDB server over a missing MySQL variable is
+		// how registering the database this panel installs ended in database_error.
+		// startRemoteSession has already run SET SESSION TRANSACTION READ ONLY,
+		// which fails loudly on a server that cannot enforce it, so a missing
+		// variable means "nothing to inspect", not "not read-only".
 		var mode int
-		if err := s.conn.QueryRowContext(ctx, "SELECT @@session.transaction_read_only").Scan(&mode); err != nil {
-			return remoteError(s.engine, err)
+		err := s.conn.QueryRowContext(ctx, "SELECT @@session.transaction_read_only").Scan(&mode)
+		if err != nil {
+			err = s.conn.QueryRowContext(ctx, "SELECT @@tx_read_only").Scan(&mode)
 		}
-		if mode != 1 {
+		switch {
+		case err == nil && mode != 1:
 			return coded(CodeReadOnly, "database session is not read-only")
+		case err != nil && !isUnknownVariable(err):
+			return remoteError(s.engine, err)
 		}
 	case enginePostgres:
 		var mode string
@@ -307,33 +317,6 @@ func remoteError(engine string, err error) error {
 		return mapped
 	}
 	return coded(CodeInternal, "database operation failed")
-}
-
-func mysqlError(err error) error {
-	var myErr *mysql.MySQLError
-	if !errors.As(err, &myErr) {
-		return nil
-	}
-	switch myErr.Number {
-	case 1045, 1698:
-		return coded(CodeAuthFailed, "database authentication failed")
-	case 1007:
-		return coded(CodeExists, "database already exists")
-	case 1044, 1142, 1227, 1370:
-		return coded(CodePermission, "database permission denied")
-	case 1146:
-		return coded(CodeTableNotFound, "table not found")
-	case 1205, 1317, 3024:
-		return coded(CodeTimeout, "database operation timed out")
-	case 1792:
-		return coded(CodeReadOnly, "the database is read-only")
-	case 1064:
-		return coded(CodeQueryDenied, "query was rejected")
-	case 2002, 2003, 2005, 2006, 2013:
-		return coded(CodeUnreachable, "database is unreachable")
-	default:
-		return nil
-	}
 }
 
 func postgresError(err error) error {

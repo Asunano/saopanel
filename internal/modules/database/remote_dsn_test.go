@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,5 +43,22 @@ func TestMySQLDSNAcceptsTheURLPeoplePaste(t *testing.T) {
 		if _, err := parseRemoteDSN(engineMySQL, bad); err == nil {
 			t.Fatalf("%q was accepted", bad)
 		}
+	}
+}
+
+// TestUnknownVariableIsRecognised: MariaDB answers MySQL's read-only variable
+// with error 1193, and a registration that treated that as a failure refused the
+// database this panel installs itself.
+func TestUnknownVariableIsRecognised(t *testing.T) {
+	if !isUnknownVariable(&mysql.MySQLError{Number: 1193, Message: "Unknown system variable 'transaction_read_only'"}) {
+		t.Fatal("1193 was not recognised as an unknown variable")
+	}
+	for _, other := range []*mysql.MySQLError{{Number: 1045}, {Number: 1142}} {
+		if isUnknownVariable(other) {
+			t.Fatalf("%d was swallowed as an unknown variable", other.Number)
+		}
+	}
+	if isUnknownVariable(errors.New("plain")) {
+		t.Fatal("a non-driver error was swallowed")
 	}
 }
