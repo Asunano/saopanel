@@ -93,8 +93,13 @@ const dsn = computed(() => {
   const port = form.port.trim() || (isPostgres.value ? '5432' : '3306')
   const db = form.database.trim()
   if (!host || !db) return ''
+  // The URL form: it is what the placeholder shows, and the server turns it into
+  // the driver's syntax.
+  const scheme = isPostgres.value ? 'postgres' : 'mysql'
   const addr = `${host}:${port}`
-  return form.user ? `${form.user}:${form.password}@${addr}/${db}` : `${addr}/${db}`
+  return form.user
+    ? `${scheme}://${form.user}:${form.password}@${addr}/${db}`
+    : `${scheme}://${addr}/${db}`
 })
 
 const canSubmit = computed(() => {

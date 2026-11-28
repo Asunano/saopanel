@@ -52,12 +52,20 @@ func (in ProbeInput) DSNString() string {
 	if port != "" {
 		addr = host + ":" + port
 	}
-	user := strings.TrimSpace(in.User)
-	pass := in.Password
-	if user == "" && pass == "" {
-		return addr + "/" + strings.TrimSpace(in.Database)
+	// The URL form, because that is what the form shows and what the panel
+	// documents; parseRemoteDSN turns it into the driver's own syntax. Composing
+	// `user:pass@host:port/db` instead would look right and be rejected by the
+	// driver, which wants `tcp(...)` around the address.
+	scheme := "mysql"
+	if strings.EqualFold(strings.TrimSpace(in.Engine), enginePostgres) {
+		scheme = "postgres"
 	}
-	return user + ":" + pass + "@" + addr + "/" + strings.TrimSpace(in.Database)
+	user := strings.TrimSpace(in.User)
+	db := strings.TrimSpace(in.Database)
+	if user == "" && in.Password == "" {
+		return scheme + "://" + addr + "/" + db
+	}
+	return scheme + "://" + user + ":" + in.Password + "@" + addr + "/" + db
 }
 
 func defaultPort(engine string) string {
