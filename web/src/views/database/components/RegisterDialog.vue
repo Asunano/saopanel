@@ -9,7 +9,7 @@ import {
   UiInputPassword,
   UiModal,
   UiSelect,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   DatabaseError,
@@ -35,7 +35,6 @@ const form = ref({
   dsn: '',
 })
 const busy = ref(false)
-const error = ref('')
 
 const engineOptions = computed(() => [
   {
@@ -66,7 +65,6 @@ watch(
 async function submit() {
   if (!canSubmit.value) return
   busy.value = true
-  error.value = ''
   try {
     const src = await registerDatabase({
       id: form.value.id.trim(),
@@ -80,7 +78,7 @@ async function submit() {
     emit('created', src)
     emit('update:visible', false)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = false
   }
@@ -109,9 +107,10 @@ function close() {
     </UiAlert>
     <UiAlert v-else type="info">
       DSN 只在本次注册请求中出现，服务端写入 0600 secret 文件；API、日志和审计不会回传密码。
-      连接会用只读账号、只读 session/transaction 和 statement timeout。
+      连接会用只读账号、只读 session/transaction 和 statement timeout。<br />
+      MySQL 支持 <code>mysql://用户:密码@主机:3306/库名</code>，PostgreSQL 支持
+      <code>postgres://用户:密码@主机:5432/库名</code>。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
 
     <UiForm :model="form" layout="vertical" @submit-success="submit">
       <UiFormItem label="ID" required>

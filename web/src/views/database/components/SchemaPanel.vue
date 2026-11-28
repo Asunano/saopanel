@@ -6,8 +6,7 @@ import {
   UiDescriptions,
   UiEmpty,
   UiTable,
-  UiTag,
-} from '../../../components/ui'
+  UiTag, reportError } from '../../../components/ui'
 import {
   databaseSchema,
   DatabaseError,
@@ -20,7 +19,6 @@ const props = defineProps<{ sourceId: string }>()
 const schema = ref<DatabaseSchema | null>(null)
 const selected = ref<DatabaseTable | null>(null)
 const loading = ref(true)
-const error = ref('')
 
 const tableColumns = [
   { title: '表 / 视图', dataIndex: 'name' },
@@ -42,12 +40,11 @@ const indexColumns = [
 
 async function load() {
   loading.value = true
-  error.value = ''
   try {
     schema.value = await databaseSchema(props.sourceId)
     selected.value = schema.value.tables[0] ?? null
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -63,7 +60,6 @@ watch(() => props.sourceId, load)
 
 <template>
   <div class="schema">
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiAlert v-if="schema?.truncated" type="warning">
       schema 超过 500 个表，只显示前 500 个。
     </UiAlert>

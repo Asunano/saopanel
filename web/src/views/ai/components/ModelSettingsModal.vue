@@ -3,13 +3,13 @@
 // the provider, so they survive reloads and apply to the next model call.
 import { computed, ref, watch } from 'vue'
 import {
-  UiAlert,
   UiButton,
   UiForm,
   UiFormItem,
   UiInput,
   UiModal,
   UiSelect,
+  reportError,
   toast,
 } from '../../../components/ui'
 import { AiRequestError, saveProvider, type Provider } from '../../../api/ai'
@@ -31,7 +31,6 @@ const form = ref({
   max_output_tokens: '0',
 })
 const busy = ref(false)
-const error = ref('')
 const width = computed(() => (typeof window !== 'undefined' && window.innerWidth < 520 ? '92vw' : 520))
 
 const thinkingOptions = [
@@ -67,7 +66,6 @@ watch(
   () => props.visible,
   (visible) => {
     if (!visible || !props.provider) return
-    error.value = ''
     busy.value = false
     form.value = {
       thinking: props.provider.thinking ?? 'auto',
@@ -92,15 +90,14 @@ async function submit() {
   const contextTokens = Number(form.value.context_tokens || 0)
   const maxOutput = Number(form.value.max_output_tokens || 0)
   if (!Number.isInteger(contextTokens) || contextTokens < 0 || contextTokens > 1_000_000) {
-    error.value = '上下文预算必须是 0–1000000 的整数'
+    toast.error('上下文预算必须是 0–1000000 的整数')
     return
   }
   if (!Number.isInteger(maxOutput) || maxOutput < 0 || maxOutput > 384_000) {
-    error.value = '输出上限必须是 0–384000 的整数'
+    toast.error('输出上限必须是 0–384000 的整数')
     return
   }
   busy.value = true
-  error.value = ''
   try {
     const saved = await saveProvider({
       id: provider.id,
@@ -117,7 +114,7 @@ async function submit() {
     emit('saved', saved)
     close()
   } catch (e) {
-    error.value = failureText(e)
+    reportError(e)
   } finally {
     busy.value = false
   }
@@ -134,7 +131,6 @@ async function submit() {
     @cancel="close"
   >
     <p v-if="provider" class="model-line">{{ provider.model }}</p>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiForm :model="form" layout="vertical">
       <UiFormItem label="思考模式">
         <div class="field">

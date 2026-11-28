@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiSelect, UiTag } from '../../../components/ui'
+import { UiAlert, UiButton, UiSelect, UiTag, reportError } from '../../../components/ui'
 import {
   databaseSchema,
   DatabaseError,
@@ -16,7 +16,6 @@ const tables = ref<DatabaseTable[]>([])
 const table = ref('')
 const result = ref<DatabaseResult | null>(null)
 const loading = ref(false)
-const error = ref('')
 const tableOptions = computed(() => tables.value.map((t) => ({ label: t.name, value: t.name })))
 
 async function loadTables() {
@@ -25,18 +24,17 @@ async function loadTables() {
     tables.value = schema.tables
     if (!table.value && tables.value.length) table.value = tables.value[0].name
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   }
 }
 
 async function run() {
   if (!props.enabled || !table.value) return
   loading.value = true
-  error.value = ''
   try {
     result.value = await previewTable(props.sourceId, table.value)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
     result.value = null
   } finally {
     loading.value = false
@@ -56,7 +54,6 @@ watch(() => props.sourceId, () => {
     <UiAlert v-if="!enabled" type="warning">
       查询已关闭。先在上方开启 query_enabled，才允许 preview/query。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
 
     <div class="row">
       <UiSelect

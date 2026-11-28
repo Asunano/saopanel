@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, reportError, toast } from '../../../components/ui'
 import {
   getSiteVersion,
   listSiteVersions,
@@ -18,7 +18,6 @@ const emit = defineEmits<{ (e: 'restored', site: Site): void }>()
 
 const versions = ref<SiteVersionMeta[]>([])
 const loading = ref(true)
-const error = ref('')
 const restoring = ref(0)
 const previewOpen = ref(false)
 const previewTitle = ref('')
@@ -43,9 +42,8 @@ async function load() {
   try {
     const res = await listSiteVersions(props.site.id)
     versions.value = res.versions
-    error.value = ''
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -59,7 +57,7 @@ async function view(version: SiteVersionMeta) {
     previewSha.value = detail.sha256
     previewOpen.value = true
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   }
 }
 
@@ -71,7 +69,7 @@ async function restore(version: SiteVersionMeta) {
     emit('restored', res.site)
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     restoring.value = 0
   }
@@ -83,7 +81,6 @@ watch(() => props.site.version, load)
 
 <template>
   <div class="versions">
-    <p v-if="error" class="error">{{ error }}</p>
     <UiAlert type="warning">
       仅恢复配置字节，不恢复站点行字段。域名、root、runtime 等保持当前值。
     </UiAlert>
@@ -155,16 +152,9 @@ watch(() => props.site.version, load)
 }
 
 .hint,
-.error {
-  font-size: var(--fs-hint);
-}
 
 .hint {
   color: var(--color-text-3);
 }
 
-.error {
-  margin: 0;
-  color: rgb(var(--danger-6));
-}
 </style>

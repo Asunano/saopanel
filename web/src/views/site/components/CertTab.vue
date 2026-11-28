@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiDescriptions, UiSwitch, UiTag, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiDescriptions, UiSwitch, UiTag, reportError, toast } from '../../../components/ui'
 import {
   getSiteCertificate,
   issueSiteCertificate,
@@ -18,7 +18,6 @@ const emit = defineEmits<{ (e: 'changed'): void }>()
 const cert = ref<SiteCertificate | null>(null)
 const loading = ref(false)
 const busy = ref('')
-const error = ref('')
 const forceHTTPS = ref(false)
 const hsts = ref(false)
 
@@ -61,13 +60,12 @@ const facts = computed(() => [
 
 async function load() {
   loading.value = true
-  error.value = ''
   try {
     cert.value = await getSiteCertificate(props.site.id)
     forceHTTPS.value = !!props.site.force_https
     hsts.value = !!props.site.hsts
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -75,13 +73,12 @@ async function load() {
 
 async function issue() {
   busy.value = 'issue'
-  error.value = ''
   try {
     cert.value = await issueSiteCertificate(props.site.id)
     toast.success('证书已签发，HTTPS 配置已应用')
     emit('changed')
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
     await load()
   } finally {
     busy.value = ''
@@ -90,13 +87,12 @@ async function issue() {
 
 async function renew() {
   busy.value = 'renew'
-  error.value = ''
   try {
     cert.value = await renewSiteCertificate(props.site.id)
     toast.success('证书已续期，配置版本未改变')
     emit('changed')
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
     await load()
   } finally {
     busy.value = ''
@@ -105,13 +101,12 @@ async function renew() {
 
 async function saveSettings() {
   busy.value = 'settings'
-  error.value = ''
   try {
     cert.value = await saveSiteCertificateSettings(props.site.id, forceHTTPS.value, hsts.value)
     toast.success('证书设置已保存')
     emit('changed')
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -123,7 +118,6 @@ onMounted(load)
 
 <template>
   <div class="cert">
-    <p v-if="error" class="error">{{ error }}</p>
     <UiAlert v-if="!site.tls" type="info">
       当前站点只有 HTTP block。先签发证书并通过 nginx -t，面板才会渲染 TLS block；
       强制 HTTPS 和 HSTS 需要证书就绪。
@@ -225,16 +219,9 @@ onMounted(load)
 }
 
 .hint,
-.error {
-  margin: 0;
-  font-size: var(--fs-hint);
-}
 
 .hint {
   color: var(--color-text-3);
 }
 
-.error {
-  color: rgb(var(--danger-6));
-}
 </style>

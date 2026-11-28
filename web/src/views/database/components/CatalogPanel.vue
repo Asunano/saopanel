@@ -7,7 +7,7 @@ import {
   UiInput,
   UiModal,
   UiTag,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   approveCatalogCreate,
@@ -25,7 +25,6 @@ const props = defineProps<{ source: DatabaseSource }>()
 const catalog = ref<DatabaseCatalogEntry[]>([])
 const loading = ref(false)
 const busy = ref('')
-const error = ref('')
 const createOpen = ref(false)
 const newDbName = ref('')
 const newDbConfirm = ref('')
@@ -36,13 +35,12 @@ const dropConfirm = ref('')
 const ready = computed(() => props.source.engine !== 'sqlite' && props.source.management_enabled)
 
 function fail(e: unknown) {
-  error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+  reportError(e)
 }
 
 async function load() {
   if (!ready.value) return
   loading.value = true
-  error.value = ''
   try {
     catalog.value = (await listDatabaseCatalog(props.source.id)).databases
   } catch (e) {
@@ -61,7 +59,6 @@ function openCreate() {
 async function saveCreate() {
   if (!newDbName.value.trim() || newDbConfirm.value.trim() !== newDbName.value.trim()) return
   busy.value = 'create'
-  error.value = ''
   try {
     const name = newDbName.value.trim()
     const nonce = await approveCatalogCreate(props.source.id, name, newDbConfirm.value.trim())
@@ -85,7 +82,6 @@ function openDrop(name: string) {
 async function saveDrop() {
   if (dropConfirm.value.trim() !== dropName.value) return
   busy.value = 'drop'
-  error.value = ''
   try {
     const nonce = await approveCatalogDrop(props.source.id, dropName.value, dropConfirm.value.trim())
     await dropCatalog(props.source.id, dropName.value, nonce)
@@ -112,7 +108,6 @@ watch(() => [props.source.id, props.source.management_enabled], load)
 
 <template>
   <div class="catalog">
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiCard :bordered="false" title="数据库">
       <div class="tools">
         <UiButton size="small" type="primary" @click="openCreate">创建数据库</UiButton>

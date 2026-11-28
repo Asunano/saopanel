@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiDescriptions, UiTag } from '../../../components/ui'
+import { UiAlert, UiButton, UiDescriptions, UiTag, reportError } from '../../../components/ui'
 import { listApps, type AppView } from '../../../api/appstore'
 import type { Site } from '../../../api/site'
 
@@ -10,7 +10,6 @@ const apps = ref<AppView[]>([])
 // Start in the loading state: before the first listApps() returns, the tab has
 // no evidence that PHP-FPM is down, so it must not claim that it is.
 const loading = ref(true)
-const error = ref('')
 
 const phpApp = computed(() => apps.value.find((app) => app.id === 'php-fpm'))
 const socket = computed(() => {
@@ -26,7 +25,6 @@ const stateText: Record<string, string> = {
 }
 const phpState = computed(() => {
   if (loading.value) return '正在检查…'
-  if (error.value) return '检查失败'
   if (!phpApp.value) return '清单未加载'
   return stateText[phpApp.value.state] ?? phpApp.value.state
 })
@@ -44,11 +42,10 @@ function runtimeLabel(value: Site['runtime']): string {
 
 async function load() {
   loading.value = true
-  error.value = ''
   try {
     apps.value = await listApps()
   } catch (e) {
-    error.value = String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -60,8 +57,7 @@ watch(() => props.site.id, load)
 
 <template>
   <div class="runtime">
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-    <UiAlert v-else-if="loading" type="info">正在检查运行时状态…</UiAlert>
+    <UiAlert v-if="loading" type="info">正在检查运行时状态…</UiAlert>
     <UiAlert v-else-if="site.runtime === 'php' && phpApp && phpApp.state !== 'running'" type="warning">
       PHP-FPM 未运行。站点配置仍然有效，但请求会返回 502；在应用商店安装并启动 php-fpm 后恢复。
     </UiAlert>

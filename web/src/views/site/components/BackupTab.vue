@@ -9,7 +9,7 @@ import {
   UiPopconfirm,
   UiTable,
   UiTag,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   cloneSiteBackup,
@@ -33,7 +33,6 @@ const emit = defineEmits<{
 const backups = ref<SiteBackupMeta[]>([])
 const loading = ref(true)
 const busy = ref('')
-const error = ref('')
 const restoreOpen = ref(false)
 const restoreTarget = ref<SiteBackupMeta | null>(null)
 const restoreConfirm = ref('')
@@ -84,9 +83,8 @@ async function load() {
   loading.value = true
   try {
     backups.value = (await listSiteBackups(props.site.id)).backups
-    error.value = ''
-  } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    } catch (e) {
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -94,13 +92,12 @@ async function load() {
 
 async function create() {
   busy.value = 'create'
-  error.value = ''
   try {
     await createSiteBackup(props.site.id)
     toast.success('备份已创建')
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -127,7 +124,7 @@ async function restore() {
     emit('restored', res.site)
     await load()
   } catch (e) {
-    restoreError.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -163,7 +160,7 @@ async function clone() {
     emit('cloned', res.site)
     await load()
   } catch (e) {
-    cloneError.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -176,7 +173,7 @@ async function remove(row: SiteBackupMeta) {
     toast.success('备份已删除')
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -188,7 +185,6 @@ watch(() => props.site.id, load)
 
 <template>
   <div class="backups">
-    <p v-if="error" class="error">{{ error }}</p>
     <UiAlert type="info">
       备份包含站点配置与 <code>{{ site.root }}</code> 下的文件；数据库备份暂不可用。
       恢复会先 staging 校验，再走六步配置变更；克隆必须使用新 ID 和新域名。
@@ -275,7 +271,6 @@ watch(() => props.site.id, load)
           <code>{{ site.id }}</code> 确认。
         </UiAlert>
         <UiInput v-model="restoreConfirm" :placeholder="site.id" />
-        <p v-if="restoreError" class="error">{{ restoreError }}</p>
         <div class="row actions">
           <UiButton @click="restoreOpen = false">取消</UiButton>
           <UiButton type="primary" :loading="busy === 'restore'" @click="restore">确认恢复</UiButton>
@@ -311,7 +306,6 @@ watch(() => props.site.id, load)
           <span>根目录（可选）</span>
           <UiInput v-model="cloneRoot" :placeholder="`/www/${cloneID || '<新 ID>'}`" />
         </label>
-        <p v-if="cloneError" class="error">{{ cloneError }}</p>
         <div class="row actions">
           <UiButton @click="cloneOpen = false">取消</UiButton>
           <UiButton type="primary" :loading="busy === 'clone'" @click="clone">确认克隆</UiButton>
@@ -353,18 +347,11 @@ watch(() => props.site.id, load)
 }
 
 .hint,
-.error {
-  margin: 0;
-  font-size: var(--fs-hint);
-}
 
 .hint {
   color: var(--color-text-3);
 }
 
-.error {
-  color: rgb(var(--danger-6));
-}
 
 .sha {
   font-size: var(--fs-hint);

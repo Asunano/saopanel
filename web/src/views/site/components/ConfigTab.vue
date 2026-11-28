@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiPopconfirm, UiSelect, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiPopconfirm, UiSelect, reportError, toast } from '../../../components/ui'
 import {
   getSiteVersion,
   listSiteVersions,
@@ -22,7 +22,6 @@ const selectedVersion = ref(0)
 const diff = ref<DiffLine[]>([])
 const loading = ref(true)
 const restoring = ref(false)
-const error = ref('')
 const previewOpen = ref(false)
 const previewTitle = ref('')
 const previewConf = ref('')
@@ -38,7 +37,6 @@ const choices = computed(() =>
 
 async function load() {
   loading.value = true
-  error.value = ''
   try {
     const list = await listSiteVersions(props.site.id)
     versions.value = list.versions
@@ -48,7 +46,7 @@ async function load() {
     selectedVersion.value = next?.version ?? 0
     await loadSelected()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -70,7 +68,7 @@ async function choose(value: unknown) {
   try {
     await loadSelected()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   }
 }
 
@@ -90,14 +88,13 @@ function showSelected() {
 
 async function restore() {
   restoring.value = true
-  error.value = ''
   try {
     const res = await restoreSiteVersion(props.site.id, selectedVersion.value)
     toast.success(`已恢复到 v${selectedVersion.value}，新版本 v${res.site.version}`)
     emit('restored', res.site)
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     restoring.value = false
   }
@@ -109,7 +106,6 @@ watch(() => props.site.version, load)
 
 <template>
   <div class="config">
-    <p v-if="error" class="error">{{ error }}</p>
     <UiAlert type="warning">
       仅恢复配置字节，不恢复站点行字段。域名、root、runtime 等保持当前值。
     </UiAlert>
@@ -206,16 +202,9 @@ watch(() => props.site.version, load)
 }
 
 .hint,
-.error {
-  margin: 0;
-  font-size: var(--fs-hint);
-}
 
 .hint {
   color: var(--color-text-3);
 }
 
-.error {
-  color: rgb(var(--danger-6));
-}
 </style>

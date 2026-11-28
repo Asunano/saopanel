@@ -8,7 +8,7 @@ import {
   UiInputPassword,
   UiModal,
   UiTag,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   applyDatabaseGrant,
@@ -31,7 +31,6 @@ const selected = ref<DatabaseUser | null>(null)
 const grants = ref<DatabaseGrant[]>([])
 const loading = ref(false)
 const busy = ref('')
-const error = ref('')
 
 const passwordOpen = ref(false)
 const passwordConfirm = ref('')
@@ -47,13 +46,12 @@ const ready = computed(() => supported.value && props.source.management_enabled)
 const target = computed(() => props.source.database || '')
 
 function fail(e: unknown) {
-  error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+  reportError(e)
 }
 
 async function load() {
   if (!ready.value) return
   loading.value = true
-  error.value = ''
   try {
     users.value = (await listDatabaseUsers(props.source.id)).users
   } catch (e) {
@@ -84,7 +82,6 @@ async function savePassword() {
   const u = selected.value
   if (!u || passwordConfirm.value.trim() !== u.name) return
   busy.value = 'password'
-  error.value = ''
   try {
     const nonce = await approveDatabasePassword(props.source.id, u.name, u.host ?? '', passwordConfirm.value.trim())
     await changeDatabasePassword(props.source.id, u.name, u.host ?? '', newPassword.value, nonce)
@@ -118,7 +115,6 @@ async function saveGrant() {
   const u = selected.value
   if (!u || grantConfirm.value.trim() !== u.name) return
   busy.value = grantRevoke.value ? 'revoke' : 'grant'
-  error.value = ''
   try {
     const input = {
       user: u.name,
@@ -149,7 +145,6 @@ watch(() => [props.source.id, props.source.management_enabled], load)
     <UiAlert v-else-if="!source.management_enabled" type="warning">
       管理未开启。先在“管理”tab 开启管理，用户与授权操作才可用。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
 
     <template v-if="ready">
       <UiCard :bordered="false" title="账号">

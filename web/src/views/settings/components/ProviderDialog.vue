@@ -15,7 +15,7 @@ import {
   UiModal,
   UiSelect,
   UiSwitch,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import { AiRequestError, saveProvider, testProvider, type Provider } from '../../../api/ai'
 import { baseUrlHint, baseUrlOk } from '../baseUrl'
@@ -33,7 +33,6 @@ const emit = defineEmits<{
 
 const form = ref({ kind: 'openai', base_url: '', model: '', key: '', enabled: true })
 const busy = ref(false)
-const error = ref('')
 const testing = ref(false)
 const probe = ref<{ ok: boolean; text: string } | null>(null)
 
@@ -61,7 +60,6 @@ watch(
   () => props.visible,
   (visible) => {
     if (!visible) return
-    error.value = ''
     busy.value = false
     probe.value = null
     if (props.mode === 'rekey' && props.provider) {
@@ -120,7 +118,6 @@ function probeText(out: { ok: boolean; latency_ms?: number; code?: string; msg?:
 async function submit() {
   if (!canSubmit.value) return
   busy.value = true
-  error.value = ''
   try {
     let saved: Provider
     if (props.mode === 'rekey' && props.provider) {
@@ -146,7 +143,7 @@ async function submit() {
     emit('saved', saved)
     close()
   } catch (e) {
-    error.value = e instanceof AiRequestError ? e.message : e instanceof Error ? e.message : String(e)
+    reportError(e)
   } finally {
     busy.value = false
   }
@@ -166,7 +163,6 @@ function close() {
     :mask-closable="false"
     @cancel="close"
   >
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiAlert v-if="mode === 'rekey'" type="info">
       只更新这个模型的 Key；Base URL 和模型名保持不变，不会新增条目。
     </UiAlert>

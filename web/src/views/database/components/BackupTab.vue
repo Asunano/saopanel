@@ -7,7 +7,7 @@ import {
   UiInput,
   UiModal,
   UiTag,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   approveDatabaseClone,
@@ -28,7 +28,6 @@ const props = defineProps<{ source: DatabaseSource }>()
 const backups = ref<DatabaseBackup[]>([])
 const loading = ref(true)
 const busy = ref('')
-const error = ref('')
 const selected = ref<DatabaseBackup | null>(null)
 const confirm = ref('')
 const importDialog = ref<InstanceType<typeof BackupImportDialog> | null>(null)
@@ -40,12 +39,11 @@ const deleteConfirm = ref('')
 
 async function refresh() {
   loading.value = true
-  error.value = ''
   try {
     const res = await listDatabaseBackups(props.source.id)
     backups.value = res.backups
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -54,13 +52,12 @@ async function refresh() {
 async function create(kind: string) {
   if (!props.source.management_enabled) return
   busy.value = kind
-  error.value = ''
   try {
     await createDatabaseBackup(props.source.id, kind)
     toast.success('备份任务已提交，稍后刷新列表')
     await refresh()
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -82,7 +79,6 @@ async function doClone() {
   const target = cloneTarget.value.trim()
   if (!b || !target || cloneConfirm.value.trim() !== target) return
   busy.value = 'clone'
-  error.value = ''
   try {
     const nonce = await approveDatabaseClone(props.source.id, b.name, target, cloneConfirm.value.trim())
     await cloneDatabaseBackup(props.source.id, b.name, target, nonce)
@@ -90,7 +86,7 @@ async function doClone() {
     cloneItem.value = null
     await refresh()
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -105,14 +101,13 @@ async function doDelete() {
   const b = deleteItem.value
   if (!b || deleteConfirm.value.trim() !== b.name) return
   busy.value = 'delete'
-  error.value = ''
   try {
     await deleteDatabaseBackup(props.source.id, b.name, deleteConfirm.value.trim())
     toast.success('备份已删除')
     deleteItem.value = null
     await refresh()
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -122,7 +117,6 @@ async function doRestore() {
   const b = selected.value
   if (!b || confirm.value.trim() !== b.name) return
   busy.value = 'restore'
-  error.value = ''
   try {
     const nonce = await approveDatabaseRestore(props.source.id, b.name, confirm.value.trim())
     await restoreDatabaseBackup(props.source.id, b.name, nonce)
@@ -130,7 +124,7 @@ async function doRestore() {
     selected.value = null
     await refresh()
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -144,7 +138,6 @@ onMounted(refresh)
     <UiAlert v-if="!source.management_enabled" type="warning">
       管理未开启。开启管理后才能创建备份或恢复。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiAlert type="info">
       备份写入独立目录，最多保留 7 份；先写临时文件再替换。恢复会先做安全 dump，失败时尝试还原。
     </UiAlert>

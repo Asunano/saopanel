@@ -7,7 +7,7 @@ import {
   UiInput,
   UiInputPassword,
   UiTag,
-  toast,
+  reportError, toast,
 } from '../../../components/ui'
 import {
   DatabaseError,
@@ -26,7 +26,6 @@ const adminDsn = ref('')
 const confirm = ref('')
 const loading = ref(true)
 const busy = ref('')
-const error = ref('')
 
 const current = computed(() => info.value?.source ?? props.source)
 const required = computed(() => info.value?.admin_credential_required ?? current.value.engine !== 'sqlite')
@@ -36,11 +35,10 @@ const canEnable = computed(
 
 async function load() {
   loading.value = true
-  error.value = ''
   try {
     info.value = await databaseManagement(current.value.id)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -49,7 +47,6 @@ async function load() {
 async function enable() {
   if (!canEnable.value) return
   busy.value = 'enable'
-  error.value = ''
   try {
     const src = await enableDatabaseManagement(current.value.id, adminDsn.value.trim(), confirm.value.trim())
     info.value = { ...(info.value ?? { supported: true }), source: src, admin_credential_required: required.value }
@@ -57,7 +54,7 @@ async function enable() {
     toast.success('数据库管理已开启')
     emit('updated', src)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -65,14 +62,13 @@ async function enable() {
 
 async function disable() {
   busy.value = 'disable'
-  error.value = ''
   try {
     const src = await disableDatabaseManagement(current.value.id)
     info.value = { ...(info.value ?? { supported: true }), source: src, admin_credential_required: required.value }
     toast.success('数据库管理已关闭')
     emit('updated', src)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -83,7 +79,6 @@ onMounted(load)
 
 <template>
   <div class="management">
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiAlert type="info">
       管理门只允许管理员显式开启；管理凭据是独立的 0600 secret，不会出现在 API、日志或审计中。
       用户、授权和建库/删库在“用户与库”tab；备份、恢复和导入在“备份”tab。
