@@ -189,6 +189,26 @@ func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
 	return i.backend.Stop(ctx, app)
 }
 
+// Reload asks the service manager to re-read the app's configuration without
+// restarting it: nginx keeps its listening sockets and php-fpm re-reads its
+// pools. It writes nothing and takes no per-app lock, so the command's exit
+// status is the whole answer.
+func (i *Installer) Reload(ctx context.Context, app manifest.Manifest) error {
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
+	// The unit carries an ExecReload only when the manifest names a signal. A
+	// reload without one answers "Job type reload is not applicable", which is a
+	// gap in the manifest, not a broken service: say so before calling systemd.
+	if strings.TrimSpace(app.Runtime.ReloadSignal) == "" {
+		return coded(CodeManifest, "manifest has no runtime.reload_signal: "+app.ID+" cannot be reloaded", nil)
+	}
+	if _, err := os.Stat(filepath.Join(i.Current(app.ID), app.Runtime.Executable)); err != nil {
+		return coded(CodeNotInstalled, app.ID+" is not installed", err)
+	}
+	return i.backend.Reload(ctx, app)
+}
+
 // Running reports whether the service is up, through whichever backend runs it.
 func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
 	return i.backend.Running(ctx, app)

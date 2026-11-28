@@ -14,6 +14,8 @@ import {
   unregisterDatabase,
   type DatabaseSource,
 } from '../../../api/database'
+import { listApps } from '../../../api/appstore'
+import ServiceDialog from '../../service/ServiceDialog.vue'
 import SchemaPanel from './SchemaPanel.vue'
 import PreviewPanel from './PreviewPanel.vue'
 import QueryPanel from './QueryPanel.vue'
@@ -31,6 +33,34 @@ const emit = defineEmits<{
 const current = ref<DatabaseSource>({ ...props.source })
 const busy = ref('')
 const error = ref('')
+const serviceOpen = ref(false)
+const serviceApps = ref<string[]>([])
+
+// Which store app serves which engine. The id is the documented package name;
+// the capability is the stable contract, so an app that provides mysql under
+// another id still wins. SQLite is a file the panel opens itself: no service.
+const engineApps: Record<string, { capability: string; id: string }> = {
+  mysql: { capability: 'mysql', id: 'mariadb' },
+  postgres: { capability: 'postgres', id: 'postgresql' },
+}
+const serviceEngine = computed(() => engineApps[current.value.engine] ?? null)
+
+/** Resolve the app id before opening, so the dialog can say 未安装 honestly. */
+async function openService() {
+  const known = serviceEngine.value
+  if (!known) return
+  busy.value = 'service'
+  try {
+    const apps = await listApps()
+    const match = apps.find((app) => app.capabilities.includes(known.capability))
+    serviceApps.value = [match?.id ?? known.id]
+    serviceOpen.value = true
+  } catch (e) {
+    reportError(e)
+  } finally {
+    busy.value = ''
+  }
+}
 
 const tabs = [
   { key: 'schema', title: 'Schema' },
@@ -109,6 +139,7 @@ async function unregister() {
   >
     <template #extra>
       <UiButton @click="emit('back')">返回</UiButton>
+      <UiButton v-if="serviceEngine" :loading="busy === 'service'" @click="openService">服务</UiButton>
       <span class="switch">
         查询
         <UiSwitch
@@ -144,6 +175,13 @@ async function unregister() {
       <BackupTab :source="current" />
     </template>
   </DetailPage>
+
+  <ServiceDialog
+    :visible="serviceOpen"
+    :apps="serviceApps"
+    :title="`${current.engine} 服务`"
+    @close="serviceOpen = false"
+  />
 </template>
 
 <style scoped>

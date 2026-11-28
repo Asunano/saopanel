@@ -156,6 +156,7 @@ const (
 	KindAppUninstall   JobKind = "app_uninstall"
 	KindAppStart       JobKind = "app_start"
 	KindAppStop        JobKind = "app_stop"
+	KindAppReload      JobKind = "app_reload"
 	KindCronRun        JobKind = "cron_run"
 	KindBackup         JobKind = "backup"
 	KindScan           JobKind = "scan"
@@ -172,7 +173,7 @@ const CodeUnknownApp = "unknown_app"
 
 func validJobKind(k string) error {
 	switch JobKind(k) {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload,
 		KindCronRun, KindBackup, KindScan, KindProbe,
 		KindSiteBackup, KindSiteRestore, KindSiteClone,
 		KindDatabaseDump, KindDatabaseImport:

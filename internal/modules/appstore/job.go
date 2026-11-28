@@ -137,7 +137,7 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 // appKind reports whether a job touches an app's unit or tree.
 func appKind(k jobs.Kind) bool {
 	switch k {
-	case jobs.KindAppInstall, jobs.KindAppUninstall, jobs.KindAppStart, jobs.KindAppStop:
+	case jobs.KindAppInstall, jobs.KindAppUninstall, jobs.KindAppStart, jobs.KindAppStop, jobs.KindAppReload:
 		return true
 	}
 	return false

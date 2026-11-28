@@ -23,6 +23,11 @@ import (
 // Name is the module id.
 const Name = "appstore"
 
+// codeNotAService is a lifecycle command aimed at a files app: the files are
+// served by another app, so there is no process of its own to start, stop or
+// reload. It is a refusal of the request, not a server failure.
+const codeNotAService = "not_a_service"
+
 // progress is one app's in-flight operation, for the card that is waiting.
 type progress struct {
 	Percent int    `json:"percent"`
@@ -118,6 +123,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /uninstall", m.handleUninstall)
 	mux.HandleFunc("POST /start", m.handleStart)
 	mux.HandleFunc("POST /stop", m.handleStop)
+	mux.HandleFunc("POST /reload", m.handleReload)
 	mux.HandleFunc("POST /cancel", m.handleCancel)
 	return mux
 }
@@ -305,12 +311,30 @@ func (m *Module) lifecycle(ctx context.Context, mf manifest.Manifest, kind jobs.
 	// A files app has no process of its own; the server that serves it belongs to
 	// another app and is started from that app's card.
 	if mf.IsFiles() {
-		return appinstall.Coded("not_a_service", "kind files has no service to start or stop", nil)
+		return appinstall.Coded(codeNotAService, "kind files has no service to start or stop", nil)
 	}
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
 	_, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, kind))
+	return err
+}
+
+// reload asks the app's own service manager to re-read its configuration.
+//
+// It is a job, not a call in this process, for the same reason start and stop
+// are: on a host the panel runs as its own account and only the agent may ask
+// systemd for anything. Doing it here would look correct in the container (where
+// the panel is root) and fail on every real installation.
+func (m *Module) reload(ctx context.Context, mf manifest.Manifest) error {
+	// A files app is served by another app, so there is no service of its own.
+	if mf.IsFiles() {
+		return appinstall.Coded(codeNotAService, "kind files has no service to reload", nil)
+	}
+	if m.deps.Jobs == nil {
+		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+	}
+	_, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, jobs.KindAppReload))
 	return err
 }
 

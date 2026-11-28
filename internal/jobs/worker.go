@@ -30,7 +30,7 @@ type ReportFunc func(percent int, message string)
 func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) error {
 	spec := cs.Spec
 	switch spec.Kind {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload:
 		return appinstall.RunForJob(ctx, appinstall.JobRequest{
 			AppID: spec.Target, Kind: string(spec.Kind), AppsRoot: spec.AppsRoot,
 			UnitDir: spec.UnitDir, ManifestDir: spec.ManifestDir, DBPath: cs.DBPath,
