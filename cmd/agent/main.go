@@ -13,21 +13,24 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
 	"saopanel/internal/agentcore"
 	"saopanel/internal/config"
 	"saopanel/internal/core/profile"
-	"saopanel/internal/envpaths"
+	"saopanel/internal/jobs/appinstall"
+	"saopanel/internal/paths"
 )
 
-const (
-	defaultDataDir    = "/var/lib/saopanel"
-	defaultConfigPath = "/etc/saopanel/config.yaml"
-	defaultTokenPath  = "/etc/saopanel/agent.token"
-	defaultServer     = "wss://127.0.0.1:8080/agent"
+const defaultServer = "wss://127.0.0.1:8080/agent"
+
+// The defaults are the layout's, evaluated once at startup: the unit passes both
+// paths explicitly, so these are for a hand-started agent.
+var (
+	defaultDataDir    = paths.DefaultRoot
+	defaultConfigPath = paths.AgentConfig()
+	defaultTokenPath  = paths.AgentToken()
 )
 
 func main() {
@@ -128,11 +131,14 @@ func resolveTargets(o agentOpts, cfg config.Config, logger *slog.Logger) (string
 func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string, siteCfg config.Site) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// data_dir is the installation root for both halves; everything the agent
+	// touches is derived from it (docs/design/path-model.md).
+	paths.SetRoot(dataDir)
 
 	agent, err := agentcore.New(agentcore.Options{
 		Server:      server,
 		Token:       token,
-		DataDir:     dataDir,
+		DataDir:     paths.AgentDir(),
 		Logger:      logger,
 		Version:     Version,
 		Tiny:        o.tiny,
@@ -151,13 +157,17 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 			// The site surface has to know where an installed nginx lives: the
 			// app store's build is the one that serves on a machine without a
 			// distro nginx, and it must be tested and reloaded with its own -c/-p.
-			AppsRoot: envpaths.AppsRoot(filepath.Dir(dataDir)),
+			AppsRoot: paths.Apps(),
 		},
 	})
 	if err != nil {
 		return err
 	}
 
+	// Which half runs an app's process: systemd when the machine has it, the
+	// agent itself in a container. Worth one line: an operator should not have to
+	// guess why `systemctl status` knows nothing about an app that is running.
+	logger.Info("service backend", "backend", appinstall.DefaultBackendKind())
 	logger.Info("saopanel-agent started",
 		"version", Version, "server", server, "data", dataDir,
 		"node_id", agent.NodeID(), "tiny", o.tiny,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { UiAlert, UiButton, UiTag, UiTextarea } from '../../../components/ui'
+import { UiAlert, UiButton, UiTag, UiTextarea, reportError } from '../../../components/ui'
 import {
   DatabaseError,
   queryDatabase,
@@ -13,16 +13,14 @@ const props = defineProps<{ sourceId: string; enabled: boolean }>()
 const sql = ref('SELECT 1 AS ok')
 const result = ref<DatabaseResult | null>(null)
 const loading = ref(false)
-const error = ref('')
 
 async function run() {
   if (!props.enabled) return
   loading.value = true
-  error.value = ''
   try {
     result.value = await queryDatabase(props.sourceId, sql.value)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
     result.value = null
   } finally {
     loading.value = false
@@ -40,7 +38,6 @@ async function run() {
       MySQL/Postgres 使用只读事务和 statement timeout。只允许 SELECT/WITH；
       有审计，不需要审批。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
 
     <UiTextarea
       v-model="sql"

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"saopanel/internal/core/store"
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 	"saopanel/internal/store/writer"
 )
@@ -56,8 +57,8 @@ func newRealDeleteModule(t *testing.T) (*Module, *sitemodel.Store, *fakeNode) {
 		Versions: st,
 		Trash:    st,
 		Archiver: st,
-		ConfDir:  "/var/lib/saopanel/site-conf",
-		WebRoot:  "/www",
+		ConfDir:  paths.SiteConf(),
+		WebRoot:  paths.WWW(),
 		Logger:   testLogger(),
 	})
 	m.SetAgent(node)
@@ -70,7 +71,7 @@ func saveRealSite(t *testing.T, st *sitemodel.Store, id string) {
 	ctx := context.Background()
 	if _, err := st.Save(ctx, sitemodel.Site{
 		ID: id, Name: id, Domains: []string{id + ".example"},
-		Root: "/www/" + id, Runtime: sitemodel.RuntimeStatic, Listen: 80,
+		Root: paths.SiteRoot(id), Runtime: sitemodel.RuntimeStatic, Listen: 80,
 	}); err != nil {
 		t.Fatalf("save site: %v", err)
 	}

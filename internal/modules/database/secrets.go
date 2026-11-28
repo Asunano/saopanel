@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"saopanel/internal/paths"
 	"strings"
 	"time"
 )
@@ -90,7 +91,7 @@ func (m *Module) stageJobPassword(name, password string) (string, error) {
 	if strings.TrimSpace(m.deps.DataDir) == "" {
 		return "", coded(CodeSecretCleanup, "cannot create database job secret")
 	}
-	dir := filepath.Join(m.deps.DataDir, "tmp", "db-jobs")
+	dir := filepath.Join(paths.Under(m.deps.DataDir).Work(), "db-jobs")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", coded(CodeSecretCleanup, "cannot create database job secret directory")
 	}

@@ -10,6 +10,8 @@ package site
 
 import (
 	"strings"
+
+	"saopanel/internal/paths"
 )
 
 // checkRuntimeConfig validates the settings that belong to a site's runtime.
@@ -54,25 +56,22 @@ func checkRuntimeConfig(s *Site) error {
 // one place that has to be right: every value here was checked by
 // Normalize, and nothing reaches a template that was not.
 func TemplateDataFor(s Site, logDir string) TemplateData {
-	return TemplateDataForPorts(s, logDir, DefaultPort, 443, "/var/lib/saopanel/acme")
+	return TemplateDataForPorts(s, logDir, DefaultPort, 443, paths.Acme())
 }
 
 // TemplateDataForPorts is TemplateDataFor with the deployment's HTTP/TLS
 // ports and challenge root. Production leaves the defaults; the test panel
 // injects its isolated ports here, never into the site row.
 func TemplateDataForPorts(s Site, logDir string, httpPort, tlsPort int, challengeRoot string) TemplateData {
-	return TemplateDataForDeployment(s, logDir, httpPort, tlsPort, challengeRoot, DefaultCertDir)
+	return TemplateDataForDeployment(s, logDir, httpPort, tlsPort, challengeRoot, paths.Certs())
 }
-
-// DefaultCertDir is where issued certificates live on the node.
-const DefaultCertDir = "/var/lib/saopanel/certs"
 
 // TemplateDataForDeployment is the full form: ports, challenge root and
 // certificate root. The test panel overrides all three; production leaves
 // them at the defaults.
 func TemplateDataForDeployment(s Site, logDir string, httpPort, tlsPort int, challengeRoot, certRoot string) TemplateData {
 	if logDir == "" {
-		logDir = DefaultLogDir
+		logDir = paths.SiteLogs()
 	}
 	if httpPort == 0 {
 		httpPort = DefaultPort
@@ -81,10 +80,10 @@ func TemplateDataForDeployment(s Site, logDir string, httpPort, tlsPort int, cha
 		tlsPort = 443
 	}
 	if challengeRoot == "" {
-		challengeRoot = "/var/lib/saopanel/acme"
+		challengeRoot = paths.Acme()
 	}
 	if certRoot == "" {
-		certRoot = DefaultCertDir
+		certRoot = paths.Certs()
 	}
 	domain := ""
 	if len(s.Domains) > 0 {

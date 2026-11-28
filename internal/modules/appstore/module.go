@@ -23,6 +23,11 @@ import (
 // Name is the module id.
 const Name = "appstore"
 
+// codeNotAService is a lifecycle command aimed at a files app: the files are
+// served by another app, so there is no process of its own to start, stop or
+// reload. It is a refusal of the request, not a server failure.
+const codeNotAService = "not_a_service"
+
 // progress is one app's in-flight operation, for the card that is waiting.
 type progress struct {
 	Percent int    `json:"percent"`
@@ -38,7 +43,11 @@ type Deps struct {
 	ManifestDir string
 	AppsRoot    string
 	UnitDir     string
-	Logger      *slog.Logger
+	// HostCapabilities reports what the machine provides by itself, so an app can
+	// be installed on a host that runs nginx/PHP/MySQL from its own packages.
+	// Nil means "managed apps only", which is what tests want.
+	HostCapabilities func() []string
+	Logger           *slog.Logger
 }
 
 // Queue is the part of the job service this module uses.
@@ -114,6 +123,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /uninstall", m.handleUninstall)
 	mux.HandleFunc("POST /start", m.handleStart)
 	mux.HandleFunc("POST /stop", m.handleStop)
+	mux.HandleFunc("POST /reload", m.handleReload)
 	mux.HandleFunc("POST /cancel", m.handleCancel)
 	return mux
 }
@@ -125,12 +135,16 @@ func (m *Module) Manifests() ([]manifest.Manifest, error) {
 
 // View is one card: the manifest plus what is installed and what is happening.
 type View struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version"`
-	Build        string    `json:"build"`
-	Summary      string    `json:"summary"`
-	Capabilities []string  `json:"capabilities"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	Build        string   `json:"build"`
+	Summary      string   `json:"summary"`
+	Capabilities []string `json:"capabilities"`
+	// Kind and Requires are what the install dialog needs: a files app has no
+	// start/stop, and the requirements say what has to exist first.
+	Kind         string    `json:"kind"`
+	Requires     []string  `json:"requires"`
 	Ports        []int     `json:"ports"`
 	State        string    `json:"state"`
 	InstalledVer string    `json:"installed_version,omitempty"`
@@ -209,8 +223,12 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 	out := make([]View, 0, len(manifests))
 	for _, mf := range manifests {
 		v := View{ID: mf.ID, Name: mf.Name, Version: mf.Version, Build: mf.Build,
-			Summary: mf.Summary, Capabilities: mf.Capabilities, State: string(state.NotInstalled)}
-		if len(mf.Services) > 0 {
+			Summary: mf.Summary, Capabilities: mf.Capabilities, Requires: mf.Requires,
+			Ports: mf.Ports, State: string(state.NotInstalled)}
+		if mf.IsFiles() {
+			v.Kind = manifest.KindFiles
+		}
+		if len(v.Ports) == 0 && len(mf.Services) > 0 {
 			v.Ports = mf.Services[0].Ports
 		}
 		if rec, ok := byID[mf.ID]; ok {
@@ -248,6 +266,12 @@ func (m *Module) install(ctx context.Context, mf manifest.Manifest) error {
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
+	// An app whose requirements nothing provides is refused here: the install
+	// would unpack bytes that nothing serves, and the operator would be looking at
+	// a page that cannot work.
+	if err := m.checkRequires(ctx, mf); err != nil {
+		return err
+	}
 	// No in-process busy flag: a second click must show the job that is already
 	// running (the queue deduplicates on the key and returns it), and the agent
 	// refuses a concurrent job for the same app itself. A map here would need a
@@ -284,10 +308,33 @@ func unitOf(m manifest.Manifest) string {
 
 // lifecycle submits a start or a stop through the queue.
 func (m *Module) lifecycle(ctx context.Context, mf manifest.Manifest, kind jobs.Kind) error {
+	// A files app has no process of its own; the server that serves it belongs to
+	// another app and is started from that app's card.
+	if mf.IsFiles() {
+		return appinstall.Coded(codeNotAService, "kind files has no service to start or stop", nil)
+	}
 	if m.deps.Jobs == nil {
 		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
 	}
 	_, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, kind))
+	return err
+}
+
+// reload asks the app's own service manager to re-read its configuration.
+//
+// It is a job, not a call in this process, for the same reason start and stop
+// are: on a host the panel runs as its own account and only the agent may ask
+// systemd for anything. Doing it here would look correct in the container (where
+// the panel is root) and fail on every real installation.
+func (m *Module) reload(ctx context.Context, mf manifest.Manifest) error {
+	// A files app is served by another app, so there is no service of its own.
+	if mf.IsFiles() {
+		return appinstall.Coded(codeNotAService, "kind files has no service to reload", nil)
+	}
+	if m.deps.Jobs == nil {
+		return appinstall.Coded("executor_unavailable", "this panel has no job queue", nil)
+	}
+	_, _, err := m.deps.Jobs.Submit(ctx, m.appJob(mf, jobs.KindAppReload))
 	return err
 }
 

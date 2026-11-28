@@ -1,16 +1,23 @@
 # syntax=docker/dockerfile:1
 #
-# saopanel image — multi-stage, FROM scratch (06 §4.1).
+# saopanel image: the control plane and the node agent in one container.
 #
 #   docker build -f deploy/Dockerfile -t saopanel:v0.1.0 .
 #
-# The build stage compiles both binaries; the runtime stage carries exactly one
-# of them plus CA certificates. The SPA is already embedded in the binary, so
-# there is no web server and no static file tree to mount.
+# Both processes ship together because a single container is a legitimate
+# deployment shape: the agent owns the trees inside this container and the panel
+# serves the UI, and they meet over loopback (deploy/entrypoint.sh). The earlier
+# image left the agent out on the theory that only a host unit should own system
+# state; that theory cost the container every node-level feature for no security
+# gain — the container is unprivileged either way, and it cannot touch the host
+# no matter how many of the two binaries run inside it.
 #
-# saopanel-agent is intentionally NOT in this image: container mode A manages
-# remote nodes, and mode B runs the agent as a host systemd unit (06 §4.2).
-# A privileged container with docker.sock is mode C and is not offered.
+# What the container still cannot do is systemd: no systemctl, no unit lifecycle.
+# Starting an app or reloading nginx therefore fails here and has to happen on a
+# host agent (deploy/README.md, "container modes").
+#
+# The runtime stage carries both prebuilt binaries: the build stage compiles,
+# the runtime ships. `make docker` / the release pipeline drives it.
 
 FROM golang:1.23-bookworm AS build
 
@@ -33,39 +40,51 @@ COPY . .
 RUN go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
 		-o /out/saopanel ./cmd/saopanel \
-	&& mkdir -p /out/data \
-	&& printf 'nobody:x:65534:65534:nobody:/var/lib/saopanel:/sbin/nologin\n' > /out/passwd \
-	&& printf 'nobody:x:65534:\n' > /out/group
+	&& go build -trimpath -buildvcs=false \
+		-ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
+		-o /out/saopanel-agent ./cmd/agent
 
-FROM scratch
+# Alpine rather than scratch: the entrypoint is a shell script, and the agent
+# needs a shell for nothing else but the container does need /bin/sh to start two
+# processes and to stop them together.
+FROM alpine:3.20
 
-# ACME and any outbound TLS need a trust store; scratch has none.
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# ACME and any outbound TLS need a trust store; tzdata keeps log timestamps
+# readable for the operator.
+RUN apk add --no-cache ca-certificates tzdata
 
-# A passwd entry keeps `id` and anything that resolves 65534 from failing.
-COPY --from=build /out/passwd /etc/passwd
-COPY --from=build /out/group /etc/group
+# The accounts the app manifests name in runtime.user. On a host, install.sh
+# creates them; a container has no install.sh, so the image is the deployment.
+# Without them php-fpm and the database servers would fall back to root, and
+# both refuse to run as root.
+RUN addgroup -S www-php && adduser -S -D -H -G www-php www-php \
+    && addgroup -S mysql && adduser -S -D -H -G mysql mysql \
+    && addgroup -S postgres && adduser -S -D -H -G postgres postgres \
+    && mkdir -p /opt/saopanel/www /opt/saopanel/log/apps /opt/saopanel/data \
+    && chown -R www-php:www-php /opt/saopanel/www
 
-COPY --from=build /out/saopanel /saopanel
+COPY --from=build /out/saopanel /usr/local/bin/saopanel
+COPY --from=build /out/saopanel-agent /usr/local/bin/saopanel-agent
+COPY deploy/entrypoint.sh /usr/local/bin/entrypoint
+RUN chmod 0755 /usr/local/bin/entrypoint
 
-# The data dir must exist and belong to the runtime user: a named volume
-# inherits the ownership of the image path on first use.
-COPY --from=build --chown=65534:65534 /out/data /var/lib/saopanel
-
-USER 65534:65534
-
-ENV SAOPANEL_DATA=/var/lib/saopanel \
+# Root inside the container, on purpose: the agent chowns the trees it creates
+# (site roots go to www-php, which exists only on a host install) and writes the
+# app store's files. The container is not privileged and mounts no host path
+# besides the data volume, so "root inside" is root over this container's own
+# filesystem.
+#
+# The installation root is one directory (path-model §1); the volume mounts on
+# it, so state, apps, sites and logs survive a new image.
+ENV SAOPANEL_ROOT=/opt/saopanel \
 	SAOPANEL_LISTEN=:8080 \
 	SAOPANEL_GOGC=50 \
 	SAOPANEL_GOMEMLIMIT=64MiB
 
 EXPOSE 8080
 
-# No curl in scratch: the binary probes itself (cmd/saopanel/healthcheck.go).
-# If you change the listen port, override this with your own address.
-HEALTHCHECK --interval=30s --timeout=4s --start-period=15s --retries=3 \
-	CMD ["/saopanel", "healthcheck", "-addr", "127.0.0.1:8080", "-timeout", "3s", "-quiet"]
+# The binary probes itself, so the image needs no curl.
+HEALTHCHECK --interval=30s --timeout=4s --start-period=20s --retries=3 \
+	CMD ["/usr/local/bin/saopanel", "healthcheck", "-addr", "127.0.0.1:8080", "-timeout", "3s", "-quiet"]
 
-ENTRYPOINT ["/saopanel"]
-# No config file is baked in: -config is optional, env vars set the addresses.
-CMD ["serve"]
+ENTRYPOINT ["/usr/local/bin/entrypoint"]

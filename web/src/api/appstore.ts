@@ -14,6 +14,10 @@ export interface AppView {
   build: string
   summary: string
   capabilities: string[]
+  /** 'files' has no process of its own: the server that serves it is another app. */
+  kind: '' | 'files'
+  /** Capabilities that must exist before this app can be installed. */
+  requires: string[]
   ports: number[]
   state: 'not_installed' | 'installing' | 'running' | 'stopped' | 'removing'
   installed_version?: string
@@ -51,7 +55,7 @@ export async function listApps(): Promise<AppView[]> {
   return body.apps ?? []
 }
 
-/** action is install | uninstall | start | stop. */
+/** action is install | uninstall | start | stop | reload. */
 export async function act(action: string, id: string): Promise<AppView[]> {
   const body = await read<{ apps: AppView[] }>(
     await fetch(`/api/appstore/${action}`, {
@@ -61,4 +65,13 @@ export async function act(action: string, id: string): Promise<AppView[]> {
     }),
   )
   return body.apps ?? []
+}
+
+/**
+ * reloadApp asks the service manager to re-read the app's configuration without
+ * restarting it. It is the one action that finishes inside the request: nothing
+ * is written, so a failure leaves the running process on its previous config.
+ */
+export async function reloadApp(id: string): Promise<AppView[]> {
+  return act('reload', id)
 }

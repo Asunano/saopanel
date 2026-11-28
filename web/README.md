@@ -50,6 +50,23 @@ only `components/ui` may import Arco.
 - **Mobile first.** The acceptance target is a phone on a 1C1G box: the sidebar
   becomes a drawer under 900px, the fact block collapses to one column.
 
+## Messages: toast or inline
+
+One rule decides it: **a message about something the user just did is a toast;
+a message about the state of the thing they are looking at stays inline.**
+
+| Situation | Where | Why |
+|---|---|---|
+| An action succeeded or failed (save, delete, start, stop, register, import, restore) | `reportError(e)` / `toast.success(...)` | It is about one click. Embedding it pushes the form down and the message outlives the moment it describes. |
+| The page or a panel could not load at all | inline (`ListPage :error`, `UiAlert type="error"`) | There is no content to show; a toast that disappears leaves an empty page with no explanation. |
+| A prerequisite or a standing state ("management not enabled", "deleting is irreversible", "stream reconnecting") | inline `UiAlert type="info"|"warning"` | It describes the current situation, not a moment. It must be readable at any time. |
+| One form field is wrong | inline, next to the field | The message belongs to the input it is about. |
+| Credentials rejected on the login/setup page | inline | The user is looking at the form and will retype in it. |
+
+`reportError` lives in `components/ui/toast.ts`: it takes whatever an api call
+threw (each module's client throws `{code, message}`), formats it as
+`code: message`, shows one toast and returns the text.
+
 ## Dev server
 
 ```bash

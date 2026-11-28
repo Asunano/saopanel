@@ -18,8 +18,9 @@ package site
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	"saopanel/internal/paths"
 )
 
 func init() {
@@ -30,25 +31,18 @@ func init() {
 	})
 }
 
-// phpVersionPattern is what a PHP version may look like: 7.4, 8.0, 8.3.
-// Anything else is refused rather than sanitised.
-var phpVersionPattern = regexp.MustCompile(`^\d+\.\d+$`)
-
-// DefaultPHPSocketRoot is where the fastcgi sockets live. The agent's
-// runtime directory, not a path anybody types.
-const DefaultPHPSocketRoot = "/var/run/saopanel/php"
-
 // PHPSocketFor returns the fastcgi socket path of a PHP version.
 //
-// The version is the only input, and it is checked first: the path is built
-// from it, so a version that is not a version cannot become a path that
-// points somewhere else.
+// The version is the only input, and paths.PHPSocket checks it first: the path
+// is built from it, so a version that is not a version cannot become a path
+// that points somewhere else.
 func PHPSocketFor(version string) (string, error) {
-	if !phpVersionPattern.MatchString(version) {
+	socket, ok := paths.PHPSocket(version)
+	if !ok {
 		return "", &Error{CodeName: "template_var_invalid",
 			Msg: fmt.Sprintf("%q is not a PHP version", version)}
 	}
-	return strings.TrimSuffix(DefaultPHPSocketRoot, "/") + "/php-fpm" + strings.ReplaceAll(version, ".", "") + ".sock", nil
+	return socket, nil
 }
 
 // renderPHP renders a PHP site.

@@ -7,13 +7,13 @@ import {
   UiInput,
   UiModal,
   UiTag,
+  reportError,
   toast,
 } from '../../../components/ui'
 import {
   approveCatalogCreate,
   approveCatalogDrop,
   createCatalog,
-  DatabaseError,
   dropCatalog,
   listDatabaseCatalog,
   type DatabaseCatalogEntry,
@@ -21,11 +21,14 @@ import {
 } from '../../../api/database'
 
 const props = defineProps<{ source: DatabaseSource }>()
+// A new database is useless until an account can reach it; the panel says so
+// once and offers the one click that continues the job on the users section.
+const emit = defineEmits<{ (e: 'grant', database: string): void }>()
 
 const catalog = ref<DatabaseCatalogEntry[]>([])
 const loading = ref(false)
 const busy = ref('')
-const error = ref('')
+const created = ref('')
 const createOpen = ref(false)
 const newDbName = ref('')
 const newDbConfirm = ref('')
@@ -33,20 +36,19 @@ const dropOpen = ref(false)
 const dropName = ref('')
 const dropConfirm = ref('')
 
-const ready = computed(() => props.source.engine !== 'sqlite' && props.source.management_enabled)
-
-function fail(e: unknown) {
-  error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
-}
+const supported = computed(() => props.source.engine !== 'sqlite')
+const ready = computed(() => supported.value && props.source.management_enabled)
 
 async function load() {
-  if (!ready.value) return
+  if (!ready.value) {
+    catalog.value = []
+    return
+  }
   loading.value = true
-  error.value = ''
   try {
     catalog.value = (await listDatabaseCatalog(props.source.id)).databases
   } catch (e) {
-    fail(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -59,18 +61,18 @@ function openCreate() {
 }
 
 async function saveCreate() {
-  if (!newDbName.value.trim() || newDbConfirm.value.trim() !== newDbName.value.trim()) return
+  const name = newDbName.value.trim()
+  if (!name || newDbConfirm.value.trim() !== name) return
   busy.value = 'create'
-  error.value = ''
   try {
-    const name = newDbName.value.trim()
     const nonce = await approveCatalogCreate(props.source.id, name, newDbConfirm.value.trim())
     await createCatalog(props.source.id, name, nonce)
     toast.success(`已创建 ${name}`)
     createOpen.value = false
+    created.value = name
     await load()
   } catch (e) {
-    fail(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -85,15 +87,15 @@ function openDrop(name: string) {
 async function saveDrop() {
   if (dropConfirm.value.trim() !== dropName.value) return
   busy.value = 'drop'
-  error.value = ''
   try {
     const nonce = await approveCatalogDrop(props.source.id, dropName.value, dropConfirm.value.trim())
     await dropCatalog(props.source.id, dropName.value, nonce)
     toast.success(`已删除 ${dropName.value}`)
+    if (created.value === dropName.value) created.value = ''
     dropOpen.value = false
     await load()
   } catch (e) {
-    fail(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -107,13 +109,31 @@ function size(bytes: number): string {
 }
 
 onMounted(load)
-watch(() => [props.source.id, props.source.management_enabled], load)
+watch(
+  () => [props.source.id, props.source.management_enabled],
+  () => {
+    created.value = ''
+    load()
+  },
+)
 </script>
 
 <template>
   <div class="catalog">
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-    <UiCard :bordered="false" title="数据库">
+    <UiAlert v-if="!supported" type="info">
+      SQLite 的「数据库」就是一个文件，没有建库/删库这一步。
+    </UiAlert>
+    <UiAlert v-else-if="!ready" type="warning">
+      管理未开启：建库、删库都要用管理员账号执行。先在上面的「管理状态」里一键开启或填管理 DSN。
+    </UiAlert>
+
+    <div v-if="created" class="next">
+      <span class="next-text">已创建 {{ created }}。要去给某个账号授权吗？</span>
+      <UiButton size="small" type="primary" @click="emit('grant', created)">去「用户与库」授权</UiButton>
+      <UiButton size="small" @click="created = ''">先不用</UiButton>
+    </div>
+
+    <UiCard v-if="ready" :bordered="false" title="数据库">
       <div class="tools">
         <UiButton size="small" type="primary" @click="openCreate">创建数据库</UiButton>
         <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
@@ -125,6 +145,7 @@ watch(() => [props.source.id, props.source.management_enabled], load)
         <UiButton size="small" status="danger" :disabled="d.current" @click="openDrop(d.name)">删除</UiButton>
       </div>
     </UiCard>
+    <div v-else-if="supported" class="empty">开启管理后，这里会列出目标服务器上的数据库。</div>
 
     <UiModal :visible="createOpen" title="创建数据库" :width="480" :footer="false" @cancel="createOpen = false">
       <UiInput v-model="newDbName" placeholder="数据库名" autocomplete="off" />
@@ -165,10 +186,24 @@ watch(() => [props.source.id, props.source.management_enabled], load)
 }
 
 .tools,
-.actions {
+.actions,
+.next {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-8);
+}
+
+.next {
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--color-border-1);
+  border-radius: var(--sp-4);
+  background: var(--color-fill-1);
+}
+
+.next-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .actions {

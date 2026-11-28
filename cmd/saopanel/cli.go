@@ -7,6 +7,7 @@ import (
 
 	"saopanel/internal/core/registry"
 	"saopanel/internal/modules"
+	"saopanel/internal/paths"
 )
 
 // buildRegistry assembles the module registry. Shared by serve and module list
@@ -46,7 +47,7 @@ func runModuleCmd(args []string) error {
 }
 
 func usage() {
-	fmt.Print(`saopanel — lightweight AI server panel
+	fmt.Printf(`saopanel — lightweight AI server panel
 
 usage:
   saopanel [flags]                  start the control plane
@@ -55,19 +56,20 @@ usage:
   saopanel url                      print the entrance and panel URLs
   saopanel entrance ensure          migrate a config to security.entrance.* and fill gaps
   saopanel module list              list registered modules (one per line)
+  saopanel paths [--check]          print the layout tree (or verify it)
   saopanel job --spec <file>        run one job process (internal; started by the panel)
 
 flags:
   -version            print version and exit
-  -data <dir>         data directory (default /var/lib/saopanel)
+  -root <dir>         installation root (default %s; -data is an alias)
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
   -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
   -path <segment>     entrance path for this run (overrides security.entrance.path)
 
 environment (wins over the config file, 06 §2):
-  SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+  SAOPANEL_ROOT (alias: SAOPANEL_DATA), SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
   SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
   SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
-`)
+`, paths.DefaultRoot)
 }

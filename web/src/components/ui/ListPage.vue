@@ -10,7 +10,7 @@ import UiTable from './UiTable.vue'
 // list = header + optional toolbar + table + pager. The page supplies rows,
 // columns and the toolbar's contents; it does not supply the frame, so a list
 // with no toolbar and a list with six filters still share one rhythm.
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title: string
     description?: string
@@ -22,11 +22,49 @@ withDefaults(
     total?: number
     page?: number
     pageSize?: number
+    selectable?: boolean
+    selectedKeys?: (string | number)[]
   }>(),
-  { columns: () => [], data: () => [], loading: false, rowKey: 'id', total: 0, page: 1, pageSize: 20 },
+  {
+    columns: () => [],
+    data: () => [],
+    loading: false,
+    rowKey: 'id',
+    total: 0,
+    page: 1,
+    pageSize: 20,
+    selectable: false,
+  },
 )
 
-const emit = defineEmits<{ (e: 'page-change', page: number): void }>()
+const emit = defineEmits<{
+  (e: 'page-change', page: number): void
+  (e: 'update:selectedKeys', keys: (string | number)[]): void
+  (e: 'select', keys: (string | number)[], rowKey: string | number, row: unknown): void
+  (e: 'select-all', checked: boolean): void
+}>()
+
+// Selection is opt-in and owned by the page: only the page knows what a bulk
+// action means, so it holds the keys and this frame renders them. Passing an
+// undefined selectedKeys leaves the table uncontrolled, which keeps the
+// checkboxes working for a selectable list that never binds the model.
+const rowSelection = computed(() =>
+  props.selectable
+    ? { type: 'checkbox' as const, showCheckedAll: true, selectedKeys: props.selectedKeys }
+    : undefined,
+)
+
+function onSelectedKeys(keys: (string | number)[]) {
+  emit('update:selectedKeys', keys)
+}
+
+function onSelect(keys: (string | number)[], rowKey: string | number, row: unknown) {
+  emit('select', keys, rowKey, row)
+}
+
+function onSelectAll(checked: boolean) {
+  emit('select-all', checked)
+}
 
 // Every slot except the two the frame owns is a table slot (cell, empty, or a
 // column's slotName). Forwarding them by name is what lets a page customise a
@@ -64,6 +102,10 @@ const tableSlots = computed(() => {
         :pagination="false"
         :bordered="false"
         stripe
+        :row-selection="rowSelection"
+        @update:selected-keys="onSelectedKeys"
+        @select="onSelect"
+        @select-all="onSelectAll"
       >
         <template v-for="(_, slotName) in tableSlots" :key="slotName" #[slotName]="slotProps">
           <slot :name="slotName" v-bind="slotProps ?? {}" />

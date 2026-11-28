@@ -45,6 +45,14 @@ func (m *Module) handleStop(w http.ResponseWriter, r *http.Request) {
 	m.mutate(w, r, "stop")
 }
 
+// handleReload re-reads the app's config in place. It goes through the queue
+// like start and stop — the panel is not root on a host — so the response
+// carries the list as it stands now and the caller watches the job for the
+// outcome, exactly as it does after start.
+func (m *Module) handleReload(w http.ResponseWriter, r *http.Request) {
+	m.mutate(w, r, "reload")
+}
+
 // handleCancel stops a running install. It is the same signal a SIGINT gets:
 // the child is terminated, then List() reclaims the half-finished directory.
 func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +105,8 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, op string) {
 		err = m.lifecycle(ctx, mf, jobs.KindAppStart)
 	case "stop":
 		err = m.lifecycle(ctx, mf, jobs.KindAppStop)
+	case "reload":
+		err = m.reload(ctx, mf)
 	}
 	if err != nil {
 		writeInstallerError(w, err)
@@ -139,6 +149,8 @@ func writeInstallerError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case appinstall.CodeNotInstalled:
 		status = http.StatusNotFound
+	case codeNotAService:
+		status = http.StatusConflict
 	}
 	detail := ce.Msg
 	if ce.Err != nil {

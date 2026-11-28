@@ -90,6 +90,28 @@ func TestAggregateGroupsByFingerprint(t *testing.T) {
 	}
 }
 
+func TestErrorLinesKeepsOnlyErrorLevels(t *testing.T) {
+	lines := []string{
+		`time=2026-11-27T01:14:42Z level=INFO msg="audit error=\"\" tool=system.info"`,
+		`time=2026-11-27T01:12:18Z level=WARN msg="link down err=read: unexpected EOF"`,
+		`2026/11/27 01:00:00 [error] 123#0: upstream timed out`,
+		`2026/11/27 01:00:01 [warn] 123#0: using uninitialized "x" variable`,
+		`2026/11/27 01:00:02 [notice] 123#0: signal process started`,
+	}
+	got := errorLines(lines)
+	if len(got) != 3 {
+		t.Fatalf("errorLines = %d lines, want 3: %+v", len(got), got)
+	}
+	for _, line := range got {
+		if strings.Contains(line, "level=INFO") || strings.Contains(line, "[notice]") {
+			t.Fatalf("healthy line kept: %s", line)
+		}
+	}
+	if got := errorLines([]string{`level=INFO msg="all good"`}); len(got) != 0 {
+		t.Fatalf("healthy window produced %d error lines", len(got))
+	}
+}
+
 func TestSummaryReadsTheTailWindow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "blog.access.log")

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -55,8 +56,8 @@ func newCertModule(t *testing.T) (*Module, *fakeStore, *fakeCerts, *fakeNode) {
 	m.deps.AcmeDirectory = "https://127.0.0.1:14000/dir"
 	m.deps.HTTPPort = 5002
 	m.deps.TLSPort = 8443
-	m.deps.AcmeRoot = "/var/lib/saopanel/acme"
-	m.deps.CertDir = "/var/lib/saopanel/certs"
+	m.deps.AcmeRoot = paths.Acme()
+	m.deps.CertDir = paths.Certs()
 	return m, st, certs, node
 }
 
@@ -98,7 +99,7 @@ func TestIssueRendersTLSAfterTheCertificate(t *testing.T) {
 	last := node.confs[len(node.confs)-1]
 	for _, want := range []string{
 		"listen 8443 ssl;",
-		"ssl_certificate /var/lib/saopanel/certs/example.com/fullchain.pem;",
+		"ssl_certificate " + paths.Certs() + "/example.com/fullchain.pem;",
 		"location ^~ /.well-known/acme-challenge/",
 	} {
 		if !strings.Contains(last, want) {

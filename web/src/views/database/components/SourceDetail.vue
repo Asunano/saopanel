@@ -5,6 +5,7 @@ import {
   UiButton,
   UiPopconfirm,
   UiSwitch,
+  reportError,
   toast,
 } from '../../../components/ui'
 import {
@@ -13,6 +14,8 @@ import {
   unregisterDatabase,
   type DatabaseSource,
 } from '../../../api/database'
+import { listApps } from '../../../api/appstore'
+import ServiceDialog from '../../service/ServiceDialog.vue'
 import SchemaPanel from './SchemaPanel.vue'
 import PreviewPanel from './PreviewPanel.vue'
 import QueryPanel from './QueryPanel.vue'
@@ -28,8 +31,40 @@ const emit = defineEmits<{
 }>()
 
 const current = ref<DatabaseSource>({ ...props.source })
+// The section is owned here, not inside DetailPage: a button in the catalog
+// panel ("go grant this database") has to move the reader to another section.
+const activeKey = ref('schema')
+const focusDatabase = ref('')
 const busy = ref('')
 const error = ref('')
+const serviceOpen = ref(false)
+const serviceApps = ref<string[]>([])
+
+// Which store app serves which engine. The id is the documented package name;
+// the capability is the stable contract, so an app that provides mysql under
+// another id still wins. SQLite is a file the panel opens itself: no service.
+const engineApps: Record<string, { capability: string; id: string }> = {
+  mysql: { capability: 'mysql', id: 'mariadb' },
+  postgres: { capability: 'postgres', id: 'postgresql' },
+}
+const serviceEngine = computed(() => engineApps[current.value.engine] ?? null)
+
+/** Resolve the app id before opening, so the dialog can say 未安装 honestly. */
+async function openService() {
+  const known = serviceEngine.value
+  if (!known) return
+  busy.value = 'service'
+  try {
+    const apps = await listApps()
+    const match = apps.find((app) => app.capabilities.includes(known.capability))
+    serviceApps.value = [match?.id ?? known.id]
+    serviceOpen.value = true
+  } catch (e) {
+    reportError(e)
+  } finally {
+    busy.value = ''
+  }
+}
 
 const tabs = [
   { key: 'schema', title: 'Schema' },
@@ -60,6 +95,7 @@ watch(
   () => props.source,
   (src) => {
     current.value = { ...src }
+    focusDatabase.value = ''
   },
 )
 
@@ -83,15 +119,20 @@ function onManagementUpdated(src: DatabaseSource) {
   emit('updated', current.value)
 }
 
+/** A database was just created: finish the job where accounts are made. */
+function onGrant(database: string) {
+  focusDatabase.value = database
+  activeKey.value = 'users'
+}
+
 async function unregister() {
   busy.value = 'delete'
-  error.value = ''
   try {
     await unregisterDatabase(current.value.id)
-    toast.success(`已注销 ${current.value.id}`)
+    toast.success(`已移入回收站 ${current.value.id}，30 天内可恢复`)
     emit('unregistered', current.value.id)
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -106,9 +147,11 @@ async function unregister() {
     :tabs="tabs"
     :column="2"
     :error="error"
+    v-model:active-key="activeKey"
   >
     <template #extra>
       <UiButton @click="emit('back')">返回</UiButton>
+      <UiButton v-if="serviceEngine" :loading="busy === 'service'" @click="openService">服务</UiButton>
       <span class="switch">
         查询
         <UiSwitch
@@ -118,10 +161,10 @@ async function unregister() {
         />
       </span>
       <UiPopconfirm
-        content="只删除面板注册行，不删除、不修改目标数据库。确认注销？"
+        content="移入回收站后 30 天内可恢复；目标数据库不受影响。确认移入？"
         @ok="unregister"
       >
-        <UiButton status="danger" :loading="busy === 'delete'">注销</UiButton>
+        <UiButton status="danger" :loading="busy === 'delete'">移入回收站</UiButton>
       </UiPopconfirm>
     </template>
 
@@ -135,15 +178,22 @@ async function unregister() {
       <QueryPanel :source-id="current.id" :enabled="current.query_enabled" />
     </template>
     <template #tab-management>
-      <ManagementTab :source="current" @updated="onManagementUpdated" />
+      <ManagementTab :source="current" @updated="onManagementUpdated" @grant="onGrant" />
     </template>
     <template #tab-users>
-      <UsersTab :source="current" />
+      <UsersTab :source="current" :focus-database="focusDatabase" />
     </template>
     <template #tab-backups>
       <BackupTab :source="current" />
     </template>
   </DetailPage>
+
+  <ServiceDialog
+    :visible="serviceOpen"
+    :apps="serviceApps"
+    :title="`${current.engine} 服务`"
+    @close="serviceOpen = false"
+  />
 </template>
 
 <style scoped>

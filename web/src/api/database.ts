@@ -90,6 +90,20 @@ export interface DatabaseBackups {
   backups: DatabaseBackup[]
 }
 
+/** One soft-deleted registration; purge_at is deleted_at + 30 days. */
+export interface DatabaseTrashEntry {
+  id: string
+  engine: string
+  display_name: string
+  deleted_at: string
+  purge_at: string
+}
+
+export interface DatabaseTrash {
+  items: DatabaseTrashEntry[]
+}
+
+/** One account of the managed server. PostgreSQL has no host and no plugin. */
 export interface DatabaseUser {
   name: string
   host?: string
@@ -102,6 +116,39 @@ export interface DatabaseUser {
 export interface DatabaseUsers {
   source: DatabaseSource
   users: DatabaseUser[]
+}
+
+/**
+ * The account list spells the account `name`; the management contract calls the
+ * same field `user`. Both are accepted so the page keeps working whichever one
+ * the server sends, and everything below this line reads `name`.
+ */
+type UserWire = Omit<DatabaseUser, 'name'> & { name?: string; user?: string }
+
+function toUser(wire: UserWire): DatabaseUser {
+  const { user, ...rest } = wire
+  return { ...rest, name: wire.name ?? user ?? '' }
+}
+
+export interface NewDatabaseUser {
+  user: string
+  host: string
+  password: string
+}
+
+/**
+ * The approval payload for a new account. The password travels with it because
+ * a server may validate it before minting a nonce (a typo should not cost an
+ * approval); a server that only reads user/host/confirm ignores the extra field.
+ */
+export interface NewDatabaseUserApproval extends NewDatabaseUser {
+  confirm: string
+}
+
+/** The account a create or drop reports back: user@host, never the password. */
+export interface DatabaseAccount {
+  user: string
+  host: string
 }
 
 export interface DatabaseGrant {
@@ -156,6 +203,54 @@ export async function listDatabases(): Promise<DatabaseList> {
   return read<DatabaseList>(await fetch('/api/database/databases'))
 }
 
+export interface RemoteDSNParts {
+  engine: string
+  host: string
+  port: string
+  user: string
+  password: string
+  database: string
+}
+
+/**
+ * composeRemoteDSN builds the URL form sent as `dsn`. Credentials and the
+ * database name are percent-encoded: the URL is a transport shape, not the
+ * password, and an unescaped @ or # would move the host boundary. The server
+ * decodes exactly once (MySQL in parseRemoteDSN, Postgres in pgx).
+ */
+export function composeRemoteDSN(parts: RemoteDSNParts): string {
+  const host = parts.host.trim()
+  const database = parts.database.trim()
+  if (!host || !database) return ''
+  const postgres = parts.engine === 'postgres'
+  const port = parts.port.trim() || (postgres ? '5432' : '3306')
+  const scheme = postgres ? 'postgres' : 'mysql'
+  const user = parts.user.trim()
+  const credentials = user || parts.password
+    ? `${encodeURIComponent(user)}:${encodeURIComponent(parts.password)}@`
+    : ''
+  // An IPv6 literal is the one host shape that needs brackets in a URL.
+  const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+  return `${scheme}://${credentials}${address}:${port}/${encodeURIComponent(database)}`
+}
+
+/**
+ * remoteDSNHost pulls the host out of a redacted dsn, or "" when the shape is
+ * not a URL. MySQL comes from go-sql-driver (`user:***@tcp(host:port)/db`), so
+ * it has no scheme and does not parse as a URL; PostgreSQL is a real URL.
+ */
+export function remoteDSNHost(dsn: string | undefined): string {
+  const raw = (dsn ?? '').trim()
+  if (!raw) return ''
+  const tcp = /@tcp\((\[[^\]]+\]|[^:)]+)(?::\d+)?\)/.exec(raw)
+  if (tcp) return tcp[1].replace(/^\[|\]$/g, '')
+  try {
+    return new URL(raw).hostname.replace(/^\[|\]$/g, '')
+  } catch {
+    return ''
+  }
+}
+
 export async function registerDatabase(input: RegisterDatabaseInput): Promise<DatabaseSource> {
   const body = await read<{ source: DatabaseSource }>(
     await fetch('/api/database/databases', {
@@ -170,6 +265,24 @@ export async function registerDatabase(input: RegisterDatabaseInput): Promise<Da
 export async function unregisterDatabase(id: string): Promise<void> {
   await read<unknown>(
     await fetch(`/api/database/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  )
+}
+
+export async function listDatabaseTrash(): Promise<DatabaseTrash> {
+  return read<DatabaseTrash>(await fetch('/api/database/trash'))
+}
+
+export async function restoreDatabase(id: string): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  )
+  return body.source
+}
+
+export async function purgeDatabase(id: string, confirm: string): Promise<void> {
+  const q = `?confirm=${encodeURIComponent(confirm)}`
+  await read<unknown>(
+    await fetch(`/api/database/trash/${encodeURIComponent(id)}${q}`, { method: 'DELETE' }),
   )
 }
 
@@ -226,6 +339,26 @@ export async function enableDatabaseManagement(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ admin_dsn: adminDsn, confirm }),
+    }),
+  )
+  return body.source
+}
+
+/**
+ * enableManagementAuto stores the credential of the engine installed on this
+ * host: the server finds the socket / 127.0.0.1 account itself, so nothing is
+ * typed. `confirm` still carries the id, because the same endpoint validates it
+ * for the manual path and must keep accepting the field.
+ */
+export async function enableManagementAuto(
+  id: string,
+  confirm: string,
+): Promise<DatabaseSource> {
+  const body = await read<{ source: DatabaseSource }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/enable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto: true, confirm }),
     }),
   )
   return body.source
@@ -370,9 +503,83 @@ export async function importDatabaseFile(
 }
 
 export async function listDatabaseUsers(id: string): Promise<DatabaseUsers> {
-  return read<DatabaseUsers>(
+  const body = await read<{ source: DatabaseSource; users?: UserWire[] }>(
     await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`),
   )
+  return { source: body.source, users: (body.users ?? []).map(toUser) }
+}
+
+/** Mint the nonce for creating an account; confirm is the account name. */
+export async function approveDatabaseUserCreate(
+  id: string,
+  input: NewDatabaseUserApproval,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.nonce
+}
+
+export async function createDatabaseUser(
+  id: string,
+  input: NewDatabaseUser,
+  approval: string,
+): Promise<DatabaseAccount> {
+  const body = await read<{ created: DatabaseAccount }>(
+    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, approval }),
+    }),
+  )
+  return body.created
+}
+
+/**
+ * dropDatabaseUser is confirmed with the account name, which is already in the
+ * path; the nonce is optional so a server that does not gate the delete needs
+ * no approval at all.
+ */
+export async function dropDatabaseUser(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+  approval = '',
+): Promise<DatabaseAccount> {
+  const nonce = approval ? `&approval=${encodeURIComponent(approval)}` : ''
+  const q = `?host=${encodeURIComponent(host)}&confirm=${encodeURIComponent(confirm)}${nonce}`
+  const body = await read<{ dropped: DatabaseAccount }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}${q}`,
+      { method: 'DELETE' },
+    ),
+  )
+  return body.dropped
+}
+
+/** Mint the nonce for dropping an account, for servers that gate the delete. */
+export async function approveDatabaseUserDrop(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+): Promise<string> {
+  const body = await read<{ nonce: string }>(
+    await fetch(
+      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/drop/approval`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, confirm }),
+      },
+    ),
+  )
+  return body.nonce
 }
 
 export async function listDatabaseGrants(
@@ -532,4 +739,57 @@ export async function dropCatalog(
       },
     ),
   )
+}
+
+/** What the structured form sends: fields, or a dsn when the operator typed one. */
+export interface ProbeInput {
+  engine: string
+  host?: string
+  port?: string
+  user?: string
+  password?: string
+  database?: string
+  dsn?: string
+}
+
+export interface ProbeResult {
+  ok: boolean
+  version?: string
+  redacted?: string
+  code?: string
+  message?: string
+}
+
+// The server collapses "wrong password", "no such account" and "host not
+// allowed" into one code on purpose: telling them apart would make the probe an
+// account oracle for anyone with a panel login. These sentences name both
+// causes and the next move without guessing which one it was.
+const HINTS: Record<string, string> = {
+  database_auth_failed:
+    '认证被拒绝。核对用户名和密码，并确认该账号允许从本面板所在主机连接（MySQL 的 user@host、PostgreSQL 的 pg_hba.conf）；面板不区分「密码错」和「主机不允许」，以免泄露账号是否存在。',
+  database_unreachable: '连不上。检查主机、端口和防火墙；面板必须能主动连接到该地址。',
+  database_timeout: '超时。检查网络和数据库负载；连接与语句的超时都是 5 秒。',
+  database_permission: '这个账号带写权限或管理权限。换一个只读账号：MySQL 用 SELECT/SHOW，PostgreSQL 用 CONNECT + USAGE + SELECT。',
+  database_error: '数据库返回了未分类错误。先确认账号的主机白名单（MySQL 1130）和库名是否存在（1049），再看面板日志。',
+}
+
+/** databaseHint returns the next step for a stable error code, or "". */
+export function databaseHint(code: string | undefined): string {
+  return code ? HINTS[code] ?? '' : ''
+}
+
+/**
+ * testConnection asks the server to open the connection without registering it.
+ * A refused connection is a result, not an exception: the form shows it next to
+ * the status dot.
+ */
+export async function testConnection(input: ProbeInput): Promise<ProbeResult> {
+  const body = await read<{ result: ProbeResult }>(
+    await fetch('/api/database/databases/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.result
 }

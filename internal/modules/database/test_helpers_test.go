@@ -57,6 +57,12 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessAt(t, time.Now)
+}
+
+// newHarnessAt lets a test own the clock, which the trash expiry needs.
+func newHarnessAt(t *testing.T, now func() time.Time) *harness {
+	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(dir, "saopanel.db"))
@@ -78,7 +84,7 @@ func newHarness(t *testing.T) *harness {
 	m := New(Deps{
 		DB: db.SQL(), Writer: w, DataDir: dir,
 		AppsRoot: filepath.Join(dir, "apps"), AllowDirs: []string{targetDir},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now,
 	})
 	if err := m.Start(ctx); err != nil {
 		t.Fatalf("start: %v", err)

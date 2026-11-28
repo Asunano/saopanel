@@ -59,14 +59,21 @@ func (i *Installer) readPrevious(id string) (string, bool) {
 // usable checks that a directory really holds the manifest's runtime
 // executable: a symlink to a tree that was already deleted is not a version to
 // go back to.
+// usable reports whether this version tree can be pointed at. A service needs
+// its executable; a files app only needs the tree, because nothing is started
+// from it.
 func usable(app manifest.Manifest, dir string) bool {
-	if dir == "" || app.Runtime.Executable == "" {
+	if dir == "" {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(dir, app.Runtime.Executable)); err != nil {
+	if _, err := os.Stat(dir); err != nil {
 		return false
 	}
-	return true
+	if app.Runtime.Executable == "" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(dir, app.Runtime.Executable))
+	return err == nil
 }
 
 // hasVersion reports whether the app has any version tree left on disk.
@@ -104,6 +111,9 @@ func (i *Installer) verifyCurrent(app manifest.Manifest) error {
 		abs = filepath.Join(filepath.Dir(link), target)
 	}
 	if !usable(app, abs) {
+		if app.Runtime.Executable == "" {
+			return coded(CodeCurrentDangling, fmt.Sprintf("current -> %s is missing", abs), nil)
+		}
 		return coded(CodeCurrentDangling, fmt.Sprintf("current -> %s has no %s", abs, app.Runtime.Executable), nil)
 	}
 	return nil
@@ -115,11 +125,13 @@ func (i *Installer) restore(ctx context.Context, app manifest.Manifest, previous
 	if err := i.pointCurrent(app.ID, previous); err != nil {
 		return err
 	}
-	unit := unitName(app)
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
-	if err := i.startUnit(ctx, unit); err != nil {
-		i.log.Error("restore after a cancelled install", "app", app.ID, "unit", unit, "err", err)
+	// The unit may have been written a moment ago and never loaded; settle first
+	// so systemd reads the file it is about to start.
+	if err := i.backend.Settle(ctx, app); err != nil {
+		i.log.Warn("settle before restore", "app", app.ID, "err", err)
+	}
+	if err := i.backend.Start(ctx, app); err != nil {
+		i.log.Error("restore after a cancelled install", "app", app.ID, "err", err)
 		return err
 	}
 	if err := i.probe(ctx, ports(app)); err != nil {

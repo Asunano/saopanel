@@ -22,6 +22,9 @@ type remoteSession struct {
 	conn     *sql.Conn
 	begun    bool
 	readOnly bool
+	// mariaDB is cached after the first question: the two servers share a wire
+	// protocol and disagree about several session variables.
+	mariaDB *bool
 }
 
 func (s *remoteSession) Close() {
@@ -111,13 +114,14 @@ func openRemoteDB(engine, dsn string, readOnly bool) (*sql.DB, error) {
 	switch engine {
 	case engineMySQL:
 		var cfg *mysql.Config
-		cfg, err = mysql.ParseDSN(dsn)
+		cfg, err = mysql.ParseDSN(normalizeMySQLDSN(dsn))
 		if err != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid")
+			return nil, coded(CodeDSNInvalid,
+				"dsn is invalid: use mysql://user:pass@host:3306/dbname")
 		}
 		connectorDB, connectorErr := mysql.NewConnector(cfg)
 		if connectorErr != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid")
+			return nil, coded(CodeDSNInvalid, "dsn is invalid: "+connectorErr.Error())
 		}
 		db = sql.OpenDB(connectorDB)
 	case enginePostgres:
@@ -151,7 +155,11 @@ func startRemoteSession(ctx context.Context, s *remoteSession) error {
 	begin := "START TRANSACTION READ ONLY"
 	setup := []string{}
 	if s.engine == engineMySQL {
-		setup = append(setup, "SET SESSION TRANSACTION READ ONLY", "SET SESSION MAX_EXECUTION_TIME=5000")
+		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
+		// A statement timeout is part of the contract, and the variable is not
+		// portable. Asking for the wrong one fails the whole registration with a
+		// generic database_error, so the choice lives in driver_quirks.go.
+		setup = append(setup, sessionTimeoutSQL(s.isMariaDB(ctx), 5))
 	} else {
 		begin = "BEGIN READ ONLY"
 	}
@@ -170,12 +178,22 @@ func startRemoteSession(ctx context.Context, s *remoteSession) error {
 func checkRemoteReadOnly(ctx context.Context, s *remoteSession) error {
 	switch s.engine {
 	case engineMySQL:
+		// MySQL spells it @@session.transaction_read_only; MariaDB has no such
+		// variable. Refusing a MariaDB server over a missing MySQL variable is
+		// how registering the database this panel installs ended in database_error.
+		// startRemoteSession has already run SET SESSION TRANSACTION READ ONLY,
+		// which fails loudly on a server that cannot enforce it, so a missing
+		// variable means "nothing to inspect", not "not read-only".
 		var mode int
-		if err := s.conn.QueryRowContext(ctx, "SELECT @@session.transaction_read_only").Scan(&mode); err != nil {
-			return remoteError(s.engine, err)
+		err := s.conn.QueryRowContext(ctx, "SELECT @@session.transaction_read_only").Scan(&mode)
+		if err != nil {
+			err = s.conn.QueryRowContext(ctx, "SELECT @@tx_read_only").Scan(&mode)
 		}
-		if mode != 1 {
+		switch {
+		case err == nil && mode != 1:
 			return coded(CodeReadOnly, "database session is not read-only")
+		case err != nil && !isUnknownVariable(err):
+			return remoteError(s.engine, err)
 		}
 	case enginePostgres:
 		var mode string
@@ -306,33 +324,6 @@ func remoteError(engine string, err error) error {
 		return mapped
 	}
 	return coded(CodeInternal, "database operation failed")
-}
-
-func mysqlError(err error) error {
-	var myErr *mysql.MySQLError
-	if !errors.As(err, &myErr) {
-		return nil
-	}
-	switch myErr.Number {
-	case 1045, 1698:
-		return coded(CodeAuthFailed, "database authentication failed")
-	case 1007:
-		return coded(CodeExists, "database already exists")
-	case 1044, 1142, 1227, 1370:
-		return coded(CodePermission, "database permission denied")
-	case 1146:
-		return coded(CodeTableNotFound, "table not found")
-	case 1205, 1317, 3024:
-		return coded(CodeTimeout, "database operation timed out")
-	case 1792:
-		return coded(CodeReadOnly, "the database is read-only")
-	case 1064:
-		return coded(CodeQueryDenied, "query was rejected")
-	case 2002, 2003, 2005, 2006, 2013:
-		return coded(CodeUnreachable, "database is unreachable")
-	default:
-		return nil
-	}
 }
 
 func postgresError(err error) error {

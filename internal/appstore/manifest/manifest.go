@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -19,19 +18,38 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Install kinds. An empty kind is the historical one: a manifest that describes
+// a service. "files" puts files on disk for something that is already running
+// (phpMyAdmin into the web server that serves it), so it has no unit, no ports
+// and no config test.
+const (
+	KindService = "systemd"
+	KindFiles   = "files"
+)
+
 // Manifest is one installable application (06 §5.1).
 type Manifest struct {
-	ID           string    `yaml:"id"`
-	Name         string    `yaml:"name"`
-	Version      string    `yaml:"version"`
-	Build        string    `yaml:"build"`
-	Runtime      Runtime   `yaml:"runtime"`
-	Summary      string    `yaml:"summary"`
-	Homepage     string    `yaml:"homepage"`
-	Install      Install   `yaml:"install"`
-	Capabilities []string  `yaml:"capabilities"`
-	Services     []Service `yaml:"services"`
-	Uninstall    Uninstall `yaml:"uninstall"`
+	ID      string `yaml:"id"`
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
+	Build   string `yaml:"build"`
+	// Kind is the install shape: KindService (the default) or KindFiles.
+	Kind         string   `yaml:"kind,omitempty"`
+	Runtime      Runtime  `yaml:"runtime"`
+	Summary      string   `yaml:"summary"`
+	Homepage     string   `yaml:"homepage"`
+	Install      Install  `yaml:"install"`
+	Capabilities []string `yaml:"capabilities"`
+	// Ports are the TCP ports this app expects something to listen on. For a
+	// service that is its own unit; for a files app it is the server that serves
+	// the files (nginx), and it is what the panel turns into a link.
+	Ports []int `yaml:"ports,omitempty"`
+	// Requires names the capabilities this app needs before it can run: a web
+	// server, a PHP runtime, a database. The store refuses an install whose
+	// requirements are unmet instead of unpacking something that cannot work.
+	Requires  []string  `yaml:"requires,omitempty"`
+	Services  []Service `yaml:"services"`
+	Uninstall Uninstall `yaml:"uninstall"`
 
 	// Path is where this manifest was read from. Not part of the file: it exists
 	// so a failed plan can say which file it came from, and so the agent can log
@@ -54,6 +72,9 @@ type Install struct {
 	SHA256    string     `yaml:"sha256"`
 	Size      int64      `yaml:"size"`
 	Artefacts []Artefact `yaml:"artefacts,omitempty"`
+	// Render lists the templates to fill after unpacking (a config file with a
+	// generated secret, typically). Optional: most apps ship their own config.
+	Render []Render `yaml:"render,omitempty"`
 }
 
 // Artefact is one architecture's bytes: where they are, how big, and the only
@@ -85,7 +106,9 @@ type Uninstall struct {
 const PrefixPlaceholder = "{prefix}"
 
 var (
-	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	// Two parts is a version too: PostgreSQL releases 16.3, nginx 1.31.9. The
+	// rule is "numbers, dot-separated", not "exactly three of them".
+	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
 	buildRe   = regexp.MustCompile(`^sao-r[0-9]+$`)
 	shaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	archRe    = regexp.MustCompile(`-linux-(amd64|arm64)\.tar\.gz$`)
@@ -139,83 +162,16 @@ func Load(path string) (Manifest, error) {
 }
 
 // Validate rejects anything the installer would have to guess about.
-// ValidateUninstallPlan checks the shape of the removal list. It cannot know
-// whether a path is under this deployment's apps root (the installer does, and
-// checks that separately), but it can refuse a list that is empty, relative or
-// tries to climb out with "..".
-func (m Manifest) ValidateUninstallPlan() error {
-	if len(m.Uninstall.Remove) == 0 {
-		return fmt.Errorf("uninstall.remove is empty: an uninstall that removes nothing is a lie")
-	}
-	for _, p := range m.Uninstall.Remove {
-		if err := validateUninstallPath(p); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// IsFiles reports whether this app is files only (no unit, no ports).
+func (m Manifest) IsFiles() bool { return m.Kind == KindFiles }
 
-// validateUninstallPath accepts three shapes:
-//
-//   - {prefix} or a path below it, resolved to this app's version directory;
-//   - a path relative to this app's root, resolved by the installer;
-//   - an absolute path, for the unit the installer already checks by exact
-//     name and for manifests written before the placeholder existed.
-//
-// The manifest package can reject shape and escape attempts here. The
-// installer still checks that the resolved path is this app's tree or unit.
-func validateUninstallPath(p string) error {
-	if strings.ContainsAny(p, "\x00\r\n") {
-		return fmt.Errorf("uninstall.remove %q contains a control character", p)
-	}
-	if p == PrefixPlaceholder || strings.HasPrefix(p, PrefixPlaceholder+"/") {
-		rest := strings.TrimPrefix(strings.TrimPrefix(p, PrefixPlaceholder), "/")
-		if rest == "" {
-			return nil
-		}
-		return validateCleanRelative(rest, p)
-	}
-	if path.IsAbs(p) {
-		clean := path.Clean(p)
-		if clean != p {
-			return fmt.Errorf("uninstall.remove %q is not clean (%s)", p, clean)
-		}
-		if clean == "/" || clean == "/var" || clean == "/var/www" {
-			return fmt.Errorf("uninstall.remove %q is too broad", p)
-		}
-		for _, part := range strings.Split(clean, "/") {
-			if part == ".." {
-				return fmt.Errorf("uninstall.remove %q climbs out with ..", p)
-			}
-		}
-		return nil
-	}
-	return validateCleanRelative(p, p)
-}
-
-func validateCleanRelative(p, original string) error {
-	if p == "" {
-		return fmt.Errorf("uninstall.remove %q is empty", original)
-	}
-	clean := path.Clean(p)
-	if clean != p {
-		return fmt.Errorf("uninstall.remove %q is not clean (%s)", original, clean)
-	}
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-		return fmt.Errorf("uninstall.remove %q climbs out with ..", original)
-	}
-	for _, part := range strings.Split(clean, "/") {
-		if part == ".." {
-			return fmt.Errorf("uninstall.remove %q climbs out with ..", original)
-		}
-	}
-	return nil
-}
-
+// Validate rejects anything the installer would have to guess about.
 func (m Manifest) Validate() error {
 	switch {
 	case m.ID == "":
 		return errors.New("id is required")
+	case m.Kind != "" && m.Kind != KindService && m.Kind != KindFiles:
+		return fmt.Errorf("kind %q: only %q and %q are supported", m.Kind, KindService, KindFiles)
 	case m.Version == "" || !versionRe.MatchString(m.Version):
 		return fmt.Errorf("version %q is not x.y.z", m.Version)
 	case m.Build == "" || !buildRe.MatchString(m.Build):
@@ -229,9 +185,38 @@ func (m Manifest) Validate() error {
 	if err := m.Runtime.Validate(); err != nil {
 		return err
 	}
+	if m.IsFiles() {
+		// A files app is served by something else: an executable here would be a
+		// second, unowned process.
+		if strings.TrimSpace(m.Runtime.Executable) != "" {
+			return errors.New("kind files must not declare runtime.executable; nothing is started")
+		}
+	}
+	for _, port := range m.Ports {
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("ports: %d is not a TCP port", port)
+		}
+	}
 	for _, s := range m.Services {
 		if !strings.HasPrefix(s.Unit, "saopanel-") {
 			return fmt.Errorf("unit %q must start with saopanel- (never nginx.service)", s.Unit)
+		}
+	}
+	if err := validateRequires(m.Requires); err != nil {
+		return err
+	}
+	return nil
+}
+
+// capabilityPattern is what a capability name may look like. The same shape the
+// manifests already use for what they provide (php83_fpm, web-server, mysql).
+var capabilityPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// validateRequires refuses a requirement no provider could ever name.
+func validateRequires(list []string) error {
+	for _, r := range list {
+		if !capabilityPattern.MatchString(r) {
+			return fmt.Errorf("requires %q is not a capability name", r)
 		}
 	}
 	return nil
@@ -240,6 +225,11 @@ func (m Manifest) Validate() error {
 // validate refuses an install block the fetcher would have to guess about: one
 // described artefact, or a table of them with a checksum and a size each.
 func (i Install) validate() error {
+	for _, r := range i.Render {
+		if err := r.validate(); err != nil {
+			return err
+		}
+	}
 	if len(i.Artefacts) == 0 {
 		switch {
 		case i.URL == "":

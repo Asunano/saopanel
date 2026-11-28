@@ -27,7 +27,7 @@ defineProps<{ title: string; description?: string }>()
 }
 
 .page-header-text {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -50,7 +50,26 @@ defineProps<{ title: string; description?: string }>()
 
 .page-header-extra {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  /* A phone header is two rows, never a shrunken title column. The model name
+     and the action share the second row; the description keeps full width. */
+  .page-header {
+    align-items: flex-start;
+  }
+
+  .page-header-text,
+  .page-header-extra {
+    flex-basis: 100%;
+  }
+
+  .page-header-title {
+    white-space: normal;
+  }
 }
 </style>

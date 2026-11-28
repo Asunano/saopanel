@@ -9,10 +9,10 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	aihist "saopanel/internal/ai/history"
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	appstate "saopanel/internal/appstore/state"
@@ -23,7 +23,6 @@ import (
 	"saopanel/internal/core/sse"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/cron/system"
-	"saopanel/internal/envpaths"
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
 	"saopanel/internal/jobs/process"
@@ -35,6 +34,7 @@ import (
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
 	sitepkg "saopanel/internal/modules/site"
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -42,7 +42,7 @@ import (
 func (a *app) startJobs(ctx context.Context, b *boot, c *core) error {
 	svc, err := jobs.New(jobs.Options{
 		DB: c.db.SQL(), Writer: c.w, Runner: process.New(process.Options{Logger: b.logger}),
-		Logger: b.logger, DataDir: b.dataDir, DBPath: filepath.Join(b.dataDir, "saopanel.db"),
+		Logger: b.logger, DataDir: b.dataDir, DBPath: paths.DB(),
 	})
 	if err != nil {
 		a.close()
@@ -77,11 +77,35 @@ func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
 		DB:        c.db.SQL(),
 		Writer:    c.w,
 		DataDir:   b.dataDir,
-		AppsRoot:  envpaths.AppsRoot(b.dataDir),
+		AppsRoot:  paths.Apps(),
 		AllowDirs: b.cfg.Database.SQLiteAllowDirs,
 		Logger:    b.logger,
 		Approvals: c.appr,
+		LocalApps: localAppsFor(appstate.New(c.db.SQL(), c.w, nil)),
 	}
+}
+
+// localAppsFor adapts the app store's state table to the database module's one
+// question: which apps are installed on this machine, and what do they provide.
+// The store's own record type stays in the store; only the answer crosses.
+//
+// Apps that are mid-install or mid-uninstall are left out: a socket that is
+// about to appear or disappear is not a management gate.
+func localAppsFor(store *appstate.Store) databasepkg.LocalApps {
+	return databasepkg.LocalAppsFunc(func(ctx context.Context) ([]databasepkg.InstalledApp, error) {
+		records, err := store.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]databasepkg.InstalledApp, 0, len(records))
+		for _, r := range records {
+			if r.State != appstate.Running && r.State != appstate.Stopped {
+				continue
+			}
+			out = append(out, databasepkg.InstalledApp{ID: r.ID, Capabilities: r.Capabilities})
+		}
+		return out, nil
+	})
 }
 
 // logsDepsFor keeps the site-log directory in the module wiring, not only in
@@ -90,7 +114,7 @@ func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
 func logsDepsFor(b *boot) logspkg.Deps {
 	dir := siteLogDir(b)
 	return logspkg.Deps{
-		Sources:    logspkg.DefaultSourcesWithSiteLogs(b.dataDir, dir),
+		Sources:    logspkg.DefaultSourcesWithSiteLogs(paths.Log(), dir),
 		SiteLogDir: dir,
 		Logger:     b.logger,
 	}
@@ -100,7 +124,7 @@ func siteLogDir(b *boot) string {
 	if dir := strings.TrimSpace(b.cfg.Site.LogDir); dir != "" {
 		return dir
 	}
-	return sitemodel.DefaultLogDir
+	return sitemodel.DefaultLogDir()
 }
 
 // siteDepsFor wires the site table and the paths the agent was told to use.
@@ -122,8 +146,9 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 		Trash:         st,
 		Archiver:      st,
 		Certificates:  certs,
+		DB:            c.db.SQL(),
 		Backups:       st,
-		BackupDir:     filepath.Join(b.dataDir, "backups"),
+		BackupDir:     paths.Backups(),
 		BackupKeep:    7,
 		Node:          "local",
 		ConfDir:       confDir,
@@ -146,7 +171,7 @@ func siteConfDir(b *boot) string {
 	if dir := strings.TrimSpace(b.cfg.Site.ConfDir); dir != "" {
 		return dir
 	}
-	return filepath.Join(b.dataDir, "site-conf")
+	return paths.SiteConf()
 }
 
 // buildModules creates the SSE hub, wires every module and applies the
@@ -183,12 +208,15 @@ func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 		return appstorepkg.Deps{}, err
 	}
 	return appstorepkg.Deps{
-		Installer:   inst,
-		State:       appstate.New(c.db.SQL(), c.w, nil),
-		ManifestDir: manifestDir(b),
-		AppsRoot:    appsRoot(b),
-		UnitDir:     unitDir(),
-		Logger:      b.logger,
+		Installer: inst,
+		// The store installs on this host, so its own nginx/PHP/MySQL satisfy an
+		// app's requirements just as a store install would.
+		HostCapabilities: appstorepkg.HostCapabilities,
+		State:            appstate.New(c.db.SQL(), c.w, nil),
+		ManifestDir:      manifestDir(b),
+		AppsRoot:         appsRoot(b),
+		UnitDir:          unitDir(),
+		Logger:           b.logger,
 	}, nil
 }
 
@@ -199,7 +227,7 @@ func appsRoot(b *boot) string {
 	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APPS_ROOT")); v != "" {
 		return v
 	}
-	return filepath.Join(b.dataDir, "apps")
+	return paths.Apps()
 }
 
 // unitDir is where the panel writes the units it manages. ProtectSystem=strict
@@ -209,7 +237,7 @@ func unitDir() string {
 	if v := strings.TrimSpace(os.Getenv("SAOPANEL_UNIT_DIR")); v != "" {
 		return v
 	}
-	return "/etc/systemd/system"
+	return paths.UnitDir()
 }
 
 // manifestDir is where the packaged manifests live. The environment override
@@ -218,7 +246,7 @@ func manifestDir(b *boot) string {
 	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APP_DIR")); v != "" {
 		return v
 	}
-	return "/usr/share/saopanel/apps"
+	return paths.Manifests()
 }
 
 // wireAI attaches the orchestrator to the module once the registry exists. A
@@ -263,7 +291,7 @@ func aiDepsFor(b *boot, c *core, streams *sse.Hub) aipkg.Deps {
 		return d
 	}
 	prov, err := provider.New(provider.Options{
-		DB: c.db.SQL(), Writer: c.w, DataDir: b.dataDir, Logger: b.logger,
+		DB: c.db.SQL(), Writer: c.w, KeyPath: paths.AIKey(), Logger: b.logger,
 	})
 	if err != nil {
 		// A broken assistant must not take the panel down: the operator can
@@ -278,6 +306,15 @@ func aiDepsFor(b *boot, c *core, streams *sse.Hub) aipkg.Deps {
 		return d
 	}
 	d.Providers = prov
+	if hist, err := aihist.New(aihist.Options{
+		DB: c.db.SQL(), Writer: c.w, Logger: b.logger,
+	}); err != nil {
+		// The transcript is an enhancement; a broken history table must not
+		// stop chat from working. The routes report history_unavailable.
+		b.logger.Warn("ai history unavailable", "err", err)
+	} else {
+		d.History = hist
+	}
 	return d
 }
 

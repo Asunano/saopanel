@@ -23,7 +23,7 @@ import (
 func TestMasterKeyIsNotOverwritten(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ai", "master.key")
-	first, err := MasterKey(dir)
+	first, err := MasterKey(path)
 	if err != nil {
 		t.Fatalf("MasterKey: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestMasterKeyIsNotOverwritten(t *testing.T) {
 		t.Fatal("createMasterKey overwrote an existing key")
 	}
 	ResetKeyCache()
-	again, err := MasterKey(dir)
+	again, err := MasterKey(path)
 	if err != nil {
 		t.Fatalf("MasterKey after a refused overwrite: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestMissingKeyWithStoredCiphertextFails(t *testing.T) {
 	}
 	defer w.Close()
 
-	_, err = New(Options{DB: db.SQL(), Writer: w, DataDir: h.dataDir})
+	_, err = New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(h.dataDir, "ai", "master.key")})
 	if !errors.Is(err, ErrKeyMissing) {
 		t.Fatalf("err = %v, want ErrKeyMissing", err)
 	}

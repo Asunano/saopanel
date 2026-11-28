@@ -5,12 +5,17 @@ import PageShell from './PageShell.vue'
 import UiCard from './UiCard.vue'
 import UiDescriptions from './UiDescriptions.vue'
 import UiError from './UiError.vue'
-import UiTabs from './UiTabs.vue'
+import UiMenu from './UiMenu.vue'
+import UiMenuItem from './UiMenuItem.vue'
 
-// detail = header + a fact block + tabs holding the long form of those facts.
-// Tabs come from the page as {key,title} pairs; each one is filled through the
-// slot named tab-<key>, so a page declares its tabs once and cannot restyle
-// the strip that switches between them.
+// detail = header + a fact block + sections holding the long form of those facts.
+// Sections come from the page as {key,title} pairs; each one is filled through the
+// slot named tab-<key>, so a page declares its sections once and cannot restyle
+// the nav that switches between them.
+//
+// The nav is a vertical list, not a tab strip: a database or a site has eight to
+// fifteen sections, and a horizontal strip either wraps into a second row or
+// scrolls sideways. Side nav also matches what operators know from other panels.
 export interface DetailTab {
   key: string
   title: string
@@ -24,19 +29,37 @@ const props = withDefaults(
     items?: { label: string; value: string }[]
     column?: number | Record<string, number>
     tabs?: DetailTab[]
+    /** Optional controlled section, so a page can move the reader to one. */
+    activeKey?: string
   }>(),
   { items: () => [], column: () => ({ xs: 1, sm: 1, md: 2, lg: 2, xl: 3, xxl: 3 }), tabs: () => [] },
 )
 
-const active = ref(props.tabs[0]?.key ?? '')
+const emit = defineEmits<{ (e: 'update:activeKey', key: string): void }>()
+
+const active = ref(props.activeKey ?? props.tabs[0]?.key ?? '')
 watch(
   () => props.tabs,
   (tabs) => {
     if (!tabs.some((t) => t.key === active.value)) active.value = tabs[0]?.key ?? ''
   },
 )
+// A page that owns the section (it has a button saying "go to users") drives it
+// through activeKey; a page that does not ignores the event and keeps the old
+// uncontrolled behaviour.
+watch(
+  () => props.activeKey,
+  (key) => {
+    if (key && key !== active.value && props.tabs.some((t) => t.key === key)) active.value = key
+  },
+)
+watch(active, (key) => emit('update:activeKey', key))
 
 const hasTabs = computed(() => props.tabs.length > 0)
+
+function selectSection(key: string) {
+  active.value = String(key)
+}
 </script>
 
 <template>
@@ -54,15 +77,50 @@ const hasTabs = computed(() => props.tabs.length > 0)
     </UiCard>
 
     <UiCard :bordered="false">
-      <!-- a-tab-pane is used directly, not wrapped: Arco's Tabs finds its panes
-           by component name, and a wrapper would hide that name. This file is
-           inside components/ui, the one place allowed to name Arco. -->
-      <UiTabs v-if="hasTabs" v-model:active-key="active">
-        <a-tab-pane v-for="tab in tabs" :key="tab.key" :title="tab.title">
-          <slot :name="`tab-${tab.key}`" />
-        </a-tab-pane>
-      </UiTabs>
+      <div v-if="hasTabs" class="detail-split">
+        <nav class="detail-nav">
+          <UiMenu :selected-keys="[active]" @menu-item-click="selectSection">
+            <UiMenuItem v-for="tab in tabs" :key="tab.key">{{ tab.title }}</UiMenuItem>
+          </UiMenu>
+        </nav>
+        <div class="detail-body">
+          <slot :name="`tab-${active}`" />
+        </div>
+      </div>
       <slot v-else />
     </UiCard>
   </PageShell>
 </template>
+
+<style scoped>
+.detail-split {
+  display: flex;
+  gap: var(--sp-16);
+  align-items: flex-start;
+}
+
+.detail-nav {
+  flex: none;
+  width: 168px;
+  border-right: 1px solid var(--color-border-2);
+  padding-right: var(--sp-8);
+}
+
+.detail-body {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .detail-split {
+    flex-direction: column;
+  }
+
+  .detail-nav {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--color-border-2);
+    padding: 0 0 var(--sp-8);
+  }
+}
+</style>

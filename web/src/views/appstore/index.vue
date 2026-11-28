@@ -4,7 +4,7 @@
 // page inherits the same header, table and spacing as every other list.
 
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ListPage, UiButton, UiProgress, UiTag } from '../../components/ui'
+import { ListPage, UiButton, UiModal, UiProgress, UiTag } from '../../components/ui'
 import { act, AppError, listApps, type AppView } from '../../api/appstore'
 
 const apps = ref<AppView[]>([])
@@ -46,6 +46,26 @@ async function refresh() {
   } finally {
     loading.value = false
   }
+}
+
+// A files app is served by another app; installing it needs a decision, not a
+// click: what it needs must exist, and its page is plain HTTP on a port.
+const dialog = ref<{ open: boolean; app: AppView | null }>({ open: false, app: null })
+
+function askInstall(app: AppView) {
+  dialog.value = { open: true, app }
+}
+
+async function confirmInstall() {
+  const app = dialog.value.app
+  dialog.value = { open: false, app: null }
+  if (app) await run('install', app.id)
+}
+
+const capabilityText: Record<string, string> = {
+  'web-server': 'Web 服务器（Nginx）',
+  php83_fpm: 'PHP-FPM 8.3',
+  mysql: 'MySQL / MariaDB',
 }
 
 async function run(action: string, id: string) {
@@ -116,12 +136,17 @@ onUnmounted(() => {
         type="primary"
         size="small"
         :loading="busy === record.id"
-        @click="run('install', record.id)"
+        @click="askInstall(record)"
       >
         安装
       </UiButton>
       <template v-else-if="record.state === 'installing'">
         <UiButton size="small" status="danger" @click="run('cancel', record.id)">取消</UiButton>
+      </template>
+      <template v-else-if="record.kind === 'files'">
+        <UiButton size="small" status="danger" :loading="busy === record.id" @click="run('uninstall', record.id)">
+          卸载
+        </UiButton>
       </template>
       <template v-else>
         <UiButton size="small" :loading="busy === record.id" @click="run('stop', record.id)">停止</UiButton>
@@ -132,6 +157,24 @@ onUnmounted(() => {
       </template>
     </template>
   </ListPage>
+
+  <UiModal
+    v-model:visible="dialog.open"
+    :title="dialog.app ? `安装 ${dialog.app.name}` : '安装'"
+    :on-before-ok="confirmInstall"
+    @cancel="dialog = { open: false, app: null }"
+  >
+    <template v-if="dialog.app">
+      <p>安装前请确认这些能力已经具备（商店安装的，或系统自带的）：</p>
+      <ul class="checks">
+        <li v-for="need in dialog.app.requires" :key="need">{{ capabilityText[need] ?? need }}</li>
+      </ul>
+      <p v-if="dialog.app.ports.length">
+        安装后由 Nginx 提供：<code>http://&lt;本机地址&gt;:{{ dialog.app.ports.join(' / ') }}/</code>
+      </p>
+      <p class="warn">它是纯 HTTP 页面，公开可访问会被人扫；只在内网或配合防火墙使用。</p>
+    </template>
+  </UiModal>
 </template>
 
 <style scoped>
@@ -144,5 +187,14 @@ onUnmounted(() => {
 .summary {
   font-size: var(--fs-hint);
   color: var(--color-text-3);
+}
+
+.checks {
+  margin: 0 0 var(--sp-8);
+  padding-left: 1.2em;
+}
+
+.warn {
+  color: var(--color-text-2);
 }
 </style>

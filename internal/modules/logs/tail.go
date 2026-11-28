@@ -216,9 +216,14 @@ func journalQuery(ctx context.Context, unit, since string, n int) ([]string, err
 	}
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
 	var out bytes.Buffer
+	var errOut bytes.Buffer
 	cmd.Stdout = &limitedWriter{buf: &out, left: journalCap}
-	cmd.Stderr = io.Discard
+	cmd.Stderr = &limitedWriter{buf: &errOut, left: 4 << 10}
 	if err := cmd.Run(); err != nil {
+		detail := strings.TrimSpace(errOut.String())
+		if detail != "" {
+			return nil, fmt.Errorf("journalctl: %w: %s", err, detail)
+		}
 		return nil, fmt.Errorf("journalctl: %w", err)
 	}
 	return splitLines(out.String()), nil
@@ -300,6 +305,23 @@ func aggregate(lines []string, top int) []bucket {
 	})
 	if len(out) > top {
 		out = out[:top]
+	}
+	return out
+}
+
+// errorLineRe recognises structured levels (logging slog/Zap) and the bracketed
+// levels of an nginx error log. It deliberately ignores an empty error= field
+// on an INFO line: audit records carry error="" when nothing failed.
+var errorLineRe = regexp.MustCompile(`(?i)(\blevel=(error|warn|warning|fatal|critical|panic|emerg|alert)\b|\[(error|warn|warning|crit|critical|alert|emerg)\])`)
+
+// errorLines keeps only lines that carry an error/warning level. logs.errors
+// must not turn an all-INFO window into "buckets" of healthy requests.
+func errorLines(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if errorLineRe.MatchString(line) {
+			out = append(out, line)
+		}
 	}
 	return out
 }

@@ -66,7 +66,7 @@ func RunDetached(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw io
 		return errors.New("run-job: spec needs a job id and a kind")
 	}
 	switch Kind(spec.Kind) {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload:
 		return runDetachedApp(ctx, spec, rep, logw)
 	case KindCronRun, KindBackup, KindScan, KindProbe:
 		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
@@ -113,6 +113,8 @@ func runDetachedApp(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw
 		err = inst.Start(ctx, app)
 	case KindAppStop:
 		err = inst.Stop(ctx, app)
+	case KindAppReload:
+		err = inst.Reload(ctx, app)
 	default:
 		err = inst.Install(ctx, app, step)
 	}

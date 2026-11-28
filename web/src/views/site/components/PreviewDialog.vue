@@ -23,7 +23,6 @@ function close() {
 <template>
   <UiModal :visible="visible" :title="title" :width="760" :footer="false" @cancel="close">
     <div class="preview">
-      <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
       <UiAlert v-for="warning in warnings" :key="warning" type="warning">{{ warning }}</UiAlert>
       <div v-if="sha" class="sha">sha256 <code>{{ sha }}</code></div>
       <pre v-if="conf">{{ conf }}</pre>

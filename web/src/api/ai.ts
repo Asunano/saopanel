@@ -84,12 +84,208 @@ async function failure(response: Response): Promise<AiRequestError> {
   return new AiRequestError(response.status, code, message)
 }
 
-/** Start (or continue) a conversation. */
-export function startChat(message: string, sessionId: string | undefined, signal?: AbortSignal) {
-  return stream('/api/ai/chat', { message, session_id: sessionId }, signal)
+/** Start (or continue) a conversation. `history` is only used when the server
+ * has already forgotten the in-memory session; the backend ignores it otherwise. */
+export interface AiMessage {
+  role: string
+  content: string
+}
+
+export function startChat(
+  message: string,
+  sessionId: string | undefined,
+  history: AiMessage[] = [],
+  signal?: AbortSignal,
+) {
+  return stream('/api/ai/chat', {
+    message,
+    session_id: sessionId,
+    ...(history.length ? { messages: history } : {}),
+  }, signal)
 }
 
 /** Answer a pending approval; the same stream continues the turn. */
 export function approve(approvalId: string, decision: 'approve' | 'deny', signal?: AbortSignal) {
   return stream('/api/ai/approve', { approval_id: approvalId, decision }, signal)
+}
+
+// ---------------------------------------------------------------------------
+// Model configuration (settings page). The server answers masked rows only:
+// there is no endpoint that returns a plaintext key.
+// ---------------------------------------------------------------------------
+
+export interface Provider {
+  id: string
+  kind: string
+  base_url: string
+  model: string
+  /** Masked key, e.g. "sk-****1234"; empty for a keyless provider. */
+  key: string
+  key_last4: string
+  enabled: boolean
+  /** Computed by the server from base_url; false means only disable/delete. */
+  base_url_valid: boolean
+  /** auto | on | off */
+  thinking: 'auto' | 'on' | 'off'
+  /** '', low, medium, high, xhigh, max */
+  reasoning_effort: string
+  /** 0 = the panel's default context budget. */
+  context_tokens: number
+  /** 0 = no output cap. */
+  max_output_tokens: number
+}
+
+export interface ProviderInput {
+  id?: string
+  kind: string
+  base_url: string
+  model: string
+  /** Plaintext on the wire only; empty keeps the stored key. */
+  key?: string
+  enabled?: boolean
+  thinking?: Provider['thinking']
+  reasoning_effort?: string
+  context_tokens?: number
+  max_output_tokens?: number
+}
+
+async function json<T>(response: Response): Promise<T> {
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as T
+}
+
+export async function listProviders(): Promise<Provider[]> {
+  const body = await json<{ providers?: Provider[] }>(
+    await fetch('/api/ai/providers', { credentials: 'same-origin' }),
+  )
+  return body.providers ?? []
+}
+
+export async function saveProvider(input: ProviderInput): Promise<Provider> {
+  const body = await json<{ provider: Provider }>(
+    await fetch('/api/ai/providers', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.provider
+}
+
+export async function deleteProvider(id: string): Promise<void> {
+  await json<{ ok: boolean }>(
+    await fetch(`/api/ai/providers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    }),
+  )
+}
+
+/** Test one saved id, or a temporary config that is never stored. */
+export interface ProviderTestInput {
+  id?: string
+  kind?: string
+  base_url?: string
+  model?: string
+  key?: string
+}
+
+/** Always HTTP 200: a failed probe carries ok:false plus its code and message. */
+export interface ProviderTestResult {
+  ok: boolean
+  latency_ms?: number
+  code?: string
+  msg?: string
+}
+
+export async function testProvider(input: ProviderTestInput): Promise<ProviderTestResult> {
+  return json<ProviderTestResult>(
+    await fetch('/api/ai/providers/test', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Durable transcript history. The server stores the rendered items; this
+// client never decides how a saved tool result should be interpreted.
+// ---------------------------------------------------------------------------
+
+export interface ConversationItem {
+  id: number
+  role: 'user' | 'assistant' | 'tool'
+  text: string
+  cardId?: string
+  callId?: string
+  name?: string
+  args?: string
+  argsBytes?: number
+  argsTruncated?: boolean
+  risk?: string
+  status?: 'proposed' | 'running' | 'ok' | 'failed' | 'denied'
+}
+
+export interface ConversationSummary {
+  id: string
+  title: string
+  preview: string
+  model: string
+  provider: string
+  created_at: number
+  updated_at: number
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  items: ConversationItem[]
+  messages?: AiMessage[]
+}
+
+export interface ConversationSave {
+  title?: string
+  preview?: string
+  model: string
+  provider: string
+  items: ConversationItem[]
+}
+
+export async function listConversations(limit = 30): Promise<ConversationSummary[]> {
+  const body = await json<{ conversations?: ConversationSummary[] }>(
+    await fetch(`/api/ai/conversations?limit=${encodeURIComponent(String(limit))}`, {
+      credentials: 'same-origin',
+    }),
+  )
+  return body.conversations ?? []
+}
+
+export async function getConversation(id: string): Promise<ConversationDetail> {
+  const body = await json<{ conversation: ConversationDetail }>(
+    await fetch(`/api/ai/conversations/${encodeURIComponent(id)}`, {
+      credentials: 'same-origin',
+    }),
+  )
+  return body.conversation
+}
+
+export async function saveConversation(id: string, input: ConversationSave): Promise<ConversationDetail> {
+  const body = await json<{ conversation: ConversationDetail }>(
+    await fetch(`/api/ai/conversations/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.conversation
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  const response = await fetch(`/api/ai/conversations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  })
+  if (!response.ok) throw await failure(response)
 }

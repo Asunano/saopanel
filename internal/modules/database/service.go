@@ -14,6 +14,7 @@ import (
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
 )
 
@@ -37,6 +38,9 @@ type Deps struct {
 	Now       func() time.Time
 	Jobs      Queue
 	Approvals Approver
+	// LocalApps answers "what has the app store installed here", for the
+	// one-click management gate. Nil means the gate can only be opened by hand.
+	LocalApps LocalApps
 }
 
 // Module implements registry.Module.
@@ -74,19 +78,21 @@ func (m *Module) SetJobs(q Queue) { m.deps.Jobs = q }
 
 // Start prepares the secret directory. SQLite needs no secret, but MySQL and
 // Postgres registrations require this 0700 directory for their 0600 DSN files.
-func (m *Module) Start(context.Context) error {
-	if strings.TrimSpace(m.deps.DataDir) == "" {
-		return nil
+// It also sweeps expired recycle-bin entries: the sweep needs that directory to
+// remove their secrets, so it runs after the directory is in place.
+func (m *Module) Start(ctx context.Context) error {
+	if strings.TrimSpace(m.deps.DataDir) != "" {
+		dir := filepath.Join(m.deps.DataDir, "secrets", "databases")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			m.deps.Logger.Warn("database.secret_dir", "path", dir, "err", err)
+			return nil
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			m.deps.Logger.Warn("database.secret_dir.chmod", "path", dir, "err", err)
+		}
+		m.sweepJobSecrets(m.deps.Now())
 	}
-	dir := filepath.Join(m.deps.DataDir, "secrets", "databases")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		m.deps.Logger.Warn("database.secret_dir", "path", dir, "err", err)
-		return nil
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		m.deps.Logger.Warn("database.secret_dir.chmod", "path", dir, "err", err)
-	}
-	m.sweepJobSecrets(m.deps.Now())
+	m.sweepTrashOnStart(ctx)
 	return nil
 }
 
@@ -234,32 +240,23 @@ func (m *Module) List(ctx context.Context) (ListResult, error) {
 	}, nil
 }
 
+// Unregister moves a source to the recycle bin. The row and its secret stay
+// for TrashRetentionDays; only PurgeTrash removes them for good. The response
+// is unchanged: the source is no longer in the live list either way.
 func (m *Module) Unregister(ctx context.Context, id string) error {
-	src, getErr := m.st.Get(ctx, id)
-	err := m.st.Delete(ctx, id)
-	extra := map[string]any{}
+	id = strings.TrimSpace(id)
+	mu := m.lock(id)
+	mu.Lock()
+	defer mu.Unlock()
+
+	entry, err := m.st.SoftDelete(ctx, id)
+	extra := map[string]any{"trash": true}
+	engine := ""
 	if err != nil {
 		extra["error"] = codeOf(err)
-	}
-	engine := ""
-	if getErr == nil {
-		engine = src.Engine
-	}
-	if err == nil && engine != "" {
-		if engine != engineSQLite {
-			if removeErr := m.removeSecret(id); removeErr != nil {
-				extra["error"] = codeOf(removeErr)
-				m.audit(ctx, "database.unregister", id, engine, extra)
-				return removeErr
-			}
-		}
-		if src.HasAdminSecret {
-			if removeErr := m.removeAdminSecret(id); removeErr != nil {
-				extra["error"] = codeOf(removeErr)
-				m.audit(ctx, "database.unregister", id, engine, extra)
-				return removeErr
-			}
-		}
+	} else {
+		engine = entry.Engine
+		extra["purge_at"] = entry.PurgeAt
 	}
 	m.audit(ctx, "database.unregister", id, engine, extra)
 	return err
@@ -283,7 +280,7 @@ func (m *Module) secretDir() string {
 	if strings.TrimSpace(m.deps.DataDir) == "" {
 		return ""
 	}
-	return filepath.Join(m.deps.DataDir, "secrets", "databases")
+	return paths.Under(m.deps.DataDir).DatabaseSecrets()
 }
 
 func (m *Module) secretPath(id string) (string, error) {

@@ -222,7 +222,13 @@ func assertRemoteUnregister(t *testing.T, h *harness, src Source, secretPath str
 	if err := h.module.Unregister(ctx, src.ID); err != nil {
 		t.Fatalf("unregister: %v", err)
 	}
+	if _, err := os.Stat(filepath.Clean(secretPath)); err != nil {
+		t.Fatalf("secret removed by soft delete: %v", err)
+	}
+	if err := h.module.PurgeTrash(ctx, src.ID, src.ID); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
 	if _, err := os.Stat(filepath.Clean(secretPath)); !os.IsNotExist(err) {
-		t.Fatalf("secret still exists after unregister: %v", err)
+		t.Fatalf("secret still exists after purge: %v", err)
 	}
 }

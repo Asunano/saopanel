@@ -1,6 +1,6 @@
 package site
 
-// Second-half wiring and the one path constant the site module exports.
+// Second-half wiring.
 
 import "saopanel/internal/jobs"
 
@@ -8,8 +8,3 @@ import "saopanel/internal/jobs"
 func (m *Module) SetJobs(svc *jobs.Service) {
 	m.jobs = svc
 }
-
-// DefaultConfDir matches the agent's default. The two are configured separately
-// (panel.yaml vs agent.yaml) so a non-default install can point both at the same
-// directory without this package guessing.
-const DefaultConfDir = "/var/lib/saopanel/site-conf"

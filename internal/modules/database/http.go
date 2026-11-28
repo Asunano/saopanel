@@ -61,12 +61,23 @@ func (m *Module) handleEnableManagement(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		AdminDSN string `json:"admin_dsn"`
 		Confirm  string `json:"confirm"`
+		// Auto asks the panel to find the admin credential of the server it
+		// installed itself instead of taking one from the operator.
+		Auto bool `json:"auto"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "args_invalid", "bad json: "+err.Error())
 		return
 	}
-	src, err := m.EnableManagement(r.Context(), pathID(r), in.AdminDSN, in.Confirm)
+	var (
+		src Source
+		err error
+	)
+	if in.Auto {
+		src, err = m.EnableLocalManagement(r.Context(), pathID(r), in.Confirm)
+	} else {
+		src, err = m.EnableManagement(r.Context(), pathID(r), in.AdminDSN, in.Confirm)
+	}
 	if err != nil {
 		writeDatabaseError(w, err)
 		return
@@ -265,11 +276,15 @@ func writeDatabaseError(w http.ResponseWriter, err error) {
 
 func statusFor(code string) int {
 	switch code {
-	case CodeNotFound, CodeTableNotFound:
+	case CodeNotFound, CodeTableNotFound, CodeBackupNotFound, CodeTrashNotFound, CodeUserNotFound:
 		return http.StatusNotFound
-	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs:
+	case CodeTrashExpired:
+		return http.StatusGone
+	case CodeExists, CodeBusy, CodeSQLiteDisabled, CodeAllowDirs, CodeUserExists,
+		CodeLocalAdminUnavailable:
 		return http.StatusConflict
-	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission, CodeAdminRequired:
+	case CodeQueryDisabled, CodeReadOnly, CodeQueryDenied, CodePermission, CodeAdminRequired,
+		CodeUserProtected:
 		return http.StatusForbidden
 	case CodeManagementDisabled:
 		return http.StatusConflict
@@ -277,8 +292,6 @@ func statusFor(code string) int {
 		return http.StatusRequestEntityTooLarge
 	case CodeJobsUnavailable:
 		return http.StatusServiceUnavailable
-	case CodeBackupNotFound:
-		return http.StatusNotFound
 	case CodeApprovalRequired:
 		return http.StatusForbidden
 	case CodeTimeout:

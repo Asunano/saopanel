@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -34,8 +35,8 @@ func newChangeModule(t *testing.T) (*Module, *fakeStore, *fakeVersions, *fakeTra
 		Versions: versions,
 		Trash:    trash,
 		Archiver: archiver,
-		ConfDir:  "/var/lib/saopanel/site-conf",
-		WebRoot:  "/www",
+		ConfDir:  paths.SiteConf(),
+		WebRoot:  paths.WWW(),
 		Logger:   testLogger(),
 	})
 	m.SetAgent(node)
@@ -46,7 +47,7 @@ func newChangeModule(t *testing.T) (*Module, *fakeStore, *fakeVersions, *fakeTra
 // asked, and committed after the node answered.
 func TestChangeWalksTheSixSteps(t *testing.T) {
 	m, st, versions, _, _, node := newChangeModule(t)
-	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	res, err := m.Change(context.Background(), ChangeInput{Site: site, Actor: "panel", Tool: "site.save"})
 	if err != nil {
@@ -79,7 +80,7 @@ func TestChangeRecordsThePendingBeforeAskingTheNode(t *testing.T) {
 	var statusAtCall string
 	node.applyErr = errApply
 	versions.createErr = nil
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	// The fake asks the version store before the node, so instead of
 	// instrumenting the fake we check the end state: a pending version
@@ -109,10 +110,10 @@ func TestChangeRefusesBeforeTouchingTheHost(t *testing.T) {
 	m, st, versions, _, _, node := newChangeModule(t)
 	// The domain belongs to somebody else.
 	if _, err := st.Save(context.Background(), sitemodel.Site{
-		ID: "shop", Domains: []string{"example.com"}, Root: "/www/shop"}); err != nil {
+		ID: "shop", Domains: []string{"example.com"}, Root: paths.SiteRoot("shop")}); err != nil {
 		t.Fatal(err)
 	}
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	_, err := m.Change(context.Background(), ChangeInput{Site: site})
 	if err == nil {
@@ -136,7 +137,7 @@ func TestChangeRefusesABadConfigurationBeforeTouchingTheHost(t *testing.T) {
 	m, _, _, _, _, node := newChangeModule(t)
 	// A proxy site without an upstream cannot be rendered.
 	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"},
-		Root: "/www/blog", Runtime: sitemodel.RuntimeProxy}
+		Root: paths.SiteRoot("blog"), Runtime: sitemodel.RuntimeProxy}
 
 	_, err := m.Change(context.Background(), ChangeInput{Site: site})
 	if err == nil {
@@ -152,7 +153,7 @@ func TestChangeRefusesABadConfigurationBeforeTouchingTheHost(t *testing.T) {
 func TestChangeRollsBackWhenTheNodeRefuses(t *testing.T) {
 	m, _, versions, _, _, node := newChangeModule(t)
 	node.applyErr = errApply
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	_, err := m.Change(context.Background(), ChangeInput{Site: site})
 	if err == nil {
@@ -172,7 +173,7 @@ func TestChangeRollsBackWhenTheNodeRefuses(t *testing.T) {
 func TestChangeLeavesTheVersionPendingWhenTheCommitFails(t *testing.T) {
 	m, _, versions, _, _, node := newChangeModule(t)
 	versions.commitErr = errors.New("the database is busy")
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	_, err := m.Change(context.Background(), ChangeInput{Site: site})
 	if err == nil {
@@ -193,7 +194,7 @@ func TestChangeLeavesTheVersionPendingWhenTheCommitFails(t *testing.T) {
 // base.
 func TestSaveGoesThroughTheVersionHistory(t *testing.T) {
 	m, st, versions, _, _, _ := newChangeModule(t)
-	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	if _, _, err := m.Save(context.Background(), site); err != nil {
 		t.Fatalf("save failed: %v", err)
@@ -229,7 +230,7 @@ func TestSaveGoesThroughTheVersionHistory(t *testing.T) {
 func TestConcurrentChangesToOneSiteGiveOneCurrent(t *testing.T) {
 	m, _, versions, _, _, node := newChangeModule(t)
 	node.applyBlock = make(chan struct{})
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 
 	firstErr := make(chan error, 1)
 	go func() {
@@ -265,8 +266,8 @@ func TestConcurrentChangesToDifferentSitesBothGo(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	sites := []sitemodel.Site{
-		{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"},
-		{ID: "shop", Domains: []string{"shop.example"}, Root: "/www/shop"},
+		{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")},
+		{ID: "shop", Domains: []string{"shop.example"}, Root: paths.SiteRoot("shop")},
 	}
 	for i, s := range sites {
 		wg.Add(1)
@@ -292,7 +293,7 @@ func TestConcurrentChangesToDifferentSitesBothGo(t *testing.T) {
 func TestDeletePutsTheSiteInTheTrashAndKeepsTheWebRoot(t *testing.T) {
 	m, st, versions, trash, archiver, node := newChangeModule(t)
 	ctx := context.Background()
-	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 	if _, err := m.Change(ctx, ChangeInput{Site: site}); err != nil {
 		t.Fatalf("change failed: %v", err)
 	}
@@ -324,7 +325,7 @@ func TestDeletePutsTheSiteInTheTrashAndKeepsTheWebRoot(t *testing.T) {
 func TestDeletePutsTheConfigurationBackWhenTheRowRemovalFails(t *testing.T) {
 	m, st, _, trash, archiver, node := newChangeModule(t)
 	ctx := context.Background()
-	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Name: "博客", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 	if _, err := m.Change(ctx, ChangeInput{Site: site}); err != nil {
 		t.Fatalf("change failed: %v", err)
 	}
@@ -353,7 +354,7 @@ func TestDeletePutsTheConfigurationBackWhenTheRowRemovalFails(t *testing.T) {
 func TestDeleteRemovesTheTrashEntryWhenTheArchiveFails(t *testing.T) {
 	m, st, _, trash, archiver, node := newChangeModule(t)
 	ctx := context.Background()
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 	if _, err := m.Change(ctx, ChangeInput{Site: site}); err != nil {
 		t.Fatalf("change failed: %v", err)
 	}
@@ -374,7 +375,7 @@ func TestDeleteRemovesTheTrashEntryWhenTheArchiveFails(t *testing.T) {
 // TestTheConfigurationIsNotAskedForTwice: a change writes the file once.
 func TestTheConfigurationIsNotAskedForTwice(t *testing.T) {
 	m, _, _, _, _, node := newChangeModule(t)
-	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: "/www/blog"}
+	site := sitemodel.Site{ID: "blog", Domains: []string{"example.com"}, Root: paths.SiteRoot("blog")}
 	if _, err := m.Change(context.Background(), ChangeInput{Site: site}); err != nil {
 		t.Fatalf("change failed: %v", err)
 	}

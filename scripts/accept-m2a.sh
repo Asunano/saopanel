@@ -1,4 +1,16 @@
 #!/bin/bash
+# NOTE (path-model, 2026-11): this script was written and run against the
+# pre-single-root layout (/var/lib/saopanel + /www + /etc/saopanel). Before
+# re-running it on a current panel, read docs/design/path-model.md and map:
+#   /var/lib/saopanel           -> /opt/saopanel            (the root)
+#   /var/lib/saopanel/saopanel.db -> /opt/saopanel/state/saopanel.db
+#   /var/lib/saopanel/{site-conf,certs,acme,backups,snapshots,trash}
+#                               -> /opt/saopanel/state/...
+#   /www                        -> /opt/saopanel/www
+#   /var/log/saopanel           -> /opt/saopanel/log
+#   /etc/saopanel/config.yaml   -> /opt/saopanel/etc/panel.yaml
+#   /usr/share/saopanel/apps    -> /opt/saopanel/share/manifests
+
 # Acceptance run for a real systemd host (Ubuntu 26 / Debian 12).
 # The nine sections, in an order that only restarts the panel where the restart
 # is the test itself.

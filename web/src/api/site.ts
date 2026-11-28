@@ -45,10 +45,23 @@ export interface NginxState {
   bin?: string
 }
 
+// SiteExtra is the list's per-site aggregate: the row itself does not carry
+// either value, because neither is a property of the rendered file.
+export interface SiteExtra {
+  backup_count: number
+  // Unix seconds. Absent or 0 means the site has no certificate; the list says
+  // "无" rather than showing an expiry in 1970.
+  cert_not_after?: number
+}
+
 export interface SiteList {
   sites: Site[]
   count: number
   nginx: NginxState
+  // Keyed by site id. A site missing from here has no known answer (the panel
+  // was built without a database, or the aggregate failed), which the list
+  // shows as "—" instead of claiming zero.
+  extras?: Record<string, SiteExtra>
   conf_dir: string
   // The tree a new root defaults to. The form shows it instead of deriving it
   // from conf_dir: they are different parents, and a wrong placeholder is a

@@ -45,7 +45,7 @@ func (s *Service) SetAgent(a AgentRunner, required bool) {
 // does: cron, backup and scan included. The panel only schedules.
 func privileged(k Kind) bool {
 	switch k {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop,
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload,
 		KindCronRun, KindBackup, KindScan, KindProbe,
 		KindSiteBackup, KindSiteRestore, KindSiteClone,
 		KindDatabaseDump, KindDatabaseImport:
@@ -202,7 +202,7 @@ func wireRun(j Job) protocol.JobRun {
 // appKind reports whether the job names an app in Target.
 func appKind(k Kind) bool {
 	switch k {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop:
+	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload:
 		return true
 	}
 	return false

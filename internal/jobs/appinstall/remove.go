@@ -31,9 +31,11 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 	// 20 stop, 40 per path, 80 verify, 100 done. An empty plan never gets past
 	// 20: it is an error, not a success with nothing to do.
 	progress(p, 20, "停止服务")
-	if _, err := i.env.Systemctl(ctx, "disable", "--now", unitName(app)); err != nil {
-		// A unit that is not running is not a reason to refuse the uninstall.
-		i.log.Warn("disable unit", "unit", unitName(app), "err", err)
+	if !app.IsFiles() {
+		if err := i.backend.Stop(ctx, app); err != nil {
+			// A service that is not running is not a reason to refuse the uninstall.
+			i.log.Warn("stop before uninstall", "app", app.ID, "err", err)
+		}
 	}
 	for _, path := range plan {
 		progress(p, 40, "删除 "+path)
@@ -43,7 +45,11 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 		}
 		i.log.Info("uninstall.remove", "path", path, "err", nil)
 	}
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	if !app.IsFiles() {
+		if err := i.backend.Settle(ctx, app); err != nil {
+			i.log.Warn("settle service", "app", app.ID, "err", err)
+		}
+	}
 
 	// current/ is not in the manifest's remove list - it is not a version - but a
 	// full uninstall must not leave a symlink into the tree it just deleted.
@@ -152,7 +158,7 @@ func (i *Installer) Upgrade(ctx context.Context, app manifest.Manifest, p Progre
 		// Restart rather than reload: a reload forks the old binary, so the
 		// running process would keep serving the version being replaced.
 		progress(p, 98, "切换到新版本")
-		if err := i.startUnit(ctx, unitName(app)); err != nil {
+		if err := i.backend.Start(ctx, app); err != nil {
 			i.rollback(ctx, app, previous)
 			return err
 		}
@@ -172,8 +178,7 @@ func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
 	if _, err := os.Stat(filepath.Join(i.Current(app.ID), app.Runtime.Executable)); err != nil {
 		return coded(CodeNotInstalled, app.ID+" is not installed", err)
 	}
-	_, err := i.env.Systemctl(ctx, "start", unitName(app))
-	return err
+	return i.backend.Start(ctx, app)
 }
 
 // Stop stops the unit.
@@ -181,18 +186,32 @@ func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
 	if stale := i.staleAttempt(app); stale {
 		return nil
 	}
-	_, err := i.env.Systemctl(ctx, "stop", unitName(app))
-	return err
+	return i.backend.Stop(ctx, app)
 }
 
-// Running reports whether systemd says the unit is active.
-func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
-	out, err := i.env.Systemctl(ctx, "is-active", unitName(app))
-	state := strings.TrimSpace(out)
-	if err != nil && state == "" {
-		return false, err
+// Reload asks the service manager to re-read the app's configuration without
+// restarting it: nginx keeps its listening sockets and php-fpm re-reads its
+// pools. It writes nothing and takes no per-app lock, so the command's exit
+// status is the whole answer.
+func (i *Installer) Reload(ctx context.Context, app manifest.Manifest) error {
+	if err := app.Runtime.ValidateForInstall(); err != nil {
+		return coded(CodeManifest, err.Error(), nil)
 	}
-	return state == "active", nil
+	// The unit carries an ExecReload only when the manifest names a signal. A
+	// reload without one answers "Job type reload is not applicable", which is a
+	// gap in the manifest, not a broken service: say so before calling systemd.
+	if strings.TrimSpace(app.Runtime.ReloadSignal) == "" {
+		return coded(CodeManifest, "manifest has no runtime.reload_signal: "+app.ID+" cannot be reloaded", nil)
+	}
+	if _, err := os.Stat(filepath.Join(i.Current(app.ID), app.Runtime.Executable)); err != nil {
+		return coded(CodeNotInstalled, app.ID+" is not installed", err)
+	}
+	return i.backend.Reload(ctx, app)
+}
+
+// Running reports whether the service is up, through whichever backend runs it.
+func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
+	return i.backend.Running(ctx, app)
 }
 
 // rollback restores the symlink and restarts.
@@ -201,16 +220,18 @@ func (i *Installer) rollback(ctx context.Context, app manifest.Manifest, previou
 	if err := i.pointCurrent(app.ID, previous); err != nil {
 		i.log.Error("rollback symlink", "err", err)
 	}
-	if _, err := i.env.Systemctl(ctx, "restart", unitName(app)); err != nil {
-		i.log.Error("rollback restart", "err", err)
+	if err := i.backend.Stop(ctx, app); err != nil {
+		i.log.Error("rollback stop", "err", err)
+	}
+	if err := i.backend.Start(ctx, app); err != nil {
+		i.log.Error("rollback start", "err", err)
 	}
 }
 
 // cleanupFailed removes what this attempt created and resets the unit.
-func (i *Installer) cleanupFailed(ctx context.Context, unit, dir string) {
+func (i *Installer) cleanupFailed(ctx context.Context, app manifest.Manifest, dir string) {
 	os.RemoveAll(dir)
-	_, _ = i.env.Systemctl(ctx, "reset-failed", unit)
-	_, _ = i.env.Systemctl(ctx, "daemon-reload")
+	_ = i.backend.Unregister(ctx, app)
 }
 
 func (i *Installer) currentTarget(id string) (string, bool) {
@@ -255,7 +276,7 @@ func (i *Installer) testConfig(ctx context.Context, app manifest.Manifest, dir s
 	// (an unreadable include, a directory only root may write) fails here rather
 	// than at the first restart at 3am. setpriv is part of util-linux, present on
 	// every Debian/Ubuntu base.
-	out, err := i.env.RunAs(ctx, i.serviceUser, bin, args...)
+	out, err := i.env.RunAs(ctx, i.userFor(app), bin, args...)
 	if err != nil {
 		return coded(CodeConfigTest, "runtime test refused the managed config", fmt.Errorf("%w: %s", err, strings.TrimSpace(out)))
 	}

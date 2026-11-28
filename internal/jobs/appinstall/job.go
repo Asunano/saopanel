@@ -52,6 +52,17 @@ func RunForJob(ctx context.Context, req JobRequest, rep func(pct int, msg string
 	if err := store.Put(ctx, rec); err != nil {
 		return err
 	}
+	// Reload keeps the process: only the configuration it reads changes, so it
+	// does not go through the switch that installs or (re)starts.
+	if req.Kind == "app_reload" {
+		if err := inst.Reload(ctx, app); err != nil {
+			rec.State, rec.Message = state.Stopped, err.Error()
+			_ = store.Put(ctx, rec)
+			return err
+		}
+		rec.State, rec.Message = state.Running, ""
+		return store.Put(ctx, rec)
+	}
 	step := func(pct int, msg string) { rep(pct, msg) }
 	switch req.Kind {
 	case "app_uninstall":

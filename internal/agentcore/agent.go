@@ -39,7 +39,7 @@ type DialFunc func(ctx context.Context, url string, hdr http.Header) (*websocket
 type Options struct {
 	Server    string // ws:// or wss:// URL of the panel's /agent endpoint
 	Token     string // node token, sent as "Authorization: Bearer …"
-	DataDir   string // where the node id is persisted
+	DataDir   string // the agent's own directory: the node id is persisted here
 	Logger    *slog.Logger
 	Version   string
 	Dial      DialFunc

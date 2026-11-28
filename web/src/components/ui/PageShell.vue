@@ -24,7 +24,8 @@
 
 @media (max-width: 720px) {
   .page-shell {
-    padding: var(--sp-16);
+    gap: var(--sp-12);
+    padding: var(--sp-12);
   }
 }
 </style>

@@ -2,18 +2,26 @@ package site
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"saopanel/internal/paths"
 )
 
-const legacyBackfillSites = `INSERT INTO sp_sites
+// legacyBackfillSites is the row set of a panel that predates the version
+// table. The roots are the model's own, built from internal/paths: a fixture
+// that names a tree by hand goes stale the moment the layout moves.
+var legacyBackfillSites = fmt.Sprintf(`INSERT INTO sp_sites
 	(id, name, domains, root, runtime, listen_port, created_at, updated_at)
 	VALUES
-	('static', 'Static', '["static.test"]', '/www/static', 'static', 80, 1100, 2100),
-	('proxy-tcp', 'Proxy TCP', '["tcp.test"]', '/www/proxy-tcp', 'proxy', 80, 1101, 2101),
-	('proxy-unix', 'Proxy Unix', '["unix.test"]', '/www/proxy-unix', 'proxy', 80, 1102, 2102),
-	('missing', 'Missing', '["missing.test"]', '/www/missing', 'static', 80, 1103, 2103)`
+	('static', 'Static', '["static.test"]', '%s', 'static', 80, 1100, 2100),
+	('proxy-tcp', 'Proxy TCP', '["tcp.test"]', '%s', 'proxy', 80, 1101, 2101),
+	('proxy-unix', 'Proxy Unix', '["unix.test"]', '%s', 'proxy', 80, 1102, 2102),
+	('missing', 'Missing', '["missing.test"]', '%s', 'static', 80, 1103, 2103)`,
+	paths.SiteRoot("static"), paths.SiteRoot("proxy-tcp"),
+	paths.SiteRoot("proxy-unix"), paths.SiteRoot("missing"))
 
 func writeSiteConf(t *testing.T, dir, id, body string) {
 	t.Helper()

@@ -52,11 +52,33 @@ type ScopeProcess struct {
 	cmd  *exec.Cmd
 	Unit string
 	PID  int
+	// direct is true when no scope was created: the process is the job.
+	direct bool
 }
 
-// StartScope starts the process inside its own scope. It returns an error
-// instead of falling back to a direct exec: a job without a cgroup is a job
-// with no envelope, and the caller has no way to tell the operator that.
+// Isolation is what the job actually got: a cgroup envelope, or a plain child
+// with none. The panel records it with the job instead of claiming a ceiling.
+func (p *ScopeProcess) Isolation() string {
+	if p.direct {
+		return "degraded"
+	}
+	return "systemd"
+}
+
+// systemdRun is a variable so a test can answer without a manager, and so the
+// fallback below has one place to look.
+var systemdRun = func() (string, bool) {
+	path, err := exec.LookPath("systemd-run")
+	return path, err == nil
+}
+
+// StartScope starts the process inside its own scope.
+//
+// On a host that is the scope and its envelope. A container has no systemd-run,
+// and refusing every job there would mean a panel that can list apps and never
+// install one, so the job starts as a plain child in its own session instead:
+// same binary, same argv, same pipes, no cgroup. Isolation says so, and the
+// caller relays it to the operator rather than pretending the ceiling exists.
 func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 	if req.Path == "" {
 		return nil, errors.New("jobs: scope needs a binary")
@@ -64,6 +86,9 @@ func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 	path, payload, err := scopePayload(req.Path, req.Args, req.User)
 	if err != nil {
 		return nil, err
+	}
+	if _, ok := systemdRun(); !ok {
+		return startDirectScope(req, path, payload)
 	}
 	args := append([]string{"--scope", "--quiet"}, scopeUnitArgs(req.Unit, path, payload)...)
 	cmd := exec.Command("systemd-run", args...)
@@ -74,6 +99,43 @@ func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 		return nil, fmt.Errorf("systemd-run %s: %w", req.Unit, err)
 	}
 	return &ScopeProcess{cmd: cmd, Unit: req.Unit + ".scope", PID: cmd.Process.Pid}, nil
+}
+
+// startDirectScope is the no-systemd path: a child in its own session, dropped
+// to the job's user when one was asked for. It carries no memory ceiling, which
+// is exactly what Isolation reports.
+func startDirectScope(req ScopeRequest, path string, payload []string) (*ScopeProcess, error) {
+	cmd := exec.Command(path, payload...)
+	cmd.Dir = req.Dir
+	cmd.Env = req.Env
+	cmd.Stdout, cmd.Stderr = req.Stdout, req.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if req.User != "" && req.User != RunAsRoot {
+		u, err := user.Lookup(req.User)
+		if err != nil {
+			return nil, fmt.Errorf("jobs: run_as %q: %w", req.User, err)
+		}
+		uid, err1 := strconv.Atoi(u.Uid)
+		gid, err2 := strconv.Atoi(u.Gid)
+		if err1 != nil || err2 != nil {
+			return nil, fmt.Errorf("jobs: run_as %q has no numeric id", req.User)
+		}
+		var groups []uint32
+		if ids, err := u.GroupIds(); err == nil {
+			for _, id := range ids {
+				if g, err := strconv.Atoi(id); err == nil && g != gid {
+					groups = append(groups, uint32(g))
+				}
+			}
+		}
+		cmd.SysProcAttr.Credential = &syscall.Credential{
+			Uid: uint32(uid), Gid: uint32(gid), Groups: groups,
+		}
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("job %s: %w", req.Unit, err)
+	}
+	return &ScopeProcess{cmd: cmd, Unit: req.Unit, PID: cmd.Process.Pid, direct: true}, nil
 }
 
 // setprivPath is where util-linux keeps the helper. A full path is used because
@@ -124,6 +186,17 @@ func (p *ScopeProcess) Wait() error { return p.cmd.Wait() }
 // whatever the job spawned. A manager that has already dropped the scope is not
 // an error: the job is gone either way.
 func (p *ScopeProcess) Signal(sig syscall.Signal) error {
+	if p.direct {
+		if p.cmd.Process == nil {
+			return os.ErrProcessDone
+		}
+		// The child leads its own process group: signal the group so a shell
+		// wrapper's children die with it.
+		if err := syscall.Kill(-p.PID, sig); err == nil {
+			return nil
+		}
+		return p.cmd.Process.Signal(sig)
+	}
 	name := "SIGTERM"
 	if sig == syscall.SIGKILL {
 		name = "SIGKILL"

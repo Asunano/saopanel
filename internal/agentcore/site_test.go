@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -304,5 +305,63 @@ func TestReadReportsAMissingNginx(t *testing.T) {
 	res := m.Read(context.Background())
 	if res.OK || res.Code != "nginx_missing" {
 		t.Fatalf("res = %+v", res)
+	}
+}
+
+// TestWebOwnerPrefersTheSiteAccount: the root we create belongs to the account
+// that executes site code. A machine without that account falls back to the
+// panel's account rather than failing the site; when neither exists the caller
+// leaves the ownership alone.
+func TestWebOwnerPrefersTheSiteAccount(t *testing.T) {
+	m, _, _ := newTestSite(t)
+	m.opts.WebUser = "www-php"
+	m.opts.ServiceUser = "saopanel"
+	accounts := map[string]*user.User{
+		"www-php":  {Uid: "4242", Gid: "4242"},
+		"saopanel": {Uid: "1000", Gid: "1000"},
+	}
+	m.lookupUser = func(name string) (*user.User, error) {
+		if u, ok := accounts[name]; ok {
+			return u, nil
+		}
+		return nil, errors.New("unknown user")
+	}
+
+	if got := m.webOwner(); got.uid != 4242 || got.gid != 4242 {
+		t.Fatalf("web owner = %+v, want the site account", got)
+	}
+	delete(accounts, "www-php")
+	if got := m.webOwner(); got.uid != 1000 {
+		t.Fatalf("web owner = %+v, want the fallback to the service account", got)
+	}
+	m.lookupUser = noServiceUser
+	if got := m.webOwner(); got.uid != -1 || got.gid != -1 {
+		t.Fatalf("web owner = %+v, want no owner when neither account exists", got)
+	}
+}
+
+// TestApplyMakesTheCreatedRootWritableByTheServingAccount: a root we create as
+// root:root 0755 renders the page and refuses every upload. The serving account
+// owns it, and the panel's account writes through the group, so both sides of
+// "who may write this site" come from one chown and one mode.
+func TestApplyMakesTheCreatedRootWritableByTheServingAccount(t *testing.T) {
+	m, _, dir := newTestSite(t)
+	m.lookupUser = func(name string) (*user.User, error) {
+		return &user.User{Username: name, Uid: strconv.Itoa(os.Getuid()), Gid: strconv.Itoa(os.Getgid())}, nil
+	}
+	root := filepath.Join(dir, "www", "blog")
+	res := m.Apply(context.Background(), SiteApplyRequest{ID: "blog", Conf: "server {\n    listen 80;\n}\n", Root: root})
+	if !res.OK {
+		t.Fatalf("apply failed: %+v", res)
+	}
+	fi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o770 {
+		t.Fatalf("root mode = %04o, want 0770", got)
+	}
+	if fi.Mode()&os.ModeSetgid == 0 {
+		t.Fatal("root lost its setgid bit: subdirectories would not inherit the group")
 	}
 }

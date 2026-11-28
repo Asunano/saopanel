@@ -1,4 +1,16 @@
 #!/bin/sh
+# NOTE (path-model, 2026-11): this script was written and run against the
+# pre-single-root layout (/var/lib/saopanel + /www + /etc/saopanel). Before
+# re-running it on a current panel, read docs/design/path-model.md and map:
+#   /var/lib/saopanel           -> /opt/saopanel            (the root)
+#   /var/lib/saopanel/saopanel.db -> /opt/saopanel/state/saopanel.db
+#   /var/lib/saopanel/{site-conf,certs,acme,backups,snapshots,trash}
+#                               -> /opt/saopanel/state/...
+#   /www                        -> /opt/saopanel/www
+#   /var/log/saopanel           -> /opt/saopanel/log
+#   /etc/saopanel/config.yaml   -> /opt/saopanel/etc/panel.yaml
+#   /usr/share/saopanel/apps    -> /opt/saopanel/share/manifests
+
 # Clean-room PHP-FPM app acceptance. Run as root inside a disposable Debian 12
 # systemd container. It starts its own panel/agent, installs the public PHP-FPM
 # manifest, checks the unit and extension set, then uninstalls and reinstalls.

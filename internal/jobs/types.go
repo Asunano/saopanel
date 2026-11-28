@@ -48,6 +48,10 @@ const (
 	KindAppUninstall Kind = "app_uninstall"
 	KindAppStart     Kind = "app_start"
 	KindAppStop      Kind = "app_stop"
+	// KindAppReload re-reads the unit's configuration. It is a job for the same
+	// reason start and stop are: on a host the panel is not root and only the
+	// agent may ask systemd for anything.
+	KindAppReload Kind = "app_reload"
 	// KindCronRun is one scheduled task run. The command is an argv split at submit
 	// time, never a shell string: no pipes, no globbing, no variable expansion,
 	// which is also what makes it safe to hand to a child.
@@ -178,7 +182,7 @@ var (
 
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
-	app := s.Kind == KindAppInstall || s.Kind == KindAppUninstall || s.Kind == KindAppStart || s.Kind == KindAppStop
+	app := appKind(s.Kind)
 	siteBackup := s.Kind == KindSiteBackup || s.Kind == KindSiteRestore || s.Kind == KindSiteClone
 	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun &&
 		s.Kind != KindDatabaseDump && s.Kind != KindDatabaseImport {

@@ -41,22 +41,22 @@ var (
 // ErrKeyMissing is returned when stored ciphertexts exist but their key file is
 // gone. Generating a new key here would be the worst possible behaviour: every
 // stored credential becomes permanently undecryptable, silently.
-var ErrKeyMissing = errors.New("provider: ai/master.key is missing but stored provider keys exist; restore it from a backup")
+var ErrKeyMissing = errors.New("provider: the AI master key is missing but stored provider keys exist; restore it from a backup")
 
-// MasterKey loads <dataDir>/ai/master.key, creating it on first use.
+// MasterKey loads the master key at keyPath, creating it on first use.
 //
 // Creation is the only write this package performs; it is a credential file,
-// like the agent token, not a user file (lint-arch rule 12 exemption).
-func MasterKey(dataDir string) ([]byte, error) {
-	return loadKey(dataDir, true)
+// like the node token, not a user file (lint-arch rule 12 exemption). keyPath is
+// the file, not a directory: internal/paths owns the layout.
+func MasterKey(keyPath string) ([]byte, error) {
+	return loadKey(keyPath, true)
 }
 
 // loadKey reads the key; create says whether a missing file may be replaced by
 // a new one. provider.New passes false when the database already holds
 // ciphertexts, so the two cases stay apart: a fresh install creates a key, a
 // restored database without its key fails loudly.
-func loadKey(dataDir string, create bool) ([]byte, error) {
-	path := filepath.Join(dataDir, "ai", "master.key")
+func loadKey(path string, create bool) ([]byte, error) {
 
 	keyMu.Lock()
 	defer keyMu.Unlock()

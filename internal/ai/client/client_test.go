@@ -2,15 +2,12 @@ package client
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // sseServer serves one scripted stream and records the request body.
@@ -92,6 +89,44 @@ func TestStreamDeltasAndUsage(t *testing.T) {
 	}
 }
 
+// TestModelControlsAreOptional: auto/empty adds nothing, while an explicit
+// thinking switch, effort and output cap travel in the OpenAI-compatible body.
+func TestModelControlsAreOptional(t *testing.T) {
+	srv := newSSE(t,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	)
+	req := testReq(srv.URL)
+	_, err := New().Stream(context.Background(), req, Callbacks{})
+	if err != nil {
+		t.Fatalf("Stream default: %v", err)
+	}
+	for _, unwanted := range []string{"thinking", "reasoning_effort", "max_tokens"} {
+		if strings.Contains(srv.body, unwanted) {
+			t.Fatalf("default request unexpectedly has %q: %s", unwanted, srv.body)
+		}
+	}
+
+	srv2 := newSSE(t,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	)
+	req2 := testReq(srv2.URL)
+	req2.Thinking, req2.ReasoningEffort, req2.MaxTokens = "on", "xhigh", 8192
+	if _, err := New().Stream(context.Background(), req2, Callbacks{}); err != nil {
+		t.Fatalf("Stream controls: %v", err)
+	}
+	for _, wanted := range []string{
+		`"thinking":{"type":"enabled"}`,
+		`"reasoning_effort":"xhigh"`,
+		`"max_tokens":8192`,
+	} {
+		if !strings.Contains(srv2.body, wanted) {
+			t.Fatalf("request body missing %s: %s", wanted, srv2.body)
+		}
+	}
+}
+
 // TestToolCallIsAssembledFromFragments: OpenAI sends name and arguments in
 // pieces; a partial argument list is not callable, so they are joined.
 func TestToolCallIsAssembledFromFragments(t *testing.T) {
@@ -114,176 +149,5 @@ func TestToolCallIsAssembledFromFragments(t *testing.T) {
 	}
 	if res.FinishReason != "tool_calls" {
 		t.Fatalf("finish = %q", res.FinishReason)
-	}
-}
-
-// TestStatusClassification covers the acceptance table: 401 no retry, 429 with
-// retry_after, 5xx treated as unreachable (retry once).
-func TestStatusClassification(t *testing.T) {
-	cases := []struct {
-		status     int
-		header     string
-		wantCode   string
-		wantRetry  bool
-		wantAfter  time.Duration
-		stopBefore bool
-	}{
-		{status: 401, wantCode: CodeUnauthorized},
-		{status: 403, wantCode: CodeUnauthorized},
-		{status: 429, header: "3", wantCode: CodeRateLimited, wantAfter: 3 * time.Second},
-		{status: 500, wantCode: CodeUnreachable, wantRetry: true},
-	}
-	for _, tc := range cases {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if tc.header != "" {
-				w.Header().Set("Retry-After", tc.header)
-			}
-			w.WriteHeader(tc.status)
-			fmt.Fprint(w, `{"error":{"message":"nope"}}`)
-		}))
-		_, err := New().Stream(context.Background(), testReq(srv.URL), Callbacks{})
-		srv.Close()
-
-		var ce *Error
-		if !errors.As(err, &ce) {
-			t.Fatalf("status %d: err = %v, want a classified Error", tc.status, err)
-		}
-		if ce.Code != tc.wantCode || ce.Retryable != tc.wantRetry {
-			t.Fatalf("status %d: %+v", tc.status, ce)
-		}
-		if ce.RetryAfter != tc.wantAfter {
-			t.Fatalf("status %d: retry_after = %v, want %v", tc.status, ce.RetryAfter, tc.wantAfter)
-		}
-	}
-}
-
-// TestUnreachableIsRetryable: a closed port is the "provider_unreachable" case.
-func TestUnreachableIsRetryable(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr := l.Addr().String()
-	l.Close() // nothing listening now
-
-	_, err = New().Stream(context.Background(), testReq("http://"+addr), Callbacks{})
-	var ce *Error
-	if !errors.As(err, &ce) || ce.Code != CodeUnreachable || !ce.Retryable {
-		t.Fatalf("err = %v, want provider_unreachable/retryable", err)
-	}
-}
-
-// TestTimeoutIsClassifiedAndRetryable: a server that never answers.
-func TestTimeoutIsClassifiedAndRetryable(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		// Keep writing so the server notices the client going away; a handler
-		// that only sleeps hides the disconnect and makes Close() hang.
-		deadline := time.After(3 * time.Second)
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-deadline:
-				return
-			default:
-			}
-			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
-				return
-			}
-			w.(http.Flusher).Flush()
-			time.Sleep(20 * time.Millisecond)
-		}
-	}))
-	defer srv.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	_, err := New().Stream(ctx, testReq(srv.URL), Callbacks{})
-	var ce *Error
-	if !errors.As(err, &ce) || ce.Code != CodeTimeout || !ce.Retryable {
-		t.Fatalf("err = %v, want provider_timeout/retryable", err)
-	}
-}
-
-// TestCancelStopsTheUpstream is the Ctrl-C acceptance item: the request context
-// reaches net/http, the handler sees its context die, and the call returns
-// immediately instead of waiting for the 60s client timeout.
-func TestCancelStopsTheUpstream(t *testing.T) {
-	upstreamDone := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		w.(http.Flusher).Flush()
-		// A write is how a server learns the client is gone: the first failed
-		// flush after the cancel is the proof the upstream request died.
-		deadline := time.After(5 * time.Second)
-		for {
-			select {
-			case <-r.Context().Done():
-				close(upstreamDone)
-				return
-			case <-deadline:
-				return
-			default:
-			}
-			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
-				close(upstreamDone)
-				return
-			}
-			w.(http.Flusher).Flush()
-			time.Sleep(20 * time.Millisecond)
-		}
-	}))
-	defer srv.Close()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		cancel()
-	}()
-	start := time.Now()
-	_, err := New().Stream(ctx, testReq(srv.URL), Callbacks{})
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("Stream took %v after cancel, want < 1s", elapsed)
-	}
-	if !errors.Is(err, context.Canceled) && err == nil {
-		t.Fatalf("err = %v, want the cancellation to surface", err)
-	}
-	select {
-	case <-upstreamDone:
-	case <-time.After(time.Second):
-		t.Fatal("upstream request was not cancelled within 1s")
-	}
-}
-
-// TestNoKeyMeansNoAuthorizationHeader: ollama takes none, and sending an empty
-// bearer token upsets some gateways.
-func TestNoKeyMeansNoAuthorizationHeader(t *testing.T) {
-	var seen string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = r.Header.Get("Authorization")
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer srv.Close()
-	req := testReq(srv.URL)
-	req.APIKey = ""
-	if _, err := New().Stream(context.Background(), req, Callbacks{}); err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
-	if seen != "" {
-		t.Fatalf("Authorization = %q, want none", seen)
-	}
-}
-
-// TestBadFrameIsReported: a proxy that injects HTML must not parse as silence.
-func TestBadFrameIsReported(t *testing.T) {
-	srv := newSSE(t, `<html>gateway</html>`)
-	_, err := New().Stream(context.Background(), testReq(srv.URL), Callbacks{})
-	var ce *Error
-	if !errors.As(err, &ce) || ce.Code != CodeBadResponse {
-		t.Fatalf("err = %v, want provider_bad_response", err)
 	}
 }

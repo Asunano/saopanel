@@ -13,8 +13,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -89,6 +92,13 @@ func (h *Host) RunAs(ctx context.Context, user, path string, args ...string) (st
 	// account fails with "bind() to 0.0.0.0:80 failed (13: Permission denied)"
 	// unless the one capability the unit grants is present here too. Ambient +
 	// inheritable + bounding, because that is what actually survives execve.
+	//
+	// A minimal image has no setpriv (it is util-linux, not busybox). There the
+	// drop happens in the child itself: the installer runs as root, and execve
+	// with a credential is the same operation setpriv performs.
+	if _, err := os.Stat(setprivPath); err != nil {
+		return h.runAsCredential(ctx, user, path, args...)
+	}
 	argv := append([]string{
 		"--reuid=" + user, "--regid=" + user, "--init-groups",
 		"--inh-caps", "+net_bind_service",
@@ -96,7 +106,45 @@ func (h *Host) RunAs(ctx context.Context, user, path string, args ...string) (st
 		"--bounding-set", "+net_bind_service",
 		path,
 	}, args...)
-	return h.Run(ctx, "/usr/bin/setpriv", argv...)
+	return h.Run(ctx, setprivPath, argv...)
+}
+
+// setprivPath is where util-linux keeps the helper; a container may not have it.
+const setprivPath = "/usr/bin/setpriv"
+
+// runAsCredential runs the command with the target account's uid and gid and no
+// supplementary groups. It needs root, which is the only case it is called in.
+func (h *Host) runAsCredential(ctx context.Context, name, path string, args ...string) (string, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return "", fmt.Errorf("run_as %q: %w", name, err)
+	}
+	uid, err1 := strconv.Atoi(u.Uid)
+	gid, err2 := strconv.Atoi(u.Gid)
+	if err1 != nil || err2 != nil {
+		return "", fmt.Errorf("run_as %q has no numeric id", name)
+	}
+	var cmd *exec.Cmd
+	if h.Cmd != nil {
+		cmd = h.Cmd(ctx, path, args...)
+	} else {
+		cmd = exec.CommandContext(ctx, path, args...)
+	}
+	// The account's supplementary groups matter here too: the config test opens
+	// the same socket and log files the service will.
+	var groups []uint32
+	if ids, err := u.GroupIds(); err == nil {
+		for _, id := range ids {
+			if g, err := strconv.Atoi(id); err == nil && g != gid {
+				groups = append(groups, uint32(g))
+			}
+		}
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups},
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func (h *Host) Run(ctx context.Context, path string, args ...string) (string, error) {

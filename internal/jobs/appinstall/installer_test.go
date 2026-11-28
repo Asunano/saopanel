@@ -173,14 +173,18 @@ func newHarness(t *testing.T, env *fakeEnv) *harness {
 	})
 	root := t.TempDir()
 	unit := t.TempDir()
-	// The service account has to exist: the installer chowns the runtime dirs to
-	// it, and a wrong account is a broken unit rather than a warning.
+	t.Setenv("SAOPANEL_RUN_DIR", t.TempDir()) // never the machine's /run
+
+	// The account must exist: the installer chowns the runtime dirs to it.
 	me, err := user.Current()
 	if err != nil {
 		t.Fatalf("current user: %v", err)
 	}
+	// The suite pins systemd: these tests are about the unit path, and a CI box
+	// without /run/systemd/system would otherwise pick the direct backend.
 	inst, err := New(Options{AppsRoot: root, UnitDir: unit, Env: env, ServiceUser: me.Username,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ServiceBackend: BackendSystemd,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

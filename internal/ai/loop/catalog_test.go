@@ -11,6 +11,7 @@ package loop_test
 
 import (
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	"saopanel/internal/ai/loop"
@@ -61,6 +62,28 @@ func TestCatalogueFitsTheTier(t *testing.T) {
 	t.Logf("%d tools: block=%dB catalogue=%dB total=%dB budget=%dB", len(list), block, cat, block+cat, budget)
 	if total := block + cat; total > budget {
 		t.Fatalf("catalogue is %d bytes, over the %d-byte budget for %d tools", total, budget, len(list))
+	}
+}
+
+// TestToolSpecsUseProviderSafeNames: a strict OpenAI-compatible gateway rejects
+// the panel's dotted tool names with HTTP 503. The catalogue must use only
+// [A-Za-z0-9_-], stay unique, and carry a reverse map for execution.
+func TestToolSpecsUseProviderSafeNames(t *testing.T) {
+	list := realTools(t)
+	specs, names := loop.ToolSpecsAndNames(list)
+	valid := regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	seen := map[string]bool{}
+	for i, spec := range specs {
+		if !valid.MatchString(spec.Name) {
+			t.Fatalf("tool %q was sent as invalid name %q", list[i].Name, spec.Name)
+		}
+		if seen[spec.Name] {
+			t.Fatalf("duplicate provider tool name %q", spec.Name)
+		}
+		seen[spec.Name] = true
+		if names[spec.Name] != list[i].Name {
+			t.Fatalf("reverse map[%q] = %q, want %q", spec.Name, names[spec.Name], list[i].Name)
+		}
 	}
 }
 

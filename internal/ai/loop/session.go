@@ -26,6 +26,7 @@ type Pending struct {
 	// gets the id, never the bearer token.
 	Nonce  string
 	CallID string
+	CardID string
 	Tool   string
 	Args   []byte
 }
@@ -35,12 +36,31 @@ type Session struct {
 	ID       string
 	Messages []client.Message
 	Model    string
-	// CallsThisTurn and CallsTotal are the two tool budgets.
-	CallsThisTurn int
-	CallsTotal    int
-	Tokens        int
-	ApprovalIDs   []string
-	Pending       *Pending
+	// CallsThisTurn and CallsTotal are the two tool budgets. ExtraTurnCalls is
+	// granted by the explicit ai.request_more_calls tool and applies only to
+	// this turn.
+	CallsThisTurn  int
+	CallsTotal     int
+	ExtraTurnCalls int
+	// CardSeq names the browser card independently of the model's call id:
+	// two calls may share "call_1" and still be two different cards.
+	CardSeq     int
+	Tokens      int
+	ApprovalIDs []string
+	Pending     *Pending
+	// Batch is the assistant message's full tool-call list while it is being
+	// executed. BatchIndex is the next call to handle. It survives suspend so
+	// approving one call never drops the calls after it.
+	Batch      []client.ToolCall
+	BatchIndex int
+	// Provider and Model are the resolved provider for the current request.
+	// Model is refreshed on every pick, and Provider lets the browser bind its
+	// cached label to the provider instead of a stale model string.
+	Provider string
+	// ApprovalCommitted means the human decision was accepted by the approval
+	// store. Later failures must not roll the card back to proposed.
+	ApprovalCommitted bool
+	ApprovalDecision  string
 	// Deadline bounds one turn. Approval waiting does not count, so it is reset
 	// when the human answers.
 	Deadline  time.Time

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,15 +25,15 @@ import (
 // and a directory created root:root 0755 makes every reload fail asynchronously
 // with
 //
-//	open() "/var/log/saopanel/sites/blog.access.log" failed (13: Permission denied)
+//	open() "<site log dir>/blog.access.log" failed (13: Permission denied)
 //
 // while the master keeps serving the old configuration. The apply that caused it
 // reports success, because `nginx -s reload` only delivers a signal: the failure
 // happens afterwards, in the master. The clean-machine drill found it as a site
 // that existed in `nginx -T` and answered 404 on :80.
 //
-// The parent (/var/log/saopanel) is chowned to the service user by install.sh, so
-// its owner is by definition the account nginx runs as.
+// The parent of the site log directory is chowned to the service user by
+// install.sh, so its owner is by definition the account nginx runs as.
 //
 // The same argument applies to the log files already in it: an older build ran
 // the config test as root, which created them root:root, and a 0644 file root
@@ -82,7 +83,41 @@ func ownLogFiles(dir string, uid, gid int) error {
 // operator and may hold a site that is merely not indexed yet. A directory the
 // panel just created holds nothing, and a fresh site that answers 403 because
 // the root is empty looks broken to the person who just clicked "create".
-func ensureRoot(root, id string) error {
+// owner is a uid/gid pair; a negative uid means "leave the ownership alone".
+type owner struct {
+	uid int
+	gid int
+}
+
+// webOwner resolves the account site files belong to.
+//
+// WebUser first, then ServiceUser. The isolated account is created by the
+// deployment's installer, so a checkout, a container or a test without it can
+// still create a site; the fallback is what keeps "the account is missing" from
+// becoming "the site cannot be created".
+func (m *SiteManager) webOwner() owner {
+	for _, name := range []string{m.opts.WebUser, m.opts.ServiceUser} {
+		if name == "" || m.lookupUser == nil {
+			continue
+		}
+		u, err := m.lookupUser(name)
+		if err != nil {
+			continue
+		}
+		uid, err := strconv.Atoi(u.Uid)
+		if err != nil {
+			continue
+		}
+		gid, err := strconv.Atoi(u.Gid)
+		if err != nil {
+			continue
+		}
+		return owner{uid: uid, gid: gid}
+	}
+	return owner{uid: -1, gid: -1}
+}
+
+func ensureRoot(root, id string, o owner) error {
 	created := false
 	if fi, err := os.Stat(root); os.IsNotExist(err) {
 		created = true
@@ -92,9 +127,9 @@ func ensureRoot(root, id string) error {
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		// EROFS is not a permissions problem the operator can fix with chmod:
-		// the unit lists /www in ReadWritePaths, a path that does not exist when
-		// the unit starts stays read-only, and install.sh is what creates it.
-		// Say so instead of leaving a bare "read-only file system".
+		// the unit lists the web root in ReadWritePaths, a path that does not
+		// exist when the unit starts stays read-only, and install.sh is what
+		// creates it. Say so instead of leaving a bare "read-only file system".
 		if errors.Is(err, syscall.EROFS) {
 			return fmt.Errorf("create web root: %w: %s does not exist and cannot be created from here; "+
 				"create it before saopanel-agent starts (install.sh does)", err, root)
@@ -111,6 +146,24 @@ func ensureRoot(root, id string) error {
 		"</body></html>\n"
 	if err := writeAtomic(index, []byte(body), 0o644); err != nil {
 		return fmt.Errorf("write index.html: %w", err)
+	}
+	// A root we created belongs to the account that serves it. Left as
+	// root:root, every upload fails with EACCES while the page still renders,
+	// and the operator has no file to point at.
+	if o.uid < 0 {
+		return nil
+	}
+	if err := os.Chown(root, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("own web root: %w", err)
+	}
+	// 2770: the web account owns it, the panel's account is in its group and
+	// writes through it (path-model §4), and everyone else is out. setgid keeps
+	// the group on the subdirectories PHP creates below it.
+	if err := os.Chmod(root, 0o770|os.ModeSetgid); err != nil {
+		return fmt.Errorf("mode web root: %w", err)
+	}
+	if err := os.Chown(index, o.uid, o.gid); err != nil && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("own index.html: %w", err)
 	}
 	return nil
 }
@@ -155,8 +208,8 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 //
 // The trash lives next to the site files rather than under the web root: the
 // web root is the operator's data and the panel does not write there at all,
-// and the agent's unit grants /var/lib/saopanel for writing but grants /www
-// only for the site roots it created.
+// and the agent's unit grants the state directory for writing but grants the
+// web root only for the site roots it created.
 func ensureTrashDir(dir string) error {
 	return os.MkdirAll(dir, 0o700)
 }

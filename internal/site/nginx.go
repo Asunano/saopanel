@@ -8,11 +8,11 @@ package site
 //
 //	# configuration file /etc/nginx/nginx.conf:
 //	...
-//	# configuration file /var/lib/saopanel/site-conf/example.conf:
+//	# configuration file <site-conf>/example.conf:
 //	server {
 //	    listen 80;
 //	    server_name example.com www.example.com;
-//	    root /www/example;
+//	    root <web-root>/example;
 //	}
 //
 // A full nginx grammar is not needed: S1 only reads listen, server_name and

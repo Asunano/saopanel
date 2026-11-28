@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"saopanel/internal/paths"
 )
 
 // fakeNode records the calls in order: a version has to be written down
@@ -87,7 +89,7 @@ func (f *fakeNode) Call(_ context.Context, name string, args json.RawMessage) (s
 		if f.archiveErr != nil {
 			return "n1", nil, f.archiveErr
 		}
-		return "n1", json.RawMessage(`{"ok":true,"trash_path":"/var/lib/saopanel/site-trash/blog.1.conf"}`), nil
+		return "n1", json.RawMessage(`{"ok":true,"trash_path":"` + paths.SiteTrash() + `/blog.1.conf"}`), nil
 	case "site.purgeTrash":
 		return "n1", json.RawMessage(`{"ok":true,"purged":true}`), nil
 	case "site.unarchive":

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"saopanel/internal/core/store"
+	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
 )
 
@@ -55,7 +56,7 @@ func TestSaveAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "博客" || len(got.Domains) != 2 || got.Root != "/www/blog" || got.Listen != 80 {
+	if got.Name != "博客" || len(got.Domains) != 2 || got.Root != paths.SiteRoot("blog") || got.Listen != 80 {
 		t.Fatalf("round trip lost a field: %+v", got)
 	}
 	if got.Runtime != RuntimeStatic {
@@ -96,11 +97,11 @@ func TestSaveAndGetPHPVersion(t *testing.T) {
 func TestSaveIsAnUpsert(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	first, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80})
+	first, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: paths.SiteRoot("blog"), Runtime: RuntimeStatic, Listen: 80})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := st.Save(ctx, Site{ID: "blog", Name: "b", Domains: []string{"b.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80})
+	second, err := st.Save(ctx, Site{ID: "blog", Name: "b", Domains: []string{"b.example"}, Root: paths.SiteRoot("blog"), Runtime: RuntimeStatic, Listen: 80})
 	if err != nil {
 		t.Fatalf("second save: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestSaveIsAnUpsert(t *testing.T) {
 func TestDomainOwnerSkipsItself(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80}); err != nil {
+	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: paths.SiteRoot("blog"), Runtime: RuntimeStatic, Listen: 80}); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := st.DomainOwner(ctx, "a.example", "blog")
@@ -150,11 +151,11 @@ func TestGetUnknownIsErrNotFound(t *testing.T) {
 }
 
 // TestDeleteRemovesTheRowOnly: the store has no filesystem access at all, which
-// is the structural half of "delete never touches /var/www".
+// is the structural half of "delete never touches the site's files".
 func TestDeleteRemovesTheRowOnly(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: "/www/blog", Runtime: RuntimeStatic, Listen: 80}); err != nil {
+	if _, err := st.Save(ctx, Site{ID: "blog", Name: "a", Domains: []string{"a.example"}, Root: paths.SiteRoot("blog"), Runtime: RuntimeStatic, Listen: 80}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Delete(ctx, "blog"); err != nil {

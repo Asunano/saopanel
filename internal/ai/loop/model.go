@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"saopanel/internal/ai/client"
+	"saopanel/internal/ai/endpoint"
+	"saopanel/internal/ai/provider"
 	aitools "saopanel/internal/ai/tools"
 	"saopanel/internal/core/audit"
 )
@@ -15,9 +17,14 @@ import (
 // Wire payloads.
 type (
 	toolCallPayload struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Args string `json:"args"`
+		ID     string `json:"id"`
+		CardID string `json:"card_id"`
+		Name   string `json:"name"`
+		Args   string `json:"args"`
+		// ArgsBytes and ArgsTruncated describe the preview, not the approval
+		// frame: the card may shorten a long blob, the modal never does.
+		ArgsBytes     int  `json:"args_bytes"`
+		ArgsTruncated bool `json:"args_truncated,omitempty"`
 		// Risk is the tool's risk class, so the card can colour itself without
 		// a second lookup in the browser. Unknown tools report read, which is
 		// the least alarming label for a call that will not run.
@@ -25,16 +32,22 @@ type (
 	}
 	toolResultPayload struct {
 		ID        string `json:"id"`
+		CardID    string `json:"card_id,omitempty"`
 		Name      string `json:"name"`
 		OK        bool   `json:"ok"`
 		Summary   string `json:"summary"`
 		Truncated bool   `json:"truncated,omitempty"`
 	}
 	approvalPayload struct {
-		ApprovalID string   `json:"approval_id"`
-		Tool       string   `json:"tool"`
-		Args       string   `json:"args"`
-		Roots      []string `json:"roots,omitempty"`
+		ApprovalID string `json:"approval_id"`
+		// CallID names the exact tool call this approval gates. CardID is the
+		// browser's unique binding even when a model repeats its own id.
+		CallID    string   `json:"call_id"`
+		CardID    string   `json:"card_id"`
+		Tool      string   `json:"tool"`
+		Args      string   `json:"args"`
+		ArgsBytes int      `json:"args_bytes"`
+		Roots     []string `json:"roots,omitempty"`
 	}
 	deltaPayload struct {
 		Text string `json:"text"`
@@ -43,50 +56,86 @@ type (
 		Code         string `json:"code"`
 		Msg          string `json:"msg"`
 		RetryAfterMS int64  `json:"retry_after_ms,omitempty"`
+		Pending      string `json:"pending_approval,omitempty"`
+		// Committed is true once the store accepted the human decision. The
+		// browser uses Decision to settle the card even if a later step failed.
+		Committed bool   `json:"approval_committed,omitempty"`
+		Decision  string `json:"decision,omitempty"`
+		Provider  string `json:"provider_id,omitempty"`
 	}
 	donePayload struct {
 		FinishReason string       `json:"finish_reason"`
 		Usage        client.Usage `json:"usage"`
 		Model        string       `json:"model"`
+		ProviderID   string       `json:"provider_id,omitempty"`
 		ToolCalls    int          `json:"tool_calls"`
 		SessionID    string       `json:"session_id"`
 		Pending      string       `json:"pending_approval,omitempty"`
+		Committed    bool         `json:"approval_committed,omitempty"`
+		Decision     string       `json:"decision,omitempty"`
 	}
 )
 
 // providerChoice is one resolved endpoint.
 type providerChoice struct {
-	ID      string
-	BaseURL string
-	Model   string
-	Key     string
+	ID              string
+	BaseURL         string
+	Model           string
+	Key             string
+	Thinking        string
+	ReasoningEffort string
+	ContextTokens   int64
+	MaxOutputTokens int64
 }
 
-// pick returns the first enabled provider and resolves its key.
+// pick returns the first usable enabled provider and resolves its key. A row
+// saved before the /v1 rule is skipped, never fed to the HTTP client as-is.
 func (r *Runner) pick(ctx context.Context, s *Session) (providerChoice, error) {
 	list, err := r.providers.List(ctx)
 	if err != nil {
 		return providerChoice{}, coded("provider_list_failed", "%v", err)
 	}
+	invalid := false
 	for _, p := range list {
-		if !p.Enabled {
+		if !p.Enabled || !provider.KindSupported(p.Kind) {
+			continue
+		}
+		if _, err := endpoint.NormalizeBaseURL(p.BaseURL); err != nil {
+			invalid = true
 			continue
 		}
 		key, err := r.providers.Secret(ctx, p.ID)
 		if err != nil {
 			return providerChoice{}, coded("provider_key_unreadable", "%v", err)
 		}
-		if s.Model == "" {
-			s.Model = p.Model
-		}
-		return providerChoice{ID: p.ID, BaseURL: p.BaseURL, Model: p.Model, Key: key}, nil
+		// The provider is the truth for this request. Updating every pick keeps
+		// the header and done.model in step when the operator switches models.
+		s.Model = p.Model
+		s.Provider = p.ID
+		return providerChoice{
+			ID: p.ID, BaseURL: p.BaseURL, Model: p.Model, Key: key,
+			Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort,
+			ContextTokens: p.ContextTokens, MaxOutputTokens: p.MaxOutputTokens,
+		}, nil
+	}
+	if invalid {
+		return providerChoice{}, coded("provider_base_url_invalid",
+			"the enabled model's base_url is invalid; disable it or add a /v1 endpoint")
 	}
 	return providerChoice{}, coded("provider_not_configured", "no enabled provider; add one in settings")
 }
 
 // toolList projects the registry. A broken declaration fails the turn loudly
-// rather than talking to a model that cannot call anything.
-func (r *Runner) toolList() ([]aitools.Tool, error) { return aitools.List(r.reg, r.pol) }
+// rather than talking to a model that cannot call anything. The loop-owned
+// budget tool is appended last; it is not a registry capability and never
+// reaches invoke.
+func (r *Runner) toolList() ([]aitools.Tool, error) {
+	list, err := aitools.List(r.reg, r.pol)
+	if err != nil {
+		return nil, err
+	}
+	return append(list, requestMoreCallsTool()), nil
+}
 
 // streamOnce runs one model call, retrying a timeout or an unreachable endpoint
 // exactly once while the client has seen no token yet.
@@ -95,7 +144,9 @@ func (r *Runner) streamOnce(ctx context.Context, s *Session, p providerChoice,
 
 	req := client.Request{
 		BaseURL: p.BaseURL, Model: p.Model, APIKey: p.Key,
-		Messages: r.messages(s, block), Tools: specs,
+		Messages: r.messages(s, block, p), Tools: specs,
+		Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort,
+		MaxTokens: p.MaxOutputTokens,
 	}
 	cb := client.Callbacks{OnDelta: func(text string) { emit(EventDelta, deltaPayload{Text: text}) }}
 
@@ -120,10 +171,20 @@ func retryable(err error) bool {
 }
 
 // messages builds the request: system prompt first (with the catalogue), then
-// the conversation, trimmed to the context budget.
-func (r *Runner) messages(s *Session, block string) []client.Message {
+// the conversation, trimmed to the context budget. A provider-level
+// context_tokens wins over the panel default; it is a token budget, while the
+// stored value counts characters, so four characters approximate one token.
+func (r *Runner) messages(s *Session, block string, p providerChoice) []client.Message {
 	system := client.Message{Role: "system", Content: systemPrompt(block)}
-	body := trimContext(s.Messages, r.limits.ContextChars)
+	limit := r.limits.ContextChars
+	if p.ContextTokens > 0 {
+		if chars := p.ContextTokens * 4; chars <= 4*1024*1024 {
+			limit = int(chars)
+		} else {
+			limit = 4 * 1024 * 1024
+		}
+	}
+	body := trimContext(s.Messages, limit)
 	out := make([]client.Message, 0, len(body)+1)
 	out = append(out, system)
 	return append(out, body...)

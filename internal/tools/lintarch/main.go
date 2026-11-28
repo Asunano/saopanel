@@ -16,6 +16,9 @@
 //
 // 10. a file must not import both net/http and database/sql
 // 11. no bare `go` statement under internal/ outside internal/core/rt
+// 12. only the pipeline may write or remove user files
+// 13. only the job runner, the journal reader and marked files may start a process
+// 14. a root path literal lives in internal/paths and nowhere else (tests exempt)
 //
 // modules/registry.go is the composition root and is exempt from rule 1.
 //
@@ -120,7 +123,8 @@ func check(rel string) []violation {
 	out = append(out, checkFuncs(fset, rel, f)...)
 	out = append(out, checkGoroutines(fset, rel, f)...)
 	out = append(out, checkWrites(fset, rel, f)...)
-	return append(out, checkExec(fset, rel, f)...)
+	out = append(out, checkExec(fset, rel, f)...)
+	return append(out, checkPaths(fset, rel, f)...)
 }
 
 // checkImports applies rules 1-7 and 10.

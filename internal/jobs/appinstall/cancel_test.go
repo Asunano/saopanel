@@ -56,7 +56,9 @@ func TestCancelFreshInstallLeavesNoDanglingCurrent(t *testing.T) {
 		t.Fatalf("verifyCurrent after a fresh cancel: %v", err)
 	}
 	joined := strings.Join(env.calls, " ")
-	if !strings.Contains(joined, "disable --now") {
+	// Stop, not disable: the unit file is deleted two lines later, so the only
+	// thing that matters is that the process is not left running.
+	if !strings.Contains(joined, "stop saopanel-nginx") {
 		t.Fatalf("the unit was never stopped: a removed unit file does not stop its process: %v", env.calls)
 	}
 	if !strings.Contains(joined, "reset-failed") {

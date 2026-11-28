@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { UiAlert, UiButton, UiInput, UiModal, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiInput, UiModal, reportError, toast } from '../../../components/ui'
 import {
   approveDatabaseImport,
   DatabaseError,
@@ -16,7 +16,6 @@ const file = ref<File | null>(null)
 const confirm = ref('')
 const input = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
-const error = ref('')
 
 const target = computed(() => props.source.database || '')
 const canImport = computed(
@@ -30,7 +29,6 @@ function open() {
   }
   file.value = null
   confirm.value = ''
-  error.value = ''
   visible.value = true
 }
 
@@ -50,7 +48,6 @@ async function submit() {
   const db = target.value
   if (!f || !db || !canImport.value) return
   busy.value = true
-  error.value = ''
   try {
     const nonce = await approveDatabaseImport(props.source.id, f.name, db)
     await importDatabaseFile(props.source.id, f, nonce)
@@ -58,7 +55,7 @@ async function submit() {
     close()
     emit('done')
   } catch (e) {
-    error.value = e instanceof DatabaseError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = false
   }
@@ -72,7 +69,6 @@ defineExpose({ open })
     <UiAlert type="warning">
       导入会覆盖目标数据库中的同名对象。服务端先做安全 dump，失败时尝试还原；导入文件在任务结束后删除。
     </UiAlert>
-    <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <p class="target">目标数据库：{{ target || '—' }}</p>
     <input ref="input" class="file" type="file" accept=".sql" @change="onFile" />
     <p class="hint">先选择 .sql 文件，再逐字输入目标数据库名确认。</p>

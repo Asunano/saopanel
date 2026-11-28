@@ -94,7 +94,7 @@ func (m *Module) errorsTool() tool.Tool {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"source": src.ID, "buckets": aggregate(lines, 20)}, nil
+			return map[string]any{"source": src.ID, "buckets": aggregate(errorLines(lines), 20)}, nil
 		},
 	}
 }
@@ -102,7 +102,7 @@ func (m *Module) errorsTool() tool.Tool {
 func (m *Module) summaryTool() tool.Tool {
 	return tool.Tool{
 		Name: "logs.summary", Title: "日志摘要", Risk: tool.RiskRead,
-		Desc:   "统计 access 日志的状态码、Top URL/IP、小时流量和 User-Agent；默认读尾部 4MiB",
+		Desc:   "access 日志的状态码、Top URL/IP、小时流量、UA；默认读尾部 4MiB",
 		Schema: mustJSON(`{"type":"object","required":["source"],"properties":{"source":{"type":"string"},"window":{"type":"integer","description":"tail bytes, 2-8 MiB"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a struct {

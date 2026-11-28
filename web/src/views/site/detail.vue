@@ -19,6 +19,7 @@ import LogsTab from './components/LogsTab.vue'
 import RuntimeTab from './components/RuntimeTab.vue'
 import TrashList from './components/TrashList.vue'
 import VersionList from './components/VersionList.vue'
+import ServiceDialog from '../service/ServiceDialog.vue'
 
 const props = defineProps<{ site: Site; webRoot: string; confDir: string }>()
 const emit = defineEmits<{
@@ -35,6 +36,11 @@ const error = ref('')
 const deleteOpen = ref(false)
 const deleteConfirm = ref('')
 const deleteError = ref('')
+const serviceOpen = ref(false)
+
+// The apps a site runs on: nginx serves every site, and a PHP site adds the
+// shared php-fpm pool. The dialog shows 未安装 for whichever is missing.
+const serviceApps = computed(() => (current.value.runtime === 'php' ? ['nginx', 'php-fpm'] : ['nginx']))
 
 const tabs = [
   { key: 'overview', title: '概览' },
@@ -146,6 +152,7 @@ async function remove() {
   >
     <template #extra>
       <UiButton @click="emit('back')">返回</UiButton>
+      <UiButton @click="serviceOpen = true">服务</UiButton>
       <UiButton :loading="busy === 'probe'" @click="probe">探测</UiButton>
       <UiButton @click="emit('edit', current)">编辑</UiButton>
       <UiButton status="danger" @click="deleteOpen = true; deleteConfirm = ''; deleteError = ''">删除</UiButton>
@@ -190,6 +197,13 @@ async function remove() {
       <TrashList :site-id="current.id" @restored="onTrashRestored" @purged="refresh" />
     </template>
   </DetailPage>
+
+  <ServiceDialog
+    :visible="serviceOpen"
+    :apps="serviceApps"
+    title="站点服务"
+    @close="serviceOpen = false"
+  />
 
   <UiModal :visible="deleteOpen" title="删除站点" :width="520" @cancel="deleteOpen = false">
     <div class="delete">

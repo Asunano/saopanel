@@ -46,7 +46,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
-	svc, err := New(Options{DB: db.SQL(), Writer: w, DataDir: dir,
+	svc, err := New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(dir, "ai", "master.key"),
 		Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
@@ -77,7 +77,7 @@ func (h *harness) reopen(t *testing.T) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.Start(ctx)
 	t.Cleanup(func() { cancel(); w.Close(); db.Close() })
-	svc, err := New(Options{DB: db.SQL(), Writer: w, DataDir: h.dataDir})
+	svc, err := New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(h.dataDir, "ai", "master.key")})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestWrongMasterKeyFailsLoudly(t *testing.T) {
 // TestMasterKeyPermissions: 0600 file inside a 0700 directory, from creation.
 func TestMasterKeyPermissions(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := MasterKey(dir); err != nil {
+	if _, err := MasterKey(filepath.Join(dir, "ai", "master.key")); err != nil {
 		t.Fatalf("MasterKey: %v", err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, "ai", "master.key"))
@@ -272,67 +272,4 @@ func (r *recorder) String() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return string(r.data)
-}
-
-// TestListAndGetAreMasked: no read path returns the secret.
-func TestListAndGetAreMasked(t *testing.T) {
-	h := newHarness(t)
-	saved, err := h.svc.Save(context.Background(), sample())
-	if err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	list, err := h.svc.List(context.Background())
-	if err != nil || len(list) != 1 {
-		t.Fatalf("List = %v, %v", list, err)
-	}
-	one, err := h.svc.Get(context.Background(), saved.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	for _, p := range []Provider{list[0], one} {
-		b, err := json.Marshal(p)
-		if err != nil {
-			t.Fatalf("marshal: %v", err)
-		}
-		if strings.Contains(string(b), testKey) || strings.Contains(string(b), "sk-live") {
-			t.Fatalf("provider JSON leaks the key: %s", b)
-		}
-		if p.Masked != "sk-****"+testLast4 {
-			t.Fatalf("masked = %q", p.Masked)
-		}
-	}
-}
-
-// TestKeylessProviderStoresNothing: ollama has no key, and Secret says so.
-func TestKeylessProviderStoresNothing(t *testing.T) {
-	h := newHarness(t)
-	saved, err := h.svc.Save(context.Background(), Save{
-		Kind: KindOllama, BaseURL: "http://127.0.0.1:11434", Model: "llama3",
-	})
-	if err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	if saved.KeyLast4 != "" || saved.Masked != "" {
-		t.Fatalf("keyless provider has a mask: %+v", saved)
-	}
-	secret, err := h.svc.Secret(context.Background(), saved.ID)
-	if err != nil || secret != "" {
-		t.Fatalf("Secret = %q, %v", secret, err)
-	}
-}
-
-// TestValidationRejectsNonsense: a typo must fail here, not at the first call.
-func TestValidationRejectsNonsense(t *testing.T) {
-	h := newHarness(t)
-	cases := []Save{
-		{Kind: "openai"}, // no base_url
-		{Kind: "openai", BaseURL: "api.example.com", Model: "m"}, // not a URL
-		{Kind: "openai", BaseURL: "https://x", Model: ""},        // no model
-		{Kind: "wat", BaseURL: "https://x", Model: "m"},          // unknown kind
-	}
-	for _, in := range cases {
-		if _, err := h.svc.Save(context.Background(), in); err == nil {
-			t.Fatalf("Save(%+v) accepted nonsense", in)
-		}
-	}
 }

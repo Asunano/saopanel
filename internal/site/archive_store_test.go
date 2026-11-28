@@ -14,6 +14,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"saopanel/internal/paths"
 )
 
 // countTrash returns how many entries the recycle bin holds.
@@ -133,7 +135,7 @@ func TestDeleteRestoreDeleteAgain(t *testing.T) {
 	// site was deleted and taken back out.
 	if _, err := st.Save(ctx, Site{
 		ID: siteID, Name: siteID, Domains: []string{siteID + ".example"},
-		Root: "/www/" + siteID, Runtime: RuntimeStatic, Listen: 80,
+		Root: paths.SiteRoot(siteID), Runtime: RuntimeStatic, Listen: 80,
 	}); err != nil {
 		t.Fatalf("save the restored site: %v", err)
 	}

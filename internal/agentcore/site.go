@@ -5,7 +5,8 @@ package agentcore
 //
 // What this file deliberately does not do:
 //   - it does not claim nginx's unit or replace /etc/nginx/nginx.conf;
-//   - it writes exactly one file under /etc/nginx: the include pointer;
+//   - it writes exactly one include file, paths.NginxInclude(); the host's
+//     /etc/nginx/conf.d/saopanel.conf is a symlink to it;
 //   - it never deletes a web root, not even the one it created;
 //   - it renders nothing: the panel owns the template.
 //
@@ -30,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"saopanel/internal/paths"
 	"saopanel/internal/site"
 )
 
@@ -50,10 +52,16 @@ type SiteOptions struct {
 	// User=). Config tests drop to it, so the log files they create belong to
 	// the account that has to reopen them.
 	ServiceUser string
+	// WebUser is the account that executes site code (PHP-FPM's user). Site
+	// roots it owns are the ones site code may write, and the reason it is not
+	// ServiceUser: a site sharing the panel's account can read the panel's
+	// database and keys. install.sh creates it; a machine without the account
+	// falls back to ServiceUser so a site still gets created.
+	WebUser string
 	// TrashDir is where a deleted site's configuration waits for its thirty
-	// days. It is under the agent's own data directory by default, because
-	// that is the only tree the agent's unit grants for writing besides the
-	// web roots it created.
+	// days. It is under the panel's state directory by default, because that
+	// is the only tree the agent's unit grants for writing besides the web
+	// roots it created.
 	TrashDir string
 	// CertDir and AcmeRoot are where certificates and HTTP-01 tokens are
 	// written. They are defaults for the certificate surface; a request can
@@ -76,21 +84,17 @@ type SiteManager struct {
 	lookupUser func(name string) (*user.User, error)
 }
 
-// Defaults are the documented install paths.
+// The two accounts are names, not paths; every path default comes from
+// internal/paths (see docs/design/path-model.md).
 const (
-	defaultSiteConfDir = "/var/lib/saopanel/site-conf"
-	defaultTrashDir    = "/var/lib/saopanel/site-trash"
-	defaultIncludePath = "/etc/nginx/conf.d/saopanel.conf"
-	defaultSiteWebRoot = "/www"
-	defaultAppsRoot    = "/var/lib/saopanel/apps"
-	defaultCertDir     = "/var/lib/saopanel/certs"
-	defaultAcmeRoot    = "/var/lib/saopanel/acme"
 	// defaultServiceUser is the account install.sh creates and the store's
 	// units run as.
 	defaultServiceUser = "saopanel"
-	nginxTimeout       = 30 * time.Second
-	maxNginxDump       = 8 << 20
-	maxNginxOutput     = 64 << 10
+	// defaultWebUser is the account install.sh creates for site code.
+	defaultWebUser = "www-php"
+	nginxTimeout   = 30 * time.Second
+	maxNginxDump   = 8 << 20
+	maxNginxOutput = 64 << 10
 )
 
 // NewSiteManager fills the defaults and returns the manager.
@@ -102,31 +106,36 @@ func NewSiteManager(o SiteOptions, lg *slog.Logger) *SiteManager {
 		o.NginxBin = "nginx"
 	}
 	if o.ConfDir == "" {
-		o.ConfDir = defaultSiteConfDir
+		o.ConfDir = paths.SiteConf()
 	}
 	if o.IncludePath == "" {
-		o.IncludePath = defaultIncludePath
+		// The file a host nginx includes. /etc/nginx/conf.d holds a symlink to
+		// it; the agent never writes into the host's directory itself.
+		o.IncludePath = paths.NginxInclude()
 	}
 	if o.WebRoot == "" {
-		o.WebRoot = defaultSiteWebRoot
+		o.WebRoot = paths.WWW()
 	}
 	if o.LogDir == "" {
-		o.LogDir = site.DefaultLogDir
+		o.LogDir = paths.SiteLogs()
 	}
 	if o.AppsRoot == "" {
-		o.AppsRoot = defaultAppsRoot
+		o.AppsRoot = paths.Apps()
 	}
 	if o.ServiceUser == "" {
 		o.ServiceUser = defaultServiceUser
 	}
+	if o.WebUser == "" {
+		o.WebUser = defaultWebUser
+	}
 	if o.TrashDir == "" {
-		o.TrashDir = defaultTrashDir
+		o.TrashDir = paths.SiteTrash()
 	}
 	if o.CertDir == "" {
-		o.CertDir = defaultCertDir
+		o.CertDir = paths.Certs()
 	}
 	if o.AcmeRoot == "" {
-		o.AcmeRoot = defaultAcmeRoot
+		o.AcmeRoot = paths.Acme()
 	}
 	return &SiteManager{opts: o, log: lg, run: runNginx, lookupUser: user.Lookup}
 }
@@ -184,7 +193,7 @@ func (m *SiteManager) Apply(ctx context.Context, req SiteApplyRequest) SiteApply
 		return SiteApplyResult{Code: "write_failed", Msg: "create site-conf dir: " + err.Error()}
 	}
 	if req.Root != "" {
-		if err := ensureRoot(req.Root, req.ID); err != nil {
+		if err := ensureRoot(req.Root, req.ID, m.webOwner()); err != nil {
 			return SiteApplyResult{Code: "root_failed", Msg: err.Error()}
 		}
 	}
@@ -305,7 +314,7 @@ func (m *SiteManager) verifyOutcome(ctx context.Context, path string, old []byte
 	return verifyOutcome{OK: true, Output: out}
 }
 
-// snapshot copies the current file into .snapshots and prunes old copies. A
+// snapshot copies the current file into .backup and prunes old copies. A
 // missing file is a valid snapshot: the rollback for a create is a delete.
 func (m *SiteManager) snapshot(path, id string) (backup string, old []byte, existed bool, err error) {
 	old, err = os.ReadFile(path)
@@ -315,7 +324,7 @@ func (m *SiteManager) snapshot(path, id string) (backup string, old []byte, exis
 	if err != nil {
 		return "", nil, false, err
 	}
-	dir := filepath.Join(m.opts.ConfDir, ".snapshots")
+	dir := filepath.Join(m.opts.ConfDir, ".backup")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, false, err
 	}

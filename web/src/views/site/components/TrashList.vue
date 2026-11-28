@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, toast } from '../../../components/ui'
+import { UiButton, UiEmpty, UiPopconfirm, UiTable, UiTag, reportError, toast } from '../../../components/ui'
 import {
   listSiteTrash,
   purgeSiteTrash,
@@ -19,7 +19,6 @@ const emit = defineEmits<{
 
 const entries = ref<SiteTrashMeta[]>([])
 const loading = ref(true)
-const error = ref('')
 const busy = ref('')
 const columns = [
   { title: '站点 ID', dataIndex: 'site_id', slotName: 'site' },
@@ -42,9 +41,8 @@ async function load() {
   try {
     const res = await listSiteTrash()
     entries.value = res.trash
-    error.value = ''
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     loading.value = false
   }
@@ -58,7 +56,7 @@ async function restore(entry: SiteTrashMeta) {
     emit('restored', res.site)
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -72,7 +70,7 @@ async function purge(entry: SiteTrashMeta) {
     emit('purged')
     await load()
   } catch (e) {
-    error.value = e instanceof SiteError ? `${e.code}: ${e.message}` : String(e)
+    reportError(e)
   } finally {
     busy.value = ''
   }
@@ -84,7 +82,6 @@ watch(() => props.siteId, load)
 
 <template>
   <div class="trash">
-    <p v-if="error" class="error">{{ error }}</p>
     <UiTable
       :columns="columns"
       :data="shown"
@@ -135,16 +132,9 @@ watch(() => props.siteId, load)
 }
 
 .hint,
-.error {
-  margin: 0;
-  font-size: var(--fs-hint);
-}
 
 .hint {
   color: var(--color-text-3);
 }
 
-.error {
-  color: rgb(var(--danger-6));
-}
 </style>

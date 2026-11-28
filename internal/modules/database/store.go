@@ -38,12 +38,16 @@ func (s *sourceStore) Insert(ctx context.Context, v Source) (Source, error) {
 	if err := s.ready(); err != nil {
 		return Source{}, err
 	}
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM sp_database_sources WHERE id = ?`, v.ID).Scan(&n); err != nil {
-		return Source{}, err
-	}
-	if n > 0 {
+	var deletedAt int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT deleted_at FROM sp_database_sources WHERE id = ?`, v.ID).Scan(&deletedAt)
+	switch {
+	case err == nil && deletedAt > 0:
+		return Source{}, coded(CodeExists, "database is in the trash; restore it first: "+v.ID)
+	case err == nil:
 		return Source{}, coded(CodeExists, "database already registered: "+v.ID)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Source{}, err
 	}
 	now := s.now().UTC()
 	v.CreatedAt, v.UpdatedAt = now, now
@@ -68,7 +72,8 @@ func (s *sourceStore) Get(ctx context.Context, id string) (Source, error) {
 	if err := s.ready(); err != nil {
 		return Source{}, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM sp_database_sources WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+sourceColumns+` FROM sp_database_sources WHERE id = ? AND deleted_at = 0`, id)
 	v, err := scanSource(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Source{}, coded(CodeNotFound, "database not found: "+id)
@@ -80,7 +85,8 @@ func (s *sourceStore) List(ctx context.Context) ([]Source, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM sp_database_sources ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+sourceColumns+` FROM sp_database_sources WHERE deleted_at = 0 ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +121,7 @@ func (s *sourceStore) SetQueryEnabled(ctx context.Context, id string, enabled bo
 		return Source{}, err
 	}
 	n, err := s.w.ExecResult(ctx, `UPDATE sp_database_sources
-		SET query_enabled = ?, updated_at = ? WHERE id = ?`,
+		SET query_enabled = ?, updated_at = ? WHERE id = ? AND deleted_at = 0`,
 		boolInt(enabled), s.now().UTC().UnixMilli(), id)
 	if err != nil {
 		return Source{}, err
@@ -134,10 +140,10 @@ func (s *sourceStore) SetProbe(ctx context.Context, id string, ok bool, code str
 	var err error
 	if ok {
 		_, err = s.w.ExecResult(ctx, `UPDATE sp_database_sources
-			SET last_ok_at = ?, last_error_code = '', updated_at = ? WHERE id = ?`, now, now, id)
+			SET last_ok_at = ?, last_error_code = '', updated_at = ? WHERE id = ? AND deleted_at = 0`, now, now, id)
 	} else {
 		_, err = s.w.ExecResult(ctx, `UPDATE sp_database_sources
-			SET last_error_code = ?, updated_at = ? WHERE id = ?`, code, now, id)
+			SET last_error_code = ?, updated_at = ? WHERE id = ? AND deleted_at = 0`, code, now, id)
 	}
 	return err
 }
@@ -158,7 +164,7 @@ func (s *sourceStore) SetManagement(ctx context.Context, id string, enabled, has
 	}
 	n, err := s.w.ExecResult(ctx, `UPDATE sp_database_sources
 		SET management_enabled = ?, admin_secret_ref = ?, managed_at = ?, updated_at = ?
-		WHERE id = ?`,
+		WHERE id = ? AND deleted_at = 0`,
 		boolInt(enabled), adminRef, managedAt, s.now().UTC().UnixMilli(), id)
 	if err != nil {
 		return Source{}, err

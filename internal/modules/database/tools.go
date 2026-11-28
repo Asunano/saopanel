@@ -15,6 +15,71 @@ func (m *Module) Tools() []tool.Tool {
 		m.registerTool(), m.listTool(), m.unregisterTool(), m.schemaTool(),
 		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(), m.managementStatusTool(),
 		m.backupListTool(), m.backupCreateTool(), m.usersTool(), m.grantsTool(), m.catalogTool(),
+		m.userCreateTool(), m.userDropTool(),
+	}
+}
+
+// userCreateTool is a write: it hands out a login. The password travels in the
+// call, never in the approved payload, and invoke's risk gate - not a nonce in
+// the arguments - is what a human approves.
+func (m *Module) userCreateTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.user_create", Title: "创建数据库账号",
+		Risk: tool.RiskWrite, Idempotent: false, Timeout: 15 * time.Second,
+		Desc: "在已启用管理的源上建号；重名返回 database_user_exists",
+		Schema: json.RawMessage(`{"type":"object","required":["id","user","password"],
+			"properties":{"id":{"type":"string"},"user":{"type":"string"},"host":{"type":"string"},
+			"password":{"type":"string"}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID       string `json:"id"`
+				User     string `json:"user"`
+				Host     string `json:"host"`
+				Password string `json:"password"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			account := AccountInput{User: in.User, Host: in.Host, Password: in.Password}
+			src, err := m.prepareAccount(ctx, in.ID, in.User, in.Host)
+			if err != nil {
+				return nil, err
+			}
+			return m.createAccountOn(ctx, src, account)
+		},
+	}
+}
+
+// userDropTool is destructive: the caller types the account name, and invoke
+// asks a human before the call arrives.
+func (m *Module) userDropTool() tool.Tool {
+	return tool.Tool{
+		Name: "database.user_drop", Title: "删除数据库账号",
+		Risk: tool.RiskDestructive, Idempotent: false, Timeout: 15 * time.Second,
+		Desc: "删除账号；拒绝 root 等系统账号",
+		Schema: json.RawMessage(`{"type":"object","required":["id","user","confirm"],
+			"properties":{"id":{"type":"string"},"user":{"type":"string"},"host":{"type":"string"},
+			"confirm":{"type":"string"}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in struct {
+				ID      string `json:"id"`
+				User    string `json:"user"`
+				Host    string `json:"host"`
+				Confirm string `json:"confirm"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			drop := DropInput{User: in.User, Host: in.Host, Confirm: in.Confirm}
+			src, err := m.prepareAccount(ctx, in.ID, in.User, in.Host)
+			if err != nil {
+				return nil, err
+			}
+			if err := dropConfirm(drop); err != nil {
+				return nil, err
+			}
+			return m.dropAccountOn(ctx, src, drop)
+		},
 	}
 }
 
@@ -22,7 +87,7 @@ func (m *Module) usersTool() tool.Tool {
 	return tool.Tool{
 		Name: "database.users", Title: "列出数据库用户",
 		Risk: tool.RiskRead, Idempotent: true, Timeout: 15 * time.Second,
-		Desc:   "列出 MySQL/Postgres 账号；SQLite 返回 management_unsupported",
+		Desc:   "列出 MySQL/Postgres 账号；SQLite 不支持",
 		Schema: json.RawMessage(idSchema),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var in struct {
@@ -144,7 +209,7 @@ func (m *Module) unregisterTool() tool.Tool {
 	return tool.Tool{
 		Name: "database.unregister", Title: "注销数据库",
 		Risk: tool.RiskRead, Idempotent: false,
-		Desc:   "只删除面板注册行，不删除、不修改目标数据库",
+		Desc:   "移入回收站，30 天内可恢复；不改目标库",
 		Schema: json.RawMessage(idSchema),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var in struct {
@@ -201,7 +266,7 @@ func (m *Module) queryTool() tool.Tool {
 	return tool.Tool{
 		Name: "database.query", Title: "只读查询",
 		Risk: tool.RiskRead, Idempotent: false, Timeout: 10 * time.Second,
-		Desc: "执行一条 SELECT/WITH；200 行、256 KiB、5 秒上限；query_enabled 必须开启",
+		Desc: "执行 SELECT/WITH；200 行、256 KiB、5 秒；需开启 query",
 		Schema: json.RawMessage(`{"type":"object","required":["id","sql"],"properties":{
 			"id":{"type":"string"},"sql":{"type":"string"}}}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
