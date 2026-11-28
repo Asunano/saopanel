@@ -7,10 +7,28 @@ package database
 // in the middle of a probe.
 
 import (
+	"context"
 	"errors"
+	"strings"
 
 	mysql "github.com/go-sql-driver/mysql"
 )
+
+// isMariaDB asks the server who it is, once per session.
+func (s *remoteSession) isMariaDB(ctx context.Context) bool {
+	if s.mariaDB != nil {
+		return *s.mariaDB
+	}
+	var version string
+	if err := s.conn.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
+		// Unknown is treated as MySQL: that is the stricter of the two, and a
+		// wrong variable then fails visibly instead of silently doing nothing.
+		return false
+	}
+	v := strings.Contains(strings.ToLower(version), "mariadb")
+	s.mariaDB = &v
+	return v
+}
 
 // isUnknownVariable reports MySQL/MariaDB's "Unknown system variable" (1193).
 // Any other error is a real failure and must not be swallowed.

@@ -22,6 +22,9 @@ type remoteSession struct {
 	conn     *sql.Conn
 	begun    bool
 	readOnly bool
+	// mariaDB is cached after the first question: the two servers share a wire
+	// protocol and disagree about several session variables.
+	mariaDB *bool
 }
 
 func (s *remoteSession) Close() {
@@ -152,7 +155,16 @@ func startRemoteSession(ctx context.Context, s *remoteSession) error {
 	begin := "START TRANSACTION READ ONLY"
 	setup := []string{}
 	if s.engine == engineMySQL {
-		setup = append(setup, "SET SESSION TRANSACTION READ ONLY", "SET SESSION MAX_EXECUTION_TIME=5000")
+		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
+		// A statement timeout is part of the contract, and the variable is not
+		// portable: MySQL calls it MAX_EXECUTION_TIME (milliseconds), MariaDB
+		// max_statement_time (seconds). Asking for the wrong one fails the whole
+		// registration with a generic database_error.
+		if s.isMariaDB(ctx) {
+			setup = append(setup, "SET SESSION max_statement_time=5")
+		} else {
+			setup = append(setup, "SET SESSION MAX_EXECUTION_TIME=5000")
+		}
 	} else {
 		begin = "BEGIN READ ONLY"
 	}
