@@ -1,15 +1,46 @@
 <script setup lang="ts">
-// Title, one-line subtitle, and a right-aligned action area. The height is
-// fixed by min-height + one title size, so the header of a list page and the
-// header of a form page are the same height without either page deciding it.
-defineProps<{ title: string; description?: string }>()
+// Title, one-line subtitle, and a right-aligned action area. List pages use
+// `compact`: the title stays the page token, while the description is one line
+// (optionally expandable) so the table starts where the operator expects it.
+import { ref, useId } from 'vue'
+
+withDefaults(
+  defineProps<{
+    title: string
+    description?: string
+    compact?: boolean
+    descriptionCollapsible?: boolean
+  }>(),
+  { description: '', compact: false, descriptionCollapsible: false },
+)
+
+const open = ref(false)
+const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 </script>
 
 <template>
-  <header class="page-header">
+  <header class="page-header" :class="{ 'is-compact': compact }">
     <div class="page-header-text">
       <h1 class="page-header-title">{{ title }}</h1>
-      <p v-if="description" class="page-header-desc">{{ description }}</p>
+      <p
+        v-if="description"
+        :id="descriptionId"
+        class="page-header-desc"
+        :class="{ 'is-open': open }"
+        :title="compact && !open ? description : undefined"
+      >
+        {{ description }}
+      </p>
+      <button
+        v-if="compact && descriptionCollapsible && description"
+        type="button"
+        class="page-header-toggle"
+        :aria-expanded="open"
+        :aria-controls="descriptionId"
+        @click="open = !open"
+      >
+        {{ open ? '收起说明' : '展开说明' }}
+      </button>
     </div>
     <div v-if="$slots.extra" class="page-header-extra">
       <slot name="extra" />
@@ -50,6 +81,46 @@ defineProps<{ title: string; description?: string }>()
   overflow-wrap: anywhere;
 }
 
+.page-header.is-compact {
+  min-height: var(--row-height);
+  align-items: center;
+}
+
+.page-header.is-compact .page-header-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-8);
+}
+
+.page-header.is-compact .page-header-title {
+  font-size: var(--fs-page);
+}
+
+.page-header.is-compact .page-header-desc {
+  min-width: 0;
+  flex: 1 1 240px;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-header.is-compact .page-header-desc.is-open {
+  white-space: normal;
+}
+
+.page-header-toggle {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--primary-6));
+  font: inherit;
+  font-size: var(--fs-hint);
+  cursor: pointer;
+}
+
 .page-header-extra {
   display: flex;
   flex-wrap: wrap;
@@ -78,6 +149,10 @@ defineProps<{ title: string; description?: string }>()
 
   .page-header-title {
     white-space: normal;
+  }
+
+  .page-header.is-compact .page-header-text {
+    display: block;
   }
 }
 </style>

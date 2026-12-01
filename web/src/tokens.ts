@@ -14,9 +14,20 @@ export const FONT = {
   section: 16,
   body: 14,
   hint: 12,
+  table: 13,
 } as const
 export const PAGE = { maxWidth: 1920, formWidth: 960 } as const
 export const LAYOUT = { sider: 224, rail: 64, topbar: 56 } as const
+export const DENSITY = {
+  rowHeight: 44,
+  tableHeaderHeight: 40,
+  controlHeight: 32,
+  controlHeightSmall: 28,
+  tagHeight: 20,
+  tableFont: FONT.table,
+  pageGap: 16,
+  pagePadding: 24,
+} as const
 
 export type Space = (typeof SPACE)[number]
 
@@ -34,6 +45,15 @@ export function applyTokens(): void {
   style.setProperty('--fs-section', `${FONT.section}px`)
   style.setProperty('--fs-body', `${FONT.body}px`)
   style.setProperty('--fs-hint', `${FONT.hint}px`)
+  style.setProperty('--fs-table', `${FONT.table}px`)
+  style.setProperty('--row-height', `${DENSITY.rowHeight}px`)
+  style.setProperty('--table-header-height', `${DENSITY.tableHeaderHeight}px`)
+  style.setProperty('--control-height', `${DENSITY.controlHeight}px`)
+  style.setProperty('--control-height-sm', `${DENSITY.controlHeightSmall}px`)
+  style.setProperty('--tag-height', `${DENSITY.tagHeight}px`)
+  style.setProperty('--table-font', `${DENSITY.tableFont}px`)
+  style.setProperty('--page-gap', `${DENSITY.pageGap}px`)
+  style.setProperty('--page-padding', `${DENSITY.pagePadding}px`)
   style.setProperty('--page-max', `${PAGE.maxWidth}px`)
   style.setProperty('--page-form', `${PAGE.formWidth}px`)
   style.setProperty('--sider-w', `${LAYOUT.sider}px`)

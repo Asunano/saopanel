@@ -32,6 +32,22 @@ export { default as UiTabs } from './UiTabs.vue'
 export { default as UiTag } from './UiTag.vue'
 export { default as UiTextarea } from './UiTextarea.vue'
 export { default as UiTypedConfirm } from './UiTypedConfirm.vue'
+export { default as Toolbar } from './Toolbar.vue'
+export { default as TableFooter } from './TableFooter.vue'
+export { default as StatusTag } from './StatusTag.vue'
+export { default as RowActions } from './RowActions.vue'
+export { default as EmptyState } from './EmptyState.vue'
+export { default as SettingsRow } from './SettingsRow.vue'
+export { default as SettingsSection } from './SettingsSection.vue'
+export { default as ChartCard } from './ChartCard.vue'
+export {
+  STATUS_TONES,
+  isStatusTone,
+  type StatusTone,
+} from './tone'
+export type { RowActionItem } from './RowActions.vue'
+export type { EmptyStateKind } from './EmptyState.vue'
+export type { ChartRange, ChartLegend } from './ChartCard.vue'
 
 // Page skeletons. A view picks one of these three and fills slots.
 export { default as DetailPage } from './DetailPage.vue'

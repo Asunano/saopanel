@@ -122,6 +122,97 @@ body[arco-theme='dark'] {
   overflow-y: auto;
 }
 
+.sider-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+}
+
+.nav-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.nav-group + .nav-group {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--color-border-2);
+}
+
+.nav-group-title {
+  padding: var(--sp-4) var(--sp-8);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: var(--sp-32);
+  align-items: center;
+  gap: var(--sp-8);
+  padding: 0 var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-small);
+  background: transparent;
+  color: var(--color-text-1);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-item:hover {
+  background: var(--color-fill-1);
+}
+
+.nav-item.is-active {
+  background: rgba(var(--primary-6), 0.1);
+  color: rgb(var(--primary-6));
+  font-weight: 600;
+}
+
+.nav-item-indicator {
+  position: absolute;
+  top: var(--sp-8);
+  bottom: var(--sp-8);
+  left: 0;
+  width: 2px;
+  border-radius: var(--border-radius-round);
+  background: transparent;
+}
+
+.nav-item.is-active .nav-item-indicator {
+  background: rgb(var(--primary-6));
+}
+
+.nav-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sider.rail .sider-nav {
+  padding: var(--sp-8) var(--sp-4);
+}
+
+.sider.rail .nav-group-title {
+  display: none;
+}
+
+.sider.rail .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
 .sider-foot {
   display: flex;
   align-items: center;
@@ -357,6 +448,25 @@ body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
 }
 
+/* One table density for every Arco table that goes through UiTable. The
+   selector intentionally stops at HTML elements: Arco's own class names stay
+   out of the shared stylesheet. */
+.ui-table.ui-table table {
+  font-size: var(--table-font);
+}
+
+.ui-table.ui-table thead th {
+  height: var(--table-header-height);
+  padding-block: 0;
+  font-size: var(--fs-table);
+}
+
+.ui-table.ui-table tbody td {
+  height: var(--row-height);
+  padding-block: 0;
+  font-size: var(--fs-table);
+}
+
 :where(a, [role='tab'], input, select, textarea):focus-visible,
 button:not(:disabled):focus-visible {
   outline: 2px solid rgba(var(--primary-6), 0.9);
@@ -364,7 +474,7 @@ button:not(:disabled):focus-visible {
 }
 
 /* Arco sets its own button focus treatment; the doubled class gives this one
-   enough specificity without naming an `.arco-*` selector. */
+   enough specificity without naming an Arco selector. */
 button.ui-button.ui-button:focus-visible {
   outline: 2px solid rgba(var(--primary-6), 0.9);
   outline-offset: 2px;

@@ -5,8 +5,10 @@
 // the viewport the box overflows both ways and the footer becomes unreachable.
 // Capping the box and letting only the body scroll keeps the title and the
 // footer visible on a short screen; the width cap does the same for a phone.
-// The classes are ours (`ui-modal*`), not `.arco-*`: lint-web rejects Arco
-// selectors in every file, including this one, so the override cannot silently
+// New dialogs put their actions in the `footer` slot so the footer is the only
+// action row and never scrolls away with the body.
+// The classes are ours (`ui-modal*`): lint-web rejects Arco selectors in every
+// file, including this one, so the override cannot silently
 // follow an Arco internal rename. `fullscreen` is forwarded and skips the cap;
 // every other prop, event and slot still travels unchanged, so this remains the
 // only geometry this layer owns.
@@ -32,18 +34,25 @@ defineProps<{
 </template>
 
 <style>
-/* Doubled class on purpose: Arco ships .arco-modal with the same specificity,
-   and which one wins would otherwise depend on stylesheet order in the bundle. */
+/* Doubled class on purpose: Arco ships its own modal class with the same
+   specificity, and which one wins would otherwise depend on stylesheet order. */
 .ui-modal.ui-modal {
   display: inline-flex;
   flex-direction: column;
+  overflow: hidden;
   max-width: calc(100vw - var(--sp-32));
   max-height: calc(100vh - var(--sp-32));
   max-height: calc(100dvh - var(--sp-32));
 }
 
-.ui-modal-body {
+.ui-modal.ui-modal > * {
+  flex-shrink: 0;
+}
+
+.ui-modal.ui-modal > .ui-modal-body {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 </style>

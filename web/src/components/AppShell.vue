@@ -4,10 +4,9 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { menu, session } from '../state'
 import { isDark, toggleTheme } from '../theme'
-import { LAYOUT } from '../tokens'
 import { useNodeContext } from '../composables/useNodeContext'
 import NodeChip from './NodeChip.vue'
-import { UiButton, UiIcon, UiMenu, UiMenuItem, UiMenuItemGroup } from './ui'
+import { UiButton, UiIcon } from './ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,7 +34,7 @@ const groups = computed(() =>
       return {
         group,
         items,
-        showTitle: !rail.value && (items.length > 1 || group !== items[0]?.title),
+        showTitle: items.length > 1 || group !== items[0]?.title,
       }
     })
     .filter((g) => g.items.length > 0),
@@ -74,6 +73,10 @@ function syncViewport() {
   mobile.value = mobileQuery.matches
   rail.value = compactQuery.matches && !mobile.value
   if (!mobile.value) closeDrawer(false)
+}
+
+function toggleRail() {
+  if (!mobile.value) rail.value = !rail.value
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -165,8 +168,18 @@ onBeforeUnmount(() => {
       :inert="mobile && !drawerOpen"
     >
       <div class="brand">
-        <span class="brand-mark">S</span>
+        <span v-if="!rail" class="brand-mark">S</span>
         <span v-if="!rail" class="brand-name">saopanel</span>
+        <button
+          v-if="!mobile"
+          type="button"
+          class="rail-toggle"
+          :aria-label="rail ? '展开导航' : '折叠导航'"
+          :aria-expanded="!rail"
+          @click="toggleRail"
+        >
+          <UiIcon :name="rail ? 'menu-unfold' : 'menu-fold'" :size="16" />
+        </button>
         <UiButton
           v-if="drawerOpen"
           id="drawer-close"
@@ -182,32 +195,32 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="sider-menu">
-        <UiMenu
-          :selected-keys="[activePath]"
-          :collapsed="rail"
-          :collapsed-width="LAYOUT.rail"
-          :show-collapse-button="false"
-          @menu-item-click="go"
-        >
-          <template v-for="g in groups" :key="g.group">
-            <UiMenuItemGroup v-if="g.showTitle" :title="g.group">
-              <UiMenuItem v-for="item in g.items" :key="item.path" :title="item.title">
-                <template #icon>
-                  <UiIcon :name="item.icon" :size="16" />
-                </template>
-                {{ item.title }}
-              </UiMenuItem>
-            </UiMenuItemGroup>
-            <template v-else>
-              <UiMenuItem v-for="item in g.items" :key="item.path" :title="item.title">
-                <template #icon>
-                  <UiIcon :name="item.icon" :size="16" />
-                </template>
-                {{ item.title }}
-              </UiMenuItem>
-            </template>
-          </template>
-        </UiMenu>
+        <nav class="sider-nav" aria-label="模块导航">
+          <div
+            v-for="g in groups"
+            :key="g.group"
+            class="nav-group"
+            role="group"
+            :aria-label="g.group"
+          >
+            <div v-if="!rail && g.showTitle" class="nav-group-title">{{ g.group }}</div>
+            <button
+              v-for="item in g.items"
+              :key="item.path"
+              type="button"
+              class="nav-item"
+              :class="{ 'is-active': activePath === item.path }"
+              :aria-current="activePath === item.path ? 'page' : undefined"
+              :aria-label="rail ? item.title : undefined"
+              :title="rail ? item.title : undefined"
+              @click="go(item.path)"
+            >
+              <span class="nav-item-indicator" aria-hidden="true" />
+              <UiIcon :name="item.icon" :size="16" />
+              <span v-if="!rail" class="nav-item-label">{{ item.title }}</span>
+            </button>
+          </div>
+        </nav>
       </div>
 
       <div class="sider-foot">
@@ -285,5 +298,28 @@ onBeforeUnmount(() => {
 <style scoped>
 .drawer-close {
   margin-left: auto;
+}
+
+.rail-toggle {
+  display: inline-grid;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  margin-left: auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--border-radius-small);
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+}
+
+.rail-toggle:hover {
+  background: var(--color-fill-1);
+  color: var(--color-text-1);
+}
+
+.sider.rail .rail-toggle {
+  margin-left: 0;
 }
 </style>

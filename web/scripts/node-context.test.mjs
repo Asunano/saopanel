@@ -47,7 +47,9 @@ test('the node chip has a listbox, a mobile dialog and status labels', () => {
   assert.match(chip, /自动（最近活跃）/)
   assert.match(chip, /<UiModal/)
   assert.match(chip, /max-width: 720px/)
-  assert.match(chip, /status === 'online' \? 'green' : 'gray'/)
+  assert.match(chip, /<StatusTag/)
+  assert.match(chip, /:tone="status === 'online' \? 'success' : 'neutral'"/)
+  assert.match(chip, /:text="status === 'online' \? '在线' : '离线'"/)
 })
 
 test('dashboard node table selects, highlights and keeps fan-out disabled', () => {

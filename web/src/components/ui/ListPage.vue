@@ -2,9 +2,10 @@
 import { computed, useSlots } from 'vue'
 import PageHeader from './PageHeader.vue'
 import PageShell from './PageShell.vue'
+import TableFooter from './TableFooter.vue'
+import Toolbar from './Toolbar.vue'
 import UiCard from './UiCard.vue'
 import UiError from './UiError.vue'
-import UiPagination from './UiPagination.vue'
 import UiTable from './UiTable.vue'
 
 // list = header + optional toolbar + table + pager. The page supplies rows,
@@ -25,6 +26,10 @@ const props = withDefaults(
     scrollX?: number
     selectable?: boolean
     selectedKeys?: (string | number)[]
+    compactHeader?: boolean
+    descriptionCollapsible?: boolean
+    pageSizes?: number[]
+    displayedOnly?: boolean
   }>(),
   {
     columns: () => [],
@@ -36,11 +41,17 @@ const props = withDefaults(
     pageSize: 20,
     scrollX: 960,
     selectable: false,
+    compactHeader: true,
+    descriptionCollapsible: false,
+    pageSizes: () => [10, 20, 50],
+    displayedOnly: false,
   },
 )
 
 const emit = defineEmits<{
   (e: 'page-change', page: number): void
+  (e: 'update:pageSize', size: number): void
+  (e: 'page-size-change', size: number): void
   (e: 'update:selectedKeys', keys: (string | number)[]): void
   (e: 'select', keys: (string | number)[], rowKey: string | number, row: unknown): void
   (e: 'select-all', checked: boolean): void
@@ -68,14 +79,31 @@ function onSelectAll(checked: boolean) {
   emit('select-all', checked)
 }
 
-// Every slot except the two the frame owns is a table slot (cell, empty, or a
+function onPageSize(size: number) {
+  emit('update:pageSize', size)
+  emit('page-size-change', size)
+}
+
+const visibleTotal = computed(() => (props.total > 0 ? props.total : props.data.length))
+const showFooter = computed(() => visibleTotal.value > 10)
+
+// Every slot except the frame-owned ones is a table slot (cell, empty, or a
 // column's slotName). Forwarding them by name is what lets a page customise a
 // cell without touching the table's props.
 const slots = useSlots()
 const tableSlots = computed(() => {
   const out: Record<string, unknown> = {}
+  const frameSlots = new Set([
+    'extra',
+    'toolbar',
+    'toolbar-start',
+    'toolbar-context',
+    'toolbar-end',
+    'selection-footer',
+    'before',
+  ])
   for (const [name, slot] of Object.entries(slots)) {
-    if (name !== 'extra' && name !== 'toolbar' && name !== 'before') out[name] = slot
+    if (!frameSlots.has(name)) out[name] = slot
   }
   return out
 })
@@ -83,7 +111,12 @@ const tableSlots = computed(() => {
 
 <template>
   <PageShell>
-    <PageHeader :title="title" :description="description">
+    <PageHeader
+      :title="title"
+      :description="description"
+      :compact="compactHeader"
+      :description-collapsible="descriptionCollapsible"
+    >
       <template v-if="$slots.extra" #extra>
         <slot name="extra" />
       </template>
@@ -94,7 +127,23 @@ const tableSlots = computed(() => {
     <slot v-if="$slots.before" name="before" />
 
     <UiCard :bordered="false">
-      <div v-if="$slots.toolbar" class="list-toolbar">
+      <div
+        v-if="$slots['toolbar-start'] || $slots['toolbar-context'] || $slots['toolbar-end']"
+        class="list-toolbar-frame"
+      >
+        <Toolbar>
+          <template v-if="$slots['toolbar-start']" #start>
+            <slot name="toolbar-start" />
+          </template>
+          <template v-if="$slots['toolbar-context']" #context>
+            <slot name="toolbar-context" />
+          </template>
+          <template v-if="$slots['toolbar-end']" #end>
+            <slot name="toolbar-end" />
+          </template>
+        </Toolbar>
+      </div>
+      <div v-else-if="$slots.toolbar" class="list-toolbar">
         <slot name="toolbar" />
       </div>
 
@@ -119,12 +168,21 @@ const tableSlots = computed(() => {
         </UiTable>
       </div>
 
-      <div v-if="total > pageSize" class="list-pager">
-        <UiPagination
-          :total="total"
-          :current="page"
+      <div v-if="$slots['selection-footer']" class="list-selection-footer">
+        <slot name="selection-footer" />
+      </div>
+
+      <div v-if="showFooter" class="list-pager">
+        <TableFooter
+          :total="visibleTotal"
+          :shown="data.length"
+          :page="page"
           :page-size="pageSize"
-          @change="emit('page-change', $event)"
+          :page-sizes="pageSizes"
+          :selection-count="selectedKeys?.length ?? 0"
+          :displayed-only="displayedOnly"
+          @page-change="emit('page-change', $event)"
+          @page-size-change="onPageSize"
         />
       </div>
     </UiCard>
@@ -140,14 +198,25 @@ const tableSlots = computed(() => {
   margin-bottom: var(--sp-16);
 }
 
+.list-toolbar-frame {
+  margin-bottom: var(--sp-16);
+}
+
 .list-table-scroll {
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 
-.list-pager {
+.list-selection-footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+  padding-top: var(--sp-12);
+  border-top: 1px solid var(--color-border-2);
+}
+
+.list-pager {
   margin-top: var(--sp-16);
 }
 </style>

@@ -83,14 +83,16 @@ test('UiPageTabs exposes an accessible tablist and lazy-mounts category content'
   assert.match(tabs, /slot :name="`tab-\$\{item\.key\}`"/)
 })
 
-test('UiPageTabs supports count/status badges and wraps without document overflow on phones', () => {
+test('UiPageTabs supports count/status badges and scrolls instead of wrapping', () => {
   const tabs = read('src/components/ui/UiPageTabs.vue')
   assert.match(tabs, /badge\?: string \| number/)
-  assert.match(tabs, /tone\?: 'neutral' \| 'success' \| 'warning' \| 'danger'/)
-  assert.match(tabs, /class="ui-page-tab-badge"/)
-  assert.match(
+  assert.match(tabs, /tone\?: StatusTone/)
+  assert.match(tabs, /<StatusTag/)
+  assert.match(tabs, /overflow-x: auto/)
+  assert.match(tabs, /flex-wrap: nowrap/)
+  assert.doesNotMatch(
     tabs,
-    /@media \(max-width: 720px\) \{[\s\S]*?\.ui-page-tabs-track \{[\s\S]*?flex-wrap: wrap;[\s\S]*?overflow: visible;/,
+    /@media \(max-width: 720px\) \{[\s\S]*?\.ui-page-tabs-track \{[\s\S]*?flex-wrap: wrap;/,
   )
 })
 

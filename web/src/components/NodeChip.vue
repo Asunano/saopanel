@@ -4,7 +4,7 @@
 // offline selection stays visible instead of silently falling back.
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { UiIcon, UiModal, UiTag } from './ui'
+import { StatusTag, UiIcon, UiModal } from './ui'
 import {
   currentNode,
   loadNodes,
@@ -71,13 +71,12 @@ onBeforeUnmount(() => {
     >
       <UiIcon name="cpu" :size="14" />
       <span class="node-chip-label">{{ label }}</span>
-      <UiTag
+      <StatusTag
         v-if="status"
-        :color="status === 'online' ? 'green' : 'gray'"
-        size="small"
-      >
-        {{ status === 'online' ? '在线' : '离线' }}
-      </UiTag>
+        :tone="status === 'online' ? 'success' : 'neutral'"
+        :text="status === 'online' ? '在线' : '离线'"
+        dot
+      />
       <UiIcon name="menu-unfold" :size="12" />
     </button>
 
@@ -103,9 +102,11 @@ onBeforeUnmount(() => {
         @click="choose(node.id)"
       >
         <span class="node-option-name">{{ node.name || node.id }}</span>
-        <UiTag :color="node.status === 'online' ? 'green' : 'gray'" size="small">
-          {{ node.status === 'online' ? '在线' : '离线' }}
-        </UiTag>
+        <StatusTag
+          :tone="node.status === 'online' ? 'success' : 'neutral'"
+          :text="node.status === 'online' ? '在线' : '离线'"
+          dot
+        />
       </button>
       <p v-if="!nodeList.length" class="node-empty">还没有节点接入</p>
     </div>
@@ -139,9 +140,11 @@ onBeforeUnmount(() => {
         @click="choose(node.id)"
       >
         <span>{{ node.name || node.id }}</span>
-        <UiTag :color="node.status === 'online' ? 'green' : 'gray'" size="small">
-          {{ node.status === 'online' ? '在线' : '离线' }}
-        </UiTag>
+        <StatusTag
+          :tone="node.status === 'online' ? 'success' : 'neutral'"
+          :text="node.status === 'online' ? '在线' : '离线'"
+          dot
+        />
       </button>
     </div>
   </UiModal>
@@ -157,6 +160,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-4);
+  min-height: var(--control-height-sm);
   max-width: 260px;
   padding: var(--sp-4) var(--sp-8);
   border: 1px solid var(--color-border-2);

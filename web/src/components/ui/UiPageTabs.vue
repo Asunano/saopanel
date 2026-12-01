@@ -4,13 +4,15 @@
 // The header is a real tablist rather than a shrinking control, so a phone
 // scrolls the categories instead of truncating the last one.
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
+import StatusTag from './StatusTag.vue'
+import type { StatusTone } from './tone'
 
 export interface PageTab {
   key: string
   title: string
   disabled?: boolean
   badge?: string | number
-  tone?: 'neutral' | 'success' | 'warning' | 'danger'
+  tone?: StatusTone
   hint?: string
 }
 
@@ -77,6 +79,18 @@ watch(
 )
 
 watch(
+  active,
+  async (key) => {
+    await nextTick()
+    const item = Array.from(
+      track.value?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
+    ).find((entry) => entry.dataset.tabKey === key)
+    item?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  },
+  { immediate: true },
+)
+
+watch(
   () => props.items.map((item) => `${item.key}:${item.disabled ? '1' : '0'}`).join('|'),
   () => {
     const first = props.items.find((item) => !item.disabled)
@@ -108,13 +122,12 @@ watch(
           @click="select(item.key)"
         >
           <span>{{ item.title }}</span>
-          <span
+          <StatusTag
             v-if="item.badge !== undefined && item.badge !== ''"
             class="ui-page-tab-badge"
-            :class="`is-${item.tone ?? 'neutral'}`"
-          >
-            {{ item.badge }}
-          </span>
+            :tone="item.tone ?? 'neutral'"
+            :text="String(item.badge)"
+          />
         </button>
       </div>
       <div v-if="$slots.extra" class="ui-page-tabs-extra">
@@ -160,10 +173,14 @@ watch(
 
 .ui-page-tabs-track {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   gap: var(--sp-4);
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
+  white-space: nowrap;
 }
 
 .ui-page-tabs-track::-webkit-scrollbar {
@@ -208,33 +225,10 @@ watch(
 }
 
 .ui-page-tab-badge {
-  display: inline-flex;
   min-width: 18px;
   min-height: 18px;
-  align-items: center;
-  justify-content: center;
   padding: 0 var(--sp-4);
-  border-radius: var(--border-radius-round);
-  background: var(--color-fill-2);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
   font-weight: 500;
-  line-height: 1;
-}
-
-.ui-page-tab-badge.is-success {
-  background: rgba(var(--success-6), 0.12);
-  color: rgb(var(--success-6));
-}
-
-.ui-page-tab-badge.is-warning {
-  background: rgba(var(--warning-6), 0.14);
-  color: rgb(var(--warning-6));
-}
-
-.ui-page-tab-badge.is-danger {
-  background: rgba(var(--danger-6), 0.12);
-  color: rgb(var(--danger-6));
 }
 
 .ui-page-tabs-extra {
@@ -260,6 +254,7 @@ watch(
 @media (max-width: 720px) {
   .ui-page-tabs-head {
     align-items: stretch;
+    flex-wrap: wrap;
   }
 
   .ui-page-tabs-track,
@@ -268,9 +263,7 @@ watch(
   }
 
   .ui-page-tabs-track {
-    flex-wrap: wrap;
-    gap: 0 var(--sp-4);
-    overflow: visible;
+    flex-wrap: nowrap;
   }
 
   .ui-page-tab {
