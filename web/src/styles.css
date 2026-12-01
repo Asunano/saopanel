@@ -1,12 +1,14 @@
-/* App frame only. Everything a component looks like comes from Arco's own
-   stylesheet; this file positions the sidebar, the top bar and the auth box,
-   and never paints an Arco component. Spacing comes from tokens.ts, colours
-   from Arco's CSS variables, so dark mode is one attribute on <body>. */
+/* App frame only. Components still get their visuals from Arco; this file
+   positions the shell and publishes the one content grid every page shares. */
 
 html,
 body,
 #app {
   height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 *,
@@ -15,16 +17,22 @@ body,
   box-sizing: border-box;
 }
 
-/* The page is Arco's grey canvas, the cards are Arco's bg-2. In dark mode the
-   order flips: bg-1 is the canvas and bg-2 the card, exactly as Arco's own
-   variables define them. One line per theme, no component repainted. */
 body {
+  margin: 0;
   background: var(--color-fill-2);
+  background-image: radial-gradient(
+    1100px 420px at 78% -180px,
+    rgba(var(--primary-6), 0.08),
+    transparent 72%
+  );
+  background-attachment: fixed;
   color: var(--color-text-1);
+  font-variant-numeric: tabular-nums;
 }
 
 body[arco-theme='dark'] {
   background: var(--color-bg-1);
+  background-image: none;
 }
 
 /* ---------- shell ---------- */
@@ -32,16 +40,41 @@ body[arco-theme='dark'] {
 .shell {
   display: flex;
   height: 100%;
+  height: 100dvh;
+}
+
+.skip-link {
+  position: fixed;
+  top: var(--sp-8);
+  left: var(--sp-8);
+  z-index: 100;
+  transform: translateY(-200%);
+  padding: var(--sp-8) var(--sp-12);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  font-size: var(--fs-body);
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  transform: none;
 }
 
 .sider {
   display: flex;
+  flex: 0 0 var(--sider-w);
   flex-direction: column;
-  width: 232px;
-  flex: 0 0 232px;
+  width: var(--sider-w);
   height: 100%;
-  background: var(--color-menu-light-bg);
   border-right: 1px solid var(--color-border);
+  background: var(--color-menu-light-bg);
+  transition: width 0.18s ease, flex-basis 0.18s ease;
+}
+
+.sider.rail {
+  flex-basis: var(--sider-rail-w);
+  width: var(--sider-rail-w);
 }
 
 .brand {
@@ -51,8 +84,16 @@ body[arco-theme='dark'] {
 }
 
 .sider .brand {
-  height: 56px;
+  height: var(--topbar-h);
+  flex: 0 0 var(--topbar-h);
   padding: 0 var(--sp-16);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sider.rail .brand {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
 }
 
 .brand-mark {
@@ -60,6 +101,7 @@ body[arco-theme='dark'] {
   place-items: center;
   width: 24px;
   height: 24px;
+  flex: 0 0 24px;
   border-radius: var(--border-radius-small);
   background: rgb(var(--primary-6));
   color: #fff;
@@ -70,10 +112,13 @@ body[arco-theme='dark'] {
 .brand-name {
   font-size: var(--fs-body);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .sider-menu {
   flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -83,11 +128,18 @@ body[arco-theme='dark'] {
   gap: var(--sp-8);
   padding: var(--sp-12) var(--sp-16);
   border-top: 1px solid var(--color-border);
-  font-size: var(--fs-hint);
   color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.sider.rail .sider-foot {
+  justify-content: center;
+  padding: var(--sp-12) var(--sp-4);
 }
 
 .sider-foot .who {
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -95,25 +147,60 @@ body[arco-theme='dark'] {
 
 .main {
   display: flex;
-  flex-direction: column;
-  flex: 1;
   min-width: 0;
   height: 100%;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .topbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-12);
-  height: 56px;
-  padding: 0 var(--sp-24);
+  flex: 0 0 var(--topbar-h);
+  height: var(--topbar-h);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-1);
 }
 
-.topbar-title {
-  font-size: var(--fs-section);
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-12);
+  width: 100%;
+  max-width: var(--page-max);
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 var(--sp-24);
+}
+
+.topbar .menu-btn {
+  display: none;
+  flex: 0 0 auto;
+}
+
+.crumbs {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-8);
+  font-size: var(--fs-body);
+}
+
+.crumb-group {
+  overflow: hidden;
+  color: var(--color-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumb-sep {
+  color: var(--color-text-4);
+}
+
+.crumb-current {
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .topbar-end {
@@ -126,21 +213,20 @@ body[arco-theme='dark'] {
 }
 
 .content {
-  flex: 1;
   min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
-}
-
-.topbar .menu-btn {
-  display: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 /* ---------- auth ---------- */
 
 .auth {
   display: grid;
-  place-items: center;
   min-height: 100%;
+  place-items: center;
   padding: var(--sp-24);
   background: var(--color-bg-2);
 }
@@ -173,7 +259,7 @@ body[arco-theme='dark'] {
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--sp-16);
 }
 
@@ -203,9 +289,10 @@ body[arco-theme='dark'] {
 
 .stat-value {
   margin: var(--sp-8) 0 var(--sp-4);
-  font-size: var(--fs-page);
+  font-size: var(--fs-metric);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.1;
 }
 
 .hint {
@@ -217,20 +304,73 @@ body[arco-theme='dark'] {
   color: var(--color-text-3);
 }
 
+/* ---------- component surface ---------- */
+
+/*
+ * Every view builds from UiCard, so the depth strategy belongs here rather
+ * than in each page: one radius, one border, one quiet shadow. The hover
+ * variant is opt-in for cards that open another page.
+ */
+.ui-card.ui-card {
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+body[arco-theme='dark'] .ui-card.ui-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.ui-card.ui-card-hover:hover {
+  border-color: rgba(var(--primary-6), 0.38);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+:where(a, [role='tab'], input, select, textarea):focus-visible,
+button:not(:disabled):focus-visible {
+  outline: 2px solid rgba(var(--primary-6), 0.9);
+  outline-offset: 2px;
+}
+
+/* Arco sets its own button focus treatment; the doubled class gives this one
+   enough specificity without naming an `.arco-*` selector. */
+button.ui-button.ui-button:focus-visible {
+  outline: 2px solid rgba(var(--primary-6), 0.9);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(var(--primary-6), 0.18);
+}
+
 /* ---------- responsive ---------- */
 
 .scrim {
   position: fixed;
   inset: 0;
   z-index: 40;
+  margin: 0;
+  padding: 0;
+  border: 0;
   background: var(--color-mask-bg);
+  cursor: pointer;
 }
 
 @media (max-width: 900px) {
-  .sider {
+  .sider,
+  .sider.rail {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 50;
+    width: var(--sider-w);
+    flex-basis: var(--sider-w);
     transform: translateX(-100%);
     transition: transform 0.18s ease;
   }
@@ -239,17 +379,49 @@ body[arco-theme='dark'] {
     transform: none;
   }
 
+  .sider.rail .brand {
+    justify-content: flex-start;
+    gap: var(--sp-8);
+    padding: 0 var(--sp-16);
+  }
+
   .topbar .menu-btn {
     display: inline-flex;
   }
+}
 
-  .topbar {
-    padding: 0 var(--sp-16);
+@media (max-width: 1200px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .topbar-inner {
+    padding: 0 var(--sp-12);
+  }
+
+  .stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-version {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sider {
     transition: none;
+  }
+
+  .ui-card {
+    transition: none;
+  }
+
+  .ui-card-hover:hover {
+    transform: none;
   }
 }

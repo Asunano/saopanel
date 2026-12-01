@@ -44,6 +44,16 @@ func (i *Installer) userFor(app manifest.Manifest) string {
 	return i.serviceUser
 }
 
+// groupFor is the group the app's unit runs as. A database server names a
+// shared group (runtime.group) so the panel can reach its socket and data
+// directory; every other app keeps its runtime user's own group.
+func (i *Installer) groupFor(app manifest.Manifest) string {
+	if g := strings.TrimSpace(app.Runtime.Group); g != "" {
+		return g
+	}
+	return i.userFor(app)
+}
+
 // unitBody renders a minimal, hardened unit from the manifest's runtime block.
 // ExecStart points at the current symlink, so an upgrade switches the binary
 // without rewriting the unit.
@@ -73,13 +83,19 @@ func (i *Installer) unitBody(m manifest.Manifest) (string, error) {
 	b.WriteString("[Service]\n")
 	b.WriteString("Type=simple\n")
 	b.WriteString("User=" + i.userFor(m) + "\n")
-	b.WriteString("Group=" + i.userFor(m) + "\n")
+	b.WriteString("Group=" + i.groupFor(m) + "\n")
 	if len(caps) > 0 {
 		b.WriteString("AmbientCapabilities=" + strings.Join(caps, " ") + "\n")
 		b.WriteString("CapabilityBoundingSet=" + strings.Join(caps, " ") + "\n")
 	}
 	if m.Runtime.RuntimeDirectory != "" {
 		b.WriteString("RuntimeDirectory=" + m.Runtime.RuntimeDirectory + "\n")
+		if m.Runtime.Group != "" {
+			// The panel is a member of the group, not the owner: 0770 on the
+			// directory is what lets it dial the socket without running as the
+			// database account.
+			b.WriteString("RuntimeDirectoryMode=0770\n")
+		}
 	}
 	b.WriteString("WorkingDirectory=" + prefix + "\n")
 	if len(m.Runtime.TestArgs) > 0 {

@@ -1,109 +1,93 @@
 <script setup lang="ts">
-// 计划任务: one row per task, a form for creating or editing one, run-now, and
-// the history of what ran. The frame is ListPage, so the page inherits the same
-// header, table and spacing as every other list.
+// 计划任务: one row per task, a type-aware form, run-now, and the history of
+// what ran. The list uses ListPage so the page keeps the panel's header/table
+// rhythm; the dialog is split into common fields and per-type params.
 
-import { computed, onMounted, ref } from 'vue'
-import { ListPage, UiButton, UiInput, UiModal, UiSelect, UiSwitch, UiTag, toast } from '../../components/ui'
+import { onMounted, ref } from 'vue'
 import {
-  CronError,
+  ListPage,
+  UiButton,
+  UiInput,
+  UiModal,
+  UiSwitch,
+  UiTag,
+  UiTypedConfirm,
+  toast,
+} from '../../components/ui'
+import {
   deleteTask,
+  describeCronError,
   listTasks,
   rootApproval,
   runTask,
-  saveTask,
-  taskHistory,
   toggleTask,
   type CronBackends,
   type CronJob,
+  type CronPresets,
   type CronTask,
 } from '../../api/cron'
-import { columns, statusText, when } from './format'
+import {
+  columns,
+  durationText,
+  nextWhen,
+  statusColor,
+  statusText,
+  taskSummary,
+  typeLabel,
+  typeTone,
+  when,
+} from './format'
+import CronTaskModal from './CronTaskModal.vue'
+import CronHistoryModal from './CronHistoryModal.vue'
 
 const tasks = ref<CronTask[]>([])
 const backends = ref<CronBackends>({ internal: true, system: false })
+const presets = ref<CronPresets>({ web_root: '', logs: '', backups: '', database_backups: '' })
 const error = ref('')
 const loading = ref(true)
 const busy = ref('')
 
 const editing = ref(false)
-const form = ref<Partial<CronTask>>({ expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true, run_as: 'saopanel' })
-const formError = ref('')
-const rootConfirm = ref('')
+const editingTask = ref<Partial<CronTask> | null>(null)
+const historyTask = ref<CronTask | null>(null)
+const moreTask = ref<CronTask | null>(null)
+const removeTarget = ref<CronTask | null>(null)
+const removeOpen = ref(false)
+const removeError = ref('')
+const removeBusy = ref(false)
 
-const historyFor = ref<CronTask | null>(null)
-const history = ref<CronJob[]>([])
-
-// A root task's run-now is a separate destructive act: it needs its own
-// approval and its own typed name, even though the schedule was approved when
-// the task was saved.
+// A root run is a separate destructive act: it needs its own approval and its
+// own typed name, even though the schedule was approved when the task was saved.
 const rootRunFor = ref<CronTask | null>(null)
 const rootRunConfirm = ref('')
 const rootRunError = ref('')
-
-const backendOptions = computed(() => [
-  { label: '内置调度（不依赖 crond）', value: 'internal' },
-  {
-    label: backends.value.system ? '系统 crond（实验性）' : '系统 crond（实验性，M2 不发布）',
-    value: 'system',
-    disabled: !backends.value.system,
-  },
-])
 
 async function refresh() {
   try {
     const res = await listTasks()
     tasks.value = res.tasks
     backends.value = res.backends
+    presets.value = res.presets ?? presets.value
     error.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取失败'
+    error.value = describeCronError(e)
   } finally {
     loading.value = false
   }
 }
 
 function startCreate() {
-  form.value = { expr: '* * * * *', backend: 'internal', overlap: 'skip', timeout_sec: 300, enabled: true, run_as: 'saopanel' }
-  formError.value = ''
-  rootConfirm.value = ''
+  editingTask.value = null
   editing.value = true
 }
 
 function startEdit(task: CronTask) {
-  form.value = { ...task }
-  formError.value = ''
-  rootConfirm.value = ''
+  editingTask.value = task
   editing.value = true
 }
 
-async function submit(): Promise<boolean> {
-  formError.value = ''
-  try {
-    if (form.value.run_as === 'root') {
-      if (!form.value.name) {
-        formError.value = 'root_task_needs_name: root 任务必须有名称，名称就是确认词'
-        return false
-      }
-      if (rootConfirm.value.trim() !== form.value.name.trim()) {
-        formError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
-        return false
-      }
-      const gate = await rootApproval('save', form.value, rootConfirm.value)
-      await saveTask({ ...form.value, approval: gate.nonce, confirm: rootConfirm.value })
-    } else {
-      await saveTask(form.value)
-    }
-    editing.value = false
-    await refresh()
-    toast.success('已保存')
-    return true
-  } catch (e) {
-    // The parser names the field, so the message goes to the form as-is. The
-    // modal stays open: closing it on a failed save threw the reason away.
-    formError.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
-    return false
-  }
+async function onSaved() {
+  await refresh()
 }
 
 async function toggle(task: CronTask, enabled: boolean) {
@@ -112,21 +96,44 @@ async function toggle(task: CronTask, enabled: boolean) {
     await toggleTask(task.id, enabled)
     await refresh()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换失败'
+    error.value = describeCronError(e)
   } finally {
     busy.value = ''
   }
 }
 
-async function remove(task: CronTask) {
-  busy.value = task.id
+function openMore(task: CronTask) {
+  moreTask.value = task
+}
+
+function editFromMore() {
+  const task = moreTask.value
+  moreTask.value = null
+  if (task) startEdit(task)
+}
+
+function askRemove(task: CronTask) {
+  moreTask.value = null
+  removeTarget.value = task
+  removeError.value = ''
+  removeOpen.value = true
+}
+
+async function remove(typed: string) {
+  const task = removeTarget.value
+  if (!task || typed !== (task.name || task.id)) return
+  removeBusy.value = true
+  removeError.value = ''
   try {
     await deleteTask(task.id)
+    removeOpen.value = false
+    removeTarget.value = null
     await refresh()
+    toast.success('已删除')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    removeError.value = describeCronError(e)
   } finally {
-    busy.value = ''
+    removeBusy.value = false
   }
 }
 
@@ -143,14 +150,14 @@ async function runNow(task: CronTask) {
 async function doRun(task: CronTask, gate?: { confirm: string; approval: string }) {
   busy.value = task.id
   try {
-    const job = await runTask(task.id, gate)
+    const job: CronJob = await runTask(task.id, gate)
     toast.success(`已提交 ${job.id}`)
     rootRunFor.value = null
     await refresh()
   } catch (e) {
-    const msg = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
-    if (gate) rootRunError.value = msg
-    else error.value = msg
+    const message = describeCronError(e)
+    if (gate) rootRunError.value = message
+    else error.value = message
   } finally {
     busy.value = ''
   }
@@ -161,7 +168,7 @@ async function submitRootRun(): Promise<boolean> {
   if (!task) return true
   rootRunError.value = ''
   if (rootRunConfirm.value.trim() !== (task.name || '').trim()) {
-    rootRunError.value = 'root_task_confirm_mismatch: 请输入任务名以确认'
+    rootRunError.value = '请按提示输入任务名以确认'
     return false
   }
   try {
@@ -169,18 +176,8 @@ async function submitRootRun(): Promise<boolean> {
     await doRun(task, { confirm: rootRunConfirm.value, approval: gate.nonce })
     return true
   } catch (e) {
-    rootRunError.value = e instanceof CronError ? `${e.code}: ${e.message}` : String(e)
+    rootRunError.value = describeCronError(e)
     return false
-  }
-}
-
-async function openHistory(task: CronTask) {
-  historyFor.value = task
-  history.value = []
-  try {
-    history.value = await taskHistory(task.id)
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取历史失败'
   }
 }
 
@@ -190,12 +187,13 @@ onMounted(refresh)
 <template>
   <ListPage
     title="计划任务"
-    description="内置调度不依赖 crond；表达式为五段标准 cron。"
+    description="Shell、目录备份、URL 检查与日志清理；内置调度不依赖 crond。表达式为五段标准 cron。"
     :columns="columns"
     :data="tasks"
     :loading="loading"
     :error="error"
     row-key="id"
+    :scroll-x="1116"
   >
     <template #toolbar>
       <UiButton type="primary" @click="startCreate">新建任务</UiButton>
@@ -204,36 +202,36 @@ onMounted(refresh)
     <template #name="{ record }">
       <div class="task">
         <strong>{{ record.name || record.id }}</strong>
-        <code class="cmd">{{ record.command }}</code>
+        <code class="cmd" :title="taskSummary(record)">{{ taskSummary(record) }}</code>
       </div>
+    </template>
+
+    <template #type="{ record }">
+      <UiTag size="small" :color="typeTone(record.type)">
+        {{ typeLabel(record.type) }}
+      </UiTag>
+      <UiTag v-if="record.run_as === 'root'" size="small" color="red">root</UiTag>
     </template>
 
     <template #expr="{ record }">
       <code>{{ record.expr }}</code>
     </template>
 
-    <template #runAs="{ record }">
-      <UiTag size="small" :color="record.run_as === 'root' ? 'red' : 'gray'">
-        {{ record.run_as === 'root' ? 'root' : 'saopanel' }}
-      </UiTag>
-    </template>
-
-    <template #backend="{ record }">
-      <UiTag size="small" :color="record.backend === 'internal' ? 'green' : 'gray'">
-        {{ record.backend === 'internal' ? '内置' : 'crond' }}
-      </UiTag>
-      <span v-if="record.cron_unavailable" class="hint">{{ record.cron_unavailable }}</span>
+    <template #last="{ record }">
+      <div class="result">
+        <UiTag v-if="record.last_status" size="small" :color="statusColor(record.last_status)">
+          {{ statusText[record.last_status] ?? record.last_status }}
+        </UiTag>
+        <span v-else>—</span>
+        <span v-if="record.last_duration_ms" class="duration">{{ durationText(record.last_duration_ms) }}</span>
+        <span v-if="record.last_error" class="error-text" :title="record.last_error">{{ record.last_error }}</span>
+      </div>
     </template>
 
     <template #next="{ record }">
-      <span>{{ record.enabled ? when(record.next_run) : '已停用' }}</span>
-    </template>
-
-    <template #last="{ record }">
-      <UiTag v-if="record.last_status" size="small" :color="record.last_status === 'succeeded' ? 'green' : 'orange'">
-        {{ statusText[record.last_status] ?? record.last_status }}
-      </UiTag>
-      <span v-else>—</span>
+      <span :title="record.next_run ? when(record.next_run) : undefined">
+        {{ record.enabled ? nextWhen(record.next_run) : '已停用' }}
+      </span>
     </template>
 
     <template #enabled="{ record }">
@@ -246,85 +244,64 @@ onMounted(refresh)
     </template>
 
     <template #actions="{ record }">
-      <UiButton size="small" :loading="busy === record.id" @click="runNow(record)">运行一次</UiButton>
-      <UiButton size="small" @click="openHistory(record)">历史</UiButton>
-      <UiButton size="small" @click="startEdit(record)">编辑</UiButton>
-      <UiButton size="small" status="danger" :loading="busy === record.id" @click="remove(record)">删除</UiButton>
+      <div class="actions">
+        <UiButton size="mini" :loading="busy === record.id" @click="runNow(record)">运行一次</UiButton>
+        <UiButton size="mini" @click="historyTask = record">历史</UiButton>
+        <UiButton size="mini" @click="openMore(record)">更多</UiButton>
+      </div>
     </template>
   </ListPage>
 
-  <UiModal v-model:visible="editing" title="计划任务" :width="560" @before-ok="submit">
-    <div class="form">
-      <label>标识<input v-model="form.id" :disabled="!!form.created_at" placeholder="backup-nightly" /></label>
-      <label>名称<input v-model="form.name" placeholder="夜间备份" /></label>
-      <label>
-        表达式
-        <UiInput v-model="form.expr" placeholder="*/5 * * * *" />
-        <span class="hint">五段（分 时 日 月 周）或 @daily / @hourly / @weekly / @monthly / @reboot / @every 90m</span>
-      </label>
-      <label>命令<UiInput v-model="form.command" placeholder="/usr/bin/uptime" /><span class="hint">不经过 shell：不能使用管道与重定向</span></label>
-      <div class="field">
-        <span>后端</span>
-        <UiSelect v-model="form.backend" :options="backendOptions" />
-      </div>
-      <div class="field">
-        <span>运行用户</span>
-        <UiSelect
-          v-model="form.run_as"
-          :options="[
-            { label: 'saopanel（默认，无 root 权限）', value: 'saopanel' },
-            { label: 'root（高危：需确认任务名）', value: 'root' },
-          ]"
-        />
-      </div>
-      <label v-if="form.run_as === 'root'" class="root">
-        <span>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</span>
-        <UiInput v-model="rootConfirm" placeholder="输入任务名" />
-        <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
-      </label>
-      <div class="field">
-        <span>并发</span>
-        <UiSelect
-          v-model="form.overlap"
-          :options="[
-            { label: '上次未结束则跳过', value: 'skip' },
-            { label: '允许并行', value: 'allow' },
-          ]"
-        />
-      </div>
-      <label>超时（秒）<input v-model.number="form.timeout_sec" type="number" min="1" max="7200" /></label>
-      <div class="row">
-        <UiSwitch v-model="form.catch_up" size="small" />
-        <span>错过窗口后补跑（默认跳过）</span>
-      </div>
-      <p v-if="formError" class="error">{{ formError }}</p>
+  <CronTaskModal
+    v-model:visible="editing"
+    :task="editingTask"
+    :backends="backends"
+    :presets="presets"
+    @saved="onSaved"
+  />
+
+  <CronHistoryModal :task="historyTask" @close="historyTask = null" />
+
+  <UiModal
+    :visible="!!moreTask"
+    :title="moreTask ? `任务操作 · ${moreTask.name || moreTask.id}` : '任务操作'"
+    :width="520"
+    :footer="false"
+    @cancel="moreTask = null"
+  >
+    <div v-if="moreTask" class="task-sheet">
+      <p class="hint">
+        编辑会修改当前调度和任务参数；删除后计划不再触发，已有运行历史会保留。
+      </p>
+      <UiButton long @click="editFromMore">编辑任务</UiButton>
+      <UiButton long status="danger" @click="askRemove(moreTask)">删除任务</UiButton>
     </div>
   </UiModal>
 
-  <UiModal :visible="!!rootRunFor" title="以 root 立即运行" :width="460" @before-ok="submitRootRun" @cancel="rootRunFor = null">
-    <div class="form">
+  <UiTypedConfirm
+    v-model:visible="removeOpen"
+    title="删除计划任务"
+    :expected="removeTarget?.name || removeTarget?.id || ''"
+    :description="`删除后 ${removeTarget?.name || removeTarget?.id || '该任务'} 不再按计划触发；正在运行的一次不会被中断，历史记录仍保留。`"
+    confirm-label="删除任务"
+    :busy="removeBusy"
+    :error="removeError"
+    danger
+    @confirm="remove"
+  />
+
+  <UiModal
+    :visible="!!rootRunFor"
+    title="以 root 立即运行"
+    :width="460"
+    @before-ok="submitRootRun"
+    @cancel="rootRunFor = null"
+  >
+    <div class="root-form">
       <p>任务 <strong>{{ rootRunFor?.name || rootRunFor?.id }}</strong> 以 root 运行。请输入任务名确认：</p>
       <UiInput v-model="rootRunConfirm" placeholder="输入任务名" />
-      <p v-if="rootRunError" class="error">{{ rootRunError }}</p>
+      <p v-if="rootRunError" class="error-text">{{ rootRunError }}</p>
     </div>
-  </UiModal>
-
-  <UiModal :visible="!!historyFor" title="运行历史" :width="720" @cancel="historyFor = null" @ok="historyFor = null">
-    <p v-if="history.length === 0" class="hint">还没有运行记录。</p>
-    <table v-else class="history">
-      <thead>
-        <tr><th>job</th><th>状态</th><th>开始</th><th>结束</th><th>消息</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="j in history" :key="j.id">
-          <td><code>{{ j.id }}</code></td>
-          <td>{{ statusText[j.status] ?? j.status }}</td>
-          <td>{{ when(j.created_at) }}</td>
-          <td>{{ when(j.finished_at) }}</td>
-          <td>{{ j.message || '—' }}</td>
-        </tr>
-      </tbody>
-    </table>
   </UiModal>
 </template>
 
@@ -332,50 +309,58 @@ onMounted(refresh)
 .task {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
 }
+
 .cmd {
   color: var(--color-text-3);
-  font-size: 12px;
+  font-size: var(--fs-hint);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.hint {
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.duration {
   color: var(--color-text-3);
-  font-size: 12px;
-  margin-left: 8px;
+  font-size: var(--fs-hint);
 }
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.form .row {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-}
-.form label,
-.form .field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
-.error {
+
+.error-text {
   color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.history {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
 }
-.root {
-  border: 1px solid rgb(var(--danger-6));
-  border-radius: 6px;
-  padding: 8px;
+
+.root-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
 }
-.history th,
-.history td {
-  text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--color-border-2);
+
+.root-form p {
+  margin: 0;
+}
+
+.task-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
 }
 </style>

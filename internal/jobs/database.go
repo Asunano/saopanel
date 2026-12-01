@@ -8,9 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	bkp "saopanel/internal/backup"
 	"saopanel/pkg/protocol"
@@ -29,24 +27,51 @@ func databaseDump(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer
 	if err := checkDatabaseDisk(d, d.Estimate); err != nil {
 		return err
 	}
-	secret, err := readJobSecret(d.Secret)
+	secret, err := readJobSecret(d)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(d.Secret)
+	if strings.TrimSpace(d.Secret) != "" && !databaseSocketMode(d) {
+		defer os.Remove(d.Secret)
+	}
 	tmp := d.Archive + ".tmp"
 	if err := runDumpCommand(ctx, d, secret, tmp, logw); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, d.Archive); err != nil {
+	if err := publishDatabaseDump(tmp, d); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("database dump rename: %w", err)
+	}
+	if err := publishDatabaseArtifact(d.Archive, d.PublishUser); err != nil {
+		_ = os.Remove(d.Archive)
+		return err
 	}
 	pruneDatabaseBackups(filepath.Dir(d.Archive), d.Prefix, d.Keep)
 	fmt.Fprintf(logw, "database dump ready: %s\n", d.Archive)
 	rep(100, "database dump ready")
 	return nil
+}
+
+// publishDatabaseDump renames a finished dump into place. NoOverwrite uses a
+// hard link first: link fails atomically when the target exists, so an export
+// can never replace a file created after the panel's preflight check.
+func publishDatabaseDump(tmp string, d *protocol.DatabaseRun) error {
+	if !d.NoOverwrite {
+		return os.Rename(tmp, d.Archive)
+	}
+	if err := os.Link(tmp, d.Archive); err == nil {
+		return os.Remove(tmp)
+	} else if errors.Is(err, os.ErrExist) {
+		return err
+	}
+	// Filesystems without hard links: recheck and use the historical rename.
+	if _, err := os.Lstat(d.Archive); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(tmp, d.Archive)
 }
 
 func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
@@ -60,6 +85,26 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 		}
 		return sqliteRestore(ctx, d, rep, logw)
 	}
+	return databaseImportRun(ctx, d, rep, logw, databaseRestoreOps{})
+}
+
+type databaseRestoreOps struct {
+	dump       func(context.Context, *protocol.DatabaseRun, string, string, io.Writer) error
+	importFile func(context.Context, *protocol.DatabaseRun, string, string, io.Writer) error
+}
+
+func (o databaseRestoreOps) withDefaults() databaseRestoreOps {
+	if o.dump == nil {
+		o.dump = runDumpCommand
+	}
+	if o.importFile == nil {
+		o.importFile = importFile
+	}
+	return o
+}
+
+func databaseImportRun(ctx context.Context, d *protocol.DatabaseRun, rep ReportFunc, logw io.Writer, ops databaseRestoreOps) error {
+	ops = ops.withDefaults()
 	if d.Operation == "import" {
 		// The uploaded staging file is not a retained backup.
 		defer os.Remove(d.Archive)
@@ -67,11 +112,13 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 	if err := checkDatabaseDisk(d, 1<<20); err != nil {
 		return err
 	}
-	secret, err := readJobSecret(d.Secret)
+	secret, err := readJobSecret(d)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(d.Secret)
+	if strings.TrimSpace(d.Secret) != "" && !databaseSocketMode(d) {
+		defer os.Remove(d.Secret)
+	}
 	success := false
 	if d.DropOnFailure != "" {
 		defer func() {
@@ -83,17 +130,24 @@ func databaseImport(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writ
 	if d.Staging == "" {
 		d.Staging = d.Archive + ".safety"
 	}
-	if err := runDumpCommand(ctx, d, secret, d.Staging, logw); err != nil {
+	if err := ops.dump(ctx, d, secret, d.Staging, logw); err != nil {
 		return fmt.Errorf("pre-restore safety dump: %w", err)
 	}
-	defer os.Remove(d.Staging)
-	if err := importFile(ctx, d, secret, d.Archive, logw); err != nil {
+	removeStaging := false
+	defer func() {
+		if removeStaging {
+			_ = os.Remove(d.Staging)
+		}
+	}()
+	if err := ops.importFile(ctx, d, secret, d.Archive, logw); err != nil {
 		fmt.Fprintf(logw, "import failed; restoring pre-restore safety dump\n")
-		if rbErr := importFile(ctx, d, secret, d.Staging, logw); rbErr != nil {
+		if rbErr := ops.importFile(ctx, d, secret, d.Staging, logw); rbErr != nil {
 			return fmt.Errorf("import failed and rollback failed: %v (rollback: %w)", err, rbErr)
 		}
+		removeStaging = true
 		return fmt.Errorf("import failed; original data restored: %w", err)
 	}
+	removeStaging = true
 	success = true
 	rep(100, "database import ready")
 	return nil
@@ -107,16 +161,16 @@ func dropCloneTarget(ctx context.Context, d *protocol.DatabaseRun, password stri
 		return
 	}
 	var args []string
-	var tool string
 	if d.Engine == "mysql" {
-		tool = "mysql"
-		args = []string{"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User,
-			"--execute=DROP DATABASE IF EXISTS `" + strings.ReplaceAll(target, "`", "``") + "`"}
+		args = mysqlConnectionArgs(d)
+		args = append(args,
+			"--execute=DROP DATABASE IF EXISTS `"+strings.ReplaceAll(target, "`", "``")+"`")
 	} else {
-		tool = "psql"
-		args = []string{"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
-			"--dbname=postgres", "-c", `DROP DATABASE IF EXISTS "` + strings.ReplaceAll(target, `"`, `""`) + `"`}
+		args = postgresConnectionArgs(d)
+		args = append(args, "--dbname=postgres", "-c",
+			`DROP DATABASE IF EXISTS "`+strings.ReplaceAll(target, `"`, `""`)+`"`)
 	}
+	tool := importTool(d)
 	if _, err := exec.LookPath(tool); err != nil {
 		fmt.Fprintf(logw, "clone cleanup tool missing: %s\n", tool)
 		return
@@ -146,7 +200,17 @@ func checkDatabaseDisk(d *protocol.DatabaseRun, estimate int64) error {
 	return bkp.CheckDisk(filepath.Dir(d.Archive), estimate)
 }
 
-func readJobSecret(path string) (string, error) {
+func readJobSecret(d *protocol.DatabaseRun) (string, error) {
+	if d == nil {
+		return "", errors.New("database job needs a payload")
+	}
+	// Socket authentication uses peer/OS identity. There is no password file to
+	// read, and asking for one would make a legitimate socket job fail before it
+	// reaches the database.
+	if databaseSocketMode(d) {
+		return "", nil
+	}
+	path := strings.TrimSpace(d.Secret)
 	if strings.TrimSpace(path) == "" {
 		return "", errors.New("database job needs a secret file")
 	}
@@ -198,135 +262,4 @@ func runImportCommand(ctx context.Context, d *protocol.DatabaseRun, password str
 		return fmt.Errorf("%s: %w", tool, err)
 	}
 	return nil
-}
-
-func dumpCommand(d *protocol.DatabaseRun) (string, []string) {
-	switch d.Engine {
-	case "mysql":
-		return "mysqldump", []string{
-			"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User,
-			"--single-transaction", "--quick", "--skip-lock-tables",
-			"--no-tablespaces", "--routines", "--events", "--databases", d.Database,
-		}
-	case "postgres":
-		return "pg_dump", []string{
-			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
-			"--dbname=" + d.Database, "--no-owner", "--no-privileges",
-			"--clean", "--if-exists", "--format=plain",
-		}
-	default:
-		return "", nil
-	}
-}
-
-func importCommand(d *protocol.DatabaseRun) (string, []string) {
-	switch d.Engine {
-	case "mysql":
-		return "mysql", []string{
-			"--host=" + d.Host, "--port=" + d.Port, "--user=" + d.User, "--database=" + d.Database,
-		}
-	case "postgres":
-		return "psql", []string{
-			"--host=" + d.Host, "--port=" + d.Port, "--username=" + d.User,
-			"--dbname=" + d.Database, "-v", "ON_ERROR_STOP=1",
-		}
-	default:
-		return "", nil
-	}
-}
-
-func databaseEnv(d *protocol.DatabaseRun, password string) []string {
-	env := append([]string{}, os.Environ()...)
-	switch d.Engine {
-	case "mysql":
-		env = append(env, "MYSQL_PWD="+password)
-	case "postgres":
-		env = append(env, "PGPASSWORD="+password)
-	}
-	return env
-}
-
-type rateWriter struct {
-	ctx context.Context
-	w   io.Writer
-	lim *limiter
-}
-
-func (w *rateWriter) Write(p []byte) (int, error) {
-	n, err := w.w.Write(p)
-	if err != nil {
-		return n, err
-	}
-	if w.lim != nil {
-		if err := w.lim.wait(w.ctx, n); err != nil {
-			return n, err
-		}
-	}
-	return n, nil
-}
-
-type rateReader struct {
-	ctx context.Context
-	r   io.Reader
-	lim *limiter
-}
-
-func (r *rateReader) Read(p []byte) (int, error) {
-	n, err := r.r.Read(p)
-	if n > 0 && r.lim != nil {
-		if waitErr := r.lim.wait(r.ctx, n); waitErr != nil {
-			return n, waitErr
-		}
-	}
-	return n, err
-}
-
-func pruneDatabaseBackups(dir, prefix string, keep int) {
-	if keep <= 0 {
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	type file struct {
-		path string
-		mod  time.Time
-	}
-	var files []file
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || strings.HasSuffix(e.Name(), ".tmp") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, file{path: filepath.Join(dir, e.Name()), mod: info.ModTime()})
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	if len(files) <= keep {
-		return
-	}
-	for _, f := range files[keep:] {
-		_ = os.Remove(f.path)
-	}
-}
-
-func fileSize(path string) int64 {
-	if info, err := os.Stat(path); err == nil {
-		return info.Size()
-	}
-	return 1 << 20
-}
-
-func noopReport(int, string) {}
-
-func copyRestoreFile(ctx context.Context, src, dst string) error {
-	info, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	var copied int64
-	return copyFile(ctx, src, dst, 0o600, noopReport, &copied, info.Size(), newLimiter(databaseRate))
 }

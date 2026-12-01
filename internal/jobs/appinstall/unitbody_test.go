@@ -141,3 +141,35 @@ func TestUnitRunsAsTheManifestUser(t *testing.T) {
 		t.Fatalf("unit still runs as the panel account:\n%s", body)
 	}
 }
+
+// TestUnitUsesTheManifestGroup: a database server runs as its own account but
+// in the shared saopanel-db group. The runtime directory is 0770 so the panel
+// can reach the socket without owning the process.
+func TestUnitUsesTheManifestGroup(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	app := manifest.Manifest{
+		ID: "mariadb", Name: "MariaDB", Version: "11.4.2", Build: "sao-r1",
+		Runtime: manifest.Runtime{
+			Kind:             "systemd",
+			Executable:       "sbin/mariadbd",
+			User:             "mysql",
+			Group:            "saopanel-db",
+			RuntimeDirectory: "saopanel/mariadb",
+		},
+		Services: []manifest.Service{{Unit: "saopanel-mariadb"}},
+	}
+	body, err := h.inst.unitBody(app)
+	if err != nil {
+		t.Fatalf("unitBody: %v", err)
+	}
+	for _, want := range []string{
+		"User=mysql\n",
+		"Group=saopanel-db\n",
+		"RuntimeDirectory=saopanel/mariadb\n",
+		"RuntimeDirectoryMode=0770\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unit is missing %q:\n%s", want, body)
+		}
+	}
+}

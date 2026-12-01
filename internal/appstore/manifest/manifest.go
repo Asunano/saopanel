@@ -1,7 +1,6 @@
 // Package manifest reads the application manifests the panel ships with.
 //
-// A manifest is a promise: a version, an artefact per architecture, a checksum
-// and the exact list of things uninstall may delete. Everything the installer
+// A manifest is a promise: a version, an artefact per architecture, a checksum and the exact list of things uninstall may delete. Everything the installer
 // needs is here, so installing is a mechanical read of one document rather than
 // a sequence of guesses about a tarball's contents.
 package manifest
@@ -34,12 +33,13 @@ type Manifest struct {
 	Version string `yaml:"version"`
 	Build   string `yaml:"build"`
 	// Kind is the install shape: KindService (the default) or KindFiles.
-	Kind         string   `yaml:"kind,omitempty"`
-	Runtime      Runtime  `yaml:"runtime"`
-	Summary      string   `yaml:"summary"`
-	Homepage     string   `yaml:"homepage"`
-	Install      Install  `yaml:"install"`
-	Capabilities []string `yaml:"capabilities"`
+	Kind         string      `yaml:"kind,omitempty"`
+	Runtime      Runtime     `yaml:"runtime"`
+	Docker       *DockerSpec `yaml:"docker,omitempty"`
+	Summary      string      `yaml:"summary"`
+	Homepage     string      `yaml:"homepage"`
+	Install      Install     `yaml:"install"`
+	Capabilities []string    `yaml:"capabilities"`
 	// Ports are the TCP ports this app expects something to listen on. For a
 	// service that is its own unit; for a files app it is the server that serves
 	// the files (nginx), and it is what the panel turns into a link.
@@ -165,22 +165,38 @@ func Load(path string) (Manifest, error) {
 // IsFiles reports whether this app is files only (no unit, no ports).
 func (m Manifest) IsFiles() bool { return m.Kind == KindFiles }
 
+// IsDocker reports whether this app's process is a managed container.
+func (m Manifest) IsDocker() bool { return m.Runtime.Kind == "docker" }
+
 // Validate rejects anything the installer would have to guess about.
 func (m Manifest) Validate() error {
-	switch {
-	case m.ID == "":
-		return errors.New("id is required")
-	case m.Kind != "" && m.Kind != KindService && m.Kind != KindFiles:
-		return fmt.Errorf("kind %q: only %q and %q are supported", m.Kind, KindService, KindFiles)
-	case m.Version == "" || !versionRe.MatchString(m.Version):
-		return fmt.Errorf("version %q is not x.y.z", m.Version)
-	case m.Build == "" || !buildRe.MatchString(m.Build):
-		return fmt.Errorf("build %q is not sao-r<n>", m.Build)
-	case m.Install.Type != "tarball":
-		return fmt.Errorf("install.type %q: only tarball is supported in v0", m.Install.Type)
-	}
-	if err := m.Install.validate(); err != nil {
+	if err := m.validateIdentity(); err != nil {
 		return err
+	}
+	if m.IsDocker() {
+		if m.Kind == KindFiles {
+			return errors.New("kind files cannot also use runtime docker")
+		}
+		if strings.TrimSpace(m.Runtime.Executable) != "" {
+			return errors.New("runtime docker must not declare runtime.executable")
+		}
+		if m.Docker == nil {
+			return errors.New("runtime docker requires a docker block")
+		}
+		if err := m.Docker.Validate(m.ID); err != nil {
+			return err
+		}
+		if m.Install.Type != "" || m.Install.URL != "" || m.Install.SHA256 != "" ||
+			m.Install.Size != 0 || len(m.Install.Artefacts) != 0 {
+			return errors.New("runtime docker does not install a tarball; remove install")
+		}
+	} else {
+		if m.Install.Type != "tarball" {
+			return fmt.Errorf("install.type %q: only tarball is supported in v0", m.Install.Type)
+		}
+		if err := m.Install.validate(); err != nil {
+			return err
+		}
 	}
 	if err := m.Runtime.Validate(); err != nil {
 		return err
@@ -204,6 +220,20 @@ func (m Manifest) Validate() error {
 	}
 	if err := validateRequires(m.Requires); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (m Manifest) validateIdentity() error {
+	switch {
+	case m.ID == "":
+		return errors.New("id is required")
+	case m.Kind != "" && m.Kind != KindService && m.Kind != KindFiles:
+		return fmt.Errorf("kind %q: only %q and %q are supported", m.Kind, KindService, KindFiles)
+	case m.Version == "" || !versionRe.MatchString(m.Version):
+		return fmt.Errorf("version %q is not x.y.z", m.Version)
+	case m.Build == "" || !buildRe.MatchString(m.Build):
+		return fmt.Errorf("build %q is not sao-r<n>", m.Build)
 	}
 	return nil
 }
@@ -313,6 +343,10 @@ func NormaliseArch(arch string) string {
 // only artefact is amd64 is not installable on arm64 even if those bytes would
 // run under emulation: the service would then be emulated for its whole life.
 func (m Manifest) Compatible(arch string) error {
+	if m.IsDocker() {
+		// A container image is multi-architecture; the daemon resolves it.
+		return nil
+	}
 	want := NormaliseArch(arch)
 	if len(m.Install.Artefacts) == 0 && !archRe.MatchString(m.Install.URL) {
 		return fmt.Errorf("manifest url does not name an architecture")

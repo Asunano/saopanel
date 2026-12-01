@@ -1,0 +1,313 @@
+package protocol
+
+import "time"
+
+// DockerTool is the one fixed agent tool for Docker management. The panel
+// sends an action from a closed vocabulary plus a few bounded identifiers; it
+// never sends a Docker CLI line, an argv, a socket path or an arbitrary API
+// path.
+const DockerTool = "docker.manage"
+
+// Container labels the panel owns. An app installed with runtime: docker is
+// allowed through the container allowlist because these labels prove who
+// created it; a user label cannot claim them (the manifest validator rejects
+// the saopanel.* prefix).
+const (
+	DockerLabelManaged = "saopanel.managed"
+	DockerLabelApp     = "saopanel.app"
+	DockerLabelVersion = "saopanel.version"
+)
+
+// Docker management actions.
+const (
+	DockerActionStatus      = "status"
+	DockerActionPS          = "ps"
+	DockerActionInspect     = "inspect"
+	DockerActionStart       = "start"
+	DockerActionStop        = "stop"
+	DockerActionRestart     = "restart"
+	DockerActionRemove      = "rm"
+	DockerActionLogs        = "logs"
+	DockerActionStats       = "stats"
+	DockerActionImages      = "images"
+	DockerActionPull        = "pull"
+	DockerActionImageRemove = "image_rm"
+	DockerActionPrune       = "prune"
+	DockerActionNetworks    = "networks"
+	DockerActionCompose     = "compose"
+	DockerActionComposeUp   = "compose.up"
+	DockerActionComposeDown = "compose.down"
+)
+
+// Docker error codes cross the panel/agent link and are returned by the HTTP
+// layer. They are stable strings, not daemon messages.
+const (
+	CodeDockerDisabled          = "docker_disabled"
+	CodeDockerUnavailable       = "docker_unavailable"
+	CodeDockerAdminRequired     = "docker_admin_required"
+	CodeDockerRequestInvalid    = "docker_request_invalid"
+	CodeDockerContainerInvalid  = "docker_container_invalid"
+	CodeDockerContainerNotFound = "docker_container_not_found"
+	CodeDockerImageInvalid      = "docker_image_invalid"
+	CodeDockerImageNotFound     = "docker_image_not_found"
+	CodeDockerComposeInvalid    = "docker_compose_invalid"
+	CodeDockerComposeNotFound   = "docker_compose_not_found"
+	CodeDockerConfirmInvalid    = "docker_confirm_invalid"
+	CodeDockerNotAllowed        = "permission_denied"
+	CodeDockerConflict          = "docker_conflict"
+	CodeDockerUnsupported       = "docker_unsupported"
+	CodeDockerTimeout           = "docker_timeout"
+	CodeDockerNodeOffline       = "node_offline"
+	CodeDockerError             = "docker_error"
+)
+
+// DockerManageRequest is the complete wire shape. Dockerctl normalization
+// rejects fields that do not belong to the selected action.
+type DockerManageRequest struct {
+	Action    string `json:"action"`
+	ID        string `json:"id,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Reference string `json:"reference,omitempty"`
+	Tail      int    `json:"tail,omitempty"`
+	All       bool   `json:"all,omitempty"`
+	Query     string `json:"q,omitempty"`
+	State     string `json:"state,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+	Confirm   string `json:"confirm,omitempty"`
+	Force     bool   `json:"force,omitempty"`
+}
+
+// DockerStatus is GET /api/docker/status. The panel fills Enabled, Socket,
+// NodeID and the reason fields; the agent supplies the runtime half.
+type DockerStatus struct {
+	Enabled           bool   `json:"enabled"`
+	Available         bool   `json:"available"`
+	Version           string `json:"version,omitempty"`
+	APIVersion        string `json:"api_version,omitempty"`
+	ContainersTotal   int    `json:"containers_total"`
+	ContainersRunning int    `json:"containers_running"`
+	Images            int    `json:"images"`
+	ComposeProjects   int    `json:"compose_projects"`
+	Socket            string `json:"socket,omitempty"`
+	NodeID            string `json:"node_id,omitempty"`
+	ReasonCode        string `json:"reason_code,omitempty"`
+	Reason            string `json:"reason,omitempty"`
+}
+
+// DockerRuntimeStatus is the agent's status answer.
+type DockerRuntimeStatus struct {
+	Version           string `json:"version"`
+	APIVersion        string `json:"api_version"`
+	ContainersTotal   int    `json:"containers_total"`
+	ContainersRunning int    `json:"containers_running"`
+	Images            int    `json:"images"`
+	ComposeProjects   int    `json:"compose_projects"`
+}
+
+// DockerPort is one published or exposed container port.
+type DockerPort struct {
+	IP          string `json:"ip,omitempty"`
+	PrivatePort int    `json:"private_port"`
+	PublicPort  int    `json:"public_port,omitempty"`
+	Type        string `json:"type"`
+}
+
+// DockerContainer is the list/detail projection. Environment variables and
+// daemon-internal fields are deliberately absent.
+type DockerContainer struct {
+	ID                 string       `json:"id"`
+	Name               string       `json:"name"`
+	Names              []string     `json:"names,omitempty"`
+	Image              string       `json:"image"`
+	ImageID            string       `json:"image_id,omitempty"`
+	Command            string       `json:"command,omitempty"`
+	Created            int64        `json:"created,omitempty"`
+	State              string       `json:"state"`
+	Status             string       `json:"status,omitempty"`
+	Health             string       `json:"health,omitempty"`
+	RestartCount       int          `json:"restart_count,omitempty"`
+	Platform           string       `json:"platform,omitempty"`
+	Ports              []DockerPort `json:"ports,omitempty"`
+	ComposeProject     string       `json:"compose_project,omitempty"`
+	ComposeService     string       `json:"compose_service,omitempty"`
+	ComposeWorkingDir  string       `json:"compose_working_dir,omitempty"`
+	ComposeConfigFiles []string     `json:"compose_config_files,omitempty"`
+	Managed            bool         `json:"managed"`
+	AppID              string       `json:"app_id,omitempty"`
+	AppVersion         string       `json:"app_version,omitempty"`
+}
+
+// DockerContainerList is GET /api/docker/containers.
+type DockerContainerList struct {
+	Containers []DockerContainer `json:"containers"`
+	Count      int               `json:"count"`
+	Total      int               `json:"total"`
+	Limit      int               `json:"limit,omitempty"`
+	Offset     int               `json:"offset,omitempty"`
+	HasMore    bool              `json:"has_more"`
+}
+
+// DockerMount is one host/volume mount from a safe inspect projection.
+type DockerMount struct {
+	Type        string `json:"type"`
+	Name        string `json:"name,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Destination string `json:"destination"`
+	Mode        string `json:"mode,omitempty"`
+	RW          bool   `json:"rw"`
+}
+
+// DockerContainerDetail is the safe inspect projection.
+type DockerContainerDetail struct {
+	DockerContainer
+	Entrypoint      []string      `json:"entrypoint,omitempty"`
+	Cmd             []string      `json:"cmd,omitempty"`
+	RestartPolicy   string        `json:"restart_policy,omitempty"`
+	RestartMaxRetry int           `json:"restart_max_retry,omitempty"`
+	Mounts          []DockerMount `json:"mounts,omitempty"`
+	Networks        []string      `json:"networks,omitempty"`
+	PID             int           `json:"pid,omitempty"`
+	ExitCode        int           `json:"exit_code,omitempty"`
+	StartedAt       string        `json:"started_at,omitempty"`
+	FinishedAt      string        `json:"finished_at,omitempty"`
+}
+
+// DockerContainerAction reports a successful lifecycle action.
+type DockerContainerAction struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Action string `json:"action"`
+}
+
+// DockerRemoveResult reports a removed container.
+type DockerRemoveResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Removed bool   `json:"removed"`
+}
+
+// DockerLogs is the bounded combined stdout/stderr log view.
+type DockerLogs struct {
+	Container string `json:"container"`
+	Logs      string `json:"logs"`
+	Bytes     int    `json:"bytes"`
+	Truncated bool   `json:"truncated"`
+}
+
+// DockerStats is one point-in-time stats sample.
+type DockerStats struct {
+	ContainerID   string    `json:"container_id"`
+	Name          string    `json:"name,omitempty"`
+	CPUPercent    float64   `json:"cpu_percent"`
+	MemoryUsage   int64     `json:"memory_usage"`
+	MemoryLimit   int64     `json:"memory_limit"`
+	MemoryPercent float64   `json:"memory_percent"`
+	PIDs          int       `json:"pids"`
+	NetworkRX     int64     `json:"network_rx"`
+	NetworkTX     int64     `json:"network_tx"`
+	BlockRead     int64     `json:"block_read"`
+	BlockWrite    int64     `json:"block_write"`
+	ReadAt        time.Time `json:"read_at"`
+}
+
+// DockerImage is one image row.
+type DockerImage struct {
+	ID          string   `json:"id"`
+	RepoTags    []string `json:"repo_tags,omitempty"`
+	RepoDigests []string `json:"repo_digests,omitempty"`
+	Created     int64    `json:"created,omitempty"`
+	Size        int64    `json:"size"`
+	SharedSize  int64    `json:"shared_size,omitempty"`
+	Containers  int      `json:"containers"`
+}
+
+// DockerImageList is GET /api/docker/images.
+type DockerImageList struct {
+	Images  []DockerImage `json:"images"`
+	Count   int           `json:"count"`
+	Total   int           `json:"total"`
+	Limit   int           `json:"limit,omitempty"`
+	Offset  int           `json:"offset,omitempty"`
+	HasMore bool          `json:"has_more"`
+}
+
+// DockerPullResult is the outcome of a pull. The daemon's progress stream is
+// consumed on the agent; only the final status crosses the link.
+type DockerPullResult struct {
+	Reference string `json:"reference"`
+	Status    string `json:"status"`
+	ID        string `json:"id,omitempty"`
+	Digest    string `json:"digest,omitempty"`
+}
+
+// DockerImageRemoveResult reports removed image tags/IDs.
+type DockerImageRemoveResult struct {
+	Reference string   `json:"reference"`
+	Deleted   []string `json:"deleted"`
+}
+
+// DockerPruneResult reports reclaimed image layers. Confirm is checked before
+// the daemon is called and is never echoed.
+type DockerPruneResult struct {
+	Deleted        []string `json:"deleted"`
+	SpaceReclaimed int64    `json:"space_reclaimed"`
+}
+
+// DockerNetwork is one Docker network with attached container names.
+type DockerNetwork struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Driver     string   `json:"driver"`
+	Scope      string   `json:"scope,omitempty"`
+	Internal   bool     `json:"internal"`
+	Attachable bool     `json:"attachable"`
+	Containers []string `json:"containers,omitempty"`
+}
+
+// DockerNetworkList is GET /api/docker/networks.
+type DockerNetworkList struct {
+	Networks []DockerNetwork `json:"networks"`
+	Count    int             `json:"count"`
+	Total    int             `json:"total"`
+	Limit    int             `json:"limit,omitempty"`
+	Offset   int             `json:"offset,omitempty"`
+	HasMore  bool            `json:"has_more"`
+}
+
+// DockerComposeContainer is one member of a Compose project.
+type DockerComposeContainer struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Service string `json:"service,omitempty"`
+	State   string `json:"state"`
+	Managed bool   `json:"managed"`
+	AppID   string `json:"app_id,omitempty"`
+}
+
+// DockerComposeProject is one project recognized from Compose labels.
+type DockerComposeProject struct {
+	Name              string                   `json:"name"`
+	Services          []string                 `json:"services"`
+	ContainersTotal   int                      `json:"containers_total"`
+	ContainersRunning int                      `json:"containers_running"`
+	ContainersStopped int                      `json:"containers_stopped"`
+	WorkingDir        string                   `json:"working_dir,omitempty"`
+	ConfigFiles       []string                 `json:"config_files,omitempty"`
+	Containers        []DockerComposeContainer `json:"containers"`
+}
+
+// DockerComposeList is GET /api/docker/compose.
+type DockerComposeList struct {
+	Projects []DockerComposeProject `json:"projects"`
+	Count    int                    `json:"count"`
+}
+
+// DockerComposeResult reports which project members were started or stopped.
+type DockerComposeResult struct {
+	Project string   `json:"project"`
+	Action  string   `json:"action"`
+	Started []string `json:"started,omitempty"`
+	Stopped []string `json:"stopped,omitempty"`
+	Failed  []string `json:"failed,omitempty"`
+}

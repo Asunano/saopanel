@@ -33,6 +33,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -82,11 +83,11 @@ func main() {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
+		fsPath, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		vs = append(vs, check(rel)...)
+		vs = append(vs, check(fsPath)...)
 		return nil
 	})
 	if err != nil {
@@ -110,9 +111,13 @@ func main() {
 	}
 }
 
-func check(rel string) []violation {
+// check parses fsPath using the host filesystem path and derives the
+// slash-separated rel used by every rule, so exemptions behave the same on
+// Windows and Unix.
+func check(fsPath string) []violation {
+	rel := normalizeRel(fsPath)
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, rel, nil, parser.ParseComments)
+	f, err := parser.ParseFile(fset, fsPath, nil, parser.ParseComments)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lint-arch: parse %s: %v\n", rel, err)
 		return nil
@@ -127,9 +132,17 @@ func check(rel string) []violation {
 	return append(out, checkPaths(fset, rel, f)...)
 }
 
+// normalizeRel converts a host-relative path into the slash-separated form used
+// by every rule. filepath.ToSlash only handles the host separator, so replace
+// backslashes explicitly as well; this keeps Windows behavior testable on any
+// platform.
+func normalizeRel(rel string) string {
+	return strings.ReplaceAll(filepath.ToSlash(rel), `\`, "/")
+}
+
 // checkImports applies rules 1-7 and 10.
 func checkImports(fset *token.FileSet, rel string, f *ast.File) []violation {
-	dir := filepath.ToSlash(filepath.Dir(rel))
+	dir := path.Dir(rel)
 	self, isModule := moduleName(dir)
 
 	var out []violation

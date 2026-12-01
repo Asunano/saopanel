@@ -10,6 +10,7 @@ import (
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/nodehub"
 )
 
 // Turn runs one user message.
@@ -59,6 +60,10 @@ func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit E
 		return r.resumeMissing(ctx, approvalID, emit)
 	}
 	p := s.Pending
+	// An approval belongs to the node it was proposed for. Rebind it before the
+	// decision runs so a switch in another tab cannot silently retarget the
+	// write (and a node that stayed selected keeps its result attributable).
+	ctx = bindPendingNode(ctx, p)
 	call := client.ToolCall{ID: p.CallID, Name: p.Tool, Args: p.Args}
 	if cerr := r.applyDecision(ctx, s, p, decision, call, emit); cerr != nil {
 		return r.decisionFailed(ctx, s, p, call, cerr, emit)
@@ -85,6 +90,14 @@ func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit E
 		return r.suspend(ctx, s, emit)
 	}
 	return r.run(ctx, s, emit)
+}
+
+// bindPendingNode restores the approval's original node on the resume context.
+func bindPendingNode(ctx context.Context, p *Pending) context.Context {
+	if p == nil || p.Node == "" {
+		return ctx
+	}
+	return nodehub.WithNodeID(ctx, p.Node)
 }
 
 // applyDecision commits the human answer. The committed flags are set before

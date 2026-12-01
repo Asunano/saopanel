@@ -48,6 +48,10 @@ func (m *Module) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeSiteError(w, err)
 		return
 	}
+	if res.State == "partial" {
+		writeJSON(w, http.StatusMultiStatus, res)
+		return
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 

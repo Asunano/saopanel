@@ -16,7 +16,7 @@ import (
 // checks that separately), but it can refuse a list that is empty, relative or
 // tries to climb out with "..".
 func (m Manifest) ValidateUninstallPlan() error {
-	if len(m.Uninstall.Remove) == 0 {
+	if len(m.Uninstall.Remove) == 0 && !m.IsDocker() {
 		return fmt.Errorf("uninstall.remove is empty: an uninstall that removes nothing is a lie")
 	}
 	for _, p := range m.Uninstall.Remove {

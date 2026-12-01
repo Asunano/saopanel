@@ -26,6 +26,10 @@ func validateAccount(engine, user, host string) error {
 	if !pgRoleRE.MatchString(user) {
 		return coded(CodeUserInvalid, "invalid PostgreSQL role name")
 	}
+	if strings.HasPrefix(strings.ToLower(user), "pg_") {
+		return coded(CodeUserInvalid,
+			"PostgreSQL role names beginning with pg_ are reserved for system roles")
+	}
 	return nil
 }
 
@@ -143,6 +147,19 @@ func pgGrantSQL(verb string, scope grantScope, role string, privileges []string)
 	return prep + priv + " ON " + target + to + pgIdent(role)
 }
 
+// pgDefaultPrivilegesSQL makes the same grant apply to tables created later by
+// the connected role. PostgreSQL scopes default privileges by grantor; the UI
+// says so instead of implying every future table in the schema is covered.
+func pgDefaultPrivilegesSQL(verb, schema, role string, privileges []string) string {
+	priv := strings.Join(privileges, ", ")
+	prep, to := "GRANT ", " TO "
+	if verb == "REVOKE" {
+		prep, to = "REVOKE ", " FROM "
+	}
+	return "ALTER DEFAULT PRIVILEGES IN SCHEMA " + pgIdent(schema) +
+		" " + prep + priv + " ON TABLES" + to + pgIdent(role)
+}
+
 func scopeDatabase(scope string) string {
 	if i := strings.IndexByte(scope, '.'); i >= 0 {
 		return scope[:i]
@@ -171,7 +188,14 @@ func pgLiteral(s string) string {
 }
 
 func mysqlCreateSQL(name string) string {
-	return "CREATE DATABASE " + mysqlIdent(name) + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+	return mysqlCreateSQLWithCharset(name, "utf8mb4")
+}
+
+func mysqlCreateSQLWithCharset(name, charset string) string {
+	// charset comes from normalizeServerCharset's allowlist, not from the
+	// request as typed, so this is the one harmless identifier concatenation.
+	return "CREATE DATABASE " + mysqlIdent(name) +
+		" CHARACTER SET " + charset + " COLLATE " + charset + "_unicode_ci"
 }
 
 func pgCreateSQL(name string) string {

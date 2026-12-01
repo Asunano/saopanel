@@ -6,7 +6,7 @@ defineOptions({ inheritAttrs: false })
 </script>
 
 <template>
-  <a-button v-bind="$attrs">
+  <a-button v-bind="$attrs" class="ui-button">
     <template v-for="(_, slotName) in $slots" :key="slotName" #[slotName]="slotProps">
       <slot :name="slotName" v-bind="slotProps ?? {}" />
     </template>

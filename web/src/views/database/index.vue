@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// The list: one row per registered source, split by engine, with the actions a
-// database page needs in one row of buttons. The layout follows the panels every
-// operator has used before — engine tabs above, toolbar, table, pager — because a
-// page that invents its own shape costs more to read than it gains.
+// The page is server-first: DatabaseServers above owns discovery and direct
+// database creation. The table below is the retained read-only source registry
+// for external databases; one row per source, split by engine.
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   ListPage,
@@ -15,6 +14,7 @@ import {
 } from '../../components/ui'
 import { listApps } from '../../api/appstore'
 import { listDatabases, unregisterDatabase, type DatabaseSource } from '../../api/database'
+import DatabaseServers from './components/DatabaseServers.vue'
 import RegisterDialog from './components/RegisterDialog.vue'
 import SourceDetail from './components/SourceDetail.vue'
 import TrashDialog from './components/TrashDialog.vue'
@@ -78,6 +78,7 @@ const columns = [
 
 async function refresh() {
   loading.value = true
+  void loadPhpMyAdminStatus()
   try {
     const res = await listDatabases()
     sources.value = res.sources
@@ -148,32 +149,29 @@ function onUnregistered() {
   refresh()
 }
 
-// phpMyAdmin is an app, not a feature of this page: it is linked here when it is
-// installed, and the link is the only thing this page knows about it.
-const webAppPort = ref(0)
-const webAppURL = computed(() =>
-  webAppPort.value ? `http://${window.location.hostname}:${webAppPort.value}/` : '',
-)
+// The phpMyAdmin package still listens on loopback only. The panel exposes it
+// below /phpmyadmin/ after checking the panel session, so the browser never
+// needs the raw 8081 vhost or a second public hostname.
+const phpMyAdminInstalled = ref(false)
 
-function openWebApp() {
-  window.open(webAppURL.value, '_blank', 'noopener')
-}
-
-async function loadWebApp() {
+async function loadPhpMyAdminStatus() {
   try {
     const apps = await listApps()
     const app = apps.find(
       (a) => a.capabilities.includes('phpmyadmin') && (a.state === 'running' || a.state === 'stopped'),
     )
-    webAppPort.value = app?.ports[0] ?? 0
+    phpMyAdminInstalled.value = Boolean(app)
   } catch {
-    webAppPort.value = 0
+    phpMyAdminInstalled.value = false
   }
+}
+
+function openPhpMyAdmin() {
+  window.open('/phpmyadmin/', '_blank', 'noopener,noreferrer')
 }
 
 onMounted(() => {
   refresh()
-  loadWebApp()
 })
 </script>
 
@@ -189,7 +187,7 @@ onMounted(() => {
   <ListPage
     v-else
     title="数据库"
-    description="只读纳管已有 SQLite / MySQL / Postgres：显式注册、只读 schema、bounded 脱敏预览与查询；开启管理后才写入目标数据库，且每次写都要审批。"
+    description="服务器优先：自动登记面板安装的 MariaDB / PostgreSQL，再直接创建数据库。只读纳管保留给外部库和排障。"
     :columns="columns"
     :data="paged"
     :loading="loading"
@@ -202,8 +200,25 @@ onMounted(() => {
     v-model:selected-keys="selectedKeys"
     @page-change="(p) => (page = p)"
   >
+    <template #before>
+      <DatabaseServers />
+    </template>
+
     <template #extra>
-      <UiButton v-if="webAppURL" @click="openWebApp">打开 phpMyAdmin</UiButton>
+      <div class="pma-entry">
+        <template v-if="phpMyAdminInstalled">
+          <UiButton type="primary" size="small" @click="openPhpMyAdmin">
+            打开 phpMyAdmin
+          </UiButton>
+          <span class="hint">受面板登录保护；数据库账号仍由 phpMyAdmin 单独验证</span>
+        </template>
+        <template v-else>
+          <span class="hint">
+            未检测到 phpMyAdmin。在应用商店安装 phpMyAdmin（依赖 nginx、PHP-FPM 和 MariaDB）后，可从这里通过面板安全打开。
+          </span>
+          <UiButton size="small" type="text" @click="loadPhpMyAdminStatus">重新检测</UiButton>
+        </template>
+      </div>
     </template>
 
     <template #toolbar>
@@ -219,7 +234,8 @@ onMounted(() => {
         </UiButton>
       </div>
       <div class="toolbar-row">
-        <UiButton type="primary" @click="registerOpen = true">添加数据库</UiButton>
+        <span class="hint">只读纳管（外部库）</span>
+        <UiButton @click="registerOpen = true">注册只读数据库</UiButton>
         <UiButton @click="trashOpen = true">回收站</UiButton>
         <UiPopconfirm
           v-if="selectedKeys.length"
@@ -277,9 +293,9 @@ onMounted(() => {
 
     <template #empty>
       <div class="empty">
-        <p>还没有注册数据库。</p>
+        <p>还没有注册只读数据库。</p>
         <p class="hint">
-          面板不预装 MySQL/Postgres：先在应用商店装一个，或注册已有的只读账号。
+          托管服务器在上方直接创建；外部库没有管理凭据时，才在这里注册只读账号。
         </p>
       </div>
     </template>
@@ -300,6 +316,7 @@ onMounted(() => {
 .chips {
   display: flex;
   gap: var(--sp-4);
+  flex-wrap: wrap;
 }
 
 .toolbar-row {
@@ -316,7 +333,7 @@ onMounted(() => {
 .name {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--sp-4);
 }
 
 .id {
@@ -332,6 +349,13 @@ onMounted(() => {
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.pma-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
 }
 
 .warn {

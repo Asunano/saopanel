@@ -29,11 +29,22 @@ import (
 
 type directBackend struct{ i *Installer }
 
+const (
+	// directStartSettle is the window in which a freshly started process must
+	// stay alive. A wrapper that exits immediately must not be reported as a
+	// successful start just because exec.Cmd.Start() returned.
+	directStartSettle = 500 * time.Millisecond
+	directStartPoll   = 50 * time.Millisecond
+)
+
 func (d directBackend) Kind() string { return BackendDirect }
 
 // Register has nothing to install: no unit, no daemon-reload. The log directory
 // is the only thing the start needs to exist beforehand.
 func (d directBackend) Register(ctx context.Context, app manifest.Manifest) error {
+	if err := d.i.ensureAppRuntimeDirectory(app); err != nil {
+		return err
+	}
 	return os.MkdirAll(filepath.Dir(d.logPath(app)), 0o750)
 }
 
@@ -51,6 +62,9 @@ func (d directBackend) Settle(ctx context.Context, app manifest.Manifest) error 
 func (d directBackend) Start(ctx context.Context, app manifest.Manifest) error {
 	if err := app.Runtime.ValidateForInstall(); err != nil {
 		return coded(CodeManifest, err.Error(), nil)
+	}
+	if err := d.i.ensureAppRuntimeDirectory(app); err != nil {
+		return err
 	}
 	dir := d.i.Current(app.ID)
 	bin := filepath.Join(dir, app.Runtime.Executable)
@@ -70,22 +84,10 @@ func (d directBackend) Start(ctx context.Context, app manifest.Manifest) error {
 	if err != nil {
 		return coded(CodeUnpack, "open app log", err)
 	}
-	cmd := exec.Command(bin, expandRuntimeArgs(app.Runtime.Args, dir)...)
-	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	// Own session: the job child that starts the service exits immediately, and a
-	// service in the caller's process group would die with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	d.dropPrivileges(cmd, app)
-
-	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		return coded(CodeStartFailed, "start "+app.ID, err)
+	pid, err := d.spawn(app, dir, bin, logFile)
+	if err != nil {
+		return err
 	}
-	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
-	_ = logFile.Close()
-
 	if err := os.MkdirAll(filepath.Dir(d.pidPath(app)), 0o755); err != nil {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		return coded(CodeStartFailed, "create pid dir", err)
@@ -94,11 +96,56 @@ func (d directBackend) Start(ctx context.Context, app manifest.Manifest) error {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		return coded(CodeStartFailed, "write pid file", err)
 	}
+	if err := waitDirectStart(ctx, pid, directStartSettle); err != nil {
+		_ = d.Stop(ctx, app)
+		return coded(CodeStartFailed, "start "+app.ID, err)
+	}
 	if err := d.i.probe(ctx, ports(app)); err != nil {
 		_ = d.Stop(ctx, app)
 		return err
 	}
 	return nil
+}
+
+// spawn starts the direct child with the manifest's credentials and ambient
+// capabilities. It is separate from Start so the lifecycle checks stay readable.
+func (d directBackend) spawn(app manifest.Manifest, dir, bin string, logFile *os.File) (int, error) {
+	cmd := exec.Command(bin, expandRuntimeArgs(app.Runtime.Args, dir)...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	// Own session: the job child that starts the service exits immediately, and a
+	// service in the caller's process group would die with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	d.dropPrivileges(cmd, app)
+	if caps := ambientCapabilities(app); len(caps) > 0 {
+		cmd.SysProcAttr.AmbientCaps = caps
+	}
+
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return 0, coded(CodeStartFailed, "start "+app.ID, err)
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	_ = logFile.Close()
+	return pid, nil
+}
+
+func waitDirectStart(ctx context.Context, pid int, settle time.Duration) error {
+	deadline := time.Now().Add(settle)
+	for {
+		if !processAlive(pid) {
+			return errors.New("process exited during startup")
+		}
+		if !time.Now().Before(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(directStartPoll):
+		}
+	}
 }
 
 func (d directBackend) Stop(ctx context.Context, app manifest.Manifest) error {
@@ -173,7 +220,7 @@ func (d directBackend) configTest(ctx context.Context, app manifest.Manifest, di
 // not fatal here: it is a container without the host's service users, and the
 // child then runs as the agent (root inside that container).
 func (d directBackend) dropPrivileges(cmd *exec.Cmd, app manifest.Manifest) {
-	cmd.SysProcAttr = withCredential(cmd.SysProcAttr, d.i.userFor(app))
+	cmd.SysProcAttr = withCredentialGroup(cmd.SysProcAttr, d.i.userFor(app), d.i.groupFor(app))
 }
 
 // withCredential returns attr with the account's uid/gid attached, allocating
@@ -181,13 +228,21 @@ func (d directBackend) dropPrivileges(cmd *exec.Cmd, app manifest.Manifest) {
 // without root: the config test builds a bare exec.Cmd, and assigning into a nil
 // SysProcAttr is a panic, not a fallback.
 func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr {
+	return withCredentialGroup(attr, name, "")
+}
+
+// withCredentialGroup is withCredential plus the manifest's explicit runtime
+// group. systemd sets both User= and Group=; a direct child that only sets the
+// user's primary group creates sockets (MariaDB/PostgreSQL/Redis) with the
+// wrong group, and the panel account cannot reach them.
+func withCredentialGroup(attr *syscall.SysProcAttr, userName, groupName string) *syscall.SysProcAttr {
 	if attr == nil {
 		attr = &syscall.SysProcAttr{}
 	}
-	if name == "" || name == "root" || os.Geteuid() != 0 {
+	if userName == "" || userName == "root" || os.Geteuid() != 0 {
 		return attr
 	}
-	u, err := user.Lookup(name)
+	u, err := user.Lookup(userName)
 	if err != nil {
 		return attr
 	}
@@ -195,6 +250,13 @@ func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr
 	gid, err2 := strconv.Atoi(u.Gid)
 	if err1 != nil || err2 != nil {
 		return attr
+	}
+	if groupName != "" {
+		if g, err := user.LookupGroup(groupName); err == nil {
+			if id, err := strconv.Atoi(g.Gid); err == nil {
+				gid = id
+			}
+		}
 	}
 	// Supplementary groups come too: the socket php-fpm opens is 0660 owned by
 	// its group, and nginx connects to it through membership. Dropping to the
@@ -210,6 +272,20 @@ func withCredential(attr *syscall.SysProcAttr, name string) *syscall.SysProcAttr
 	}
 	attr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}
 	return attr
+}
+
+// ambientCapabilities maps the manifest's capability names to Linux capability
+// numbers. systemd turns these into AmbientCapabilities=; the direct backend
+// must do the same, otherwise nginx is started as saopanel and cannot bind :80.
+func ambientCapabilities(app manifest.Manifest) []uintptr {
+	var out []uintptr
+	for _, name := range app.Runtime.Capabilities {
+		switch name {
+		case "net_bind_service":
+			out = append(out, 10) // CAP_NET_BIND_SERVICE
+		}
+	}
+	return out
 }
 
 // pidPath lives on tmpfs, not in the app tree: a pid is meaningful only while

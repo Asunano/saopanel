@@ -13,7 +13,11 @@ import (
 )
 
 func (m *Module) Tools() []tool.Tool {
-	return []tool.Tool{m.listTool(), m.statusTool(), m.installTool(), m.uninstallTool()}
+	return []tool.Tool{
+		m.listTool(), m.statusTool(), m.installTool(), m.uninstallTool(),
+		m.refreshTool(), m.upgradeTool(),
+		m.startTool(), m.stopTool(), m.restartTool(),
+	}
 }
 
 func mustJSON(s string) json.RawMessage { return json.RawMessage(s) }
@@ -98,6 +102,32 @@ func (m *Module) uninstallTool() tool.Tool {
 				return nil, err
 			}
 			return map[string]any{"id": a.ID, "state": "not_installed"}, nil
+		},
+	}
+}
+
+func (m *Module) refreshTool() tool.Tool {
+	return tool.Tool{
+		Name: "appstore.refresh", Title: "刷新应用索引", Risk: tool.RiskWrite,
+		Desc:   "下载并验证签名应用索引，成功后热切换商店清单；失败保留旧缓存",
+		Schema: mustJSON(`{"type":"object","properties":{}}`),
+		Call: func(ctx context.Context, _ json.RawMessage) (any, error) {
+			return m.refreshIndex(ctx)
+		},
+	}
+}
+
+func (m *Module) upgradeTool() tool.Tool {
+	return tool.Tool{
+		Name: "appstore.upgrade", Title: "升级应用", Risk: tool.RiskWrite,
+		Desc:   "当索引版本与已安装版本不同时，用现有安装 job 执行升级",
+		Schema: mustJSON(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct{ ID string }
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			return m.upgrade(ctx, a.ID)
 		},
 	}
 }

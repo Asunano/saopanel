@@ -128,6 +128,26 @@ func (h *Hub) readLoop(conn *websocket.Conn, id string, sess *session) {
 				h.touch(id, sess)
 				sess.resolve(f.ID, *f.ToolResult)
 			}
+		case protocol.TypeTerminalOpened:
+			if f.TerminalOpened != nil {
+				h.touch(id, sess)
+				sess.resolveTerminalOpened(*f.TerminalOpened)
+			}
+		case protocol.TypeTerminalOutput:
+			if f.TerminalOutput != nil {
+				h.touch(id, sess)
+				sess.resolveTerminalOutput(*f.TerminalOutput)
+			}
+		case protocol.TypeTerminalExit:
+			if f.TerminalExit != nil {
+				h.touch(id, sess)
+				sess.resolveTerminalExit(*f.TerminalExit)
+			}
+		case protocol.TypeTerminalError:
+			if f.TerminalError != nil {
+				h.touch(id, sess)
+				sess.resolveTerminalError(*f.TerminalError)
+			}
 		}
 	}
 }

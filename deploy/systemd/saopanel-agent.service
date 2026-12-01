@@ -36,7 +36,7 @@ LimitNOFILE=8192
 #   etc/agent/      its config, the node token and the node id it persists
 #                   (agent.id). 0700 root:root: the panel user cannot enter it,
 #                   and the agent is root already, so this grants no new power.
-#   /etc/nginx/conf.d  the include pointer a distro nginx reads
+#   /etc/nginx      the conf.d pointer and host nginx.conf takeover writes
 #   /run            nginx -t creates and removes its pid file there
 #   /var/log/nginx  nginx -t also opens the logs its own nginx.conf declares.
 #                   Under strict they are read-only and -t fails with open()
@@ -47,7 +47,7 @@ LimitNOFILE=8192
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/opt/saopanel/etc/nginx -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/opt/saopanel/etc/nginx -/etc/nginx -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]

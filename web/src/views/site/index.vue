@@ -234,7 +234,7 @@ onMounted(refresh)
       </UiPopconfirm>
       <UiPopconfirm
         v-if="selectedKeys.length"
-        :content="`把 ${selectedSummary} 的配置移入回收站，30 天内可恢复；网站目录保留，不会被删除。`"
+        :content="`把 ${selectedSummary} 的配置和数据库绑定移入回收站，30 天内可恢复；数据库、服务器和网站目录保留，不会被删除。`"
         @ok="batchArchive"
       >
         <UiButton status="danger" :loading="batchBusy">批量移入回收站</UiButton>
@@ -353,9 +353,18 @@ onMounted(refresh)
   margin-left: var(--sp-8);
   font-size: var(--fs-hint);
   color: rgb(var(--warning-6));
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .banner.ok {
   color: var(--color-text-3);
+}
+
+@media (max-width: 720px) {
+  .banner {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
 }
 </style>

@@ -2,7 +2,7 @@ package site
 
 // The assistant's view of the module.
 //
-// Ten capabilities plus the old site.apply alias. The agent's own
+// The site, version, trash, certificate and backup capabilities. The agent's own
 // site.read/apply/delete are not exposed here - they take a rendered config,
 // and a model that can hand nginx an arbitrary file is a model that can take
 // the panel's sites down. The panel renders; the assistant chooses.
@@ -21,6 +21,8 @@ func (m *Module) Tools() []tool.Tool {
 		m.applyTool(), m.createTool(), m.updateTool(), m.deleteTool(),
 		m.restoreTool(), m.trashListTool(), m.trashRestoreTool(),
 		m.sslStatusTool(), m.sslIssueTool(), m.sslRenewTool(), m.sslSettingsTool(),
+		m.backupCreateTool(), m.backupListTool(), m.backupRestoreTool(),
+		m.conflictsTool(), m.nginxTestTool(), m.logsTopTool(), m.reloadTool(),
 	}
 }
 

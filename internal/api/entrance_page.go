@@ -11,13 +11,15 @@ import (
 // entranceView is everything the page shows. The zero value is a plain login
 // form; Setup switches it to the first-run account creation.
 type entranceView struct {
-	Setup    bool
-	Error    string
-	Username string
-	Next     string
-	Action   string
-	CSRF     string
-	Version  string
+	Setup     bool
+	TwoFactor bool
+	Error     string
+	Username  string
+	Challenge string
+	Next      string
+	Action    string
+	CSRF      string
+	Version   string
 }
 
 // The entrance page is assembled by hand instead of with html/template.
@@ -77,24 +79,53 @@ func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 
-	esc := html.EscapeString
 	var b strings.Builder
 	b.Grow(len(entranceHead) + 1024)
 	b.WriteString(entranceHead)
+	writeEntranceIntro(&b, v)
+	if v.TwoFactor {
+		writeTwoFactorForm(&b, v)
+	} else {
+		writePasswordForm(&b, v)
+	}
+	writeEntranceTail(&b, v)
 
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		o.Logger.Debug("render entrance page", "err", err)
+	}
+}
+
+func writeEntranceIntro(b *strings.Builder, v entranceView) {
+	esc := html.EscapeString
 	if v.Setup {
 		b.WriteString(`<p class="sub">首次使用，设置管理员账号</p>`)
+	} else if v.TwoFactor {
+		b.WriteString(`<p class="sub">两步验证：输入验证器里的 6 位码或恢复码</p>`)
 	} else {
 		b.WriteString(`<p class="sub">登录到服务器管理面板</p>`)
 	}
 	if v.Error != "" {
 		b.WriteString(`<p class="err">` + esc(v.Error) + `</p>`)
 	}
+}
 
-	fmt.Fprintf(&b, `<form method="post" action="%s" autocomplete="on">`, esc(v.Action))
-	fmt.Fprintf(&b, `<input type="hidden" name="csrf" value="%s">`, esc(v.CSRF))
-	fmt.Fprintf(&b, `<input type="hidden" name="next" value="%s">`, esc(v.Next))
-	fmt.Fprintf(&b, `<label><span>用户名</span><input name="username" value="%s" autocomplete="username" required`, esc(v.Username))
+func writeTwoFactorForm(b *strings.Builder, v entranceView) {
+	esc := html.EscapeString
+	fmt.Fprintf(b, `<form method="post" action="%s" autocomplete="on">`, esc(v.Action))
+	fmt.Fprintf(b, `<input type="hidden" name="csrf" value="%s">`, esc(v.CSRF))
+	fmt.Fprintf(b, `<input type="hidden" name="next" value="%s">`, esc(v.Next))
+	fmt.Fprintf(b, `<input type="hidden" name="challenge" value="%s">`, esc(v.Challenge))
+	b.WriteString(`<label><span>验证码 / 恢复码</span><input name="code" inputmode="text" ` +
+		`autocomplete="one-time-code" autofocus required></label>`)
+	b.WriteString(`<button type="submit">验证并登录</button>`)
+}
+
+func writePasswordForm(b *strings.Builder, v entranceView) {
+	esc := html.EscapeString
+	fmt.Fprintf(b, `<form method="post" action="%s" autocomplete="on">`, esc(v.Action))
+	fmt.Fprintf(b, `<input type="hidden" name="csrf" value="%s">`, esc(v.CSRF))
+	fmt.Fprintf(b, `<input type="hidden" name="next" value="%s">`, esc(v.Next))
+	fmt.Fprintf(b, `<label><span>用户名</span><input name="username" value="%s" autocomplete="username" required`, esc(v.Username))
 	if v.Setup {
 		b.WriteString(` autofocus`)
 	}
@@ -104,7 +135,7 @@ func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status i
 	if v.Setup {
 		autocomplete = "new-password"
 	}
-	fmt.Fprintf(&b, `<label><span>密码</span><input name="password" type="password" autocomplete="%s" required`, autocomplete)
+	fmt.Fprintf(b, `<label><span>密码</span><input name="password" type="password" autocomplete="%s" required`, autocomplete)
 	if !v.Setup {
 		b.WriteString(` autofocus`)
 	}
@@ -116,9 +147,14 @@ func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status i
 	} else {
 		b.WriteString(`<button type="submit">登录</button>`)
 	}
-	fmt.Fprintf(&b, `</form><p class="hint">saopanel %s · 登录后即在根路径</p></main></body></html>`, esc(v.Version))
+}
 
-	if _, err := io.WriteString(w, b.String()); err != nil {
-		o.Logger.Debug("render entrance page", "err", err)
+func writeEntranceTail(b *strings.Builder, v entranceView) {
+	esc := html.EscapeString
+	if v.TwoFactor {
+		b.WriteString(`</form><p class="hint"><a href="` + esc(v.Action) + `">返回重新登录</a> · saopanel ` +
+			esc(v.Version) + `</p></main></body></html>`)
+		return
 	}
+	fmt.Fprintf(b, `</form><p class="hint">saopanel %s · 登录后即在根路径</p></main></body></html>`, esc(v.Version))
 }

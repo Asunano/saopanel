@@ -26,6 +26,14 @@ type AgentRunner interface {
 	Online() bool
 }
 
+// NodeAgentRunner is the v1.x strict routing surface. A job with an explicit
+// node must use this path; the fallback RunJob above is only for the "local"
+// sentinel or a job that never named a node.
+type NodeAgentRunner interface {
+	RunJobNode(ctx context.Context, nodeID string, run protocol.JobRun,
+		onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error)
+}
+
 // CodeExecutorUnavailable is the job message when no agent can take the work.
 const CodeExecutorUnavailable = "executor_unavailable"
 
@@ -100,7 +108,7 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 			s.signal()
 		}()
 
-		res, err := agent.RunJob(runCtx, wireRun(j),
+		res, err := s.runAgentJob(runCtx, agent, j,
 			func(p protocol.JobProgress) { s.setProgress(j.ID, p.Percent, p.Message) },
 			func(l protocol.JobLog) { s.appendAgentLog(j.ID, l) })
 		cancelRequested := false
@@ -118,6 +126,22 @@ func (s *Service) launchOnAgent(ctx context.Context, j Job) {
 			s.log.Warn("finish job", "job", j.ID, "status", status, "err", e)
 		}
 	})
+}
+
+// runAgentJob honors an explicit target. "local" remains the legacy sentinel
+// for the single-node deployment, but any real node id is strict and must never
+// be silently sent to the freshest agent.
+func (s *Service) runAgentJob(ctx context.Context, agent AgentRunner, j Job,
+	onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error) {
+	if j.Node == "" || j.Node == protocol.DefaultNodeID {
+		return agent.RunJob(ctx, wireRun(j), onProgress, onLog)
+	}
+	nodeAgent, ok := agent.(NodeAgentRunner)
+	if !ok {
+		return protocol.JobResult{ID: j.ID, Code: CodeExecutorUnavailable,
+			Msg: "this agent runner cannot address node " + j.Node}, ErrNoAgent
+	}
+	return nodeAgent.RunJobNode(ctx, j.Node, wireRun(j), onProgress, onLog)
 }
 
 // setProgress writes one progress frame into the row, the same way the child
@@ -175,7 +199,7 @@ func agentVerdict(ctx context.Context, res protocol.JobResult, err error, cancel
 // other kind carries its own arguments, never a shell line.
 func wireRun(j Job) protocol.JobRun {
 	run := protocol.JobRun{ID: j.ID, Kind: string(j.Kind),
-		RuntimeMaxSec: j.RuntimeMaxSec, ProbeSec: j.ProbeSec}
+		NodeID: j.Node, RuntimeMaxSec: j.RuntimeMaxSec, ProbeSec: j.ProbeSec}
 	if appKind(j.Kind) {
 		run.App = j.Target
 		return run
@@ -188,6 +212,11 @@ func wireRun(j Job) protocol.JobRun {
 			var d protocol.DatabaseRun
 			if json.Unmarshal([]byte(j.SpecJSON), &d) == nil {
 				run.Database = &d
+			}
+		case KindCronRun:
+			var c protocol.CronTask
+			if json.Unmarshal([]byte(j.SpecJSON), &c) == nil {
+				run.Cron = &c
 			}
 		default:
 			var b protocol.BackupRun

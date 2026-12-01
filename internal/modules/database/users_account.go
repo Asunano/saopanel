@@ -168,9 +168,8 @@ func (m *Module) prepareAccount(ctx context.Context, id, user, host string) (Sou
 	if err := validateAccount(src.Engine, user, host); err != nil {
 		return Source{}, err
 	}
-	if protectedAccount(user) {
-		return Source{}, coded(CodeUserProtected,
-			"the server's own accounts cannot be created or dropped by the panel")
+	if err := rejectProtectedAccount(user); err != nil {
+		return Source{}, err
 	}
 	return src, nil
 }
@@ -180,9 +179,8 @@ func createAccount(ctx context.Context, r accountRunner, engine, user, host, pas
 	if err := validateAccount(engine, user, host); err != nil {
 		return err
 	}
-	if protectedAccount(user) {
-		return coded(CodeUserProtected,
-			"the server's own accounts cannot be created or dropped by the panel")
+	if err := rejectProtectedAccount(user); err != nil {
+		return err
 	}
 	if err := validatePassword(password); err != nil {
 		return err
@@ -205,9 +203,8 @@ func dropAccount(ctx context.Context, r accountRunner, engine, user, host string
 	if err := validateAccount(engine, user, host); err != nil {
 		return err
 	}
-	if protectedAccount(user) {
-		return coded(CodeUserProtected,
-			"the server's own accounts cannot be created or dropped by the panel")
+	if err := rejectProtectedAccount(user); err != nil {
+		return err
 	}
 	exists, err := r.exists(ctx, engine, user, host)
 	if err != nil {
@@ -236,15 +233,25 @@ func accountError(engine string, create bool, err error) error {
 	return remoteError(engine, err)
 }
 
-// protectedAccount reports the accounts the panel refuses to create or drop:
-// the superusers it logs in as, MariaDB's mariadb.sys/PUBLIC, and MySQL's
-// mysql.* internal accounts, which are how the server recovers itself.
+// protectedAccount reports the accounts the panel refuses to create, change or
+// drop: the accounts servers and the panel run as, MariaDB's mariadb.sys/PUBLIC,
+// and MySQL's mysql.* internal accounts, which are how the server recovers
+// itself. saopanel is the packaged server's panel account; mysql is its service
+// account. Both are created by the package and must survive UI operations.
 func protectedAccount(user string) bool {
 	switch strings.ToLower(strings.TrimSpace(user)) {
-	case "root", "postgres", "mariadb.sys", "public":
+	case "root", "postgres", "mariadb.sys", "public", "saopanel", "mysql":
 		return true
 	}
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(user)), "mysql.")
+}
+
+func rejectProtectedAccount(user string) error {
+	if !protectedAccount(user) {
+		return nil
+	}
+	return coded(CodeUserProtected,
+		"the server's own accounts cannot be created, changed or dropped by the panel")
 }
 
 // remoteAccounts is an admin session seen through accountRunner.

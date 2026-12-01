@@ -58,7 +58,8 @@ func (m *Module) listTool() tool.Tool {
 				}
 				out = append(out, entry{
 					Name: de.Name(), Path: filepath.Join(real, de.Name()), Dir: de.IsDir(),
-					Size: info.Size(), Mode: info.Mode().String(), ModTime: info.ModTime(),
+					Size: info.Size(), Mode: info.Mode().String(),
+					Perm: fmt.Sprintf("%04o", info.Mode().Perm()), ModTime: info.ModTime(),
 				})
 			}
 			return map[string]any{"path": real, "entries": out}, nil
@@ -93,7 +94,8 @@ func (m *Module) statTool() tool.Tool {
 				return nil, err
 			}
 			return entry{Name: info.Name(), Path: real, Dir: info.IsDir(), Size: info.Size(),
-				Mode: info.Mode().String(), ModTime: info.ModTime()}, nil
+				Mode: info.Mode().String(), Perm: fmt.Sprintf("%04o", info.Mode().Perm()),
+				ModTime: info.ModTime()}, nil
 		},
 	}
 }
@@ -189,7 +191,9 @@ func (m *Module) searchTool() tool.Tool {
 				}
 				if strings.Contains(strings.ToLower(d.Name()), needle) {
 					info, _ := d.Info()
-					hits = append(hits, entry{Name: d.Name(), Path: p, Dir: d.IsDir(), Size: info.Size()})
+					hits = append(hits, entry{Name: d.Name(), Path: p, Dir: d.IsDir(),
+						Size: info.Size(), Mode: info.Mode().String(),
+						Perm: fmt.Sprintf("%04o", info.Mode().Perm())})
 				}
 				return nil
 			})
@@ -309,7 +313,7 @@ func (m *Module) copyTool() tool.Tool {
 func (m *Module) deleteTool() tool.Tool {
 	return tool.Tool{
 		Name: "file.delete", Title: "删除", Risk: tool.RiskWrite,
-		Desc: "删除文件或空目录，走快照与审批", PathParams: []string{"path"},
+		Desc: "把文件或目录移入回收站（默认保留 7 天），走快照、审批与审计", PathParams: []string{"path"},
 		Schema: mustJSON(`{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`),
 		Validate: func(raw json.RawMessage) error {
 			var a pathArgs
@@ -324,7 +328,7 @@ func (m *Module) deleteTool() tool.Tool {
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a pathArgs
 			_ = json.Unmarshal(raw, &a)
-			return m.apply(ctx, "file.delete", pipeline.Op{Kind: pipeline.OpRemove, Path: a.Path})
+			return m.deleteToTrash(ctx, a.Path)
 		},
 	}
 }

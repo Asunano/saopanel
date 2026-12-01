@@ -94,6 +94,8 @@ func TestCreateAccountRefusalsReachNoServer(t *testing.T) {
 		{"newline in password", "app_user", "%", "longenough\npass", CodePasswordInvalid},
 		{"root", "root", "%", "goodpass123", CodeUserProtected},
 		{"mysql internal", "mysql.session", "%", "goodpass123", CodeUserProtected},
+		{"panel account", "saopanel", "localhost", "goodpass123", CodeUserProtected},
+		{"service account", "mysql", "localhost", "goodpass123", CodeUserProtected},
 	}
 	for _, tc := range cases {
 		fake := &fakeAccounts{}
@@ -151,7 +153,7 @@ func TestDropAccountRules(t *testing.T) {
 		t.Fatal("DROP USER ran for an account that does not exist")
 	}
 
-	for _, user := range []string{"root", "mariadb.sys", "mysql.session", "postgres", "PUBLIC"} {
+	for _, user := range []string{"root", "mariadb.sys", "mysql.session", "postgres", "PUBLIC", "saopanel", "mysql"} {
 		protected := &fakeAccounts{present: true}
 		if err := dropAccount(ctx, protected, engineMySQL, user, "%"); codeOf(err) != CodeUserProtected {
 			t.Fatalf("%s: code = %s", user, codeOf(err))
@@ -241,6 +243,49 @@ func TestUserAccountApprovalGate(t *testing.T) {
 		User: "app_user", Host: "%", Confirm: "other", Approval: "account-nonce",
 	}); codeOf(err) != CodeConfirmInvalid {
 		t.Fatalf("drop with wrong confirm spent the nonce: %v", err)
+	}
+}
+
+func TestProtectedAccountsBlockPasswordGrantAndDrop(t *testing.T) {
+	h := newHarness(t)
+	h.managedMySQLSource(t, "mdb")
+	ctx := approval.WithRole(context.Background(), "admin")
+	for _, user := range []string{"saopanel", "mysql"} {
+		t.Run(user, func(t *testing.T) {
+			if _, err := h.module.PasswordApproval(ctx, "mdb", user, "localhost", user); codeOf(err) != CodeUserProtected {
+				t.Fatalf("password approval code = %s (%v)", codeOf(err), err)
+			}
+			if err := h.module.SetPassword(ctx, "mdb", user, "localhost", "goodpass123", "nonce"); codeOf(err) != CodeUserProtected {
+				t.Fatalf("set password code = %s (%v)", codeOf(err), err)
+			}
+			grant := GrantInput{
+				User: user, Host: "localhost", Scope: "appdb.*",
+				Privileges: []string{"SELECT"}, Confirm: user,
+			}
+			if _, err := h.module.GrantApproval(ctx, "mdb", grant, false); codeOf(err) != CodeUserProtected {
+				t.Fatalf("grant approval code = %s (%v)", codeOf(err), err)
+			}
+			if err := h.module.ApplyGrant(ctx, "mdb", grant, "nonce", false); codeOf(err) != CodeUserProtected {
+				t.Fatalf("apply grant code = %s (%v)", codeOf(err), err)
+			}
+			if _, err := h.module.DropUserApproval(ctx, "mdb", user, "localhost", user); codeOf(err) != CodeUserProtected {
+				t.Fatalf("drop approval code = %s (%v)", codeOf(err), err)
+			}
+		})
+	}
+}
+
+func TestUserListMarksProtectedAccounts(t *testing.T) {
+	users := []User{
+		{Name: "app_user"}, {Name: "saopanel"}, {Name: "mysql"},
+		{Name: "mysql.session"}, {Name: "postgres"},
+	}
+	markProtectedUsers(users)
+	for _, u := range users {
+		want := u.Name != "app_user"
+		if u.Protected != want {
+			t.Fatalf("%s protected = %v, want %v", u.Name, u.Protected, want)
+		}
 	}
 }
 

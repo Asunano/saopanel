@@ -69,22 +69,27 @@ type Options struct {
 	// RingPoints caps the per-node in-memory snapshot ring (01 §1.2: 720).
 	// Zero keeps the default; negative disables the ring.
 	RingPoints int
-	Now        func() time.Time
-	Upgrader   *websocket.Upgrader
+	// TerminalOpenTimeout bounds how long the panel waits for an agent to
+	// allocate a PTY. Zero keeps the 10s default.
+	TerminalOpenTimeout time.Duration
+	Now                 func() time.Time
+	Upgrader            *websocket.Upgrader
 }
 
 // Hub owns every connected node.
 type Hub struct {
-	log          *slog.Logger
-	token        string
-	devToken     string
-	heartbeat    time.Duration
-	offlineAfter time.Duration
-	sampleEvery  time.Duration
-	ringPoints   int
-	now          func() time.Time
-	up           websocket.Upgrader
-	seq          atomic.Uint64
+	log                 *slog.Logger
+	token               string
+	devToken            string
+	heartbeat           time.Duration
+	offlineAfter        time.Duration
+	sampleEvery         time.Duration
+	ringPoints          int
+	terminalOpenTimeout time.Duration
+	now                 func() time.Time
+	up                  websocket.Upgrader
+	seq                 atomic.Uint64
+	termSeq             atomic.Uint64
 
 	mu    sync.RWMutex
 	nodes map[string]*node
@@ -128,16 +133,20 @@ func New(o Options) *Hub {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.TerminalOpenTimeout <= 0 {
+		o.TerminalOpenTimeout = defaultOpenTimeout
+	}
 	h := &Hub{
-		log:          o.Logger,
-		token:        o.Token,
-		devToken:     o.DevToken,
-		heartbeat:    o.Heartbeat,
-		offlineAfter: o.OfflineAfter,
-		sampleEvery:  o.SampleEvery,
-		ringPoints:   o.RingPoints,
-		now:          o.Now,
-		nodes:        make(map[string]*node),
+		log:                 o.Logger,
+		token:               o.Token,
+		devToken:            o.DevToken,
+		heartbeat:           o.Heartbeat,
+		offlineAfter:        o.OfflineAfter,
+		sampleEvery:         o.SampleEvery,
+		ringPoints:          o.RingPoints,
+		terminalOpenTimeout: o.TerminalOpenTimeout,
+		now:                 o.Now,
+		nodes:               make(map[string]*node),
 	}
 	h.up = websocket.Upgrader{
 		HandshakeTimeout: handshakeTimeout,

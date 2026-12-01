@@ -16,6 +16,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"saopanel/internal/appstore/manifest"
@@ -41,7 +42,7 @@ func (m *Module) appJob(mf manifest.Manifest, kind jobs.Kind) jobs.Spec {
 		IdempotencyKey: string(kind) + ":" + mf.ID,
 		AppsRoot:       m.deps.AppsRoot,
 		UnitDir:        m.deps.UnitDir,
-		ManifestDir:    m.deps.ManifestDir,
+		ManifestDir:    m.manifestDir(),
 	}
 }
 
@@ -107,11 +108,20 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 		m.settle(ctx, mf, job)
 		return
 	}
-	// Only a local (degraded) run leaves anything for the panel to clean: an
-	// agent-routed job is cleaned by the agent, in its own process, before it
-	// reports. Doing it here as well would mean two processes deleting the same
-	// tree, and the panel has no business deleting under the agent's root.
-	if job.Isolation != isolationAgent && m.deps.Installer != nil {
+	if mf.IsDocker() && (job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall) {
+		m.reclaimDocker(ctx, mf, job)
+		return
+	}
+	// Only a failed install/uninstall leaves an unpacked tree or a half-written
+	// unit for the panel to clean. A failed start/stop/reload must never call
+	// Cleanup: Cleanup deletes the version tree, which is exactly the installed
+	// payload that a failed "start" is trying to run.
+	//
+	// Only a local (degraded) run is cleaned here: an agent-routed job is
+	// cleaned by the agent, in its own process, before it reports. Doing it here
+	// as well would mean two processes deleting the same tree.
+	if job.Isolation != isolationAgent && m.deps.Installer != nil &&
+		(job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall) {
 		m.deps.Installer.Cleanup(ctx, mf)
 	}
 	msg := job.Message
@@ -127,11 +137,34 @@ func (m *Module) reclaim(ctx context.Context, mf manifest.Manifest, job jobs.Job
 			return
 		}
 		if job.Kind == jobs.KindAppInstall && m.serving(mf) {
+			m.restoreDiskVersion(ctx, mf, msg)
 			_ = m.deps.State.SetState(ctx, mf.ID, state.Running, msg)
 			return
 		}
 	}
 	_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, msg)
+}
+
+func (m *Module) reclaimDocker(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
+	status, statusErr, ok := m.liveContainer(ctx, mf)
+	if !ok {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, job.Message)
+		return
+	}
+	if statusErr != nil && containerMissing(statusErr) {
+		_ = m.deps.State.Delete(ctx, mf.ID)
+		return
+	}
+	if statusErr != nil {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+			"container state unknown: "+statusErr.Error())
+		return
+	}
+	if containerIsRunning(status) {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, job.Message)
+		return
+	}
+	_ = m.deps.State.Delete(ctx, mf.ID)
 }
 
 // appKind reports whether a job touches an app's unit or tree.
@@ -145,13 +178,20 @@ func appKind(k jobs.Kind) bool {
 
 // settle moves the state row after a successful job.
 func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job) {
+	if mf.IsFiles() && (job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall) {
+		m.reloadFilesWebServers(ctx, job)
+	}
 	switch job.Kind {
 	case jobs.KindAppInstall:
 		// The agent runs the install in its own process and never touches the
 		// panel's state table, so the row has to be closed here: without this the
 		// card stayed on "installing" (or on whatever the last operation left)
 		// even though the unit was up and healthy.
-		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
+		alive := m.markRunningIfAlive(ctx, mf)
+		m.recordInstalledVersion(ctx, mf, alive)
+		if !alive {
+			return
+		}
 	case jobs.KindAppUninstall:
 		// The job proves its work (unit and tree gone) before it reports success,
 		// but the row is only removed here if that is still true now: a file that
@@ -162,10 +202,57 @@ func (m *Module) settle(ctx context.Context, mf manifest.Manifest, job jobs.Job)
 		}
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "uninstall_incomplete")
 	case jobs.KindAppStart:
+		if !m.markRunningIfAlive(ctx, mf) {
+			return
+		}
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Running, "")
 	case jobs.KindAppStop:
 		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped, "")
 	}
+}
+
+// markRunningIfAlive is the post-job check: a successful start command is not
+// proof that the process stayed up. If the process is gone, the row must say
+// stopped, not running. A nil installer is a unit-test/module-list case without
+// a lifecycle backend; leave the successful job's claim alone there.
+func (m *Module) markRunningIfAlive(ctx context.Context, mf manifest.Manifest) bool {
+	if mf.IsDocker() {
+		status, statusErr, ok := m.liveContainer(ctx, mf)
+		if !ok {
+			return true
+		}
+		if statusErr != nil {
+			if containerMissing(statusErr) {
+				_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+					"managed container is missing")
+				return false
+			}
+			_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+				"container_check_failed: "+statusErr.Error())
+			return false
+		}
+		if !containerIsRunning(status) {
+			_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+				"container is not running after install")
+			return false
+		}
+		return true
+	}
+	if m.deps.Installer == nil || mf.IsFiles() || m.deps.State == nil {
+		return true
+	}
+	running, err := m.deps.Installer.Running(ctx, mf)
+	if err != nil {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+			"process_check_failed: "+err.Error())
+		return false
+	}
+	if !running {
+		_ = m.deps.State.SetState(ctx, mf.ID, state.Stopped,
+			"process is not running after start")
+		return false
+	}
+	return true
 }
 
 // project derives the state from what is on disk: nothing means not_installed,
@@ -181,8 +268,20 @@ func (m *Module) project(mf manifest.Manifest) (state.State, bool) {
 	return state.Stopped, true
 }
 
-// hasVersion reports whether any version tree of this app is still on disk.
+// hasVersion reports whether this app still has an installed payload on disk.
+// A service is installed when a version tree carries its executable; a files
+// app has no executable, so its current symlink is the installed payload.
 func (m *Module) hasVersion(mf manifest.Manifest) bool {
+	if mf.IsFiles() {
+		return m.serving(mf)
+	}
+	if mf.IsDocker() {
+		if m.deps.State == nil {
+			return false
+		}
+		rec, ok, err := m.deps.State.Get(context.Background(), mf.ID)
+		return err == nil && ok && rec.State != state.NotInstalled && rec.State != state.Removing
+	}
 	entries, err := os.ReadDir(filepath.Join(m.deps.AppsRoot, mf.ID))
 	if err != nil {
 		return false
@@ -191,7 +290,7 @@ func (m *Module) hasVersion(mf manifest.Manifest) bool {
 		if !e.IsDir() {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(m.deps.AppsRoot, mf.ID, e.Name(), "sbin/nginx")); err == nil {
+		if m.payloadPresent(mf, filepath.Join(m.deps.AppsRoot, mf.ID, e.Name())) {
 			return true
 		}
 	}
@@ -200,6 +299,13 @@ func (m *Module) hasVersion(mf manifest.Manifest) bool {
 
 // serving reports whether current resolves to a tree that can run.
 func (m *Module) serving(mf manifest.Manifest) bool {
+	if mf.IsDocker() {
+		if m.deps.State == nil {
+			return false
+		}
+		rec, ok, err := m.deps.State.Get(context.Background(), mf.ID)
+		return err == nil && ok && rec.State == state.Running
+	}
 	target, err := os.Readlink(filepath.Join(m.deps.AppsRoot, mf.ID, "current"))
 	if err != nil {
 		return false
@@ -207,8 +313,23 @@ func (m *Module) serving(mf manifest.Manifest) bool {
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(m.deps.AppsRoot, mf.ID, target)
 	}
-	_, err = os.Stat(filepath.Join(target, "sbin/nginx"))
-	return err == nil
+	return m.payloadPresent(mf, target)
+}
+
+// payloadPresent is what "installed" means on disk: a service has the executable
+// its manifest names, while a files app has a payload directory (it has no
+// executable of its own).
+func (m *Module) payloadPresent(mf manifest.Manifest, dir string) bool {
+	if mf.IsFiles() {
+		fi, err := os.Stat(dir)
+		return err == nil && fi.IsDir()
+	}
+	exe := strings.TrimSpace(mf.Runtime.Executable)
+	if exe == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, exe))
+	return err == nil && !fi.IsDir()
 }
 
 // gone reports whether the unit and the version tree are really absent.

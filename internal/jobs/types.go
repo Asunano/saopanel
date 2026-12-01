@@ -136,6 +136,9 @@ type Spec struct {
 	// Database is the database dump/import spec. It carries paths and
 	// connection metadata, never a password.
 	Database *protocol.DatabaseRun `json:"database,omitempty"`
+	// Cron is the non-shell scheduled-task payload. A shell task leaves it nil
+	// and uses Command; a typed task sets it and leaves Command empty.
+	Cron *protocol.CronTask `json:"cron,omitempty"`
 }
 
 // Job is one row, with the attempt number that produced it.
@@ -182,20 +185,9 @@ var (
 
 // Validate checks the fields every kind shares plus the per-kind requirements.
 func (s *Spec) Validate() error {
-	app := appKind(s.Kind)
-	siteBackup := s.Kind == KindSiteBackup || s.Kind == KindSiteRestore || s.Kind == KindSiteClone
-	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun &&
-		s.Kind != KindDatabaseDump && s.Kind != KindDatabaseImport {
-		return fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
-	}
-	if s.Node == "" {
-		s.Node = "local"
-	}
-	if s.Priority < PriorityAuto || s.Priority > PriorityManual {
-		return fmt.Errorf("%w: priority must be 0, 1 or 2", ErrBadSpec)
-	}
-	if len(s.IdempotencyKey) > 128 {
-		return fmt.Errorf("%w: idempotency_key is longer than 128 bytes", ErrBadSpec)
+	app, siteBackup, err := s.validateIdentity()
+	if err != nil {
+		return err
 	}
 	if s.Kind == KindBackup || s.Kind == KindScan {
 		if err := absolute("target", s.Target); err != nil {
@@ -222,15 +214,54 @@ func (s *Spec) Validate() error {
 			return err
 		}
 	}
-	if s.Kind == KindCronRun {
-		if err := validateCronSpec(s); err != nil {
-			return err
-		}
-	} else if s.RunAs != "" {
-		return fmt.Errorf("%w: only a cron_run names run_as", ErrBadSpec)
+	if err := validateRunAs(s); err != nil {
+		return err
 	}
 	if s.ProbeSec < 0 || s.ProbeSec > 3600 {
 		return fmt.Errorf("%w: probe_sec must be 0..3600", ErrBadSpec)
+	}
+	return nil
+}
+
+// validateIdentity normalizes and checks the fields that decide which job
+// queue row this is: kind, node, priority and idempotency key.
+func (s *Spec) validateIdentity() (bool, bool, error) {
+	app := appKind(s.Kind)
+	siteBackup := s.Kind == KindSiteBackup || s.Kind == KindSiteRestore || s.Kind == KindSiteClone
+	if !app && !siteBackup && s.Kind != KindBackup && s.Kind != KindScan && s.Kind != KindProbe && s.Kind != KindCronRun &&
+		s.Kind != KindDatabaseDump && s.Kind != KindDatabaseImport {
+		return false, false, fmt.Errorf("%w: unknown kind %q", ErrBadSpec, s.Kind)
+	}
+	if s.Node == "" {
+		s.Node = protocol.DefaultNodeID
+	}
+	node, err := protocol.NormalizeNodeID(s.Node)
+	if err != nil {
+		return false, false, fmt.Errorf("%w: %v", ErrBadSpec, err)
+	}
+	s.Node = node
+	if s.Priority < PriorityAuto || s.Priority > PriorityManual {
+		return false, false, fmt.Errorf("%w: priority must be 0, 1 or 2", ErrBadSpec)
+	}
+	if len(s.IdempotencyKey) > 128 {
+		return false, false, fmt.Errorf("%w: idempotency_key is longer than 128 bytes", ErrBadSpec)
+	}
+	return app, siteBackup, nil
+}
+
+func validateRunAs(s *Spec) error {
+	if s.RunAs != "" {
+		switch s.RunAs {
+		case RunAsService, RunAsRoot:
+		default:
+			return fmt.Errorf("%w: run_as must be saopanel or root", ErrBadSpec)
+		}
+	}
+	if s.Kind == KindCronRun {
+		return validateCronSpec(s)
+	}
+	if s.RunAs != "" && s.Kind != KindDatabaseDump && s.Kind != KindDatabaseImport {
+		return fmt.Errorf("%w: only a cron_run or database job names run_as", ErrBadSpec)
 	}
 	return nil
 }
@@ -258,6 +289,21 @@ func validateDatabaseRun(kind Kind, d *protocol.DatabaseRun) error {
 			return err
 		}
 	}
+	if d.Socket != "" {
+		if err := absolute("socket", d.Socket); err != nil {
+			return err
+		}
+	}
+	if d.DumpBin != "" {
+		if err := absolute("dump_bin", d.DumpBin); err != nil {
+			return err
+		}
+	}
+	if d.ImportBin != "" {
+		if err := absolute("import_bin", d.ImportBin); err != nil {
+			return err
+		}
+	}
 	if d.Engine == "sqlite" {
 		if err := absolute("sqlite", d.SQLite); err != nil {
 			return err
@@ -277,53 +323,6 @@ func validateAppSpec(s *Spec) error {
 	}
 	if s.AppsRoot == "" || s.UnitDir == "" || s.ManifestDir == "" {
 		return fmt.Errorf("%w: app_install needs apps_root, unit_dir and manifest_dir", ErrBadSpec)
-	}
-	return nil
-}
-
-func validateCronSpec(s *Spec) error {
-	if len(s.Command) == 0 {
-		return fmt.Errorf("%w: cron_run needs a command", ErrBadSpec)
-	}
-	if len(s.Command) > 32 {
-		return fmt.Errorf("%w: cron_run takes at most 32 arguments", ErrBadSpec)
-	}
-	for _, a := range s.Command {
-		if len(a) > 1024 || strings.ContainsRune(a, 0) {
-			return fmt.Errorf("%w: an argument is too long or has a NUL", ErrBadSpec)
-		}
-	}
-	switch s.RunAs {
-	case "", RunAsService, RunAsRoot:
-	default:
-		return fmt.Errorf("%w: run_as must be saopanel or root", ErrBadSpec)
-	}
-	return nil
-}
-
-func validateBackup(kind Kind, b *protocol.BackupRun) error {
-	if b == nil {
-		return fmt.Errorf("%w: %s needs a backup payload", ErrBadSpec, kind)
-	}
-	if b.ID == "" || b.SiteID == "" {
-		return fmt.Errorf("%w: backup id and site id are required", ErrBadSpec)
-	}
-	if kind == KindSiteBackup {
-		if b.SiteJSON == "" || b.Root == "" {
-			return fmt.Errorf("%w: site backup needs site_json and root", ErrBadSpec)
-		}
-	} else if b.Archive == "" || b.Staging == "" {
-		return fmt.Errorf("%w: %s needs archive and staging", ErrBadSpec, kind)
-	}
-	for field, path := range map[string]string{
-		"archive": b.Archive, "root": b.Root, "staging": b.Staging,
-	} {
-		if path == "" {
-			continue
-		}
-		if err := absolute(field, path); err != nil {
-			return err
-		}
 	}
 	return nil
 }

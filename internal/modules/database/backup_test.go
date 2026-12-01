@@ -21,6 +21,10 @@ func (q *captureQueue) Submit(_ context.Context, spec jobs.Spec) (jobs.Job, bool
 
 func (q *captureQueue) List(context.Context, int) ([]jobs.Job, error) { return nil, nil }
 
+func (q *captureQueue) Get(context.Context, string) (jobs.Job, error) {
+	return jobs.Job{}, jobs.ErrNotFound
+}
+
 type testApprover struct {
 	nonce string
 }

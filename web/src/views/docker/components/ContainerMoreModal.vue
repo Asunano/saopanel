@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import type { DockerContainer } from '../../../api/docker'
+import { UiButton, UiModal, UiTag } from '../../../components/ui'
+import { containerState, shortID } from '../format'
+
+defineProps<{ container: DockerContainer | null }>()
+const visible = defineModel<boolean>('visible', { required: true })
+const emit = defineEmits<{
+  (e: 'inspect', container: DockerContainer): void
+  (e: 'stats', container: DockerContainer): void
+  (e: 'restart', container: DockerContainer): void
+  (e: 'remove', container: DockerContainer): void
+}>()
+</script>
+
+<template>
+  <UiModal
+    :visible="visible"
+    :title="container ? `容器操作 · ${container.name}` : '容器操作'"
+    :width="560"
+    :footer="false"
+    @cancel="visible = false"
+  >
+    <div v-if="container" class="target">
+      <div class="head">
+        <strong class="mono">{{ container.name }}</strong>
+        <UiTag :color="containerState(container.state).color" size="small">
+          {{ containerState(container.state).label }}
+        </UiTag>
+        <span class="hint mono">{{ shortID(container.id) }}</span>
+      </div>
+      <span class="hint mono">{{ container.image }}</span>
+    </div>
+
+    <div class="grid">
+      <UiButton long @click="container && emit('inspect', container)">查看详情</UiButton>
+      <UiButton long @click="container && emit('stats', container)">资源占用</UiButton>
+      <UiButton long @click="container && emit('restart', container)">重启容器</UiButton>
+      <UiButton
+        long
+        status="danger"
+        @click="container && emit('remove', container)"
+      >
+        删除容器
+      </UiButton>
+    </div>
+
+    <p class="hint">
+      列表与详情对所有容器可读；日志、资源读取和写操作受 docker.allowed_containers
+      白名单约束。后端仍会再次校验白名单和 typed confirm。
+    </p>
+
+    <div class="actions">
+      <UiButton @click="visible = false">关闭</UiButton>
+    </div>
+  </UiModal>
+</template>
+
+<style scoped>
+.target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-16);
+  padding: var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--sp-8);
+  background: var(--color-fill-1);
+}
+
+.head,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-8);
+}
+
+.actions {
+  justify-content: flex-end;
+  margin-top: var(--sp-16);
+}
+
+.mono {
+  overflow-wrap: anywhere;
+  font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
+}
+
+.hint {
+  margin: var(--sp-12) 0 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+@media (max-width: 480px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

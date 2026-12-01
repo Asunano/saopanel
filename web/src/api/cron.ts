@@ -2,12 +2,38 @@
 // Same shape as api/appstore.ts — JSON in, JSON out, errors carry a code.
 
 export type Backend = 'internal' | 'system'
+export type TaskType = 'shell' | 'backup' | 'url' | 'log'
+
+// The flat params object the backend validates per type. Every field is
+// optional here because only one type's fields are meaningful at a time; the
+// form only shows the group for the selected type.
+export interface CronParams {
+  type?: TaskType
+  source?: string
+  dest?: string
+  keep?: number
+  prefix?: string
+  url?: string
+  method?: 'GET' | 'HEAD' | 'POST'
+  headers?: Record<string, string>
+  body?: string
+  expect_status?: number
+  expect_contains?: string
+  allow_private?: boolean
+  path?: string
+  pattern?: string
+  older_than_days?: number
+  recursive?: boolean
+  dry_run?: boolean
+}
 
 export interface CronTask {
   id: string
   name: string
   expr: string
   command: string
+  type: TaskType
+  params: CronParams
   run_as: 'saopanel' | 'root'
   backend: Backend
   enabled: boolean
@@ -19,6 +45,8 @@ export interface CronTask {
   last_run_at: number
   last_status: string
   last_job_id: string
+  last_duration_ms: number
+  last_error?: string
   cron_unavailable?: string
 }
 
@@ -31,6 +59,14 @@ export interface CronBackends {
 export interface CronList {
   tasks: CronTask[]
   backends: CronBackends
+  presets: CronPresets
+}
+
+export interface CronPresets {
+  web_root: string
+  logs: string
+  backups: string
+  database_backups: string
 }
 
 export interface CronJob {
@@ -39,7 +75,10 @@ export interface CronJob {
   message?: string
   progress: number
   created_at: string
+  started_at?: string
   finished_at?: string
+  exit_code?: number
+  runtime_max_sec?: number
 }
 
 export class CronError extends Error {
@@ -49,6 +88,25 @@ export class CronError extends Error {
   ) {
     super(message)
   }
+}
+
+const ERROR_HINTS: Record<string, string> = {
+  args_invalid: '任务参数不合法',
+  cron_unavailable: '宿主机当前无法运行该调度后端',
+  root_requires_human: 'root 任务只能由人工在面板中创建或修改',
+  unsupported_for_backend: '该表达式不被 crond 支持',
+  not_found: '任务不存在',
+  root_task_needs_name: 'root 任务必须有名称',
+  root_task_confirm_mismatch: '请按提示输入任务名',
+  root_task_needs_approval: 'root 任务需要一次审批',
+}
+
+export function describeCronError(error: unknown): string {
+  if (error instanceof CronError) {
+    const hint = ERROR_HINTS[error.code]
+    return hint ? `${hint}：${error.message}` : error.message
+  }
+  return error instanceof Error ? error.message : String(error)
 }
 
 async function read<T>(response: Response): Promise<T> {
@@ -134,5 +192,10 @@ export async function taskHistory(id: string): Promise<CronJob[]> {
   const body = await read<{ jobs: CronJob[] }>(
     await fetch(`/api/cron/tasks/${encodeURIComponent(id)}/history`),
   )
+  return body.jobs ?? []
+}
+
+export async function recentRuns(limit = 50): Promise<CronJob[]> {
+  const body = await read<{ jobs: CronJob[] }>(await fetch(`/api/cron/runs?limit=${limit}`))
   return body.jobs ?? []
 }

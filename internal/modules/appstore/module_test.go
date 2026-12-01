@@ -30,9 +30,11 @@ type fakeQueue struct {
 	created  bool
 	gotState []state.State
 	job      jobs.Job
+	lastSpec jobs.Spec
 }
 
-func (f *fakeQueue) Submit(context.Context, jobs.Spec) (jobs.Job, bool, error) {
+func (f *fakeQueue) Submit(_ context.Context, spec jobs.Spec) (jobs.Job, bool, error) {
+	f.lastSpec = spec
 	return f.job, f.created, nil
 }
 func (f *fakeQueue) List(context.Context, int) ([]jobs.Job, error) {
@@ -116,7 +118,7 @@ func TestCancelledInstallProjectedFromTheFilesystem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	yaml := "id: nginx\nname: Nginx\nversion: 1.31.9\nbuild: sao-r1\nruntime: systemd\n" +
+	yaml := "id: nginx\nname: Nginx\nversion: 1.31.9\nbuild: sao-r1\nruntime:\n  kind: systemd\n  executable: sbin/nginx\n" +
 		"install:\n  type: tarball\n  url: https://example.invalid/a.tar.gz\n" +
 		"  sha256: \"a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad\"\n  size: 1\n" +
 		"capabilities: [http_ssl]\nservices:\n  - unit: saopanel-nginx\n    ports: [80]\n" +
@@ -221,7 +223,7 @@ func TestListSettlesASuccessfulInstallOnTheSamePoll(t *testing.T) {
 	if err := os.Symlink(verDir, filepath.Join(apps, "nginx", "current")); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "id: nginx\nname: Nginx\nversion: 1.31.9\nbuild: sao-r1\nruntime: systemd\n" +
+	yaml := "id: nginx\nname: Nginx\nversion: 1.31.9\nbuild: sao-r1\nruntime:\n  kind: systemd\n  executable: sbin/nginx\n" +
 		"install:\n  type: tarball\n  url: https://example.invalid/a.tar.gz\n" +
 		"  sha256: \"a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad\"\n  size: 1\n" +
 		"capabilities: [http_ssl]\nservices:\n  - unit: saopanel-nginx\n    ports: [80]\n" +

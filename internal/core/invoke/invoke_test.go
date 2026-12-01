@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"testing"
+	"time"
 
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/registry"
@@ -48,11 +52,74 @@ func newDispatcher(t *testing.T) *Dispatcher {
 				return nil, codedErr{code: CodePermissionDenied}
 			},
 		},
+		{
+			Name: "file.write",
+			Risk: tool.RiskWrite,
+			Call: func(context.Context, json.RawMessage) (any, error) {
+				return map[string]any{"ok": true}, nil
+			},
+		},
+		{
+			Name: "file.remove",
+			Risk: tool.RiskDestructive,
+			Call: func(context.Context, json.RawMessage) (any, error) {
+				return map[string]any{"ok": true}, nil
+			},
+		},
 	}})
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
+	if err := reg.Register(fakeModule{name: "cron", tools: []tool.Tool{{
+		Name: "cron.run",
+		Risk: tool.RiskWrite,
+		Call: func(context.Context, json.RawMessage) (any, error) {
+			return map[string]any{"ok": true}, nil
+		},
+	}}}); err != nil {
+		t.Fatalf("register cron: %v", err)
+	}
 	return NewDispatcher(reg, nil, nil, nil)
+}
+
+func TestRoleGate(t *testing.T) {
+	tests := []struct {
+		name     string
+		tool     string
+		role     string
+		apiKey   bool
+		scopes   []string
+		wantCode string
+	}{
+		{name: "viewer read", tool: "file.stat", role: "viewer"},
+		{name: "viewer write", tool: "file.write", role: "viewer", wantCode: CodePermissionDenied},
+		{name: "operator write", tool: "file.write", role: "operator", wantCode: CodeApprovalRequired},
+		{name: "operator system-critical write", tool: "cron.run", role: "operator", wantCode: CodePermissionDenied},
+		{name: "admin system-critical write", tool: "cron.run", role: "admin", wantCode: CodeApprovalRequired},
+		{name: "operator destructive", tool: "file.remove", role: "operator", wantCode: CodePermissionDenied},
+		{name: "admin destructive", tool: "file.remove", role: "admin", wantCode: CodeApprovalRequired},
+		{name: "key admin without scope", tool: "file.remove", role: "admin", apiKey: true, wantCode: CodePermissionDenied},
+		{name: "key admin with scope", tool: "file.remove", role: "admin", apiKey: true,
+			scopes: []string{"destructive"}, wantCode: CodeApprovalRequired},
+		{name: "unknown role", tool: "file.stat", role: "root", wantCode: CodePermissionDenied},
+	}
+	d := newDispatcher(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env, _ := d.Invoke(context.Background(), Request{
+				Tool: tt.tool, Role: tt.role, APIKey: tt.apiKey, Scopes: tt.scopes,
+			})
+			if tt.wantCode == "" {
+				if !env.OK {
+					t.Fatalf("ok=false err=%+v", env.Error)
+				}
+				return
+			}
+			if env.Error == nil || env.Error.Code != tt.wantCode {
+				t.Fatalf("error = %+v, want %s", env.Error, tt.wantCode)
+			}
+		})
+	}
 }
 
 func TestInvokeSuccessEnvelope(t *testing.T) {
@@ -108,6 +175,77 @@ func TestInvokeMapsCodedError(t *testing.T) {
 	}
 }
 
+// TestInvokeMapsOSPermissionError covers the real file.list failure on a
+// root-owned directory: the tool returns an *fs.PathError, not a coded error.
+func TestInvokeMapsOSPermissionError(t *testing.T) {
+	cases := map[string]error{
+		"bare":    os.ErrPermission,
+		"wrapped": fmt.Errorf("list /opt/saopanel/www/text: %w", os.ErrPermission),
+		"path":    &fs.PathError{Op: "open", Path: "/opt/saopanel/www/text", Err: os.ErrPermission},
+	}
+	for name, want := range cases {
+		t.Run(name, func(t *testing.T) {
+			reg := registry.New()
+			_ = reg.Register(fakeModule{name: "file", tools: []tool.Tool{{
+				Name: "file.list",
+				Risk: tool.RiskRead,
+				Call: func(context.Context, json.RawMessage) (any, error) {
+					return nil, want
+				},
+			}}})
+			env, status := NewDispatcher(reg, nil, nil, nil).Invoke(context.Background(),
+				Request{Tool: "file.list"})
+			if env.OK || status != 403 || env.Error.Code != CodePermissionDenied {
+				t.Fatalf("ok=%v status=%d err=%+v", env.OK, status, env.Error)
+			}
+		})
+	}
+}
+
+// codedPermErr both carries a code and unwraps to fs.ErrPermission: the typed
+// code must win, otherwise policy denials would be flattened to 403.
+type codedPermErr struct{}
+
+func (codedPermErr) Error() string { return "denied by policy" }
+func (codedPermErr) Code() string  { return CodeArgsInvalid }
+func (codedPermErr) Unwrap() error { return os.ErrPermission }
+
+func TestInvokeCodedErrorOutranksPermission(t *testing.T) {
+	reg := registry.New()
+	_ = reg.Register(fakeModule{name: "file", tools: []tool.Tool{{
+		Name: "file.read",
+		Risk: tool.RiskRead,
+		Call: func(context.Context, json.RawMessage) (any, error) {
+			return nil, codedPermErr{}
+		},
+	}}})
+	env, status := NewDispatcher(reg, nil, nil, nil).Invoke(context.Background(),
+		Request{Tool: "file.read"})
+	if env.OK || status != 422 || env.Error.Code != CodeArgsInvalid {
+		t.Fatalf("ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+}
+
+// TestInvokeMapsTimeout keeps the deadline branch covered next to the new
+// permission branch.
+func TestInvokeMapsTimeout(t *testing.T) {
+	reg := registry.New()
+	_ = reg.Register(fakeModule{name: "file", tools: []tool.Tool{{
+		Name:    "file.slow",
+		Risk:    tool.RiskRead,
+		Timeout: 50 * time.Millisecond,
+		Call: func(ctx context.Context, _ json.RawMessage) (any, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}}})
+	env, status := NewDispatcher(reg, nil, nil, nil).Invoke(context.Background(),
+		Request{Tool: "file.slow"})
+	if env.OK || status != 504 || env.Error.Code != CodeTimeout {
+		t.Fatalf("ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+}
+
 // allowAll stands in for an approved, unconsumed nonce.
 type allowAll struct{ err error }
 
@@ -146,12 +284,35 @@ func TestInvokeGatesWriteTools(t *testing.T) {
 	}
 }
 
+func TestInvokeUsesContextPrincipal(t *testing.T) {
+	d := newDispatcher(t)
+	d.appr = allowAll{}
+	viewer := approval.WithPrincipal(context.Background(), approval.Principal{
+		Actor: "key:viewer", Role: "viewer", APIKey: true,
+	})
+	env, status := d.Invoke(viewer, Request{Tool: "file.write"})
+	if env.OK || status != 403 || env.Error.Code != CodePermissionDenied {
+		t.Fatalf("viewer context: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+
+	// An admin key without the destructive scope must be tightened by the
+	// context principal even when the Request carries no key fields.
+	unscoped := approval.WithPrincipal(context.Background(), approval.Principal{
+		Actor: "key:admin", Role: "admin", APIKey: true,
+	})
+	env, status = d.Invoke(unscoped, Request{Tool: "file.remove"})
+	if env.OK || status != 403 || env.Error.Code != CodePermissionDenied {
+		t.Fatalf("unscoped key context: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+}
+
 func TestStatusForMatchesDocTable(t *testing.T) {
 	cases := map[string]int{
 		"":                   200,
 		CodeUnauthenticated:  401,
 		CodePermissionDenied: 403,
 		CodeToolNotFound:     404,
+		CodeNodeNotFound:     404,
 		CodeArgsInvalid:      422,
 		CodeApprovalRequired: 403,
 		CodeApprovalExpired:  409,

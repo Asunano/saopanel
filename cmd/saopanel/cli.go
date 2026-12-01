@@ -58,6 +58,9 @@ usage:
   saopanel module list              list registered modules (one per line)
   saopanel paths [--check]          print the layout tree (or verify it)
   saopanel job --spec <file>        run one job process (internal; started by the panel)
+  saopanel restore --from <file>    validate and restore a panel database backup
+  saopanel backup remote status     show the configured remote backup target
+  saopanel backup remote test       write/read/delete one probe object
 
 flags:
   -version            print version and exit
@@ -70,6 +73,7 @@ flags:
 environment (wins over the config file, 06 §2):
   SAOPANEL_ROOT (alias: SAOPANEL_DATA), SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
   SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE=off,
+  SAOPANEL_DOCKER_ENABLED, SAOPANEL_DOCKER_SOCKET, SAOPANEL_DOCKER_ALLOW_ALL,
   SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 `, paths.DefaultRoot)
 }

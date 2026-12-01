@@ -1,12 +1,13 @@
 <script setup lang="ts">
-// Card forwards to Arco's <a-card> and adds nothing: no props of its own,
-// no styles, no defaults. Attributes, events and slots reach the official
-// component unchanged, so this layer cannot drift from the shipped look.
+// Card forwards to Arco's <a-card> and marks the surface so the shared
+// depth/radius strategy lives in one stylesheet. `hoverable` is opt-in:
+// only cards that navigate somewhere should lift under the pointer.
 defineOptions({ inheritAttrs: false })
+withDefaults(defineProps<{ hoverable?: boolean }>(), { hoverable: false })
 </script>
 
 <template>
-  <a-card v-bind="$attrs">
+  <a-card v-bind="$attrs" :class="['ui-card', { 'ui-card-hover': hoverable }]">
     <template v-for="(_, slotName) in $slots" :key="slotName" #[slotName]="slotProps">
       <slot :name="slotName" v-bind="slotProps ?? {}" />
     </template>

@@ -11,6 +11,7 @@ package appinstall
 // to start with EACCES instead.
 
 import (
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -55,19 +56,146 @@ func (i *Installer) makeRuntimeDirs(app manifest.Manifest, dir string) error {
 			return err
 		}
 	}
+	if err := i.ensureAppRuntimeDirectory(app); err != nil {
+		return err
+	}
 	return nil
 }
 
-// makeAppDataDir creates <root>/data/<id> and hands it to the app's account.
-// The directory is what an uninstall keeps: the manifest's plan removes the
-// version tree, never the data slot.
+// ensureAppRuntimeDirectory creates the systemd RuntimeDirectory equivalent
+// for the direct backend. systemd creates /run/<runtime_directory> before the
+// service starts; a container has no systemd, so without this Redis starts as
+// the redis account but cannot even chgrp/chmod its own socket directory.
+//
+// The directory is corrected on every call: an old image or an earlier root-run
+// start may have left it root-owned, and the service account needs both ownership
+// and the setgid bit before it can create the socket.
+func (i *Installer) ensureAppRuntimeDirectory(app manifest.Manifest) error {
+	raw := strings.TrimSpace(app.Runtime.RuntimeDirectory)
+	if raw == "" {
+		return nil
+	}
+	dir, err := runtimeDirectoryPath(raw)
+	if err != nil {
+		return coded(CodeManifest, err.Error(), nil)
+	}
+
+	uid, gid, err := i.runtimeDirectoryOwner(app)
+	if err != nil {
+		return err
+	}
+
+	runDir := paths.RunDir()
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return coded(CodeUnpack, "create run dir "+runDir, err)
+	}
+	if err := os.Chmod(runDir, 0o755); err != nil {
+		// The panel runs as saopanel; /run/saopanel is root-owned 0755. A
+		// non-owner cannot chmod it, but it is already traversable. Only fail
+		// when the existing mode really blocks traversal.
+		if fi, statErr := os.Stat(runDir); statErr != nil || fi.Mode().Perm()&0o111 == 0 {
+			return coded(CodeUnpack, "chmod run dir "+runDir, err)
+		}
+	}
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		return coded(CodeUnpack, "create runtime dir "+dir, err)
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		// A panel process running as saopanel cannot chown a runtime directory
+		// owned by mysql/postgres/redis. The entrypoint creates these with the
+		// right owner; a permission error here is not a hard failure unless the
+		// directory is actually unusable.
+		if !os.IsPermission(err) {
+			return coded(CodeUnpack, "chown runtime dir "+dir, err)
+		}
+	}
+	if err := os.Chmod(dir, os.ModeSetgid|0o770); err != nil {
+		if !os.IsPermission(err) {
+			return coded(CodeUnpack, "chmod runtime dir "+dir, err)
+		}
+	}
+	return nil
+}
+
+func (i *Installer) runtimeDirectoryOwner(app manifest.Manifest) (int, int, error) {
+	userName := i.userFor(app)
+	u, err := user.Lookup(userName)
+	if err != nil {
+		return 0, 0, coded(CodeUnpack,
+			"account "+userName+" does not exist (an app may only name an account the deployment already provides)", err)
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return 0, 0, coded(CodeUnpack, "account "+userName+" has no numeric uid", err)
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return 0, 0, coded(CodeUnpack, "account "+userName+" has no numeric gid", err)
+	}
+	if groupName := strings.TrimSpace(app.Runtime.Group); groupName != "" {
+		g, err := user.LookupGroup(groupName)
+		if err != nil {
+			return 0, 0, coded(CodeUnpack,
+				"group "+groupName+" does not exist (an app may only name a group the deployment already provides)", err)
+		}
+		gid, err = strconv.Atoi(g.Gid)
+		if err != nil {
+			return 0, 0, coded(CodeUnpack, "group "+groupName+" has no numeric gid", err)
+		}
+	}
+	return uid, gid, nil
+}
+
+// runtimeDirectoryPath maps systemd's /run-relative RuntimeDirectory into the
+// deployment's RunDir. All shipped manifests use saopanel/<app>; keeping the
+// mapping here makes tests able to set SAOPANEL_RUN_DIR to a temp tree without
+// writing to the machine's /run.
+func runtimeDirectoryPath(raw string) (string, error) {
+	clean := filepath.Clean("/" + strings.TrimSpace(raw))
+	if clean == "/" || strings.HasPrefix(clean, "/../") || clean == "/.." {
+		return "", fmt.Errorf("runtime.runtime_directory %q escapes /run", raw)
+	}
+	rel := strings.TrimPrefix(clean, "/")
+	if rel == "saopanel" {
+		return paths.RunDir(), nil
+	}
+	if strings.HasPrefix(rel, "saopanel/") {
+		return filepath.Join(paths.RunDir(), strings.TrimPrefix(rel, "saopanel/")), nil
+	}
+	return filepath.Join(filepath.Dir(paths.RunDir()), rel), nil
+}
+
+// makeAppDataDir creates <root>/data/<id> and hands it to the app's account
+// and, when runtime.group is set, that group with mode 0770. The directory is
+// what an uninstall keeps: the manifest's plan removes the version tree, never
+// the data slot.
 func (i *Installer) makeAppDataDir(app manifest.Manifest, uid, gid int) error {
 	dir := filepath.Join(filepath.Dir(i.root), "data", app.ID)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	mode := os.FileMode(0o750)
+	if group := strings.TrimSpace(app.Runtime.Group); group != "" {
+		g, err := user.LookupGroup(group)
+		if err != nil {
+			return coded(CodeUnpack, "group "+group+" does not exist (an app may only name a group the deployment already provides)", err)
+		}
+		groupID, err := strconv.Atoi(g.Gid)
+		if err != nil {
+			return coded(CodeUnpack, "group "+group+" has no numeric id", err)
+		}
+		gid = groupID
+		mode = 0o770
+	}
+	if err := os.MkdirAll(dir, mode); err != nil {
 		return coded(CodeUnpack, "create data dir "+dir, err)
 	}
 	if err := os.Chown(dir, uid, gid); err != nil {
 		return coded(CodeUnpack, "chown data dir "+dir, err)
+	}
+	if app.Runtime.Group != "" {
+		// MkdirAll keeps the mode of an existing directory, so an upgrade must
+		// apply the group-readable mode explicitly.
+		if err := os.Chmod(dir, mode); err != nil {
+			return coded(CodeUnpack, "chmod data dir "+dir, err)
+		}
 	}
 	return nil
 }

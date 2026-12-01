@@ -113,6 +113,10 @@ func statusFor(code string) int {
 	switch code {
 	case CodeVersionNotFound, CodeTrashNotFound, CodeSiteNotFound, CodeCertificateNotFound, CodeBackupNotFound:
 		return http.StatusNotFound
+	case CodeDatabaseServerNotFound, CodeDatabaseNotFound, CodeDatabaseBindingNotFound:
+		return http.StatusNotFound
+	case CodeAdminRequired:
+		return http.StatusForbidden
 	case CodeTrashExpired:
 		return http.StatusGone
 	case "domain_taken", "include_conflict", CodeSiteBusy,
@@ -122,9 +126,14 @@ func statusFor(code string) int {
 		// conflict with the state of the site, not with the shape of the
 		// request, so it is a 409 and not a 422.
 		return http.StatusConflict
-	case CodeNoAgent, "nginx_missing", CodeNoStore, CodeBackupUnavailable, CodeJobsUnavailable:
+	case CodeNoAgent, "nginx_missing", CodeNoStore, CodeBackupUnavailable, CodeJobsUnavailable,
+		CodeDatabaseBindingStore, CodeBackupDBUnavailable:
 		return http.StatusServiceUnavailable
-	case CodeBackupDBUnavailable, CodeBackupRemote:
+	case CodeBackupRemote:
+		return http.StatusUnprocessableEntity
+	case CodeBackupDBFailed:
+		return http.StatusBadGateway
+	case CodeDatabaseBindingInvalid:
 		return http.StatusUnprocessableEntity
 	case CodeInsufficientDisk:
 		return http.StatusInsufficientStorage

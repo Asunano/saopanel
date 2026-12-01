@@ -1,5 +1,9 @@
 # M4 spike: database inventory and container detection
 
+> **Superseded（2026-11-28）**：本 spike 的"只读纳管 + 容器检测"范围已被
+> `docs/plan/09-方向修正-服务器直接接管.md` 取代。当前数据库主路径是 server-first 全生命周期；
+> 容器是 M6 独立轨道。本文仅保留为历史设计记录。
+
 状态：设计草案。没有 M4 产品代码，也没有修改 M3 的站点、证书、PHP runtime
 或备份语义。
 

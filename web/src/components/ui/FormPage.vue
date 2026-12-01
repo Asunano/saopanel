@@ -24,7 +24,7 @@ withDefaults(
 </script>
 
 <template>
-  <PageShell>
+  <PageShell form>
     <PageHeader :title="title" :description="description">
       <template v-if="$slots.extra" #extra>
         <slot name="extra" />

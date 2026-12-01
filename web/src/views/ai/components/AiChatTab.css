@@ -1,0 +1,120 @@
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+  height: calc(100vh - 240px);
+  min-height: 520px;
+  min-width: 0;
+}
+
+.chat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.toolbar-model {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.toolbar-label {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.toolbar-value {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--sp-8);
+}
+
+.chat-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--sp-12);
+}
+
+.sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.shortcuts-label {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.approval-hint {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.send-group {
+  display: flex;
+  flex: none;
+  gap: var(--sp-8);
+}
+
+.hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+@media (max-width: 900px) {
+  .chat-main { gap: 0; }
+}
+
+@media (max-width: 720px) {
+  .chat-panel {
+    height: auto;
+    min-height: 68vh;
+  }
+}
+

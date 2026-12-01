@@ -167,6 +167,12 @@ func hashFile(path string) (int64, string, error) {
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// FileDigest is the exported one-file digest used by modules that hand a dump
+// to another module. The archive writer still uses the unexported helper.
+func FileDigest(path string) (int64, string, error) {
+	return hashFile(path)
+}
+
 func fileSHA(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

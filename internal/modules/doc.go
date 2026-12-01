@@ -1,7 +1,7 @@
-// Package modules hosts the 14 panel modules:
+// Package modules hosts the 16 panel modules:
 //
 //	dashboard, system, monitor, terminal, settings, file, logs, ai,
-//	appstore, cron, site, docker, database, security
+//	appstore, cron, site, docker, database, redis, takeover, security
 //
 // M0-1 creates the package only. Each module becomes an empty shell in M0-2
 // (Name/Meta/Depends/Register/Start/Stop), wired through registry.go — the one

@@ -18,7 +18,7 @@ func (i *Installer) fetchAndUnpack(ctx context.Context, app manifest.Manifest, d
 	// The app directory has to exist before the download can land in it, and the
 	// archive is cleaned up even when the checksum rejects it: a failed install
 	// must leave the app directory exactly as it found it.
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+	if err := ensureAppTreeDir(filepath.Dir(dir)); err != nil {
 		return coded(CodeDownload, "create app dir", err)
 	}
 	archive := dir + ".tar.gz"
@@ -35,6 +35,10 @@ func (i *Installer) fetchAndUnpack(ctx context.Context, app manifest.Manifest, d
 	if err := os.Rename(dir+".tmp", dir); err != nil {
 		os.RemoveAll(dir + ".tmp")
 		return coded(CodeUnpack, "move into place", err)
+	}
+	if err := ensureAppTreeDir(dir); err != nil {
+		os.RemoveAll(dir)
+		return coded(CodeUnpack, "ensure version dir", err)
 	}
 	// Templates are filled before anything points at the tree: a config with an
 	// unfilled placeholder must not become the running version.
@@ -60,6 +64,8 @@ func (i *Installer) installFiles(ctx context.Context, app manifest.Manifest, p P
 		if err := i.fetchAndUnpack(ctx, app, dir, p); err != nil {
 			return err
 		}
+	} else if err := ensureAppTreeDir(dir); err != nil {
+		return coded(CodeUnpack, "ensure version dir", err)
 	}
 	previous, hadPrevious := i.currentTarget(app.ID)
 	if err := i.rememberPrevious(app.ID, previous); err != nil {

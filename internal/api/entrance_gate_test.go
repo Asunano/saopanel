@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -193,6 +194,7 @@ func TestLogoutClearsBothCookies(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: "sess-admin"})
 	req.AddCookie(&http.Cookie{Name: gate.Cookie, Value: env.gate.Token()})
+	addTestCSRF(req)
 	rec := httptest.NewRecorder()
 	env.h.ServeHTTP(rec, req)
 
@@ -235,6 +237,67 @@ func TestResetInvalidatesOldGate(t *testing.T) {
 	if rec := env.do(t, http.MethodGet, "/"+env.gate.Path(), map[string]string{auth.SessionCookie: "sess-admin"}, nil); rec.Code != http.StatusFound {
 		t.Fatalf("session after reset = %d, want 302 through the new door", rec.Code)
 	}
+}
+
+func TestGateLoginSecondFactor(t *testing.T) {
+	env := newGateEnv(t, true)
+	env.auth.twoFactor = true
+	env.auth.validCode = "654321"
+
+	rec := env.signIn(t)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("password stage = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Header().Get("Set-Cookie"), auth.SessionCookie) {
+		t.Fatalf("password stage issued a session: %v", rec.Result().Cookies())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `name="challenge"`) || !strings.Contains(body, `name="code"`) {
+		t.Fatalf("entrance page is not a second-factor form: %s", body)
+	}
+	challenge := between(body, `name="challenge" value="`, `"`)
+	if challenge == "" {
+		t.Fatalf("challenge missing from page: %s", body)
+	}
+
+	form := url.Values{
+		"csrf":      {csrfToken(testEntrance, env.gate.Epoch())},
+		"next":      {"/"},
+		"challenge": {challenge},
+		"code":      {"654321"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/"+testEntrance, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	env.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("second factor = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var session, gateCookie bool
+	for _, c := range rec.Result().Cookies() {
+		switch c.Name {
+		case auth.SessionCookie:
+			session = true
+		case gate.Cookie:
+			gateCookie = true
+		}
+	}
+	if !session || !gateCookie {
+		t.Fatalf("cookies after second factor = %v", rec.Result().Cookies())
+	}
+}
+
+func between(s, start, end string) string {
+	i := strings.Index(s, start)
+	if i < 0 {
+		return ""
+	}
+	s = s[i+len(start):]
+	j := strings.Index(s, end)
+	if j < 0 {
+		return ""
+	}
+	return s[:j]
 }
 
 func TestAccessLogScrubsEntrance(t *testing.T) {

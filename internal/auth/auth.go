@@ -48,16 +48,59 @@ type User struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
+	// Scopes are extra permissions attached to an account or API key. They are
+	// not secret; the UI can show them and scripts can inspect them.
+	Scopes []string `json:"scopes,omitempty"`
+	// Restricted marks a session created while public-bind 2FA policy is
+	// unsatisfied. It is not returned to the browser; the session response
+	// carries a dedicated two_factor_setup_required flag instead.
+	Restricted bool `json:"-"`
+	// APIKey marks a script principal. The invoke risk gate uses it to deny
+	// destructive tools unless the key carries ScopeDestructive.
+	APIKey bool `json:"-"`
+	// KeyName is the display name of the key behind an API-key principal.
+	KeyName string `json:"-"`
 }
 
 // Service is the auth entry point. It is safe for concurrent use.
 type Service struct {
-	db  *sql.DB
-	now func() time.Time
+	db         *sql.DB
+	now        func() time.Time
+	totpKey    []byte
+	challenges *challengeStore
 }
 
 // New wraps the database handle.
-func New(db *sql.DB) *Service { return &Service{db: db, now: time.Now} }
+func New(db *sql.DB) *Service {
+	return &Service{db: db, now: time.Now, challenges: newChallengeStore()}
+}
+
+// NewWithKey wires the TOTP credential key. It refuses to mint a new key when
+// the database already holds ciphertext: that would silently orphan every
+// stored secret and make an enabled second factor impossible to verify.
+func NewWithKey(db *sql.DB, keyPath string) (*Service, error) {
+	s := New(db)
+	hasCiphertext, err := s.hasTOTPCiphertext(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	key, err := loadOrCreateAuthKey(keyPath, hasCiphertext)
+	if err != nil {
+		return nil, err
+	}
+	s.totpKey = key
+	if hasCiphertext {
+		var cipher string
+		if err := db.QueryRow(
+			`SELECT secret_cipher FROM auth_totp WHERE secret_cipher <> '' LIMIT 1`).
+			Scan(&cipher); err == nil && cipher != "" {
+			if _, err := openAuthSecret(key, cipher); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s, nil
+}
 
 // HasUsers reports whether the first-run wizard already ran.
 func (s *Service) HasUsers(ctx context.Context) (bool, error) {
@@ -93,56 +136,14 @@ func (s *Service) Setup(ctx context.Context, username, password string) (User, e
 	}
 	now := s.now().Unix()
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)`,
-		username, hash, now)
+		`INSERT INTO users (username, password_hash, role, created_at, updated_at)
+		 VALUES (?, ?, 'admin', ?, ?)`,
+		username, hash, now, now)
 	if err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
 	id, _ := res.LastInsertId()
 	return User{ID: id, Username: username, Role: "admin"}, nil
-}
-
-// Login verifies the password and opens a session. On success it returns the
-// user, the cookie token and the expiry.
-func (s *Service) Login(ctx context.Context, username, password, ip, ua string) (User, string, time.Time, error) {
-	var (
-		u    User
-		hash string
-	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, password_hash FROM users WHERE username = ?`,
-		strings.TrimSpace(username)).Scan(&u.ID, &u.Username, &u.Role, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Spend the same time as a real verification so the response time
-		// does not reveal whether the username exists.
-		_, _ = verifyPassword(password, dummyHash)
-		return User{}, "", time.Time{}, ErrInvalidCredentials
-	}
-	if err != nil {
-		return User{}, "", time.Time{}, err
-	}
-	ok, err := verifyPassword(password, hash)
-	if err != nil || !ok {
-		return User{}, "", time.Time{}, ErrInvalidCredentials
-	}
-
-	token, err := newToken()
-	if err != nil {
-		return User{}, "", time.Time{}, err
-	}
-	now := s.now()
-	expires := now.Add(SessionTTL)
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, ip, user_agent)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		hashToken(token), u.ID, now.Unix(), now.Unix(), expires.Unix(), ip, truncate(ua, 200)); err != nil {
-		return User{}, "", time.Time{}, fmt.Errorf("create session: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE users SET last_login_at = ? WHERE id = ?`, now.Unix(), u.ID); err != nil {
-		return User{}, "", time.Time{}, err
-	}
-	return u, token, expires, nil
 }
 
 // Session resolves a cookie token to a user and rolls the expiry forward.
@@ -152,15 +153,19 @@ func (s *Service) Session(ctx context.Context, token string) (User, bool, error)
 		return User{}, false, nil
 	}
 	var (
-		u         User
-		expiresAt int64
-		lastSeen  int64
+		u          User
+		scopes     string
+		expiresAt  int64
+		lastSeen   int64
+		restricted int
+		disabled   int
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.username, u.role, s.expires_at, s.last_seen
+		SELECT u.id, u.username, u.role, u.scopes_json, u.disabled,
+		       s.expires_at, s.last_seen, s.restricted
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?`, hashToken(token)).
-		Scan(&u.ID, &u.Username, &u.Role, &expiresAt, &lastSeen)
+		Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled, &expiresAt, &lastSeen, &restricted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
 	}
@@ -169,6 +174,11 @@ func (s *Service) Session(ctx context.Context, token string) (User, bool, error)
 	}
 
 	now := s.now()
+	if disabled != 0 {
+		// A disabled account's cookie dies on its next request.
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hashToken(token))
+		return User{}, false, nil
+	}
 	if now.Unix() >= expiresAt {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hashToken(token))
 		return User{}, false, nil
@@ -181,6 +191,8 @@ func (s *Service) Session(ctx context.Context, token string) (User, bool, error)
 			return User{}, false, err
 		}
 	}
+	u.Restricted = restricted != 0
+	u.Scopes = parseScopes(scopes)
 	return u, true, nil
 }
 

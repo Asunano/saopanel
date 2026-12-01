@@ -281,13 +281,20 @@ build_local() {
 		return 0
 	fi
 	if $DRY_RUN; then
-		note "[dry-run] no package in $dir/dist; would run: make release VERSION=$WANT_VERSION"
+		note "[dry-run] no package in $dir/dist; would run: ALLOW_UNSIGNED=1 make release VERSION=$WANT_VERSION (unsigned local build)"
 		return 0
 	fi
 	command -v make >/dev/null 2>&1 || die "make is required to build a package (or pass --package <url>)"
 	command -v go >/dev/null 2>&1 || die "Go 1.23+ is required to build a package (or pass --package <url>)"
-	note "build   : make release VERSION=$WANT_VERSION"
-	(cd "$dir" && make release VERSION="$WANT_VERSION")
+	if [ -n "${SAOPANEL_RELEASE_SIGNING_KEY:-}" ] || [ -n "${SAOPANEL_RELEASE_SIGNING_KEY_B64:-}" ]; then
+		note "build   : make release VERSION=$WANT_VERSION (signed)"
+		(cd "$dir" && make release VERSION="$WANT_VERSION")
+	else
+		note "build   : make release VERSION=$WANT_VERSION (UNSIGNED local build)"
+		note "warning : 本地未签名构建，不可用于生产或公开分发。"
+		note "warning : local unsigned build; do not publish or use in production."
+		(cd "$dir" && ALLOW_UNSIGNED=1 make release VERSION="$WANT_VERSION")
+	fi
 	pkg=$(find_built_package "$dir")
 	[ -n "$pkg" ] || die "build finished but no package for linux/$ARCH was produced"
 	PKG=$pkg
@@ -374,7 +381,7 @@ elif $FROM_SOURCE || [ -z "$LOCAL_INSTALLER" ]; then
 	fi
 	if $DRY_RUN; then
 		note "[dry-run] no local checkout; would download $SOURCE_URL, build, and install"
-		note "[dry-run] command: make release VERSION=$WANT_VERSION"
+		note "[dry-run] command: ALLOW_UNSIGNED=1 make release VERSION=$WANT_VERSION (unsigned local build)"
 		note "[dry-run] then: bash deploy/install.sh --offline dist/saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz ${PASS[*]}"
 		exit 0
 	fi

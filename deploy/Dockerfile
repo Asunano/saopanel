@@ -51,15 +51,31 @@ FROM alpine:3.20
 
 # ACME and any outbound TLS need a trust store; tzdata keeps log timestamps
 # readable for the operator.
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata util-linux
 
-# The accounts the app manifests name in runtime.user. On a host, install.sh
-# creates them; a container has no install.sh, so the image is the deployment.
-# Without them php-fpm and the database servers would fall back to root, and
-# both refuse to run as root.
-RUN addgroup -S www-php && adduser -S -D -H -G www-php www-php \
+# The accounts the app manifests name in runtime.user, plus the group the
+# database packages share with the panel (runtime.group: saopanel-db). On a
+# host, install.sh creates them; a container has no install.sh, so the image is
+# the deployment. Without them php-fpm, the database servers and Redis would
+# fall back to root, and they refuse or must not run as root.
+#
+# The panel itself still runs as root inside this unprivileged container, so the
+# saopanel-db membership is not what grants it access here; it is present so the
+# same unit/package contract and manual `setpriv` runs behave like a host.
+RUN addgroup -S saopanel-db \
+    && addgroup -S saopanel && adduser -S -D -H -G saopanel saopanel \
+    && addgroup saopanel saopanel-db \
+    && addgroup -S www-php && adduser -S -D -H -G www-php www-php \
+    && addgroup saopanel www-php \
     && addgroup -S mysql && adduser -S -D -H -G mysql mysql \
+    && addgroup mysql saopanel-db \
     && addgroup -S postgres && adduser -S -D -H -G postgres postgres \
+    && addgroup postgres saopanel-db \
+    && addgroup -S redis && adduser -S -D -H -G redis redis \
+    && addgroup redis saopanel-db \
+    && mkdir -p /run/saopanel/redis \
+    && chown redis:saopanel-db /run/saopanel/redis \
+    && chmod 2770 /run/saopanel/redis \
     && mkdir -p /opt/saopanel/www /opt/saopanel/log/apps /opt/saopanel/data \
     && chown -R www-php:www-php /opt/saopanel/www
 

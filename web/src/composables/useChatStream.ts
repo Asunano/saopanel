@@ -11,6 +11,7 @@ import {
 } from '../api/ai'
 import { findApprovalCard, findToolCard, markApprovalCard } from './approval'
 import { readTerminalFields, type ApprovalDecision } from '../types/ai'
+import { activeNodeId } from './useNodeContext'
 
 export type ChatState = 'idle' | 'connecting' | 'streaming' | 'waiting_approval' | 'done' | 'error'
 type RunOutcome = 'ok' | 'transport_error' | 'server_error'
@@ -45,6 +46,7 @@ export interface PendingApproval {
   argsBytes?: number
   roots: string[]
   risk: string
+  node?: string
   callId: string
   // The wire card id and the numeric ChatItem id name the same card. The modal
   // and the decision both use it, never "the first card with this tool name".
@@ -225,6 +227,30 @@ function classify(code: string, msg: string): Banner {
         message: msg || 'AI 模块没有接线，面板重启或修复配置后再试。',
         action: 'none',
       }
+    case 'node_not_found':
+      return {
+        code,
+        kind: 'error',
+        title: '所选节点不存在',
+        message: msg || '这个节点没有接入当前面板，请在顶部节点选择器里换一个。',
+        action: 'none',
+      }
+    case 'node_offline':
+      return {
+        code,
+        kind: 'error',
+        title: '所选节点离线',
+        message: msg || '工具调用没有发出。等节点恢复在线，或切换到其他节点后重新发送。',
+        action: 'retry',
+      }
+    case 'node_hub_unavailable':
+      return {
+        code,
+        kind: 'fatal',
+        title: '节点服务未接线',
+        message: msg || '当前面板没有节点列表；去掉节点选择后可以继续使用最近活跃节点。',
+        action: 'none',
+      }
     default:
       return {
         code,
@@ -266,6 +292,9 @@ const stopped = ref(false)
 let controller: AbortController | null = null
 let counter = 0
 let lastUserText = ''
+// The node the last message was sent to. Retry must not silently move a failed
+// task to a node the operator selected in the meantime.
+let lastNodeId = ''
 let userStop = false
 // The last `error` frame, if any. A stream can close with HTTP 200 and an error
 // event; treating that as success is what left a card stuck in `running`.
@@ -414,6 +443,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       argsBytes: Number(data.args_bytes ?? 0),
       roots: Array.isArray(data.roots) ? (data.roots as string[]) : [],
       risk: card?.risk ?? 'write',
+      node: String(data.node ?? ''),
       callId: card?.callId || wireCall,
       wireCardId: card?.cardId || wireCard,
       cardId: card?.id,
@@ -533,9 +563,10 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     // Build before pushing: the current message travels in `message`, not in
     // the history array.
     const history = textHistory()
+    lastNodeId = activeNodeId()
     push({ id: nextId(), role: 'user', text })
     state.value = 'connecting'
-    await run(startChat(text, sessionId.value || undefined, history, open().signal))
+    await run(startChat(text, sessionId.value || undefined, history, open().signal, lastNodeId))
   }
 
   // retry re-sends the last user message without adding a second bubble, and
@@ -561,7 +592,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     stopped.value = false
     state.value = 'connecting'
     const history = textHistory(true)
-    await run(startChat(lastUserText, sessionId.value || undefined, history, open().signal))
+    await run(startChat(lastUserText, sessionId.value || undefined, history, open().signal, lastNodeId))
   }
 
   async function decide(decision: 'approve' | 'deny') {
@@ -681,6 +712,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     modelProvider.value = ''
     stopped.value = false
     lastUserText = ''
+    lastNodeId = ''
     state.value = 'idle'
   }
 

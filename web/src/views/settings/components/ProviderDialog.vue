@@ -173,8 +173,10 @@ function close() {
           <UiSelect v-model="form.kind" :options="kindOptions" />
         </UiFormItem>
         <UiFormItem label="Base URL" required>
-          <UiInput v-model="form.base_url" placeholder="https://api.openai.com/v1" />
-          <p class="hint">{{ baseHint }}</p>
+          <div class="field-stack">
+            <UiInput v-model="form.base_url" placeholder="https://api.openai.com/v1" />
+            <p class="hint">{{ baseHint }}</p>
+          </div>
         </UiFormItem>
         <UiFormItem label="模型名" required>
           <UiInput v-model="form.model" placeholder="gpt-4o-mini" />
@@ -239,5 +241,14 @@ function close() {
   margin: var(--sp-4) 0 0;
   font-size: var(--fs-hint);
   color: var(--color-text-3);
+}
+
+/* The Arco form content row is display:flex, so the hint would otherwise sit
+   beside the input and overlap it on narrow screens. Stack them explicitly. */
+.field-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 100%;
+  min-width: 0;
 }
 </style>

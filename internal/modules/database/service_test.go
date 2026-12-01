@@ -51,7 +51,7 @@ func TestRegisterListAndSchema(t *testing.T) {
 	if !sink.has("database.register") || !sink.has("database.schema") {
 		t.Fatalf("audit events = %+v", sink.events)
 	}
-	info, err := os.Stat(filepath.Join(h.dataDir, "secrets", "databases"))
+	info, err := os.Stat(filepath.Join(h.dataDir, "state", "secrets", "databases"))
 	if err != nil {
 		t.Fatalf("secret dir: %v", err)
 	}

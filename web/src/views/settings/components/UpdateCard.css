@@ -1,0 +1,135 @@
+.hint {
+  margin: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-16);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: 6px;
+  background: var(--color-fill-1);
+  min-width: 0;
+}
+
+.label {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.release-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+  align-items: baseline;
+}
+
+.notes {
+  margin: var(--sp-8) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+  border-radius: 6px;
+  background: var(--color-fill-2);
+}
+
+.command code {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: var(--sp-16) 0;
+}
+
+.subtitle {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.asset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--color-border-2);
+  min-width: 0;
+}
+
+.asset-arch {
+  min-width: 64px;
+  font-weight: 600;
+}
+
+.asset-sha {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  word-break: break-all;
+}
+
+.asset-link {
+  color: rgb(var(--primary-6));
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  margin-top: var(--sp-16);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--sp-16);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+  padding-top: var(--sp-8);
+}

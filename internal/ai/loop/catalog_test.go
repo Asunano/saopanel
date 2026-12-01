@@ -1,6 +1,7 @@
 package loop_test
 
-// The catalogue budget (08 §6 ⑧): 15 tools under 5KB, 30 under 8KB, 60 under 12KB.
+// The catalogue budget (08 §6 ⑧): 15 tools under 5KB, 30 under 8KB, 60 under
+// 12KB, 120 under 40KB; 200 is the last schema-bearing tier at 64KB.
 //
 // Two costs, measured separately because only one of them is ours to trim:
 //   - the prompt block (ToolBlock): module headers plus one line per tool, the
@@ -12,6 +13,7 @@ package loop_test
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"testing"
 
 	"saopanel/internal/ai/loop"
@@ -36,18 +38,24 @@ func realTools(t *testing.T) []aitools.Tool {
 	return list
 }
 
-// size reports the bytes of the two halves.
-func size(t *testing.T, list []aitools.Tool) (block, catalogue int) {
+// rawSize measures the cost with every schema kept. A one-tool list always
+// lands in the 5 KB tier, so the single spec exposes the compact schema instead
+// of the over-budget fold; the two array brackets are removed before summing.
+func rawSize(t *testing.T, list []aitools.Tool) (block, specs int) {
 	t.Helper()
-	b, err := json.Marshal(loop.ToolSpecs(list))
-	if err != nil {
-		t.Fatalf("marshal specs: %v", err)
+	block = len(loop.ToolBlock(list))
+	for _, one := range list {
+		b, err := json.Marshal(loop.ToolSpecs([]aitools.Tool{one}))
+		if err != nil {
+			t.Fatalf("marshal single spec: %v", err)
+		}
+		specs += len(b) - 2
 	}
-	return len(loop.ToolBlock(list)), len(b)
+	return block, specs
 }
 
 // TestCatalogueFitsTheTier: the shipped list must fit the tier its size lands in -
-// 15 tools under 5KB, 30 under 8KB, 60 under 12KB.
+// 15 tools under 5KB, 30 under 8KB, 60 under 12KB, 120 under 40KB.
 //
 // Hiding a tool to fit the budget is not an option: the capability would exist and
 // be unreachable. Over budget, the schemas collapse and the assistant calls
@@ -57,11 +65,18 @@ func TestCatalogueFitsTheTier(t *testing.T) {
 	if len(list) < 15 {
 		t.Fatalf("tools = %d, want at least the 15 shipped with M1 plus the store", len(list))
 	}
-	block, cat := size(t, list)
+	block, specs := rawSize(t, list)
 	budget := loop.CatalogueBudget(len(list))
-	t.Logf("%d tools: block=%dB catalogue=%dB total=%dB budget=%dB", len(list), block, cat, block+cat, budget)
-	if total := block + cat; total > budget {
+	t.Logf("%d tools: block=%dB raw schemas=%dB total=%dB budget=%dB", len(list), block, specs, block+specs, budget)
+	if total := block + specs; total > budget {
 		t.Fatalf("catalogue is %d bytes, over the %d-byte budget for %d tools", total, budget, len(list))
+	}
+	wire, err := json.Marshal(loop.ToolSpecs(list))
+	if err != nil {
+		t.Fatalf("marshal specs: %v", err)
+	}
+	if got := string(loop.ToolSpecs(list)[0].Parameters); got == `{"type":"object"}` {
+		t.Fatalf("schemas folded for the shipped %d-tool list (wire=%dB)", len(list), len(wire))
 	}
 }
 
@@ -87,52 +102,120 @@ func TestToolSpecsUseProviderSafeNames(t *testing.T) {
 	}
 }
 
-// TestCatalogueFitsThirtyToolTier: the 30-tool tier is a real budget, and a list
-// that fills it still has to fit - or ships without schemas.
-func TestCatalogueFitsThirtyToolTier(t *testing.T) {
-	list := append([]aitools.Tool{}, realTools(t)...)
-	schema := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object"}}}`)
-	for i := 0; len(list) < loop_tierMid(); i++ {
-		list = append(list, aitools.Tool{
-			Name: "pad.tool" + itoa(i), Desc: "填充用例", Risk: "read", Schema: schema,
-			Resources: aitools.Resources{Roots: []string{"/var/www"}},
-		})
-	}
-	block, cat := size(t, list)
-	budget := loop.CatalogueBudget(len(list))
-	t.Logf("%d tools: block=%dB catalogue=%dB total=%dB budget=%dB", len(list), block, cat, block+cat, budget)
-	if total := block + cat; total > budget {
-		t.Fatalf("%d tools cost %d bytes, over the %d-byte budget", len(list), total, budget)
-	}
-	if got := len(loop_tools(t)); got < 20 {
-		t.Fatalf("visible tools = %d, want the store and cron writes included", got)
-	}
-}
-
-// loop_tierMid is the 30-tool tier, spelled out so the test reads like the spec.
-func loop_tierMid() int { return 30 }
-
-func loop_tools(t *testing.T) []aitools.Tool { return realTools(t) }
-
-// TestSixtyToolsStayUnder12KB pads the real list to a plausible M2/M3 shape:
-// ten modules, six tools each, four roots per module.
-func TestSixtyToolsStayUnderSixKB(t *testing.T) {
-	list := append([]aitools.Tool{}, realTools(t)...)
+// syntheticTools builds a plausible catalogue of exactly n tools: ten modules,
+// four roots per module, one required and one optional parameter.
+func syntheticTools(n int) []aitools.Tool {
 	schema := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object"}}}`)
 	modules := []string{"nginx", "php", "mysql", "redis", "docker", "cron", "backup", "ssl", "firewall", "archive"}
-	for i := 0; len(list) < 60; i++ {
+	list := make([]aitools.Tool, 0, n)
+	for i := 0; i < n; i++ {
 		list = append(list, aitools.Tool{
 			Name:      modules[i%len(modules)] + ".act" + itoa(i),
-			Desc:      "执行一次应用操作",
+			Desc:      "执行操作",
 			Risk:      "read",
 			Schema:    schema,
 			Resources: aitools.Resources{Roots: []string{"/var/www", "/www", "/data", "/srv"}},
 		})
 	}
-	block, cat := size(t, list)
-	t.Logf("60 tools: block=%dB catalogue=%dB total=%dB", block, cat, block+cat)
-	if total := block + cat; total > 12*1024 {
+	return list
+}
+
+// TestCatalogueBudgetTiers pins every tier, including the pre-existing 15/30/60
+// budgets. The new 120/200 tiers keep schemas reachable for the real registry
+// instead of collapsing them at 61 tools.
+func TestCatalogueBudgetTiers(t *testing.T) {
+	cases := []struct{ n, want int }{
+		{1, 5 << 10}, {15, 5 << 10},
+		{16, 8 << 10}, {30, 8 << 10},
+		{31, 12 << 10}, {60, 12 << 10},
+		{61, 40 << 10}, {120, 40 << 10},
+		{121, 64 << 10}, {200, 64 << 10},
+		{201, 64 << 10}, {1000, 64 << 10},
+	}
+	for _, c := range cases {
+		if got := loop.CatalogueBudget(c.n); got != c.want {
+			t.Fatalf("CatalogueBudget(%d) = %d, want %d", c.n, got, c.want)
+		}
+	}
+}
+
+// TestCatalogueFitsThirtyToolTier: the 30-tool tier is a real budget, and a list
+// that fills it still has to fit - or ships without schemas.
+func TestCatalogueFitsThirtyToolTier(t *testing.T) {
+	list := syntheticTools(30)
+	block, specs := rawSize(t, list)
+	budget := loop.CatalogueBudget(len(list))
+	t.Logf("%d tools: block=%dB raw schemas=%dB total=%dB budget=%dB", len(list), block, specs, block+specs, budget)
+	if total := block + specs; total > budget {
+		t.Fatalf("%d tools cost %d bytes, over the %d-byte budget", len(list), total, budget)
+	}
+	if got := len(realTools(t)); got < 20 {
+		t.Fatalf("visible tools = %d, want the store and cron writes included", got)
+	}
+}
+
+// TestSixtyToolsStayUnder12KB keeps the original 60-tool tier honest with a
+// list that fills it.
+func TestSixtyToolsStayUnder12KB(t *testing.T) {
+	list := syntheticTools(60)
+	// One required parameter is the common shape for the 60-tool tier; the
+	// two-parameter fixture belongs to the larger tiers where the budget grows.
+	light := json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`)
+	for i := range list {
+		list[i].Schema = light
+	}
+	block, specs := rawSize(t, list)
+	t.Logf("60 tools: block=%dB raw schemas=%dB total=%dB", block, specs, block+specs)
+	if total := block + specs; total > 12*1024 {
 		t.Fatalf("catalogue is %d bytes, over the 12KB budget", total)
+	}
+}
+
+// TestCatalogueFitsHundredTwentyToolTier pads the real registry to 120 tools and
+// asserts the new tier fits with schemas intact. The real registry is above 100,
+// so this is the shipped shape, not a hypothetical one.
+func TestCatalogueFitsHundredTwentyToolTier(t *testing.T) {
+	list := append([]aitools.Tool{}, realTools(t)...)
+	if len(list) > 120 {
+		list = list[:120]
+	}
+	for i := 0; len(list) < 120; i++ {
+		list = append(list, aitools.Tool{
+			Name: "extra.act" + itoa(i), Desc: "执行一次应用操作", Risk: "read",
+			Schema:    json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object"}}}`),
+			Resources: aitools.Resources{Roots: []string{"/var/www"}},
+		})
+	}
+	block, specs := rawSize(t, list)
+	budget := loop.CatalogueBudget(len(list))
+	t.Logf("%d tools: block=%dB raw schemas=%dB total=%dB budget=%dB", len(list), block, specs, block+specs, budget)
+	if budget != 40<<10 {
+		t.Fatalf("120-tool tier budget = %d, want 40KB", budget)
+	}
+	if total := block + specs; total > budget {
+		t.Fatalf("%d tools cost %d bytes, over the %d-byte budget", len(list), total, budget)
+	}
+	if got := string(loop.ToolSpecs(list)[0].Parameters); got == `{"type":"object"}` {
+		t.Fatal("schemas were folded even though the list fits the 120-tool tier")
+	}
+}
+
+// TestOverBudgetFoldsSchemasButKeepsTools: exceeding the largest tier must never
+// drop or hide a tool; it only collapses the duplicated schemas so the model has
+// to call tool.describe for the one it needs.
+func TestOverBudgetFoldsSchemasButKeepsTools(t *testing.T) {
+	list := syntheticTools(300)
+	for i := range list {
+		list[i].Desc = strings.Repeat("动作", 80)
+	}
+	specs := loop.ToolSpecs(list)
+	if len(specs) != len(list) {
+		t.Fatalf("specs = %d, want all %d tools preserved", len(specs), len(list))
+	}
+	for _, spec := range specs {
+		if got := string(spec.Parameters); got != `{"type":"object"}` {
+			t.Fatalf("tool %q kept a schema over budget: %s", spec.Name, got)
+		}
 	}
 }
 

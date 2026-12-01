@@ -22,6 +22,7 @@ import (
 	"saopanel/internal/config"
 	"saopanel/internal/core/profile"
 	"saopanel/internal/gate"
+	"saopanel/internal/paneltls"
 	"saopanel/internal/paths"
 )
 
@@ -73,6 +74,10 @@ func runCommand(args []string) error {
 		return runEntranceCmd(args[1:])
 	case "job":
 		return runJobCmd(args[1:])
+	case "restore":
+		return runRestoreCmd(args[1:])
+	case "backup":
+		return runBackupCmd(args[1:])
 	case "cron":
 		return runCronCmd(args[1:])
 	case "paths":
@@ -144,13 +149,24 @@ type boot struct {
 	devMode  bool
 	noAgent  bool
 	entrance *gate.State
+	panelTLS *paneltls.Service
 	logger   *slog.Logger
 }
 
+// require2FAOnPublic is the effective policy. Dev mode has no authentication
+// at all and always binds loopback, so it is deliberately not locked by this
+// switch.
+func (b *boot) require2FAOnPublic() bool {
+	return !b.devMode && b.cfg.RequireTFAOnPublic() && publicListen(b.listen)
+}
+
 // resolve applies defaults < flags < config file < environment (06 §2), then
-// builds the entrance gate. A missing entrance path is not fatal: a manual or
-// container start keeps the gate off and says so instead of locking the
-// operator out.
+// builds the entrance gate. The gate defaults to enabled: a missing entrance
+// path is not fatal, but it is fail-closed (the gate is on with no door, so
+// everything but the exempt paths is 404) and gateState reports it. Running
+// without a gate is explicit: install.sh --no-secret, enabled: false in the
+// config, or SAOPANEL_ENTRANCE=off in the environment, which is what
+// deploy/docker-compose.yml sets by default.
 func resolve(opts cliOptions) (*boot, error) {
 	prof := profile.Panel(opts.tiny)
 	if err := prof.Apply(); err != nil {
@@ -167,6 +183,7 @@ func resolve(opts cliOptions) (*boot, error) {
 	rt.dataDir = resolveDataDir(opts, cfg, rt.logger)
 	// Everything the process derives from now on comes from one root.
 	paths.SetRoot(rt.dataDir)
+	rt.panelTLS = newPanelTLS(cfg)
 	// A tree built by another layout is not something this binary can serve:
 	// saying so at startup beats writing the new files into the old tree.
 	if v, ok, err := paths.Default().OnDiskVersion(); err != nil {

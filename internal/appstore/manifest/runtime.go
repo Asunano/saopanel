@@ -21,7 +21,8 @@ import (
 
 // Runtime is the service-manager contract of one app.
 type Runtime struct {
-	// Kind is the service manager. Only systemd is supported today.
+	// Kind is the service manager: systemd or docker. Empty is the historical
+	// systemd default.
 	Kind string `yaml:"kind,omitempty"`
 	// Executable is a clean path relative to the app's version prefix.
 	Executable string `yaml:"executable,omitempty"`
@@ -40,12 +41,17 @@ type Runtime struct {
 	// names its own account: PHP-FPM runs site PHP, and a site sharing the
 	// panel's UID can read the panel's database, keys and node token.
 	User string `yaml:"user,omitempty"`
+	// Group is the group the unit and everything it starts run as. Empty means
+	// the runtime user's own group. A database server names a shared group so
+	// the panel can reach its socket and data directory without root.
+	Group string `yaml:"group,omitempty"`
 	// LogDir is a directory under the layout's log slot that the installer
 	// creates and hands to the service account before the config test.
 	LogDir string `yaml:"log_dir,omitempty"`
 	// DataDir asks the installer for <root>/data/<id>, owned by the runtime
-	// user. A database server needs a directory it can write before its first
-	// start (initdb, mariadb-install-db); nothing else does.
+	// user and, when set, group. A database server needs a directory it can
+	// write before its first start (initdb, mariadb-install-db); nothing else
+	// does.
 	DataDir bool `yaml:"data_dir,omitempty"`
 	// Capabilities are Linux capability names, mapped to CAP_* for systemd.
 	Capabilities []string `yaml:"capabilities,omitempty"`
@@ -74,7 +80,7 @@ func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
 	allowed := map[string]bool{
 		"kind": true, "executable": true, "args": true, "test_args": true,
 		"reload_signal": true, "runtime_directory": true, "log_dir": true,
-		"capabilities": true, "user": true, "data_dir": true,
+		"capabilities": true, "user": true, "group": true, "data_dir": true,
 	}
 	for i := 0; i+1 < len(value.Content); i += 2 {
 		if key := value.Content[i].Value; !allowed[key] {
@@ -94,8 +100,8 @@ func (r *Runtime) UnmarshalYAML(value *yaml.Node) error {
 // require Executable: legacy manifests have to remain readable so the store
 // still lists them and installed apps keep running.
 func (r Runtime) Validate() error {
-	if r.Kind != "" && r.Kind != "systemd" {
-		return fmt.Errorf("runtime.kind %q: only systemd is supported", r.Kind)
+	if r.Kind != "" && r.Kind != "systemd" && r.Kind != "docker" {
+		return fmt.Errorf("runtime.kind %q: only systemd and docker are supported", r.Kind)
 	}
 	if r.Executable != "" {
 		if err := validateRuntimeExecutable(r.Executable); err != nil {
@@ -109,6 +115,11 @@ func (r Runtime) Validate() error {
 	}
 	if r.User != "" {
 		if err := validateRuntimeUser(r.User); err != nil {
+			return err
+		}
+	}
+	if r.Group != "" {
+		if err := validateRuntimeGroup(r.Group); err != nil {
 			return err
 		}
 	}
@@ -139,6 +150,9 @@ func (r Runtime) Validate() error {
 // ValidateForInstall is the stricter contract used by the installer. A legacy
 // scalar runtime has no executable and is refused here, not at Load time.
 func (r Runtime) ValidateForInstall() error {
+	if r.Kind == "docker" {
+		return r.Validate()
+	}
 	if strings.TrimSpace(r.Executable) == "" {
 		return errors.New("runtime.executable is required; legacy manifests must be re-rendered")
 	}
@@ -177,6 +191,19 @@ func validateRuntimeUser(name string) error {
 	}
 	if !runtimeUserPattern.MatchString(name) {
 		return fmt.Errorf("runtime.user %q is not a lowercase account name", name)
+	}
+	return nil
+}
+
+// validateRuntimeGroup accepts the same shape as an account name. root is
+// refused for the same reason: a group named root would hand an app the host's
+// administrative group.
+func validateRuntimeGroup(name string) error {
+	if name == "root" {
+		return errors.New("runtime.group must not be root; a managed unit runs in its own group")
+	}
+	if !runtimeUserPattern.MatchString(name) {
+		return fmt.Errorf("runtime.group %q is not a lowercase group name", name)
 	}
 	return nil
 }

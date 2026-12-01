@@ -2,8 +2,18 @@
 // and no second stylesheet. The choice is remembered per browser.
 const KEY = 'saopanel.theme'
 
+function applyChrome(dark: boolean): void {
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', dark ? 'dark' : 'light')
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? '#17171a' : '#ffffff')
+}
+
 export function initTheme(): void {
-  if (localStorage.getItem(KEY) === 'dark') document.body.setAttribute('arco-theme', 'dark')
+  const dark = localStorage.getItem(KEY) === 'dark'
+  if (dark) document.body.setAttribute('arco-theme', 'dark')
+  applyChrome(dark)
 }
 
 export function isDark(): boolean {
@@ -16,5 +26,6 @@ export function toggleTheme(): boolean {
   if (dark) document.body.setAttribute('arco-theme', 'dark')
   else document.body.removeAttribute('arco-theme')
   localStorage.setItem(KEY, dark ? 'dark' : 'light')
+  applyChrome(dark)
   return dark
 }

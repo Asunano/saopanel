@@ -232,7 +232,7 @@ func TestTailStreamsIncrementally(t *testing.T) {
 	if err := m.AddSource(Source{ID: "app", Title: "app", Kind: KindFile, Path: path}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(m.HTTP())
+	srv := httptest.NewServer(adminHandler(m))
 	defer srv.Close()
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/tail?source=app", nil)

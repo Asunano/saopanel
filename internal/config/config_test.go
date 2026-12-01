@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadMissingFileIsNotAnError(t *testing.T) {
@@ -121,6 +122,58 @@ func TestLoadRejectsNegativeEpoch(t *testing.T) {
 	path := writeTemp(t, "security:\n  entrance:\n    path_epoch: -1\n")
 	if _, err := Load(path); err == nil {
 		t.Fatal("negative path_epoch must fail")
+	}
+}
+
+func TestRequireTFAOnPublicDefaultsSecure(t *testing.T) {
+	cfg, err := Load(writeTemp(t, ""))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.RequireTFAOnPublic() {
+		t.Fatal("missing key must default the public-bind 2FA policy on")
+	}
+
+	cfg, err = Load(writeTemp(t, "security:\n  require_2fa_on_public: false\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.RequireTFAOnPublic() {
+		t.Fatal("explicit false was ignored")
+	}
+
+	t.Setenv("SAOPANEL_REQUIRE_2FA_ON_PUBLIC", "off")
+	cfg, err = Load(writeTemp(t, "security:\n  require_2fa_on_public: true\n"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.RequireTFAOnPublic() {
+		t.Fatal("environment override was ignored")
+	}
+}
+
+func TestLoginLockMinutes(t *testing.T) {
+	cfg, err := Load(writeTemp(t, ""))
+	if err != nil {
+		t.Fatalf("load default: %v", err)
+	}
+	if got := cfg.LoginLockDuration(); got != 5*time.Minute {
+		t.Fatalf("default lock = %v, want 5m", got)
+	}
+
+	cfg, err = Load(writeTemp(t, "security:\n  login_lock_minutes: 12\n"))
+	if err != nil {
+		t.Fatalf("load 12: %v", err)
+	}
+	if got := cfg.LoginLockDuration(); got != 12*time.Minute {
+		t.Fatalf("configured lock = %v, want 12m", got)
+	}
+
+	for _, bad := range []string{"-1", "61"} {
+		path := writeTemp(t, "security:\n  login_lock_minutes: "+bad+"\n")
+		if _, err := Load(path); err == nil {
+			t.Fatalf("login_lock_minutes=%s must fail", bad)
+		}
 	}
 }
 

@@ -65,6 +65,37 @@ func TestHealthReportsDBFailure(t *testing.T) {
 	}
 }
 
+func TestHealthIncludesPanelTLS(t *testing.T) {
+	h := New(Options{
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version: "test",
+		PanelTLS: func() PanelTLSStatus {
+			return PanelTLSStatus{
+				Enabled:    true,
+				Running:    true,
+				Listen:     ":8443",
+				CertSource: "self-signed",
+				SelfSigned: true,
+				CertFile:   "/tmp/panel-tls.crt",
+				Warning:    "trust warning",
+			}
+		},
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var got healthResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.PanelTLS == nil || !got.PanelTLS.Running || got.PanelTLS.Listen != ":8443" {
+		t.Fatalf("panel_tls = %+v", got.PanelTLS)
+	}
+}
+
 func TestUnknownPathIsJSON(t *testing.T) {
 	rec := httptest.NewRecorder()
 	testHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))

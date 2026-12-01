@@ -127,6 +127,8 @@ export interface RestoreVersionResult {
 export interface RestoreTrashResult {
   site: Site
   trash: SiteTrashMeta
+  bindings_restored?: number
+  binding_warnings?: string[]
 }
 
 export type CertificateStatus = 'absent' | 'pending' | 'valid' | 'expired' | 'error'
@@ -149,6 +151,27 @@ export interface SiteCertificate {
 
 export type SiteBackupState = 'creating' | 'ready' | 'failed' | 'deleted'
 
+export interface SiteBackupDatabase {
+  server_id: string
+  database_name: string
+  engine: string
+  tool?: string
+  charset?: string
+  size_bytes: number
+  sha256: string
+  created_at: string
+}
+
+export interface SiteBackupRestoreDatabase {
+  server_id: string
+  database: string
+  ok: boolean
+  state: string
+  job_id?: string
+  message?: string
+  backup_name?: string
+}
+
 export interface SiteBackupMeta {
   id: string
   site_id: string
@@ -160,6 +183,8 @@ export interface SiteBackupMeta {
   files_sha256: string
   files_count: number
   db_included: boolean
+  database_bytes?: number
+  databases?: SiteBackupDatabase[]
   job_id?: string
   message?: string
   actor: string
@@ -181,6 +206,10 @@ export interface SiteBackupResult {
 export interface SiteBackupRestoreResult {
   site: Site
   backup: SiteBackupMeta
+  state?: 'restored' | 'partial' | 'cloned_files_only' | string
+  databases?: SiteBackupRestoreDatabase[]
+  warnings?: string[]
+  error?: string
 }
 
 export interface SiteCloneInput {
@@ -188,6 +217,31 @@ export interface SiteCloneInput {
   name?: string
   domains: string[]
   root?: string
+}
+
+export interface SiteDatabaseBinding {
+  site_id: string
+  server_id: string
+  database_id: string
+  database_name: string
+  charset?: string
+  engine: string
+  server_listen: string
+  management_mode: 'managed' | 'adopted' | 'readonly'
+  purpose?: string
+  created_at: string
+}
+
+export interface SiteDatabaseList {
+  site_id: string
+  databases: SiteDatabaseBinding[]
+  count: number
+}
+
+export interface BindSiteDatabaseInput {
+  server_id: string
+  database_id: string
+  purpose?: string
 }
 
 export class SiteError extends Error {
@@ -390,5 +444,39 @@ export async function cloneSiteBackup(
 export async function deleteSiteBackup(backupID: string): Promise<SiteBackupResult> {
   return read<SiteBackupResult>(
     await fetch(`/api/site/backups/${encodeURIComponent(backupID)}`, { method: 'DELETE' }),
+  )
+}
+
+export async function listSiteDatabases(id: string): Promise<SiteDatabaseList> {
+  return read<SiteDatabaseList>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/databases`),
+  )
+}
+
+export async function bindSiteDatabase(
+  id: string,
+  input: BindSiteDatabaseInput,
+): Promise<SiteDatabaseBinding> {
+  const body = await read<{ database: SiteDatabaseBinding }>(
+    await fetch(`/api/site/sites/${encodeURIComponent(id)}/databases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.database
+}
+
+export async function unbindSiteDatabase(
+  id: string,
+  databaseID: string,
+  confirm: string,
+): Promise<void> {
+  const q = `?confirm=${encodeURIComponent(confirm)}`
+  await read<unknown>(
+    await fetch(
+      `/api/site/sites/${encodeURIComponent(id)}/databases/${encodeURIComponent(databaseID)}${q}`,
+      { method: 'DELETE' },
+    ),
   )
 }

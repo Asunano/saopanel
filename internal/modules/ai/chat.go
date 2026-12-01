@@ -21,7 +21,9 @@ import (
 
 	"saopanel/internal/ai/client"
 	ailp "saopanel/internal/ai/loop"
+	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/sse"
+	"saopanel/pkg/protocol"
 )
 
 const (
@@ -33,6 +35,10 @@ type chatRequest struct {
 	Message   string           `json:"message"`
 	Messages  []client.Message `json:"messages,omitempty"`
 	SessionID string           `json:"session_id,omitempty"`
+	// NodeID pins this turn to one node. Empty keeps the legacy "most recently
+	// active node" behaviour; a non-empty value is validated before the stream
+	// opens so the browser sees 404/409 instead of a mid-turn tool failure.
+	NodeID string `json:"node_id,omitempty"`
 }
 
 type approveRequest struct {
@@ -53,14 +59,50 @@ func (m *Module) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "args_invalid", "message is required")
 		return
 	}
+	ctx, ok := m.turnContext(w, r, body.NodeID)
+	if !ok {
+		return
+	}
 	session := body.SessionID
 	if session == "" {
 		session = newSessionID()
 	}
 	in := ailp.TurnInput{Message: body.Message, History: body.Messages}
-	m.stream(w, r, session, func(ctx context.Context, emit ailp.Emitter) (ailp.TurnResult, error) {
+	m.stream(w, r.WithContext(ctx), session, func(ctx context.Context, emit ailp.Emitter) (ailp.TurnResult, error) {
 		return m.deps.Loop.Turn(ctx, session, in, emit)
 	})
+}
+
+// turnContext validates an explicit node selector and binds it to the turn.
+// The check happens before SSE headers so an unknown or offline node is a
+// normal JSON error the browser can classify.
+func (m *Module) turnContext(w http.ResponseWriter, r *http.Request, raw string) (context.Context, bool) {
+	if raw == "" {
+		return r.Context(), true
+	}
+	id, err := protocol.NormalizeNodeID(raw)
+	if err != nil {
+		writeJSONError(w, http.StatusUnprocessableEntity, "args_invalid", "node_id: "+err.Error())
+		return nil, false
+	}
+	if m.deps.Nodes == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "node_hub_unavailable",
+			"the node hub is not wired; remove node_id to use the most recent node")
+		return nil, false
+	}
+	for _, n := range m.deps.Nodes.List() {
+		if n.ID != id {
+			continue
+		}
+		if n.Status != "online" {
+			writeJSONError(w, http.StatusConflict, protocol.CodeNodeOffline,
+				"node "+id+" is offline")
+			return nil, false
+		}
+		return nodehub.WithNodeID(r.Context(), id), true
+	}
+	writeJSONError(w, http.StatusNotFound, protocol.CodeNodeNotFound, "no such node: "+id)
+	return nil, false
 }
 
 // handleApprove resumes the session waiting on one approval.
@@ -91,11 +133,14 @@ func (m *Module) handleApprove(w http.ResponseWriter, r *http.Request) {
 type run func(ctx context.Context, emit ailp.Emitter) (ailp.TurnResult, error)
 
 func (m *Module) stream(w http.ResponseWriter, r *http.Request, session string, fn run) {
+	trace := newTurnTrace(session)
+	defer m.recordTrace(trace)
 	err := sse.Serve(w, r, m.deps.Streams, "panel", sse.Chat, m.log(), func(ctx context.Context, send func(sse.Event)) {
 		// The loop emits transport-agnostic events; this closure is the only
 		// place that knows they travel as SSE frames.
 		var sentError, sentDone bool
 		emit := func(event string, payload any) {
+			trace.observe(event, payload)
 			if event == ailp.EventError {
 				sentError = true
 			}

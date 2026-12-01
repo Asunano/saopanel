@@ -13,10 +13,12 @@ import (
 	"saopanel/internal/modules/file"
 	"saopanel/internal/modules/logs"
 	"saopanel/internal/modules/monitor"
+	redispkg "saopanel/internal/modules/redis"
 	"saopanel/internal/modules/security"
 	"saopanel/internal/modules/settings"
 	"saopanel/internal/modules/site"
 	"saopanel/internal/modules/system"
+	takeoverpkg "saopanel/internal/modules/takeover"
 	"saopanel/internal/modules/terminal"
 )
 
@@ -38,9 +40,21 @@ type Deps struct {
 	// Database carries the read-only database registry. Zero means the page
 	// lists nothing and every operation refuses.
 	Database database.Deps
+	// Redis carries the shared local backup directory. The module answers
+	// redis_unavailable until the node hub is attached.
+	Redis redispkg.Deps
+	// Docker carries the explicit enable switch, socket and container
+	// allowlist. Zero means disabled: the module is registered but publishes no
+	// tools and refuses management calls.
+	Docker docker.Deps
+	// Settings carries the panel.yaml path and the same network policy the
+	// HTTP layer uses to resolve a client address.
+	Settings settings.Deps
+	// Monitor carries the durable metrics store and alert cadence.
+	Monitor monitor.Deps
 }
 
-// Register wires all 14 modules into r, in menu order.
+// Register wires all 16 modules into r, in menu order.
 //
 // This is the only shared file a new module touches (01 §2.3): one import plus
 // one line. Lint-arch forbids modules importing each other, but this file is
@@ -48,19 +62,21 @@ type Deps struct {
 func Register(r *registry.Registry, d Deps) error {
 	for _, m := range []registry.Module{
 		&dashboard.Module{},
-		&monitor.Module{},
+		monitor.New(d.Monitor),
 		site.New(d.Site),
 		appstorepkg.New(d.Appstore),
 		database.New(d.Database),
-		&docker.Module{},
+		redispkg.New(d.Redis),
+		takeoverpkg.New(),
+		docker.New(d.Docker),
 		file.New(d.File),
 		logs.New(d.Logs),
 		cronpkg.New(d.Cron),
-		&terminal.Module{},
+		terminal.New(terminal.Deps{}),
 		&security.Module{},
-		&system.Module{},
+		system.New(),
 		ai.New(d.AI),
-		&settings.Module{},
+		settings.New(d.Settings),
 	} {
 		if err := r.Register(m); err != nil {
 			return fmt.Errorf("modules: %w", err)

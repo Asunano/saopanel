@@ -8,10 +8,7 @@ import (
 	"strings"
 	"time"
 
-	mysql "github.com/go-sql-driver/mysql"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 const remoteConnectTimeout = 5 * time.Second
@@ -87,7 +84,11 @@ func openAdminSpec(ctx context.Context, spec remoteSpec) (*remoteSession, error)
 }
 
 func openRemoteSession(ctx context.Context, spec remoteSpec, readOnly bool) (*remoteSession, error) {
-	db, err := openRemoteDB(spec.engine, spec.secretDSN, readOnly)
+	return openRemoteSessionAt(ctx, spec, readOnly, "")
+}
+
+func openRemoteSessionAt(ctx context.Context, spec remoteSpec, readOnly bool, database string) (*remoteSession, error) {
+	db, err := openRemoteDBAt(spec.engine, spec.secretDSN, readOnly, database)
 	if err != nil {
 		return nil, err
 	}
@@ -107,48 +108,7 @@ func openRemoteSession(ctx context.Context, spec remoteSpec, readOnly bool) (*re
 }
 
 func openRemoteDB(engine, dsn string, readOnly bool) (*sql.DB, error) {
-	var (
-		db  *sql.DB
-		err error
-	)
-	switch engine {
-	case engineMySQL:
-		var cfg *mysql.Config
-		cfg, err = mysql.ParseDSN(normalizeMySQLDSN(dsn))
-		if err != nil {
-			return nil, coded(CodeDSNInvalid,
-				"dsn is invalid: use mysql://user:pass@host:3306/dbname")
-		}
-		connectorDB, connectorErr := mysql.NewConnector(cfg)
-		if connectorErr != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid: "+connectorErr.Error())
-		}
-		db = sql.OpenDB(connectorDB)
-	case enginePostgres:
-		var cfg *pgx.ConnConfig
-		cfg, err = pgx.ParseConfig(dsn)
-		if err != nil {
-			return nil, coded(CodeDSNInvalid, "dsn is invalid")
-		}
-		if cfg.RuntimeParams == nil {
-			cfg.RuntimeParams = make(map[string]string)
-		}
-		if readOnly {
-			cfg.RuntimeParams["default_transaction_read_only"] = "on"
-			cfg.RuntimeParams["statement_timeout"] = "5000"
-			cfg.RuntimeParams["idle_in_transaction_session_timeout"] = "5000"
-		} else {
-			cfg.RuntimeParams["statement_timeout"] = "30000"
-		}
-		cfg.ConnectTimeout = remoteConnectTimeout
-		db = stdlib.OpenDB(*cfg)
-	default:
-		return nil, coded(CodeEngine, "database engine is not supported")
-	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(0)
-	return db, nil
+	return openRemoteDBAt(engine, dsn, readOnly, "")
 }
 
 func startRemoteSession(ctx context.Context, s *remoteSession) error {
@@ -336,6 +296,8 @@ func postgresError(err error) error {
 		return coded(CodeAuthFailed, "database authentication failed")
 	case "42P04":
 		return coded(CodeExists, "database already exists")
+	case "3D000":
+		return coded(CodeDatabaseNotFound, "database does not exist")
 	case "42501":
 		return coded(CodePermission, "database permission denied")
 	case "42P01":

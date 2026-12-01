@@ -188,6 +188,7 @@ func TestRemoteDSNRejectsUnsafeText(t *testing.T) {
 func TestMySQLDSNRejectsNonTCPAndPasswordWithoutUser(t *testing.T) {
 	for _, raw := range []string{
 		"ro:p@unix(/tmp/mysql.sock)/shop",
+		"mysql://ro@unix(/tmp/mysql.sock)/shop",
 		"mysql://:p@db.internal/shop",
 		"mysql://a%3Ab:p@db.internal/shop",
 	} {

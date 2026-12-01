@@ -1,6 +1,6 @@
 package logs
 
-// HTTP surface: the tail SSE stream plus two read-only JSON endpoints.
+// HTTP surface: the tail SSE stream plus the read-only JSON endpoints.
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"saopanel/internal/core/approval"
 )
 
 // heartbeat keeps proxies from closing an idle stream (same 15s as api/sse).
@@ -21,7 +23,28 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /query", m.handleQuery)
 	mux.HandleFunc("GET /errors", m.handleErrors)
 	mux.HandleFunc("GET /summary", m.handleSummary)
-	return mux
+	mux.HandleFunc("GET /lifecycle", m.handleLifecycleGet)
+	mux.HandleFunc("PUT /lifecycle", m.handleLifecyclePut)
+	mux.HandleFunc("POST /lifecycle/run", m.handleLifecycleRun)
+	mux.HandleFunc("GET /audit", m.handleAudit)
+	mux.HandleFunc("GET /panel-backups", m.handlePanelBackups)
+	mux.HandleFunc("POST /panel-backups/run", m.handlePanelBackupRun)
+	mux.HandleFunc("GET /panel-backups/download", m.handlePanelBackupDownload)
+	return adminOnly(mux)
+}
+
+// adminOnly keeps the whole log surface administrator-only. Request paths,
+// client addresses and stack traces are operational data: a signed-in
+// non-admin must not read them through a module handler that sits behind
+// requireAuth but not behind requireAdmin.
+func adminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if approval.RoleFrom(r.Context()) != "admin" {
+			writeLogError(w, &logErr{code: "logs_admin_required", msg: "administrator role required"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (m *Module) handleSources(w http.ResponseWriter, _ *http.Request) {
@@ -65,7 +88,12 @@ func (m *Module) handleSummary(w http.ResponseWriter, r *http.Request) {
 	window, _ := strconv.ParseInt(r.URL.Query().Get("window"), 10, 64)
 	summary, err := summarizeSource(src, window)
 	if err != nil {
-		writeLogError(w, &logErr{code: "read_failed", msg: err.Error()})
+		// Keep the module's own code (not_file, not_access_log) so the
+		// transport can answer 422; wrap only a raw os error as read_failed.
+		if _, ok := err.(*logErr); !ok {
+			err = &logErr{code: "read_failed", msg: err.Error()}
+		}
+		writeLogError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, summary)
@@ -118,6 +146,10 @@ func (m *Module) handleTail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
+	// Flush the headers before the first tick. A resume at EOF has no line to
+	// send yet; without this flush the browser's EventSource stays in
+	// "connecting" until the 15s heartbeat and the page looks stuck.
+	flusher.Flush()
 	st := &streamer{w: w, f: flusher, rc: http.NewResponseController(w)}
 
 	if src.Kind == KindFile {
@@ -266,10 +298,14 @@ func writeLogError(w http.ResponseWriter, err error) {
 	if le, ok := err.(*logErr); ok {
 		code = le.code
 		switch code {
-		case "args_invalid":
+		case "args_invalid", "not_file", "not_access_log":
 			status = http.StatusUnprocessableEntity
 		case "not_found":
 			status = http.StatusNotFound
+		case "logs_admin_required":
+			status = http.StatusForbidden
+		case "lifecycle_unavailable", "backup_unavailable", "audit_unavailable":
+			status = http.StatusServiceUnavailable
 		}
 	}
 	writeJSON(w, status, map[string]any{"ok": false, "error": map[string]string{"code": code, "msg": err.Error()}})

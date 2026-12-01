@@ -29,6 +29,10 @@ type Pending struct {
 	CardID string
 	Tool   string
 	Args   []byte
+	// Node pins the approved call to the node it was proposed for. Resume
+	// rebinds this value to the context, so approving never falls back to a
+	// different node that happened to connect in the meantime.
+	Node string
 }
 
 // Session is one conversation.

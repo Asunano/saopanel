@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"saopanel/internal/ai/client"
+	"saopanel/internal/store/writer"
 )
 
 // ErrNotFound is returned when a conversation id is unknown.
@@ -75,10 +76,11 @@ type Options struct {
 
 // Store reads and writes ai_conversations.
 type Store struct {
-	db  *sql.DB
-	w   Execer
-	log *slog.Logger
-	now func() time.Time
+	db       *sql.DB
+	w        Execer
+	concrete *writer.Writer
+	log      *slog.Logger
+	now      func() time.Time
 }
 
 // New validates the dependencies.
@@ -95,8 +97,22 @@ func New(o Options) (*Store, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Store{db: o.DB, w: o.Writer, log: o.Logger, now: o.Now}, nil
+	s := &Store{db: o.DB, w: o.Writer, log: o.Logger, now: o.Now}
+	if w, ok := o.Writer.(*writer.Writer); ok {
+		s.concrete = w
+	}
+	return s, nil
 }
+
+// DB is the read handle of the panel database. The A4/A5 stores live in the
+// same database as the transcript; exposing the handle avoids a second
+// composition-root dependency for features that are only active with AI on.
+func (s *Store) DB() *sql.DB { return s.db }
+
+// Writer returns the concrete single-writer when the caller supplied one.
+// Tests may inject a tiny Execer, in which case this is nil and write-only
+// features report unavailable rather than opening a second write path.
+func (s *Store) Writer() *writer.Writer { return s.concrete }
 
 // List returns the most recently updated conversations.
 func (s *Store) List(ctx context.Context, limit int) ([]Summary, error) {

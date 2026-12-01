@@ -2,6 +2,8 @@ package jobs
 
 import (
 	"bytes"
+	"os"
+	"os/user"
 	"strings"
 	"syscall"
 	"testing"
@@ -80,6 +82,23 @@ func TestAScopeForAnotherUserDropsPrivilegesFirst(t *testing.T) {
 	}
 }
 
+// TestScopeCanInitialiseDatabaseGroups: a database socket job must keep the
+// service account's supplementary groups while still using an explicit
+// setpriv boundary. The ordinary job path above still clears them.
+func TestScopeCanInitialiseDatabaseGroups(t *testing.T) {
+	path, args, err := scopePayloadWithGroups("/usr/local/bin/saopanel-agent", []string{"run-job"}, "nobody", true)
+	if err != nil {
+		t.Fatalf("scopePayload: %v", err)
+	}
+	if path != setprivPath {
+		t.Fatalf("path = %q, want %q", path, setprivPath)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--init-groups") || strings.Contains(joined, "--clear-groups") {
+		t.Fatalf("payload %q did not initialise groups", joined)
+	}
+}
+
 // TestARootScopeKeepsTheAgentIdentity: root is the explicit exception, and it
 // must not grow a setpriv hop that could be reconfigured by a path change.
 func TestARootScopeKeepsTheAgentIdentity(t *testing.T) {
@@ -125,6 +144,41 @@ func TestStartDirectScopeWhenThereIsNoManager(t *testing.T) {
 		t.Fatalf("wait: %v", err)
 	}
 	if strings.TrimSpace(out.String()) != "hello" {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+// TestStartDirectScopeWithRunAsDoesNotNeedSetpriv: a Docker deployment has no
+// systemd-run and may also have no setpriv. The direct backend must drop to the
+// requested account with syscall.Credential/GroupIds instead of failing while
+// building a systemd payload it will never use.
+func TestStartDirectScopeWithRunAsDoesNotNeedSetpriv(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("dropping to another uid requires root")
+	}
+	if _, err := user.Lookup("nobody"); err != nil {
+		t.Skipf("nobody account unavailable: %v", err)
+	}
+	prev := systemdRun
+	systemdRun = func() (string, bool) { return "", false }
+	t.Cleanup(func() { systemdRun = prev })
+
+	var out bytes.Buffer
+	proc, err := StartScope(ScopeRequest{
+		Unit: "saopanel-job-direct-user", Path: "/bin/sh",
+		Args: []string{"-c", "echo direct-user"}, User: "nobody",
+		InitGroups: true, Stdout: &out,
+	})
+	if err != nil {
+		t.Fatalf("StartScope: %v", err)
+	}
+	if proc.Isolation() != "degraded" {
+		t.Fatalf("isolation = %q, want degraded", proc.Isolation())
+	}
+	if err := proc.Wait(); err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != "direct-user" {
 		t.Fatalf("output = %q", out.String())
 	}
 }

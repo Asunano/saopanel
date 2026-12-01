@@ -8,7 +8,7 @@ package main
 import (
 	"context"
 	"log/slog"
-	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,6 +16,8 @@ import (
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/provider"
 	appstate "saopanel/internal/appstore/state"
+	backuppkg "saopanel/internal/backup"
+	"saopanel/internal/config"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/core/registry"
@@ -31,11 +33,16 @@ import (
 	appstorepkg "saopanel/internal/modules/appstore"
 	cronpkg "saopanel/internal/modules/cron"
 	databasepkg "saopanel/internal/modules/database"
+	dockerpkg "saopanel/internal/modules/docker"
 	filepkg "saopanel/internal/modules/file"
 	logspkg "saopanel/internal/modules/logs"
+	monitorpkg "saopanel/internal/modules/monitor"
+	redispkg "saopanel/internal/modules/redis"
+	settingspkg "saopanel/internal/modules/settings"
 	sitepkg "saopanel/internal/modules/site"
 	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
+	"saopanel/internal/update"
 )
 
 // startJobs builds the job service and starts its runner.
@@ -60,19 +67,77 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 	if err != nil {
 		return modules.Deps{}, err
 	}
+	remote, err := remoteBackupFor(b)
+	if err != nil {
+		return modules.Deps{}, err
+	}
+	network, err := config.NewNetworkPolicy(b.cfg.Security.AllowedIPs, b.cfg.Security.TrustedProxies)
+	if err != nil {
+		return modules.Deps{}, err
+	}
 	cronDeps := cronDepsFor(b, c)
+	updateSvc := updateServiceFor(b)
 	return modules.Deps{
 		Cron:     cronDeps,
-		Site:     siteDepsFor(b, c),
-		Database: databaseDepsFor(b, c),
+		Site:     siteDepsFor(b, c, remote),
+		Database: databaseDepsFor(b, c, remote),
+		// Redis v1 is co-located only: this is the same installation root the
+		// agent uses for state/backups/redis, while the secret lives in
+		// <root>/data/redis/redis.pass.
+		Redis: redispkg.Deps{DataDir: b.dataDir},
+		Docker: dockerpkg.Deps{
+			Enabled:           b.cfg.DockerEnabled(),
+			Socket:            b.cfg.DockerSocket(),
+			AllowedContainers: append([]string{}, b.cfg.Docker.AllowedContainers...),
+			AllowAll:          b.cfg.Docker.AllowAllContainers,
+		},
 		File:     filepkg.Deps{Policy: c.pol, Pipeline: c.pipe, Approvals: c.appr, DataDir: b.dataDir, Logger: b.logger},
 		Logs:     logsDepsFor(b),
 		AI:       aiDeps,
 		Appstore: appDeps,
+		Monitor: monitorpkg.Deps{DB: c.db.SQL(), Writer: c.w, Logger: b.logger,
+			SampleInterval: 60 * time.Second, EvalInterval: 60 * time.Second},
+		Settings: settingspkg.Deps{
+			ConfigPath: b.opts.configPath,
+			Network:    network,
+			Logger:     b.logger,
+			Update:     updateSvc,
+		},
 	}, nil
 }
 
-func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
+func updateServiceFor(b *boot) *update.Service {
+	return update.New(update.Options{
+		CurrentVersion: Version,
+		Arch:           runtime.GOARCH,
+		DataDir:        b.dataDir,
+		Settings:       updateSettings(b.cfg),
+		LoadSettings: func() (update.Settings, error) {
+			if b.opts.configPath == "" {
+				return updateSettings(b.cfg), nil
+			}
+			cfg, err := config.Load(b.opts.configPath)
+			if err != nil {
+				return update.Settings{}, err
+			}
+			return updateSettings(cfg), nil
+		},
+		Logger: b.logger,
+	})
+}
+
+func updateSettings(cfg config.Config) update.Settings {
+	s := cfg.ResolvedUpdate()
+	return update.Settings{
+		Enabled:       s.Enabled,
+		Channel:       s.Channel,
+		URL:           s.URL,
+		PubKey:        s.PubKey,
+		IntervalHours: s.IntervalHours,
+	}
+}
+
+func databaseDepsFor(b *boot, c *core, remote *backuppkg.Remote) databasepkg.Deps {
 	return databasepkg.Deps{
 		DB:        c.db.SQL(),
 		Writer:    c.w,
@@ -82,30 +147,8 @@ func databaseDepsFor(b *boot, c *core) databasepkg.Deps {
 		Logger:    b.logger,
 		Approvals: c.appr,
 		LocalApps: localAppsFor(appstate.New(c.db.SQL(), c.w, nil)),
+		Remote:    remote,
 	}
-}
-
-// localAppsFor adapts the app store's state table to the database module's one
-// question: which apps are installed on this machine, and what do they provide.
-// The store's own record type stays in the store; only the answer crosses.
-//
-// Apps that are mid-install or mid-uninstall are left out: a socket that is
-// about to appear or disappear is not a management gate.
-func localAppsFor(store *appstate.Store) databasepkg.LocalApps {
-	return databasepkg.LocalAppsFunc(func(ctx context.Context) ([]databasepkg.InstalledApp, error) {
-		records, err := store.List(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]databasepkg.InstalledApp, 0, len(records))
-		for _, r := range records {
-			if r.State != appstate.Running && r.State != appstate.Stopped {
-				continue
-			}
-			out = append(out, databasepkg.InstalledApp{ID: r.ID, Capabilities: r.Capabilities})
-		}
-		return out, nil
-	})
 }
 
 // logsDepsFor keeps the site-log directory in the module wiring, not only in
@@ -133,7 +176,7 @@ func siteLogDir(b *boot) string {
 // panel's default follows its data directory (dataDir/site-conf) while the
 // agent's is the documented absolute path. They agree on a default install; a
 // non-default one sets both, which is what the keys are for.
-func siteDepsFor(b *boot, c *core) sitepkg.Deps {
+func siteDepsFor(b *boot, c *core, remote *backuppkg.Remote) sitepkg.Deps {
 	confDir := siteConfDir(b)
 	// One store serves all three interfaces. The interfaces are split so that
 	// a test of the site's own rules does not have to implement a version
@@ -148,8 +191,10 @@ func siteDepsFor(b *boot, c *core) sitepkg.Deps {
 		Certificates:  certs,
 		DB:            c.db.SQL(),
 		Backups:       st,
+		Bindings:      st,
 		BackupDir:     paths.Backups(),
 		BackupKeep:    7,
+		Remote:        remote,
 		Node:          "local",
 		ConfDir:       confDir,
 		WebRoot:       b.cfg.Site.WebRoot,
@@ -218,35 +263,6 @@ func appstoreDeps(b *boot, c *core) (appstorepkg.Deps, error) {
 		UnitDir:          unitDir(),
 		Logger:           b.logger,
 	}, nil
-}
-
-// appsRoot is where versioned app trees live. The default is the documented
-// /var/lib/saopanel/apps (which is dataDir/apps for a default install); the
-// override exists so a test never writes into the host's data directory.
-func appsRoot(b *boot) string {
-	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APPS_ROOT")); v != "" {
-		return v
-	}
-	return paths.Apps()
-}
-
-// unitDir is where the panel writes the units it manages. ProtectSystem=strict
-// only permits this path because the shipped unit lists it in ReadWritePaths;
-// the override exists for tests, which must never touch the host's units.
-func unitDir() string {
-	if v := strings.TrimSpace(os.Getenv("SAOPANEL_UNIT_DIR")); v != "" {
-		return v
-	}
-	return paths.UnitDir()
-}
-
-// manifestDir is where the packaged manifests live. The environment override
-// exists for a panel started from a checkout, not for production.
-func manifestDir(b *boot) string {
-	if v := strings.TrimSpace(os.Getenv("SAOPANEL_APP_DIR")); v != "" {
-		return v
-	}
-	return paths.Manifests()
 }
 
 // wireAI attaches the orchestrator to the module once the registry exists. A

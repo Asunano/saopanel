@@ -32,6 +32,23 @@ func (m *Module) submitBackup(ctx context.Context, kind jobs.Kind, b *protocol.B
 	return job.ID, nil
 }
 
+func (m *Module) insertBackupRow(ctx context.Context, site sitemodel.Site, conf, id, archive,
+	actor, tool, approvalID string) (BackupStore, sitemodel.Backup, error) {
+	bs, err := m.backupStore()
+	if err != nil {
+		return nil, sitemodel.Backup{}, err
+	}
+	row := sitemodel.Backup{
+		ID: id, SiteID: site.ID, Node: "local", State: sitemodel.BackupCreating,
+		Path: archive, SiteJSON: sitemodel.SiteSnapshot(site), Conf: conf,
+		Actor: actor, Tool: tool, ApprovalID: approvalID, CreatedAt: time.Now().UTC(),
+	}
+	if err := bs.InsertBackup(ctx, row); err != nil {
+		return nil, sitemodel.Backup{}, err
+	}
+	return bs, row, nil
+}
+
 func (m *Module) waitJob(ctx context.Context, id string) (jobs.Job, error) {
 	deadline := time.NewTimer(30 * time.Minute)
 	defer deadline.Stop()

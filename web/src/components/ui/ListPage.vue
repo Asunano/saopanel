@@ -22,6 +22,7 @@ const props = withDefaults(
     total?: number
     page?: number
     pageSize?: number
+    scrollX?: number
     selectable?: boolean
     selectedKeys?: (string | number)[]
   }>(),
@@ -33,6 +34,7 @@ const props = withDefaults(
     total: 0,
     page: 1,
     pageSize: 20,
+    scrollX: 960,
     selectable: false,
   },
 )
@@ -73,7 +75,7 @@ const slots = useSlots()
 const tableSlots = computed(() => {
   const out: Record<string, unknown> = {}
   for (const [name, slot] of Object.entries(slots)) {
-    if (name !== 'extra' && name !== 'toolbar') out[name] = slot
+    if (name !== 'extra' && name !== 'toolbar' && name !== 'before') out[name] = slot
   }
   return out
 })
@@ -89,28 +91,33 @@ const tableSlots = computed(() => {
 
     <UiError v-if="error">{{ error }}</UiError>
 
+    <slot v-if="$slots.before" name="before" />
+
     <UiCard :bordered="false">
       <div v-if="$slots.toolbar" class="list-toolbar">
         <slot name="toolbar" />
       </div>
 
-      <UiTable
-        :columns="columns"
-        :data="data"
-        :loading="loading"
-        :row-key="rowKey"
-        :pagination="false"
-        :bordered="false"
-        stripe
-        :row-selection="rowSelection"
-        @update:selected-keys="onSelectedKeys"
-        @select="onSelect"
-        @select-all="onSelectAll"
-      >
-        <template v-for="(_, slotName) in tableSlots" :key="slotName" #[slotName]="slotProps">
-          <slot :name="slotName" v-bind="slotProps ?? {}" />
-        </template>
-      </UiTable>
+      <div class="list-table-scroll">
+        <UiTable
+          :columns="columns"
+          :data="data"
+          :loading="loading"
+          :row-key="rowKey"
+          :pagination="false"
+          :scroll="{ x: '100%', minWidth: scrollX }"
+          :bordered="false"
+          stripe
+          :row-selection="rowSelection"
+          @update:selected-keys="onSelectedKeys"
+          @select="onSelect"
+          @select-all="onSelectAll"
+        >
+          <template v-for="(_, slotName) in tableSlots" :key="slotName" #[slotName]="slotProps">
+            <slot :name="slotName" v-bind="slotProps ?? {}" />
+          </template>
+        </UiTable>
+      </div>
 
       <div v-if="total > pageSize" class="list-pager">
         <UiPagination
@@ -129,7 +136,13 @@ const tableSlots = computed(() => {
   display: flex;
   align-items: center;
   gap: var(--sp-8);
+  flex-wrap: wrap;
   margin-bottom: var(--sp-16);
+}
+
+.list-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 
 .list-pager {

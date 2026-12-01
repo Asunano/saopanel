@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"saopanel/internal/cron"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/pkg/tool"
 )
@@ -19,7 +20,7 @@ import (
 func (m *Module) Tools() []tool.Tool {
 	return []tool.Tool{
 		m.listTool(), m.historyTool(), m.createTool(),
-		m.updateTool(), m.deleteTool(), m.enableTool(), m.runTool(),
+		m.updateTool(), m.deleteTool(), m.enableTool(), m.runTool(), m.runsTool(),
 	}
 }
 
@@ -57,7 +58,10 @@ func (m *Module) historyTool() tool.Tool {
 // taskSchema is shared by create and update: the same fields, the same rules.
 const taskSchema = `{"type":"object","properties":{
 	"id":{"type":"string"},"name":{"type":"string"},
-	"expr":{"type":"string"},"command":{"type":"string","description":"argv"},
+	"expr":{"type":"string"},
+	"type":{"type":"string","enum":["shell","backup","url","log"]},
+	"command":{"type":"string","description":"argv; shell tasks only, never a shell line"},
+	"params":{"type":"object","description":"backup: source,dest,keep,prefix; url: url,method,headers,body,expect_status,expect_contains,allow_private; log: path,pattern,older_than_days,recursive,dry_run"},
 	"backend":{"type":"string","enum":["internal","system"]},
 	"overlap":{"type":"string","enum":["skip","allow"]},
 	"catch_up":{"type":"boolean"},"timeout_sec":{"type":"integer"},
@@ -69,15 +73,22 @@ func (m *Module) createTool() tool.Tool {
 		Desc:   "新建计划任务",
 		Schema: mustJSON(taskSchema),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
-			var t cronstore.Task
-			if err := json.Unmarshal(raw, &t); err != nil {
+			var body struct {
+				cronstore.Task
+				Enabled *bool `json:"enabled"`
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
 				return nil, err
 			}
+			t := body.Task
 			// run_as is not in the schema, but "not advertised" is not a gate.
 			if t.RunAs != "" {
 				return nil, ErrRootNeedsHuman
 			}
 			t.Enabled = true
+			if body.Enabled != nil {
+				t.Enabled = *body.Enabled
+			}
 			return m.Save(ctx, t)
 		},
 	}
@@ -88,17 +99,19 @@ func (m *Module) updateTool() tool.Tool {
 		Name: "cron.update", Title: "修改计划任务", Risk: tool.RiskWrite, Idempotent: true,
 		Desc: "修改任务",
 		// Update takes the same fields as create, minus the ones it must not move.
-		Schema: mustJSON(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"expr":{"type":"string"},"command":{"type":"string"},"enabled":{"type":"boolean"},"catch_up":{"type":"boolean"}}}`),
+		Schema: mustJSON(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"expr":{"type":"string"},"type":{"type":"string","enum":["shell","backup","url","log"]},"command":{"type":"string"},"params":{"type":"object"},"enabled":{"type":"boolean"},"catch_up":{"type":"boolean"}}}`),
 		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var patch struct {
-				ID         string  `json:"id"`
-				Name       *string `json:"name"`
-				Expr       *string `json:"expr"`
-				Command    *string `json:"command"`
-				Overlap    *string `json:"overlap"`
-				CatchUp    *bool   `json:"catch_up"`
-				TimeoutSec *int    `json:"timeout_sec"`
-				Enabled    *bool   `json:"enabled"`
+				ID         string       `json:"id"`
+				Name       *string      `json:"name"`
+				Expr       *string      `json:"expr"`
+				Command    *string      `json:"command"`
+				Type       *string      `json:"type"`
+				Params     *cron.Params `json:"params"`
+				Overlap    *string      `json:"overlap"`
+				CatchUp    *bool        `json:"catch_up"`
+				TimeoutSec *int         `json:"timeout_sec"`
+				Enabled    *bool        `json:"enabled"`
 			}
 			if err := json.Unmarshal(raw, &patch); err != nil {
 				return nil, err
@@ -119,6 +132,12 @@ func (m *Module) updateTool() tool.Tool {
 			if patch.Command != nil {
 				t.Command = *patch.Command
 			}
+			if patch.Type != nil {
+				t.Type = cron.TaskType(*patch.Type)
+			}
+			if patch.Params != nil {
+				t.Params = *patch.Params
+			}
 			if patch.Overlap != nil {
 				t.Overlap = cronstore.Overlap(*patch.Overlap)
 			}
@@ -132,6 +151,23 @@ func (m *Module) updateTool() tool.Tool {
 				t.Enabled = *patch.Enabled
 			}
 			return m.Save(ctx, t)
+		},
+	}
+}
+
+func (m *Module) runsTool() tool.Tool {
+	return tool.Tool{
+		Name: "cron.runs", Title: "最近运行记录", Risk: tool.RiskRead, Idempotent: true,
+		Desc:   "列出所有计划任务的最近运行记录",
+		Schema: mustJSON(`{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":200}}}`),
+		Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var a struct {
+				Limit int `json:"limit"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+			return m.Runs(ctx, a.Limit)
 		},
 	}
 }

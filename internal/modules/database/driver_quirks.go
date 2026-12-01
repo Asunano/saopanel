@@ -88,6 +88,8 @@ func mysqlError(err error) error {
 		return coded(CodeAuthFailed, "database authentication failed")
 	case 1007:
 		return coded(CodeExists, "database already exists")
+	case 1049:
+		return coded(CodeDatabaseNotFound, "database does not exist")
 	case 1044, 1142, 1227, 1370:
 		return coded(CodePermission, "database permission denied")
 	case 1146:

@@ -8,3 +8,9 @@ import "saopanel/internal/jobs"
 func (m *Module) SetJobs(svc *jobs.Service) {
 	m.jobs = svc
 }
+
+// SetDatabaseBackups receives the database module through the composition
+// root. The modules do not import each other; the interface is the seam.
+func (m *Module) SetDatabaseBackups(s DatabaseBackupService) {
+	m.deps.Databases = s
+}

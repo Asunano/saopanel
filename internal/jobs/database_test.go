@@ -132,3 +132,125 @@ func TestDatabaseBackupRetention(t *testing.T) {
 		t.Fatalf("retained %d files, want 2", len(entries))
 	}
 }
+
+func TestDatabaseSocketCommandsCarrySocketAndPackagedBinaries(t *testing.T) {
+	my := &protocol.DatabaseRun{
+		Engine: "mysql", Socket: "/run/saopanel/mariadb/mysqld.sock",
+		User: "saopanel", Database: "appdb",
+		DumpBin:   "/opt/saopanel/apps/mariadb/current/rootfs/usr/bin/mariadb-dump",
+		ImportBin: "/opt/saopanel/apps/mariadb/current/rootfs/usr/bin/mariadb",
+	}
+	assertMySQLSocketCommand(t, my)
+
+	pg := &protocol.DatabaseRun{
+		Engine: "postgres", Socket: "/run/saopanel/postgresql",
+		User: "saopanel", Database: "appdb",
+		DumpBin:   "/opt/saopanel/apps/postgresql/current/sbin/pg_dump",
+		ImportBin: "/opt/saopanel/apps/postgresql/current/sbin/psql",
+	}
+	assertPostgresSocketCommand(t, pg)
+}
+
+func assertMySQLSocketCommand(t *testing.T, my *protocol.DatabaseRun) {
+	t.Helper()
+	tool, args := dumpCommand(my)
+	if tool != my.DumpBin {
+		t.Fatalf("mysql socket dump tool = %q", tool)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"--socket=/run/saopanel/mariadb/mysqld.sock",
+		"--protocol=socket",
+		"--databases appdb",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("mysql socket dump args %q missing %q", joined, want)
+		}
+	}
+	if strings.Contains(joined, "--host=") || strings.Contains(joined, "--port=") {
+		t.Fatalf("mysql socket dump args retained tcp flags: %q", joined)
+	}
+	tool, args = importCommand(my)
+	if tool != my.ImportBin {
+		t.Fatalf("mysql socket import tool = %q", tool)
+	}
+	if joined := strings.Join(args, " "); !strings.Contains(joined, "--socket=") ||
+		!strings.Contains(joined, "--protocol=socket") ||
+		strings.Contains(joined, "--host=") || strings.Contains(joined, "--port=") {
+		t.Fatalf("mysql socket import args = %q", joined)
+	}
+	if hasEnv(databaseEnv(my, "must-not-be-used"), "MYSQL_PWD") {
+		t.Fatal("socket mode set MYSQL_PWD")
+	}
+	if secret, err := readJobSecret(my); err != nil || secret != "" {
+		t.Fatalf("socket secret = %q, %v", secret, err)
+	}
+}
+
+func assertPostgresSocketCommand(t *testing.T, pg *protocol.DatabaseRun) {
+	t.Helper()
+	tool, args := dumpCommand(pg)
+	if tool != pg.DumpBin {
+		t.Fatalf("postgres socket dump tool = %q", tool)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--host=/run/saopanel/postgresql") ||
+		strings.Contains(joined, "--port=") {
+		t.Fatalf("postgres socket dump args = %q", joined)
+	}
+	tool, args = importCommand(pg)
+	if tool != pg.ImportBin {
+		t.Fatalf("postgres socket import tool = %q", tool)
+	}
+	if joined := strings.Join(args, " "); !strings.Contains(joined, "--host=/run/saopanel/postgresql") ||
+		strings.Contains(joined, "--port=") {
+		t.Fatalf("postgres socket import args = %q", joined)
+	}
+	if hasEnv(databaseEnv(pg, "must-not-be-used"), "PGPASSWORD") {
+		t.Fatal("socket mode set PGPASSWORD")
+	}
+}
+
+func TestDatabaseTCPUsesHistoricalPasswordPath(t *testing.T) {
+	my := &protocol.DatabaseRun{
+		Engine: "mysql", Host: "127.0.0.1", Port: "3306",
+		User: "app", Database: "appdb",
+	}
+	tool, args := dumpCommand(my)
+	if tool != "mysqldump" {
+		t.Fatalf("tcp dump tool = %q", tool)
+	}
+	if joined := strings.Join(args, " "); !strings.Contains(joined, "--host=127.0.0.1") ||
+		!strings.Contains(joined, "--port=3306") ||
+		!strings.Contains(joined, "--user=app") {
+		t.Fatalf("tcp dump args = %q", joined)
+	}
+	if !hasEnv(databaseEnv(my, "secret"), "MYSQL_PWD=secret") {
+		t.Fatal("tcp mode did not pass MYSQL_PWD")
+	}
+}
+
+func TestDatabaseSocketSpecAllowsServiceUser(t *testing.T) {
+	spec := Spec{
+		Kind: KindDatabaseDump, Target: "mariadb", Priority: PriorityManual,
+		RunAs: RunAsService,
+		Database: &protocol.DatabaseRun{
+			SourceID: "mariadb", Engine: "mysql", Operation: "backup",
+			Database: "appdb", User: "saopanel",
+			Socket:  filepath.Join(t.TempDir(), "mysqld.sock"),
+			Archive: filepath.Join(t.TempDir(), "b.sql"),
+		},
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("database socket spec rejected: %v", err)
+	}
+}
+
+func hasEnv(env []string, want string) bool {
+	for _, value := range env {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}

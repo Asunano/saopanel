@@ -1,0 +1,143 @@
+// Source-level guards for WP1's System and Monitor pages. The backend contract
+// is exercised by Go tests; these keep the browser from drifting to another
+// route, confirmation rule or tab shape.
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = (path) => readFileSync(join(root, path), 'utf8')
+
+test('system API uses the fixed service and process routes', () => {
+  const api = read('src/api/system.ts')
+  assert.match(api, /\/api\/system\/services\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/api\/system\/services\/\$\{encodeURIComponent\(unit\)\}\/\$\{action\}/)
+  assert.match(api, /body: JSON\.stringify\(\{ confirm \}\)/)
+  assert.match(api, /\/api\/system\/processes\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/api\/system\/processes\/\$\{pid\}\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /method: 'DELETE'/)
+  assert.match(api, /systemd_unavailable/)
+  assert.match(api, /system_process_protected/)
+  assert.match(api, /export function describeSystemError/)
+})
+
+test('system page has URL-backed overview/services/processes tabs and an admin gate', () => {
+  const page = read('src/views/system/index.vue')
+  for (const key of ['overview', 'services', 'processes']) {
+    assert.match(page, new RegExp(`key: '${key}'`))
+  }
+  assert.match(page, /route\.query\.tab/)
+  assert.match(page, /<UiPageTabs/)
+  assert.match(page, /session\.user\?\.role === 'admin'/)
+  assert.match(page, /管理能力仅开放给管理员/)
+  assert.match(page, /<SystemServicesTab v-if="isAdmin"/)
+  assert.match(page, /<SystemProcessesTab v-if="isAdmin"/)
+})
+
+test('service actions are row-scoped, protected units are refused and panel units need confirmation', () => {
+  const tab = read('src/views/system/components/SystemServicesTab.vue')
+  assert.match(tab, /function needsConfirm\(unit: string\)/)
+  assert.match(tab, /unit\.startsWith\('saopanel'\)/)
+  assert.match(tab, /ssh\|sshd\|dbus\|network\|NetworkManager\|systemd-/)
+  assert.match(tab, /<UiTypedConfirm/)
+  assert.match(tab, /:expected="pending\?\.unit \?\? ''"/)
+  assert.match(tab, /serviceAction\(unit, action, confirm\)/)
+  assert.match(tab, /<UiTable/)
+  assert.match(tab, /:scroll="\{ x: 860 \}"/)
+  assert.match(tab, /overflow-x: auto/)
+  // Three visible row actions, the rest behind "more".
+  assert.match(tab, /@click="openMore\(record\)"/)
+  assert.doesNotMatch(tab, /^import .*@arco-design/m)
+})
+
+test('process kill uses typed PID confirmation and warns about protected processes', () => {
+  const tab = read('src/views/system/components/SystemProcessesTab.vue')
+  assert.match(tab, /function protectedProcess\(proc: SystemProcess\)/)
+  assert.match(tab, /proc\.kernel_thread === true/)
+  assert.match(tab, /proc\.cmdline\.toLowerCase\(\)\.includes\('saopanel'\)/)
+  assert.match(tab, /<UiTypedConfirm/)
+  assert.match(tab, /:expected="String\(target\?\.pid \?\? ''\)"/)
+  assert.match(tab, /killProcess\(target\.value\.pid, typed\)/)
+  assert.match(tab, /发送 SIGTERM/)
+  assert.match(tab, /:scroll="\{ x: '100%', minWidth: 980 \}"/)
+  assert.match(tab, /slotName: 'user'/)
+  assert.match(tab, /slotName: 'cpu_pct'/)
+  assert.match(tab, /slotName: 'rss_kb'/)
+  assert.match(tab, /slotName: 'cmdline'/)
+})
+
+test('monitor API covers overview, history, rules, events and channels', () => {
+  const api = read('src/api/monitor.ts')
+  assert.match(api, /request<MonitorOverview>\('\/api\/monitor\/overview'/)
+  assert.match(api, /\/api\/monitor\/history\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /'\/api\/monitor\/alerts\/rules'/)
+  assert.match(api, /\/api\/monitor\/alerts\/rules\/\$\{encodeURIComponent\(id\)\}/)
+  assert.match(api, /\/api\/monitor\/alerts\/events\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/ack`/)
+  assert.match(api, /\/close`/)
+  assert.match(api, /'\/api\/monitor\/alerts\/channels'/)
+  assert.match(api, /\/test`/)
+  assert.match(api, /monitor_channel_invalid/)
+})
+
+test('monitor page is URL-backed and hides all tabs from non-admins', () => {
+  const page = read('src/views/monitor/index.vue')
+  for (const key of ['overview', 'history', 'alerts']) {
+    assert.match(page, new RegExp(`key: '${key}'`))
+  }
+  assert.match(page, /route\.query\.tab/)
+  assert.match(page, /<UiPageTabs/)
+  assert.match(page, /仅管理员可查看监控/)
+  assert.match(page, /current account|当前账号不会发起监控请求/)
+})
+
+test('history uses an inline SVG chart with 1h/24h/7d ranges', () => {
+  const tab = read('src/views/monitor/components/MonitorHistoryTab.vue')
+  for (const range of ['1h', '24h', '7d']) {
+    assert.match(tab, new RegExp(`value: '${range}'`))
+  }
+  assert.match(tab, /getHistory\(node\.value, range\.value\)/)
+  assert.match(tab, /<MetricChart/)
+  const chart = read('src/views/monitor/components/MetricChart.vue')
+  assert.match(chart, /<svg/)
+  assert.match(chart, /<polyline/)
+  assert.match(chart, /vector-effect: non-scaling-stroke/)
+  assert.doesNotMatch(chart, /chart\.js|echarts/i)
+})
+
+test('alert rules, events and channels are separated into sub-tabs', () => {
+  const tab = read('src/views/monitor/components/MonitorAlertsTab.vue')
+  for (const key of ['rules', 'events', 'channels']) {
+    assert.match(tab, new RegExp(`key: '${key}'`))
+  }
+  assert.match(tab, /role="tablist"/)
+  assert.match(tab, /route\.query\.sub/)
+  assert.match(tab, /router\.replace\(\{ query \}\)/)
+  const rules = read('src/views/monitor/components/AlertRulesPanel.vue')
+  assert.match(rules, /createRule|updateRule/)
+  assert.match(rules, /deleteRule\(removeTarget\.value\.id, typed\)/)
+  assert.match(rules, /<UiTypedConfirm/)
+  assert.match(rules, /slotName: 'duration'/)
+  assert.match(rules, /slotName: 'severity'/)
+  assert.match(rules, /slotName: 'enabled'/)
+  const events = read('src/views/monitor/components/AlertEventsPanel.vue')
+  assert.match(events, /ackEvent\(event\.id\)/)
+  assert.match(events, /closeEvent\(event\.id\)/)
+  assert.match(events, /slotName: 'severity'/)
+  assert.match(events, /slotName: 'status'/)
+  const channels = read('src/views/monitor/components/NotificationChannelsPanel.vue')
+  assert.match(channels, /testChannel\(channel\.id\)/)
+  assert.match(channels, /channel\.url/)
+  assert.match(channels, /HTTPS/)
+})
+
+test('ModuleView resolves both builtin pages', () => {
+  const view = read('src/views/ModuleView.vue')
+  assert.match(view, /const MonitorView = defineAsyncComponent\(\(\) => import\('\.\/monitor\/index\.vue'\)\)/)
+  assert.match(view, /const SystemView = defineAsyncComponent\(\(\) => import\('\.\/system\/index\.vue'\)\)/)
+  assert.match(view, /<MonitorView v-else-if="current\?\.component === 'monitor'" \/>/)
+  assert.match(view, /<SystemView v-else-if="current\?\.component === 'system'" \/>/)
+})

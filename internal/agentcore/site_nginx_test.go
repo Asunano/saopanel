@@ -69,6 +69,16 @@ func TestAppNginxRunsWithItsOwnConfig(t *testing.T) {
 // So the test drops to the serving account, with the one capability the unit
 // grants: `-t` opens the listening sockets.
 func TestConfigTestRunsAsTheServingAccount(t *testing.T) {
+	wantSetpriv := resolveSetpriv()
+	t.Logf("setpriv resolved to %q on this host", wantSetpriv)
+	if wantSetpriv == "" {
+		// A minimal host has no setpriv at all. Point the resolver at a
+		// stand-in so the argv contract is still asserted here; on Alpine and
+		// Debian the real helper is found and this branch is not taken.
+		wantSetpriv = filepath.Join(t.TempDir(), "setpriv")
+		writeExec(t, wantSetpriv, 0o755)
+		withSetprivCandidates(t, wantSetpriv)
+	}
 	m, fake, dir := newTestSite(t)
 	cur := writeAppNginx(t, dir)
 	m.opts.NginxBin = ""
@@ -95,8 +105,11 @@ func TestConfigTestRunsAsTheServingAccount(t *testing.T) {
 	if got := strings.Join(fake.calls[0], " "); got != want {
 		t.Fatalf("config test = %q\nwant %q", got, want)
 	}
-	if fake.bins[0] != setprivPath {
-		t.Fatalf("config test ran %q, want %q", fake.bins[0], setprivPath)
+	if fake.bins[0] != wantSetpriv {
+		t.Fatalf("config test ran %q, want %q", fake.bins[0], wantSetpriv)
+	}
+	if !isExecutableFile(wantSetpriv) {
+		t.Fatalf("setpriv %q is not an executable regular file", wantSetpriv)
 	}
 	// The reload stays with the agent: it is root, it signals a master it did not
 	// start as a different account, and the pid file is readable.

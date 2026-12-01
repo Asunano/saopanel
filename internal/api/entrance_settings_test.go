@@ -64,6 +64,9 @@ func (e *gateTestEnv) doJSON(t *testing.T, method, target, body string, cookies 
 	for k, v := range cookies {
 		req.AddCookie(&http.Cookie{Name: k, Value: v})
 	}
+	if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
+		addTestCSRF(req)
+	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	return rec

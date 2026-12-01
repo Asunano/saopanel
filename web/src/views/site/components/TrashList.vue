@@ -52,7 +52,14 @@ async function restore(entry: SiteTrashMeta) {
   busy.value = entry.id
   try {
     const res = await restoreSiteTrash(entry.id)
-    toast.success(`站点 ${res.site.id} 已恢复`)
+    if (res.binding_warnings?.length) {
+      toast.warning(
+        `站点 ${res.site.id} 已恢复；${res.binding_warnings.length} 个数据库绑定未恢复，可在数据库页重新绑定`,
+      )
+    } else {
+      const bindings = res.bindings_restored ?? 0
+      toast.success(`站点 ${res.site.id} 已恢复${bindings ? `，含 ${bindings} 个数据库绑定` : ''}`)
+    }
     emit('restored', res.site)
     await load()
   } catch (e) {
@@ -120,7 +127,10 @@ watch(() => props.siteId, load)
         </UiPopconfirm>
       </template>
     </UiTable>
-    <p class="hint">恢复会重新写入配置并 reload nginx；站点文件目录永远不由面板删除。</p>
+    <p class="hint">
+      恢复会重新写入配置并 reload nginx，同时恢复删除时的数据库绑定；目标数据库或服务器已不存在时，
+      站点仍会恢复，相关绑定会跳过并提示。数据库、服务器和站点文件目录永远不由这里的删除操作删除。
+    </p>
   </div>
 </template>
 

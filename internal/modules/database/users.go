@@ -9,12 +9,13 @@ import (
 )
 
 type User struct {
-	Name     string `json:"name"`
-	Host     string `json:"host,omitempty"`
-	Plugin   string `json:"plugin,omitempty"`
-	Locked   bool   `json:"locked,omitempty"`
-	CanLogin bool   `json:"can_login,omitempty"`
-	Super    bool   `json:"super,omitempty"`
+	Name      string `json:"name"`
+	Host      string `json:"host,omitempty"`
+	Plugin    string `json:"plugin,omitempty"`
+	Locked    bool   `json:"locked,omitempty"`
+	CanLogin  bool   `json:"can_login,omitempty"`
+	Super     bool   `json:"super,omitempty"`
+	Protected bool   `json:"protected,omitempty"`
 }
 
 type UserList struct {
@@ -144,8 +145,17 @@ func (m *Module) ListUsers(ctx context.Context, id string) (UserList, error) {
 	if err != nil {
 		return UserList{}, err
 	}
+	markProtectedUsers(users)
 	m.audit(ctx, "database.users", src.ID, src.Engine, map[string]any{"users": len(users)})
 	return UserList{Source: src, Users: users}, nil
+}
+
+// markProtectedUsers is the list-level half of protectedAccount: the UI needs
+// to know which rows are system accounts before it can hide their actions.
+func markProtectedUsers(users []User) {
+	for i := range users {
+		users[i].Protected = protectedAccount(users[i].Name)
+	}
 }
 
 func queryUsers(ctx context.Context, s *remoteSession) ([]User, error) {
@@ -211,7 +221,7 @@ func (m *Module) UserGrants(ctx context.Context, id, user, host string) (GrantLi
 		return GrantList{}, err
 	}
 	m.audit(ctx, "database.grants", src.ID, src.Engine, map[string]any{"user": user, "host": host})
-	return GrantList{User: User{Name: user, Host: host}, Grants: grants}, nil
+	return GrantList{User: User{Name: user, Host: host, Protected: protectedAccount(user)}, Grants: grants}, nil
 }
 
 func queryGrants(ctx context.Context, s *remoteSession, user, host string) ([]Grant, error) {

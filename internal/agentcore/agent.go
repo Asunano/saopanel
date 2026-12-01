@@ -7,13 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"runtime"
 	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"saopanel/internal/core/rt"
+	"saopanel/internal/firewall"
+	"saopanel/internal/sshdharden"
 	"saopanel/pkg/protocol"
 )
 
@@ -37,9 +38,13 @@ type DialFunc func(ctx context.Context, url string, hdr http.Header) (*websocket
 
 // Options configures an Agent.
 type Options struct {
-	Server    string // ws:// or wss:// URL of the panel's /agent endpoint
-	Token     string // node token, sent as "Authorization: Bearer …"
-	DataDir   string // the agent's own directory: the node id is persisted here
+	Server  string // ws:// or wss:// URL of the panel's /agent endpoint
+	Token   string // node token, sent as "Authorization: Bearer …"
+	DataDir string // the agent's own directory: the node id is persisted here
+	// Root is the panel installation root shared with the panel process. It is
+	// where node-level shared data lives (Redis secret, backups), as distinct
+	// from DataDir, which is the agent's private state slot.
+	Root      string
 	Logger    *slog.Logger
 	Version   string
 	Dial      DialFunc
@@ -62,6 +67,16 @@ type Options struct {
 	AppPaths *AppPaths
 	// Site is where nginx lives and where rendered site files go (M3 S1).
 	Site SiteOptions
+	// DockerSocket is the local Docker Engine Unix socket. Empty keeps the
+	// documented default. The socket is configuration, never an API argument.
+	DockerSocket string
+	// Terminal configures the interactive shell. Zero keeps the defaults:
+	// SAOPANEL_TERMINAL_SHELL (or /bin/bash when present, else /bin/sh),
+	// two sessions per node, ten minutes idle and thirty minutes total.
+	TerminalShell    string
+	TerminalMax      int
+	TerminalIdle     time.Duration
+	TerminalLifetime time.Duration
 }
 
 // Agent owns the outbound link. One agent == one node.
@@ -76,9 +91,13 @@ type Agent struct {
 
 	// jobs are the privileged app runs in flight; appPaths is where this agent
 	// looks for manifests, app trees and units.
-	jobs     *jobRegistry
-	appPaths appPaths
-	site     *SiteManager
+	jobs      *jobRegistry
+	appPaths  appPaths
+	site      *SiteManager
+	terminals *terminalManager
+	ssh       *sshdharden.Manager
+	firewall  *firewall.Manager
+	docker    *agentDocker
 
 	sendSeq atomic.Uint64
 }
@@ -103,15 +122,7 @@ func New(o Options) (*Agent, error) {
 	}
 	dial := o.Dial
 	if dial == nil {
-		d := &websocket.Dialer{
-			HandshakeTimeout: dialTimeout,
-			Proxy:            http.ProxyFromEnvironment,
-			ReadBufferSize:   1024,
-			WriteBufferSize:  1024,
-		}
-		dial = func(ctx context.Context, url string, hdr http.Header) (*websocket.Conn, *http.Response, error) {
-			return d.DialContext(ctx, url, hdr)
-		}
+		dial = defaultDial()
 	}
 	name, _ := os.Hostname()
 	if name == "" {
@@ -132,16 +143,20 @@ func New(o Options) (*Agent, error) {
 		o.Logger.Warn("site log dir", "err", err)
 	}
 	return &Agent{
-		opts:     o,
-		log:      o.Logger,
-		id:       ensureNodeID(o.DataDir, o.Logger),
-		name:     name,
-		col:      NewCollector(o.ProcRoot),
-		dial:     dial,
-		mem:      mem,
-		jobs:     newJobRegistry(),
-		appPaths: pathsFromOptions(o),
-		site:     site,
+		opts:      o,
+		log:       o.Logger,
+		id:        ensureNodeID(o.DataDir, o.Logger),
+		name:      name,
+		col:       NewCollector(o.ProcRoot),
+		dial:      dial,
+		mem:       mem,
+		jobs:      newJobRegistry(),
+		appPaths:  pathsFromOptions(o),
+		site:      site,
+		terminals: newTerminalManager(o),
+		ssh:       newSSHHardener(o),
+		firewall:  newFirewallManager(o),
+		docker:    newAgentDocker(socketOrDefault(o.DockerSocket)),
 	}, nil
 }
 
@@ -151,6 +166,10 @@ func (a *Agent) NodeID() string { return a.id }
 // Run dials and keeps the link alive until ctx is cancelled. It never returns
 // because of a network error: that is what the backoff is for.
 func (a *Agent) Run(ctx context.Context) error {
+	rt.Go("agent.ssh.expire", func(ctx context.Context) { a.ssh.ExpiryLoop(ctx, a.log) })
+	if a.firewall != nil {
+		rt.Go("agent.firewall", func(ctx context.Context) { a.firewall.Run(ctx, a.log) })
+	}
 	backoff := minBackoff
 	for {
 		startedAt := time.Now()
@@ -239,67 +258,8 @@ func (a *Agent) session(ctx context.Context) error {
 	// cap running for the full two hours with nobody reading its frames (the
 	// kill -9 acceptance found exactly that orphan).
 	a.jobs.cancelAll()
+	a.terminals.closeAll("link_closed")
 	return err
-}
-
-// connect dials the panel. The token never rides in the URL: it would land in
-// proxy access logs, in `ps` output of a reverse proxy and in shell history.
-func (a *Agent) connect(ctx context.Context) (*websocket.Conn, error) {
-	hdr := http.Header{}
-	hdr.Set("Authorization", "Bearer "+a.opts.Token)
-	hdr.Set("User-Agent", "saopanel-agent/"+a.opts.Version)
-
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, resp, err := a.dial(dialCtx, a.opts.Server, hdr)
-	cancel()
-	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
-	}
-	if err != nil {
-		if resp != nil {
-			return nil, fmt.Errorf("dial: %w (http %d)", err, resp.StatusCode)
-		}
-		return nil, fmt.Errorf("dial: %w", err)
-	}
-	return conn, nil
-}
-
-// handshake sends Hello and reads Welcome. The panel owns both cadences: a tiny
-// panel asks for one metric sample a minute, while liveness stays on the
-// heartbeat, so a missed sample never marks the node offline.
-func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, error) {
-	hello := protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
-		Protocol:     protocol.Version,
-		NodeID:       a.id,
-		Name:         a.name,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		AgentVersion: a.opts.Version,
-		StartedAt:    time.Now().Unix(),
-	}}
-	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if err := conn.WriteJSON(hello); err != nil {
-		return 0, 0, fmt.Errorf("hello: %w", err)
-	}
-
-	conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
-	var frame protocol.Frame
-	if err := conn.ReadJSON(&frame); err != nil {
-		return 0, 0, fmt.Errorf("welcome: %w", err)
-	}
-	if frame.Type != protocol.TypeWelcome || frame.Welcome == nil {
-		return 0, 0, fmt.Errorf("handshake: expected welcome, got %q", frame.Type)
-	}
-
-	heartbeat := a.opts.Heartbeat
-	if frame.Welcome.HeartbeatSec > 0 {
-		heartbeat = time.Duration(frame.Welcome.HeartbeatSec) * time.Second
-	}
-	sampleEvery := a.opts.SampleEvery
-	if frame.Welcome.SampleSec > 0 {
-		sampleEvery = time.Duration(frame.Welcome.SampleSec) * time.Second
-	}
-	return heartbeat, sampleEvery, nil
 }
 
 // pumps drives heartbeat and sampling on separate tickers. Coupling them (M0-3)
@@ -359,6 +319,22 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn, out chan<- p
 			if f.JobCancel != nil {
 				a.jobs.cancel(f.JobCancel.ID)
 			}
+		case protocol.TypeTerminalOpen:
+			if f.TerminalOpen != nil {
+				a.handleTerminalOpen(ctx, out, *f.TerminalOpen)
+			}
+		case protocol.TypeTerminalInput:
+			if f.TerminalInput != nil {
+				a.terminals.input(f.TerminalInput.ID, f.TerminalInput.Data)
+			}
+		case protocol.TypeTerminalResize:
+			if f.TerminalResize != nil {
+				a.terminals.resize(f.TerminalResize.ID, f.TerminalResize.Cols, f.TerminalResize.Rows)
+			}
+		case protocol.TypeTerminalClose:
+			if f.TerminalClose != nil {
+				a.terminals.close(f.TerminalClose.ID, f.TerminalClose.Reason)
+			}
 		}
 	}
 }
@@ -386,7 +362,22 @@ func (a *Agent) writePump(conn *websocket.Conn, out <-chan protocol.Frame, done 
 // implements.
 func (a *Agent) execTool(ctx context.Context, id string, call *protocol.ToolCall) protocol.Frame {
 	a.mem.touch()
+	if frame, ok := a.execSecurityTool(ctx, id, call); ok {
+		return frame
+	}
 	if frame, ok := a.execSiteTool(ctx, id, call); ok {
+		return frame
+	}
+	if frame, ok := a.execRedisTool(ctx, id, call); ok {
+		return frame
+	}
+	if frame, ok := a.execDockerTool(ctx, id, call); ok {
+		return frame
+	}
+	if frame, ok := a.execServiceTool(ctx, id, call); ok {
+		return frame
+	}
+	if frame, ok := a.execRuntimeTool(ctx, id, call); ok {
 		return frame
 	}
 	if call.Tool == "host.info" {

@@ -20,8 +20,10 @@ type TrashList struct {
 
 // TrashRestoreResult is what taking a site back out of the trash returns.
 type TrashRestoreResult struct {
-	Site  sitemodel.Site      `json:"site"`
-	Trash sitemodel.TrashMeta `json:"trash"`
+	Site             sitemodel.Site      `json:"site"`
+	Trash            sitemodel.TrashMeta `json:"trash"`
+	BindingsRestored int                 `json:"bindings_restored"`
+	BindingWarnings  []string            `json:"binding_warnings,omitempty"`
 }
 
 // Trash lists the recycle bin.
@@ -78,6 +80,7 @@ func (m *Module) RestoreTrash(ctx context.Context, trashID, actor, tool string) 
 	if err != nil {
 		return TrashRestoreResult{}, err
 	}
+	bindingsRestored, bindingWarnings := m.restoreSiteDatabases(ctx, snap.ID, entry.BindingsJSON)
 	restored, err := trash.RestoreTrash(ctx, entry.ID)
 	if err != nil {
 		// The site is back and the version is committed. The entry is left
@@ -85,7 +88,10 @@ func (m *Module) RestoreTrash(ctx context.Context, trashID, actor, tool string) 
 		m.log().Warn("site.trash.restore_mark", "id", entry.ID, "err", err)
 		restored = entry
 	}
-	return TrashRestoreResult{Site: result.Site, Trash: restored.Meta()}, nil
+	return TrashRestoreResult{
+		Site: result.Site, Trash: restored.Meta(),
+		BindingsRestored: bindingsRestored, BindingWarnings: bindingWarnings,
+	}, nil
 }
 
 // trashRestorePlan checks the row, pending history and domain claims before a

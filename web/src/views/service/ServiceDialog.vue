@@ -78,6 +78,7 @@ function placeholder(id: string): AppView {
     summary: '',
     capabilities: [],
     kind: '',
+    runtime: 'systemd',
     requires: [],
     ports: [],
     state: 'not_installed',

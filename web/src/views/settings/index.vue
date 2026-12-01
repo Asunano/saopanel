@@ -1,48 +1,60 @@
 <script setup lang="ts">
-// 设置: one section today — the model configuration the chat page points at.
-// The list is the source of truth for "is the assistant usable", so the page
-// never guesses: it reads /api/ai/providers on mount and says so when the
-// module is off instead of showing a blank card.
-
-import { computed, nextTick, onMounted, ref } from 'vue'
-import {
-  PageHeader,
-  PageShell,
-  UiAlert,
-  UiButton,
-  UiEmpty,
-  UiSkeleton,
-  toast,
-} from '../../components/ui'
-import {
-  AiRequestError,
-  deleteProvider,
-  listProviders,
-  saveProvider,
-  type Provider,
-} from '../../api/ai'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { PageHeader, PageShell, UiAlert, UiButton, UiEmpty, UiPageTabs, UiSkeleton, toast } from '../../components/ui'
+import { AiRequestError, deleteProvider, listProviders, saveProvider, type Provider } from '../../api/ai'
+import { session } from '../../state'
+import PanelTlsCard from '../../components/PanelTlsCard.vue'
+import { usePanelHealth } from './usePanelHealth'
+import PanelInfoCard from './components/PanelInfoCard.vue'
 import ProviderDialog from './components/ProviderDialog.vue'
 import ProviderRow from './components/ProviderRow.vue'
+import TwoFactorCard from './components/TwoFactorCard.vue'
+import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
+import AccessNetworkCard from './components/AccessNetworkCard.vue'
+import MaintenanceCard from './components/MaintenanceCard.vue'
+import UpdateCard from './components/UpdateCard.vue'
+import CloudBackupCard from './components/CloudBackupCard.vue'
+import UsersAndKeysCard from './components/UsersAndKeysCard.vue'
 import ModelSettingsModal from '../ai/components/ModelSettingsModal.vue'
+import { useSettingsTabs } from './useSettingsTabs'
+
+const TABS = [
+  { key: 'panel', title: '面板' },
+  { key: 'account', title: '账户安全' },
+  { key: 'access', title: '访问与网络' },
+  { key: 'users', title: '用户与密钥' },
+  { key: 'backup', title: '云备份' },
+  { key: 'update', title: '更新' },
+  { key: 'maintenance', title: '维护' },
+  { key: 'ai', title: 'AI 模型' },
+]
+
+const route = useRoute()
+const { tabs, activeTab, applyHashTab: applyTabsHash } = useSettingsTabs(TABS)
+
+function applyHashTab() {
+  if (route.hash === '#ai' && !session.twoFactorSetupRequired) applyTabsHash('#ai', 'ai')
+  else applyTabsHash(route.hash, String(route.query.tab ?? 'panel'))
+}
 
 const providers = ref<Provider[]>([])
 const loading = ref(true)
 const error = ref('')
 const unavailable = ref(false)
-
 const dialogVisible = ref(false)
 const dialogMode = ref<'add' | 'rekey'>('add')
 const dialogProvider = ref<Provider | null>(null)
 const busyId = ref('')
 const paramsVisible = ref(false)
 const paramsProvider = ref<Provider | null>(null)
+const { health, loading: healthLoading, load: loadHealth } = usePanelHealth()
 
 const firstEnabledId = computed(
   () => providers.value.find((p) => p.enabled && usable(p))?.id ?? '',
 )
 
 // supported is not enough: a legacy row may have kind=openai and a bad URL.
-// The server computes base_url_valid with the one endpoint rule.
 function usable(provider: Provider): boolean {
   return (
     (provider.kind === 'openai' || provider.kind === 'ollama') &&
@@ -59,16 +71,13 @@ async function load() {
   loading.value = true
   try {
     providers.value = await listProviders()
-    // Rows saved before the single-model rule can leave two enabled: keep the
-    // first supported one and switch everything else off. An unsupported row
-    // (anthropic) must never hold "current": it can only be deleted.
     try {
       const keep = providers.value.find((p) => p.enabled && usable(p))?.id
       if (await normalizeEnabled(keep)) {
         providers.value = await listProviders()
       }
     } catch {
-      // The list stays; the next toggle or save re-applies the rule.
+      // The list stays; the next toggle or save re-applies the single-model rule.
     }
     error.value = ''
     unavailable.value = false
@@ -86,13 +95,8 @@ async function load() {
   }
 }
 
-// normalizeEnabled turns off every enabled row except keepID, and every row
-// whose URL or kind cannot be used regardless of keepID. The caller reloads
-// when it changed.
 async function normalizeEnabled(keepID?: string): Promise<boolean> {
-  const extras = providers.value.filter(
-    (p) => p.enabled && (p.id !== keepID || !usable(p)),
-  )
+  const extras = providers.value.filter((p) => p.enabled && (p.id !== keepID || !usable(p)))
   for (const extra of extras) {
     await saveProvider({
       id: extra.id,
@@ -126,8 +130,6 @@ async function toggle(provider: Provider, enabled: boolean) {
   if (busyId.value || !usable(provider)) return
   busyId.value = provider.id
   try {
-    // Turn the others off first: at no point may two rows be enabled, and the
-    // loop must never pick an older row while the target is being switched on.
     if (enabled) await normalizeEnabled(provider.id)
     await saveProvider({
       id: provider.id,
@@ -161,8 +163,6 @@ async function remove(provider: Provider) {
 }
 
 async function afterSaved(saved?: Provider) {
-  // A newly saved enabled row wins over whatever was enabled before, which is
-  // not necessarily the first row load() would keep.
   if (saved?.enabled && usable(saved)) {
     providers.value = await listProviders()
     await normalizeEnabled(saved.id)
@@ -171,53 +171,105 @@ async function afterSaved(saved?: Provider) {
 }
 
 onMounted(async () => {
-  await load()
-  if (window.location.hash !== '#ai') return
-  await nextTick()
-  document.getElementById('ai')?.scrollIntoView({ block: 'start' })
+  await loadHealth()
+  applyHashTab()
+  if (session.twoFactorSetupRequired || session.user?.role !== 'admin') {
+    loading.value = false
+  } else {
+    await load()
+  }
 })
+
+// The AI endpoints are blocked while the session is restricted to 2FA setup.
+watch(
+  () => session.twoFactorSetupRequired,
+  (blocked) => {
+    if (!blocked && session.user?.role === 'admin') void load()
+  },
+)
+watch(() => route.hash, applyHashTab)
 </script>
 
 <template>
   <PageShell>
-    <PageHeader title="设置" description="面板级配置" />
+    <PageHeader
+      title="设置"
+      description="面板信息、账户安全、访问控制与签名更新通道；网络相关修改仍需重启面板。"
+    />
 
-    <section id="ai" class="section">
-      <div class="section-head">
-        <h2 class="section-title">AI 模型</h2>
-        <UiButton v-if="providers.length" type="primary" @click="openAdd">添加模型</UiButton>
-      </div>
-      <p class="hint">Key 加密保存在本机，列表里只显示掩码。</p>
-      <p class="hint">列表里同一时间只有一个模型在用。</p>
+    <UiPageTabs v-model:active-key="activeTab" :items="tabs" aria-label="设置分类">
+      <template #tab-panel>
+        <div class="panel-grid">
+          <PanelInfoCard :health="health" :loading="healthLoading" />
+          <PanelTlsCard :health="health" :loading="healthLoading" />
+        </div>
+      </template>
 
-      <UiAlert v-if="error" type="error" :title="unavailable ? 'AI 模块不可用' : '读取失败'">
-        {{ error }}
-        <template #action>
-          <UiButton size="small" @click="load">重试</UiButton>
-        </template>
-      </UiAlert>
+      <template #tab-account>
+        <TwoFactorCard />
+        <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
+      </template>
 
-      <UiSkeleton v-else-if="loading" :animation="true" />
+      <template #tab-access>
+        <AccessNetworkCard />
+      </template>
 
-      <div v-else-if="providers.length === 0" class="empty">
-        <UiEmpty description="还没有模型。填一个 OpenAI 兼容服务就能开始对话。" />
-        <UiButton type="primary" @click="openAdd">添加模型</UiButton>
-      </div>
+      <template #tab-users>
+        <UsersAndKeysCard />
+      </template>
 
-      <div v-else class="list">
-        <ProviderRow
-          v-for="provider in providers"
-          :key="provider.id"
-          :provider="provider"
-          :active="provider.id === firstEnabledId"
-          :busy="busyId === provider.id"
-          @toggle="toggle(provider, $event)"
-          @params="openParams(provider)"
-          @rekey="openRekey(provider)"
-          @remove="remove(provider)"
-        />
-      </div>
-    </section>
+      <template #tab-update>
+        <UpdateCard />
+      </template>
+
+      <template #tab-backup>
+        <CloudBackupCard />
+      </template>
+
+      <template #tab-maintenance>
+        <MaintenanceCard />
+      </template>
+
+      <template #tab-ai>
+        <section id="ai" class="section">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">AI 模型</h2>
+              <p class="hint">Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。</p>
+            </div>
+            <UiButton v-if="providers.length" type="primary" @click="openAdd">添加模型</UiButton>
+          </div>
+
+          <UiAlert v-if="error" type="error" :title="unavailable ? 'AI 模块不可用' : '读取失败'">
+            {{ error }}
+            <template #action>
+              <UiButton size="small" @click="load">重试</UiButton>
+            </template>
+          </UiAlert>
+
+          <UiSkeleton v-else-if="loading" :animation="true" />
+
+          <div v-else-if="providers.length === 0" class="empty">
+            <UiEmpty description="还没有模型。填一个 OpenAI 兼容服务就能开始对话。" />
+            <UiButton type="primary" @click="openAdd">添加模型</UiButton>
+          </div>
+
+          <div v-else class="list">
+            <ProviderRow
+              v-for="provider in providers"
+              :key="provider.id"
+              :provider="provider"
+              :active="provider.id === firstEnabledId"
+              :busy="busyId === provider.id"
+              @toggle="toggle(provider, $event)"
+              @params="openParams(provider)"
+              @rekey="openRekey(provider)"
+              @remove="remove(provider)"
+            />
+          </div>
+        </section>
+      </template>
+    </UiPageTabs>
 
     <ProviderDialog
       v-model:visible="dialogVisible"
@@ -236,6 +288,13 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: var(--sp-16);
+  align-items: start;
+}
+
 .section {
   display: flex;
   flex-direction: column;
@@ -249,7 +308,7 @@ onMounted(async () => {
 .section-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-8);
 }
@@ -272,5 +331,11 @@ onMounted(async () => {
   flex-direction: column;
   align-items: center;
   gap: var(--sp-8);
+}
+
+.hint {
+  margin: var(--sp-4) 0 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 </style>

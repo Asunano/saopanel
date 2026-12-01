@@ -42,10 +42,17 @@ services:
       # on (default): panel + agent in this container. off: control plane only,
       # for a deployment whose agent is a host unit (mode B).
       SAOPANEL_AGENT: "on"
-      # Container mode usually sits behind a reverse proxy, so the entrance gate
-      # is off unless you set a path. To turn it on:
+      # Container mode usually sits behind a reverse proxy, so this compose file
+      # turns the entrance gate off by default and "/" is reachable directly
+      # (login, the rate limiter and 2FA still apply). The binary and install.sh
+      # keep their fail-closed default; only this file opts out.
+      # To turn the gate on, set BOTH values:
+      #   SAOPANEL_ENTRANCE=on \
       #   SAOPANEL_ENTRANCE_PATH=$(head -c48 /dev/urandom | tr -dc 'A-Za-z2-9' | head -c10) \
       #     docker compose -f deploy/docker-compose.yml up -d
+      # SAOPANEL_ENTRANCE=on with an empty path is fail-closed, not "off": the
+      # gate is on without a door, so every path except /healthz returns 404.
+      SAOPANEL_ENTRANCE: ${SAOPANEL_ENTRANCE:-off}
       SAOPANEL_ENTRANCE_PATH: ${SAOPANEL_ENTRANCE_PATH:-}
       SAOPANEL_ENTRANCE_TTL: ${SAOPANEL_ENTRANCE_TTL:-24h}
       SAOPANEL_GOGC: "50"

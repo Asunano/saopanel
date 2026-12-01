@@ -7,7 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
+	"path/filepath"
+	"sort"
 	"time"
 
 	"saopanel/internal/core/approval"
@@ -20,12 +23,69 @@ const MaxUpload = int64(2) << 30
 
 func (m *Module) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /roots", m.roots)
 	mux.HandleFunc("GET /download", m.download)
 	mux.HandleFunc("POST /upload", m.upload)
+	mux.HandleFunc("POST /chmod", m.chmodHTTP)
+	mux.HandleFunc("POST /chown", m.chownHTTP)
+	mux.HandleFunc("POST /compress", m.compressHTTP)
+	mux.HandleFunc("POST /extract", m.extractHTTP)
+	mux.HandleFunc("GET /trash", m.trashListHTTP)
+	mux.HandleFunc("POST /trash/restore", m.trashRestoreHTTP)
+	mux.HandleFunc("POST /trash/purge", m.trashPurgeHTTP)
 	return mux
 }
 
+// fileRoot is one entry of the roots list: where the page may browse, which
+// ring the path belongs to, and whether new entries may be created there.
+type fileRoot struct {
+	Path  string `json:"path"`
+	Zone  string `json:"zone"`
+	Write bool   `json:"write"`
+}
+
+// roots answers "where may the file page look" from the live policy. It takes
+// no input on purpose: the client never names a directory to probe, so the
+// endpoint cannot be used to test arbitrary paths beyond what policy already
+// publishes. Managed and workspace rings are both listed; the system ring is
+// not, because nothing there is writable and the page is a write tool.
+func (m *Module) roots(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	if m.deps.Policy == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("file_not_wired", "file module is not wired to a policy"))
+		return
+	}
+	seen := make(map[string]bool)
+	out := make([]fileRoot, 0)
+	for _, zone := range []policy.Zone{policy.ZoneManaged, policy.ZoneWorkspace} {
+		for _, root := range m.deps.Policy.Roots(zone) {
+			if seen[root] {
+				continue
+			}
+			seen[root] = true
+			out = append(out, fileRoot{Path: root, Zone: string(zone), Write: m.writable(root)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "roots": out})
+}
+
+// writable probes a synthetic child rather than the root itself: an
+// auto-enrolled directory may not exist yet, and Decide would then answer
+// "unresolvable_parent" for a tree the operator is allowed to create files in.
+// The probe name carries no dot component, so the dot-entry rule cannot mask
+// the answer. Nothing is created: DecideCreate only classifies.
+func (m *Module) writable(root string) bool {
+	probe := filepath.Join(root, "saopanel-write-probe")
+	return m.deps.Policy.DecideCreate(probe, policy.ModeWrite).Allowed
+}
+
 func (m *Module) download(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
 	if m.deps.Policy == nil {
 		http.Error(w, "file module is not wired", http.StatusServiceUnavailable)
 		return
@@ -42,12 +102,18 @@ func (m *Module) download(w http.ResponseWriter, r *http.Request) {
 		writeFileError(w, &toolError{code: "args_invalid", msg: "not a regular file"})
 		return
 	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{
+		"filename": info.Name(),
+	}))
 	// ServeContent streams, supports ranges and sets Content-Length; the file
 	// never lands in memory.
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
 func (m *Module) upload(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
 	if err := m.ready(); err != nil {
 		writeFileError(w, err)
 		return
@@ -88,6 +154,17 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// requireAdmin keeps every streaming endpoint on the same role gate as the
+// page. Authenticated is not enough: policy roots cover managed data, so a
+// viewer must not be able to read, upload, or download through a guessed path.
+func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if approval.RoleFrom(r.Context()) == "admin" {
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, errorBody("file_admin_required", "administrator role required"))
+	return false
+}
+
 func writeFileError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	code := "internal"
@@ -98,10 +175,17 @@ func writeFileError(w http.ResponseWriter, err error) {
 		status, code = http.StatusForbidden, denied.Code()
 	case errors.As(err, &coded):
 		code = coded.Code()
-		if code == approval.CodeExpired {
+		switch code {
+		case approval.CodeExpired:
 			status = http.StatusConflict
-		} else if code == approval.CodeRequired {
+		case approval.CodeRequired:
 			status = http.StatusForbidden
+		case "args_invalid", "extract_invalid":
+			status = http.StatusUnprocessableEntity
+		case "trash_target_exists", "extract_target_exists":
+			status = http.StatusConflict
+		case "trash_not_found":
+			status = http.StatusNotFound
 		}
 	case errors.Is(err, pipeline.ErrBadOp):
 		status, code = http.StatusUnprocessableEntity, "args_invalid"
@@ -113,6 +197,10 @@ func writeFileError(w http.ResponseWriter, err error) {
 		}
 	}
 	writeJSON(w, status, map[string]any{"ok": false, "error": map[string]string{"code": code, "msg": err.Error()}})
+}
+
+func errorBody(code, msg string) map[string]any {
+	return map[string]any{"ok": false, "error": map[string]string{"code": code, "msg": msg}}
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

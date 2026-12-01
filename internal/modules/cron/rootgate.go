@@ -16,6 +16,7 @@ package cron
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,14 +55,19 @@ type rootArgs struct {
 	Name       string `json:"name"`
 	Expr       string `json:"expr,omitempty"`
 	Command    string `json:"command,omitempty"`
+	Type       string `json:"type,omitempty"`
+	ParamsHash string `json:"params_hash,omitempty"`
 	RunAs      string `json:"run_as"`
 	TimeoutSec int    `json:"timeout_sec,omitempty"`
 }
 
 func rootPayload(t cronstore.Task, action string) json.RawMessage {
+	params, _ := json.Marshal(t.Params)
+	sum := sha256.Sum256(params)
 	raw, _ := json.Marshal(rootArgs{
 		Action: action, ID: t.ID, Name: t.Name, Expr: t.Expr,
-		Command: t.Command, RunAs: t.RunAs, TimeoutSec: t.TimeoutSec,
+		Command: t.Command, Type: string(t.Type), ParamsHash: fmt.Sprintf("%x", sum),
+		RunAs: t.RunAs, TimeoutSec: t.TimeoutSec,
 	})
 	return raw
 }

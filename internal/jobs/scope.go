@@ -40,11 +40,15 @@ type ScopeRequest struct {
 	Dir  string
 	// User is the identity the job runs as. Empty or "root" keeps the agent's
 	// own identity; anything else is dropped to that user before the payload
-	// starts, with no supplementary groups (a root task must be an explicit
-	// choice, and an unrelated group must not ride along).
-	User   string
-	Stdout io.Writer
-	Stderr io.Writer
+	// starts, with no supplementary groups unless InitGroups is set. A root task
+	// must be an explicit choice, and an unrelated group must not ride along.
+	User string
+	// InitGroups asks setpriv to initialise the target account's supplementary
+	// groups instead of clearing them. Database socket jobs need this for the
+	// shared saopanel-db group; ordinary jobs keep the cleared-group default.
+	InitGroups bool
+	Stdout     io.Writer
+	Stderr     io.Writer
 }
 
 // ScopeProcess is a running job scope.
@@ -83,12 +87,14 @@ func StartScope(req ScopeRequest) (*ScopeProcess, error) {
 	if req.Path == "" {
 		return nil, errors.New("jobs: scope needs a binary")
 	}
-	path, payload, err := scopePayload(req.Path, req.Args, req.User)
+	if _, ok := systemdRun(); !ok {
+		// Containers have no systemd-run and often no setpriv. The direct path
+		// drops privileges with syscall.Credential and GroupIds instead.
+		return startDirectScope(req, req.Path, req.Args)
+	}
+	path, payload, err := scopePayloadWithGroups(req.Path, req.Args, req.User, req.InitGroups)
 	if err != nil {
 		return nil, err
-	}
-	if _, ok := systemdRun(); !ok {
-		return startDirectScope(req, path, payload)
 	}
 	args := append([]string{"--scope", "--quiet"}, scopeUnitArgs(req.Unit, path, payload)...)
 	cmd := exec.Command("systemd-run", args...)
@@ -147,6 +153,10 @@ const setprivPath = "/usr/bin/setpriv"
 // own --uid leaves the caller's supplementary groups in place, which on a root
 // agent would hand a saopanel job group 0.
 func scopePayload(path string, args []string, runAs string) (string, []string, error) {
+	return scopePayloadWithGroups(path, args, runAs, false)
+}
+
+func scopePayloadWithGroups(path string, args []string, runAs string, initGroups bool) (string, []string, error) {
 	if runAs == "" || runAs == RunAsRoot {
 		return path, args, nil
 	}
@@ -160,8 +170,12 @@ func scopePayload(path string, args []string, runAs string) (string, []string, e
 	if _, err := os.Stat(setprivPath); err != nil {
 		return "", nil, fmt.Errorf("jobs: run_as %q needs %s: %w", runAs, setprivPath, err)
 	}
+	groupFlag := "--clear-groups"
+	if initGroups {
+		groupFlag = "--init-groups"
+	}
 	head := []string{
-		"--reuid=" + u.Uid, "--regid=" + u.Gid, "--clear-groups", "--", path,
+		"--reuid=" + u.Uid, "--regid=" + u.Gid, groupFlag, "--", path,
 	}
 	return setprivPath, append(head, args...), nil
 }

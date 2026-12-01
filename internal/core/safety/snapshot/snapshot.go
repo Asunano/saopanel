@@ -39,6 +39,9 @@ type File struct {
 	Path       string `json:"path"`
 	Exists     bool   `json:"exists"`
 	Mode       uint32 `json:"mode,omitempty"`
+	UID        int    `json:"uid,omitempty"`
+	GID        int    `json:"gid,omitempty"`
+	HasOwner   bool   `json:"has_owner,omitempty"`
 	Size       int64  `json:"size,omitempty"`
 	SHA256     string `json:"sha256,omitempty"`
 	NoRollback bool   `json:"no_rollback,omitempty"`
@@ -132,6 +135,7 @@ func (s *Store) capture(ctx context.Context, dir, path string, index int) (File,
 	}
 	f.Exists = true
 	f.Mode = uint32(info.Mode().Perm())
+	f.UID, f.GID, f.HasOwner = ownerOf(info)
 	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		// Directories are not copied: a tree snapshot is a backup job, not a
 		// safety net. Symlinks are refused by policy before we get here.

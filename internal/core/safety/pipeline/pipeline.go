@@ -38,6 +38,17 @@ const (
 	OpRemove OpKind = "remove"
 	OpRename OpKind = "rename"
 	OpCopy   OpKind = "copy"
+	// OpChmod and OpChown change metadata, never bytes. They still take a
+	// snapshot and write an audit row: a broken permission mask is a change the
+	// operator must be able to see and, where the snapshot has an owner, undo.
+	OpChmod OpKind = "chmod"
+	OpChown OpKind = "chown"
+	// OpTrash moves a user path into panel-owned trash storage. OpRestore is
+	// the reverse: a panel-owned payload (trash entry, extracted tree) moved
+	// into an allowlisted user path. Only the user-side path is policy-checked;
+	// the panel side is trusted because the caller owns that store.
+	OpTrash   OpKind = "trash"
+	OpRestore OpKind = "restore"
 )
 
 // Errors callers can branch on.
@@ -57,6 +68,10 @@ type Op struct {
 	Data   []byte
 	Reader io.Reader
 	Mode   os.FileMode
+	// UID/GID are only read by OpChown. -1 keeps the current value, matching
+	// os.Chown's contract.
+	UID int
+	GID int
 }
 
 // Request is one user-visible operation, even when it touches two paths.
@@ -150,8 +165,25 @@ func (p *Pipeline) precheck(req Request) error {
 		if op.Kind == OpWrite && op.Data == nil && op.Reader == nil {
 			return fmt.Errorf("%w: write needs data or a reader", ErrBadOp)
 		}
+		// OpRestore reads from panel-owned storage (the source) and writes the
+		// allowlisted destination. Everything else writes Path.
+		if op.Kind == OpRestore {
+			if op.Dest == "" || !filepath.IsAbs(op.Dest) || strings.ContainsRune(op.Dest, 0) {
+				return fmt.Errorf("%w: restore destination must be absolute: %q", ErrBadOp, op.Dest)
+			}
+			if err := p.pol.AllowCreate(op.Dest, policy.ModeWrite); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := p.pol.AllowCreate(op.Path, policy.ModeWrite); err != nil {
 			return err
+		}
+		if op.Kind == OpTrash {
+			if op.Dest == "" || !filepath.IsAbs(op.Dest) || strings.ContainsRune(op.Dest, 0) {
+				return fmt.Errorf("%w: trash destination must be absolute: %q", ErrBadOp, op.Dest)
+			}
+			continue
 		}
 		if op.Dest != "" {
 			if !filepath.IsAbs(op.Dest) {
@@ -173,6 +205,12 @@ func (p *Pipeline) precheck(req Request) error {
 func snapshotPaths(ops []Op) []string {
 	var out []string
 	for _, op := range ops {
+		// OpRestore's user-visible target is Dest; Path is panel-owned trash or
+		// staging that must never be snapshotted as a user file.
+		if op.Kind == OpRestore {
+			out = append(out, op.Dest)
+			continue
+		}
 		out = append(out, op.Path)
 		if op.Dest != "" && (op.Kind == OpRename || op.Kind == OpCopy) {
 			out = append(out, op.Dest)
@@ -195,6 +233,18 @@ func (p *Pipeline) execute(ctx context.Context, ops []Op, res *Result) error {
 			err = os.Rename(op.Path, op.Dest)
 		case OpCopy:
 			res.SHA256, res.Bytes, err = p.copy(ctx, op)
+		case OpChmod:
+			err = os.Chmod(op.Path, op.Mode)
+		case OpChown:
+			err = os.Chown(op.Path, op.UID, op.GID)
+		case OpTrash, OpRestore:
+			// Never overwrite: os.Rename replaces an existing file on Unix,
+			// which would turn a restore conflict into silent data loss.
+			if _, statErr := os.Lstat(op.Dest); statErr == nil {
+				err = fmt.Errorf("%w: destination already exists: %s", ErrBadOp, op.Dest)
+			} else {
+				err = movePath(ctx, op.Path, op.Dest)
+			}
 		default:
 			err = fmt.Errorf("%w: unknown kind %q", ErrBadOp, op.Kind)
 		}
@@ -238,6 +288,28 @@ func (p *Pipeline) verify(ctx context.Context, ops []Op, res *Result) error {
 			if _, err := os.Lstat(op.Dest); err != nil {
 				return fmt.Errorf("%w: %s missing after rename", ErrVerify, op.Dest)
 			}
+		case OpTrash, OpRestore:
+			if _, err := os.Lstat(op.Path); !os.IsNotExist(err) {
+				return fmt.Errorf("%w: %s still exists after move", ErrVerify, op.Path)
+			}
+			if _, err := os.Lstat(op.Dest); err != nil {
+				return fmt.Errorf("%w: %s missing after move", ErrVerify, op.Dest)
+			}
+		case OpChmod:
+			info, err := os.Stat(op.Path)
+			if err != nil {
+				return fmt.Errorf("%w: %s: %v", ErrVerify, op.Path, err)
+			}
+			if keep := modeMask(); info.Mode()&keep != op.Mode&keep {
+				return fmt.Errorf("%w: %s mode %v, want %v", ErrVerify, op.Path, info.Mode(), op.Mode)
+			}
+		case OpChown:
+			if _, err := os.Stat(op.Path); err != nil {
+				return fmt.Errorf("%w: %s: %v", ErrVerify, op.Path, err)
+			}
+			if err := verifyOwner(op.Path, op.UID, op.GID); err != nil {
+				return fmt.Errorf("%w: %v", ErrVerify, err)
+			}
 		}
 	}
 	return nil
@@ -258,6 +330,15 @@ func (p *Pipeline) rollback(ctx context.Context, m *snapshot.Manifest, req Reque
 		Event: "safety.rollback", Tool: req.Tool, Actor: req.Actor,
 		Extra: map[string]any{"snapshot_id": m.ID, "cause": cause.Error()},
 	})
+	// A failed Trash move may have already copied the payload into panel
+	// storage before verification failed. The source has just been restored
+	// from the snapshot; drop the orphan so the trash list does not grow a
+	// duplicate entry nobody can see.
+	for _, op := range req.Ops {
+		if op.Kind == OpTrash {
+			_ = os.RemoveAll(op.Dest)
+		}
+	}
 	return nil
 }
 
@@ -275,6 +356,11 @@ func (p *Pipeline) restore(ctx context.Context, m *snapshot.Manifest) error {
 		}
 		if _, _, err := writeStream(ctx, f.Path, mustOpen(p.snaps.Stored(m, f)), nil, os.FileMode(f.Mode)); err != nil {
 			return err
+		}
+		if f.HasOwner {
+			if err := restoreOwner(f.Path, f.UID, f.GID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

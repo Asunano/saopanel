@@ -16,13 +16,44 @@ export interface AppView {
   capabilities: string[]
   /** 'files' has no process of its own: the server that serves it is another app. */
   kind: '' | 'files'
+  /** The process model: systemd, docker, or files. */
+  runtime: 'systemd' | 'docker' | 'files'
   /** Capabilities that must exist before this app can be installed. */
   requires: string[]
   ports: number[]
+  image?: string
+  container_name?: string
+  container_state?: string
+  container_health?: string
+  container_error?: string
   state: 'not_installed' | 'installing' | 'running' | 'stopped' | 'removing'
   installed_version?: string
+  /** The installed version/build differs from the indexed manifest. */
+  update_available?: boolean
   message?: string
   progress?: AppProgress
+}
+
+export interface AppIndexStatus {
+  configured: boolean
+  /** local = packaged manifests, signed = verified cache, unconfigured = bad/missing env. */
+  mode: 'local' | 'signed' | 'unconfigured'
+  source: string
+  generated_at: string
+  last_refresh_at: string
+  last_error: string
+  last_error_code?: string
+  manifest_count: number
+  cached: boolean
+}
+
+export interface AppIndexRefresh extends AppIndexStatus {
+  apps: AppView[]
+}
+
+export interface AppUpgradeResult {
+  job?: { id: string; status: string }
+  apps: AppView[]
 }
 
 export class AppError extends Error {
@@ -55,6 +86,14 @@ export async function listApps(): Promise<AppView[]> {
   return body.apps ?? []
 }
 
+export async function getIndex(): Promise<AppIndexStatus> {
+  return read<AppIndexStatus>(await fetch('/api/appstore/index'))
+}
+
+export async function refreshIndex(): Promise<AppIndexRefresh> {
+  return read<AppIndexRefresh>(await fetch('/api/appstore/refresh', { method: 'POST' }))
+}
+
 /** action is install | uninstall | start | stop | reload. */
 export async function act(action: string, id: string): Promise<AppView[]> {
   const body = await read<{ apps: AppView[] }>(
@@ -65,6 +104,16 @@ export async function act(action: string, id: string): Promise<AppView[]> {
     }),
   )
   return body.apps ?? []
+}
+
+export async function upgradeApp(id: string): Promise<AppUpgradeResult> {
+  return read<AppUpgradeResult>(
+    await fetch('/api/appstore/upgrade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }),
+  )
 }
 
 /**

@@ -71,7 +71,7 @@ func (m *Module) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 		writeSiteError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"site": res.Site, "trash": res.Trash})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (m *Module) handleTrashDelete(w http.ResponseWriter, r *http.Request) {

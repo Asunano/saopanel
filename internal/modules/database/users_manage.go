@@ -29,6 +29,9 @@ func (m *Module) PasswordApproval(ctx context.Context, id, user, host, confirm s
 	if err := validateAccount(src.Engine, user, host); err != nil {
 		return "", err
 	}
+	if err := rejectProtectedAccount(user); err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(confirm) != user {
 		return "", coded(CodeConfirmInvalid, "confirm must equal the user name")
 	}
@@ -47,6 +50,9 @@ func (m *Module) SetPassword(ctx context.Context, id, user, host, password, nonc
 		return err
 	}
 	if err := validateAccount(src.Engine, user, host); err != nil {
+		return err
+	}
+	if err := rejectProtectedAccount(user); err != nil {
 		return err
 	}
 	if err := validatePassword(password); err != nil {
@@ -139,6 +145,9 @@ func (m *Module) prepareGrant(ctx context.Context, id string, in GrantInput) (So
 		return Source{}, nil, grantScope{}, err
 	}
 	if err := validateAccount(src.Engine, in.User, in.Host); err != nil {
+		return Source{}, nil, grantScope{}, err
+	}
+	if err := rejectProtectedAccount(in.User); err != nil {
 		return Source{}, nil, grantScope{}, err
 	}
 	privileges, err := normalizePrivileges(src.Engine, in.Privileges)

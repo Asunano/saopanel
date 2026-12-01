@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"saopanel/internal/appstore/manifest"
+	"saopanel/internal/dockerctl"
 )
 
 // Codes the module maps onto the wire. They are stable.
@@ -51,40 +52,6 @@ const (
 	CodeStopFailed  = "stop_failed"
 )
 
-// Error is a coded install failure.
-type Error struct {
-	Code string
-	Msg  string
-	Err  error
-}
-
-// CodeOf splits an installer error into the code a client branches on and a
-// message a human can read. Anything that is not an *Error is "internal".
-func CodeOf(err error) (code, msg string) {
-	var e *Error
-	if errors.As(err, &e) {
-		if e.Err != nil {
-			return e.Code, e.Msg + ": " + e.Err.Error()
-		}
-		return e.Code, e.Msg
-	}
-	return "internal", err.Error()
-}
-
-func (e *Error) Error() string {
-	if e.Err != nil {
-		return e.Code + ": " + e.Msg + ": " + e.Err.Error()
-	}
-	return e.Code + ": " + e.Msg
-}
-
-func (e *Error) Unwrap() error { return e.Err }
-
-// Coded builds a coded error for callers outside this package.
-func Coded(code, msg string, err error) *Error { return coded(code, msg, err) }
-
-func coded(code, msg string, err error) *Error { return &Error{Code: code, Msg: msg, Err: err} }
-
 // Progress receives coarse progress for the UI. It runs on the installer's
 // goroutine, so a slow consumer slows the install.
 type Progress func(pct int, step string)
@@ -105,18 +72,27 @@ type Options struct {
 	// machine has it, the direct supervisor when it does not), systemd, or
 	// direct. Empty means auto.
 	ServiceBackend string
+	// DockerSocket is the local Engine socket for runtime: docker apps. Empty
+	// means SAOPANEL_DOCKER_SOCKET or Docker's standard socket.
+	DockerSocket string
+	// DockerClient is a test seam; production leaves it nil and builds a client
+	// from DockerSocket on first use.
+	DockerClient *dockerctl.Client
 }
 
 // Installer installs, upgrades and removes one app at a time per id.
 type Installer struct {
-	root        string
-	unit        string
-	env         Env
-	log         *slog.Logger
-	now         func() time.Time
-	serviceUser string
-	backend     serviceBackend
-	locks       sync.Map // id → *sync.Mutex
+	root         string
+	unit         string
+	env          Env
+	log          *slog.Logger
+	now          func() time.Time
+	serviceUser  string
+	backend      serviceBackend
+	locks        sync.Map // id → *sync.Mutex
+	dockerMu     sync.Mutex
+	docker       *dockerctl.Client
+	dockerSocket string
 }
 
 // New validates the wiring.
@@ -137,7 +113,7 @@ func New(o Options) (*Installer, error) {
 		user = "saopanel"
 	}
 	inst := &Installer{root: o.AppsRoot, unit: o.UnitDir, env: o.Env, log: log, now: now,
-		serviceUser: user}
+		serviceUser: user, docker: o.DockerClient, dockerSocket: o.DockerSocket}
 	backend, err := resolveBackend(o.ServiceBackend, inst)
 	if err != nil {
 		return nil, err
@@ -180,6 +156,9 @@ func (i *Installer) Install(ctx context.Context, app manifest.Manifest, p Progre
 	// A manifest that cannot describe its own removal is refused before anything
 	// is unpacked: an app you cannot uninstall is worse than an app you cannot
 	// install.
+	if app.IsDocker() {
+		return i.installDocker(ctx, app, p)
+	}
 	if _, err := i.uninstallPlan(app); err != nil {
 		return err
 	}
@@ -272,30 +251,38 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 		i.forgetPrevious(app.ID)
 		return err
 	}
-	rollback := func() {
-		i.forgetPrevious(app.ID)
-		if hadPrevious {
-			_ = i.pointCurrent(app.ID, previous)
-		} else if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
-			i.log.Warn("remove current after a failed install", "app", app.ID, "err", err)
-		}
-	}
 	progress(p, 80, "注册服务")
 	if err := i.backend.Register(ctx, app); err != nil {
-		_ = os.Remove(dir)
-		rollback()
+		// No process was started by this attempt. Put current back and remove the
+		// new tree; stopping the old process here would turn a unit-write failure
+		// into an outage of the version that is still running.
+		_ = os.RemoveAll(dir)
+		if hadPrevious {
+			if restoreErr := i.pointCurrent(app.ID, previous); restoreErr != nil {
+				i.log.Error("restore current after register failure", "app", app.ID, "err", restoreErr)
+			}
+		} else {
+			i.dropCurrent(app)
+		}
+		i.forgetPrevious(app.ID)
 		return err
 	}
+	// An upgrade must stop the old process before pointing the unit's ExecStart
+	// at the new tree. Start alone is not enough: systemd considers an active
+	// unit started, and the direct backend sees the old pid alive. A fresh
+	// install has nothing to stop.
+	if hadPrevious {
+		if err := i.backend.Stop(ctx, app); err != nil {
+			return i.abortActivation(ctx, app, dir, previous, hadPrevious,
+				coded(CodeStopFailed, "stop "+app.ID+" before upgrade", err))
+		}
+	}
 	if err := i.backend.Start(ctx, app); err != nil {
-		i.cleanupFailed(ctx, app, dir)
-		rollback()
-		return err
+		return i.abortActivation(ctx, app, dir, previous, hadPrevious, err)
 	}
 	progress(p, 95, "探活")
 	if err := i.probe(ctx, ports(app)); err != nil {
-		i.cleanupFailed(ctx, app, dir)
-		rollback()
-		return err
+		return i.abortActivation(ctx, app, dir, previous, hadPrevious, err)
 	}
 	i.forgetPrevious(app.ID)
 	progress(p, 100, "已启动")
@@ -310,12 +297,12 @@ func (i *Installer) activate(ctx context.Context, app manifest.Manifest, dir str
 // current/ pointing at the deleted tree and a unit behind, and a reinstall left
 // the previously working version stopped instead of putting it back.
 func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
-	dir := i.VersionDir(app.ID, app.Dir())
-	for _, path := range []string{dir, dir + ".tmp", dir + ".tar.gz"} {
-		if err := os.RemoveAll(path); err != nil {
-			i.log.Warn("cleanup after a failed install", "path", path, "err", err)
-		}
+	if app.IsDocker() {
+		i.cleanupDocker(ctx, app)
+		return
 	}
+	dir := i.VersionDir(app.ID, app.Dir())
+
 	// Stop the unit before anything else. Removing a unit file does not stop what
 	// it started: without this, cancelling an install that had already reached
 	// "start" left an nginx master running with no unit pointing at it, and the
@@ -323,6 +310,11 @@ func (i *Installer) Cleanup(ctx context.Context, app manifest.Manifest) {
 	if !app.IsFiles() {
 		if err := i.backend.Stop(ctx, app); err != nil {
 			i.log.Warn("stop the service being cancelled", "app", app.ID, "err", err)
+		}
+	}
+	for _, path := range []string{dir, dir + ".tmp", dir + ".tar.gz"} {
+		if err := os.RemoveAll(path); err != nil {
+			i.log.Warn("cleanup after a failed install", "path", path, "err", err)
 		}
 	}
 

@@ -1,0 +1,307 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  describeDockerError,
+  listImagesPage,
+  pruneImages,
+  pullImage,
+  removeImage,
+  type DockerImage,
+} from '../../../api/docker'
+import {
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiEmpty,
+  UiInput,
+  UiTable,
+  UiTag,
+  toast,
+} from '../../../components/ui'
+import { formatBytes, formatUnix, imageReference, shortID } from '../format'
+import DockerConfirmModal from './DockerConfirmModal.vue'
+import ImagePullModal from './ImagePullModal.vue'
+import { usePagedList } from '../usePagedList'
+
+const emit = defineEmits<{ (e: 'changed'): void }>()
+
+const {
+  items: images,
+  total,
+  hasMore,
+  search,
+  loading,
+  loadingMore,
+  error,
+  reload,
+  loadMore,
+} = usePagedList<DockerImage>(async (options) => {
+  const result = await listImagesPage(options)
+  return {
+    rows: result.images ?? [],
+    total: result.total ?? result.count,
+    hasMore: !!result.has_more,
+  }
+})
+
+const pullVisible = ref(false)
+const pullBusy = ref(false)
+const pullError = ref('')
+
+const removeVisible = ref(false)
+const removeTarget = ref<DockerImage | null>(null)
+const removeBusy = ref(false)
+const removeError = ref('')
+
+const pruneVisible = ref(false)
+const pruneBusy = ref(false)
+const pruneError = ref('')
+
+const columns = [
+  { title: '镜像 / 标签', slotName: 'reference', width: 340 },
+  { title: 'ID', slotName: 'id', width: 140 },
+  { title: '大小', slotName: 'size', width: 120 },
+  { title: '创建时间', slotName: 'created', width: 190 },
+  { title: '容器', slotName: 'containers', width: 100 },
+  { title: '操作', slotName: 'actions', width: 100, fixed: 'right' as const },
+]
+
+const removeReference = computed(() =>
+  removeTarget.value ? imageReference(removeTarget.value) : '',
+)
+
+function openRemove(image: DockerImage) {
+  removeTarget.value = image
+  removeError.value = ''
+  removeVisible.value = true
+}
+
+async function submitPull(reference: string) {
+  if (pullBusy.value) return
+  pullBusy.value = true
+  pullError.value = ''
+  try {
+    const result = await pullImage(reference)
+    toast.success(`已拉取 ${result.reference}`)
+    pullVisible.value = false
+    await reload()
+    emit('changed')
+  } catch (e) {
+    pullError.value = describeDockerError(e)
+    toast.error(`拉取镜像失败：${pullError.value}`)
+  } finally {
+    pullBusy.value = false
+  }
+}
+
+async function submitRemove(force: boolean, typedValue: string) {
+  const target = removeTarget.value
+  if (!target || removeBusy.value) return
+  removeBusy.value = true
+  removeError.value = ''
+  try {
+    await removeImage(removeReference.value, typedValue, force)
+    toast.success(`已删除镜像 ${removeReference.value}`)
+    removeVisible.value = false
+    removeTarget.value = null
+    await reload()
+    emit('changed')
+  } catch (e) {
+    removeError.value = describeDockerError(e)
+    toast.error(`删除镜像失败：${removeError.value}`)
+  } finally {
+    removeBusy.value = false
+  }
+}
+
+async function submitPrune(_force: boolean, confirm: string) {
+  if (pruneBusy.value) return
+  pruneBusy.value = true
+  pruneError.value = ''
+  try {
+    const result = await pruneImages(confirm)
+    const deleted = result.deleted ?? []
+    if (deleted.length) {
+      toast.success(
+        `已清理 ${deleted.length} 个悬空镜像，释放 ${formatBytes(result.space_reclaimed)}`,
+      )
+    } else {
+      toast.info('没有可清理的悬空镜像')
+    }
+    pruneVisible.value = false
+    await reload()
+    emit('changed')
+  } catch (e) {
+    pruneError.value = describeDockerError(e)
+    toast.error(`清理镜像失败：${pruneError.value}`)
+  } finally {
+    pruneBusy.value = false
+  }
+}
+
+</script>
+
+<template>
+  <UiCard :bordered="false">
+    <div class="toolbar">
+      <UiInput
+        v-model="search"
+        allow-clear
+        placeholder="搜索仓库、标签或镜像 ID（服务端）"
+        class="search"
+      />
+      <div class="actions">
+        <UiButton :loading="loading" @click="reload">刷新</UiButton>
+        <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
+        <UiButton type="primary" @click="pullError = ''; pullVisible = true">拉取镜像</UiButton>
+      </div>
+    </div>
+
+    <UiAlert type="info" title="宿主机级镜像管理">
+      拉取、删除和清理都作用于本机 Docker daemon；不会按容器白名单过滤。
+      删除镜像前需要输入 tag 或 ID，清理悬空镜像需要输入 PRUNE。
+    </UiAlert>
+
+    <UiAlert v-if="error" type="error" title="读取镜像列表失败">
+      {{ error }}
+      <template #action>
+        <UiButton size="small" @click="reload">重试</UiButton>
+      </template>
+    </UiAlert>
+
+    <UiTable
+      :columns="columns"
+      :data="images"
+      :loading="loading"
+      :pagination="false"
+      :bordered="false"
+      :scroll="{ x: 990 }"
+      row-key="id"
+      stripe
+    >
+      <template #empty>
+        <UiEmpty description="没有符合条件的镜像">
+          <UiButton type="primary" @click="pullVisible = true">拉取第一个镜像</UiButton>
+        </UiEmpty>
+      </template>
+
+      <template #reference="{ record }">
+        <div class="references">
+          <UiTag
+            v-for="tag in record.repo_tags || []"
+            :key="tag"
+            size="small"
+            color="arcoblue"
+          >
+            {{ tag }}
+          </UiTag>
+          <UiTag v-if="!(record.repo_tags || []).length" size="small" color="gray">
+            &lt;none&gt;
+          </UiTag>
+        </div>
+      </template>
+
+      <template #id="{ record }">
+        <span class="mono" :title="record.id">{{ shortID(record.id) }}</span>
+      </template>
+      <template #size="{ record }">{{ formatBytes(record.size) }}</template>
+      <template #created="{ record }">{{ formatUnix(record.created) }}</template>
+      <template #containers="{ record }">
+        <UiTag :color="record.containers ? 'orange' : 'gray'" size="small">
+          {{ record.containers }}
+        </UiTag>
+      </template>
+      <template #actions="{ record }">
+        <UiButton size="small" status="danger" @click="openRemove(record)">删除</UiButton>
+      </template>
+    </UiTable>
+
+    <div class="footer">
+      <span class="hint">已加载 {{ images.length }} / {{ total }} 个镜像</span>
+      <UiButton v-if="hasMore" :loading="loadingMore" @click="loadMore">加载更多</UiButton>
+    </div>
+  </UiCard>
+
+  <ImagePullModal
+    v-model:visible="pullVisible"
+    :busy="pullBusy"
+    :error="pullError"
+    @submit="submitPull"
+  />
+
+  <DockerConfirmModal
+    v-model:visible="removeVisible"
+    title="删除镜像"
+    :expected="removeReference"
+    :description="`删除镜像 ${removeReference} 的 tag/ID。若仍有容器使用这个镜像，Docker 可能拒绝删除。`"
+    confirm-label="删除镜像"
+    allow-force
+    force-label="强制删除镜像（force）"
+    :busy="removeBusy"
+    :error="removeError"
+    @confirm="submitRemove"
+  />
+
+  <DockerConfirmModal
+    v-model:visible="pruneVisible"
+    title="清理悬空镜像"
+    expected="PRUNE"
+    description="只删除没有 tag、也没有容器引用的悬空镜像层；不会删除有 tag 的镜像。"
+    confirm-label="清理悬空镜像"
+    :busy="pruneBusy"
+    :error="pruneError"
+    @confirm="submitPrune"
+  />
+</template>
+
+<style scoped>
+.toolbar,
+.actions,
+.references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-top: var(--sp-12);
+}
+
+.hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: var(--sp-12);
+}
+
+.search {
+  width: 300px;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+.references {
+  gap: var(--sp-4);
+}
+
+.mono {
+  font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
+}
+
+@media (max-width: 720px) {
+  .search {
+    width: 100%;
+  }
+}
+</style>

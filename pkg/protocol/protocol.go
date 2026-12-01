@@ -10,7 +10,10 @@
 // by both sides so a newer peer never breaks an older one.
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Version is the wire protocol version. Bump on any breaking change to the
 // frames in this package; the agent reports it during handshake so the panel
@@ -38,21 +41,29 @@ const (
 
 // Frame is the envelope of every message on the link.
 type Frame struct {
-	Type        string          `json:"type"`
-	ID          string          `json:"id,omitempty"`
-	Hello       *Hello          `json:"hello,omitempty"`
-	Welcome     *Welcome        `json:"welcome,omitempty"`
-	Heartbeat   *Heartbeat      `json:"heartbeat,omitempty"`
-	Snapshot    *Snapshot       `json:"snapshot,omitempty"`
-	ToolCall    *ToolCall       `json:"tool_call,omitempty"`
-	ToolResult  *ToolResult     `json:"tool_result,omitempty"`
-	JobRun      *JobRun         `json:"job_run,omitempty"`
-	JobProgress *JobProgress    `json:"job_progress,omitempty"`
-	JobResult   *JobResult      `json:"job_result,omitempty"`
-	JobLog      *JobLog         `json:"job_log,omitempty"`
-	JobCancel   *JobCancel      `json:"job_cancel,omitempty"`
-	Error       string          `json:"error,omitempty"`
-	Raw         json.RawMessage `json:"-"`
+	Type           string          `json:"type"`
+	ID             string          `json:"id,omitempty"`
+	Hello          *Hello          `json:"hello,omitempty"`
+	Welcome        *Welcome        `json:"welcome,omitempty"`
+	Heartbeat      *Heartbeat      `json:"heartbeat,omitempty"`
+	Snapshot       *Snapshot       `json:"snapshot,omitempty"`
+	ToolCall       *ToolCall       `json:"tool_call,omitempty"`
+	ToolResult     *ToolResult     `json:"tool_result,omitempty"`
+	JobRun         *JobRun         `json:"job_run,omitempty"`
+	JobProgress    *JobProgress    `json:"job_progress,omitempty"`
+	JobResult      *JobResult      `json:"job_result,omitempty"`
+	JobLog         *JobLog         `json:"job_log,omitempty"`
+	JobCancel      *JobCancel      `json:"job_cancel,omitempty"`
+	TerminalOpen   *TerminalOpen   `json:"terminal_open,omitempty"`
+	TerminalOpened *TerminalOpened `json:"terminal_opened,omitempty"`
+	TerminalInput  *TerminalInput  `json:"terminal_input,omitempty"`
+	TerminalOutput *TerminalOutput `json:"terminal_output,omitempty"`
+	TerminalResize *TerminalResize `json:"terminal_resize,omitempty"`
+	TerminalClose  *TerminalClose  `json:"terminal_close,omitempty"`
+	TerminalExit   *TerminalExit   `json:"terminal_exit,omitempty"`
+	TerminalError  *TerminalError  `json:"terminal_error,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Raw            json.RawMessage `json:"-"`
 }
 
 // Hello is the first frame the agent sends. NodeID is stable across restarts
@@ -112,6 +123,7 @@ type Snapshot struct {
 	Mem       Mem      `json:"mem"`
 	Load      Load     `json:"load"`
 	Disk      Disk     `json:"disk,omitempty"`
+	Net       Net      `json:"net,omitempty"`
 	Services  Services `json:"services"`
 }
 
@@ -161,6 +173,16 @@ type Disk struct {
 	UsedPct float64 `json:"used_pct"`
 }
 
+// Net is the aggregate non-loopback interface traffic from /proc/net/dev.
+// RXBytes/TXBytes are cumulative counters; the Bps fields are a delta against
+// the previous collector sample and are zero while warming up.
+type Net struct {
+	RXBytes uint64  `json:"rx_bytes"`
+	TXBytes uint64  `json:"tx_bytes"`
+	RXBps   float64 `json:"rx_bps,omitempty"`
+	TXBps   float64 `json:"tx_bps,omitempty"`
+}
+
 // JobRun asks the agent to perform one privileged job. An app job carries only
 // the app id: the agent reads the manifest from its own root-owned directory
 // and generates the unit from its own template, so a compromised panel cannot
@@ -171,6 +193,9 @@ type JobRun struct {
 	ID   string `json:"id"`            // job id, echoed on every frame
 	Kind string `json:"kind"`          // app_install | app_uninstall | app_start | app_stop | cron_run | backup
 	App  string `json:"app,omitempty"` // app id; must exist in the local manifests
+	// NodeID is the target selected at submission time. It is carried on the
+	// frame for auditing; routing is done by the panel's hub/session.
+	NodeID string `json:"node_id,omitempty"`
 	// M2-C: every job runs in a scope on the node, so the panel has to send what
 	// the child needs instead of keeping it in a local process.
 	Target  string   `json:"target,omitempty"`  // cron task id / backup source / scan root
@@ -188,6 +213,9 @@ type JobRun struct {
 	// Database is set only by database dump/import kinds. It carries paths and
 	// connection metadata, never a password; Secret is a 0600 file.
 	Database *DatabaseRun `json:"database,omitempty"`
+	// Cron is set only by a cron_run whose task type is not shell. A shell task
+	// keeps using Command (an argv, never a shell line).
+	Cron *CronTask `json:"cron,omitempty"`
 }
 
 // BackupRun is the wire shape of one backup job. Conf and SiteJSON are data,
@@ -201,8 +229,28 @@ type BackupRun struct {
 	Root     string `json:"root,omitempty"`
 	Archive  string `json:"archive,omitempty"`
 	Staging  string `json:"staging,omitempty"`
-	Actor    string `json:"actor,omitempty"`
-	Tool     string `json:"tool,omitempty"`
+	// Databases are already-finished logical dumps the archive child must
+	// include. The panel staged them before submitting this job; the child
+	// verifies each digest while writing the tar entry.
+	Databases []BackupDatabase `json:"databases,omitempty"`
+	Actor     string           `json:"actor,omitempty"`
+	Tool      string           `json:"tool,omitempty"`
+}
+
+// BackupDatabase is one dump carried by a site backup job. SourcePath and
+// BackupName stay inside the panel/agent channel and are never returned by an
+// HTTP API.
+type BackupDatabase struct {
+	ServerID   string    `json:"server_id"`
+	Database   string    `json:"database"`
+	Engine     string    `json:"engine"`
+	Tool       string    `json:"tool,omitempty"`
+	Charset    string    `json:"charset,omitempty"`
+	SourcePath string    `json:"source_path"`
+	BackupName string    `json:"backup_name,omitempty"`
+	SizeBytes  int64     `json:"size_bytes"`
+	SHA256     string    `json:"sha256"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // JobProgress is one progress report. It is advisory: the agent's result is the

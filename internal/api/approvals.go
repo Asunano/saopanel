@@ -12,7 +12,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"saopanel/internal/auth"
 	"saopanel/internal/core/approval"
+	"saopanel/pkg/tool"
 )
 
 // ApprovalService is the slice of approval.Service the transport needs.
@@ -34,6 +36,9 @@ type approvalCreateRequest struct {
 func (o Options) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 	if o.Approvals == nil {
 		writeError(w, http.StatusServiceUnavailable, "internal", "approvals are not wired")
+		return
+	}
+	if !o.allowRisk(w, r, tool.RiskWrite) {
 		return
 	}
 	var body approvalCreateRequest
@@ -89,12 +94,25 @@ func (o Options) handleApprovalDecide(approve bool) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "internal", "approvals are not wired")
 			return
 		}
+		if !o.allowRisk(w, r, tool.RiskWrite) {
+			return
+		}
 		actor, _ := UserFrom(r.Context())
 		var body struct {
 			Reason string `json:"reason,omitempty"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
 		id := chi.URLParam(r, "id")
+		if approve {
+			if target, err := o.Approvals.Get(r.Context(), id); err == nil && target.Risk == "destructive" {
+				if !auth.IsAdmin(actor.Role) ||
+					(actor.APIKey && !auth.AllowsDestructive(actor.Scopes)) {
+					writeError(w, http.StatusForbidden, "admin_required",
+						"only an administrator session may approve a destructive operation")
+					return
+				}
+			}
+		}
 		var (
 			a   approval.Approval
 			err error

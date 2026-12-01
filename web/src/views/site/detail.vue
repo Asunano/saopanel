@@ -17,6 +17,7 @@ import ConfigTab from './components/ConfigTab.vue'
 import BackupTab from './components/BackupTab.vue'
 import LogsTab from './components/LogsTab.vue'
 import RuntimeTab from './components/RuntimeTab.vue'
+import SiteDatabasesTab from './components/SiteDatabasesTab.vue'
 import TrashList from './components/TrashList.vue'
 import VersionList from './components/VersionList.vue'
 import ServiceDialog from '../service/ServiceDialog.vue'
@@ -46,6 +47,7 @@ const tabs = [
   { key: 'overview', title: '概览' },
   { key: 'config', title: '配置' },
   { key: 'runtime', title: '运行时' },
+  { key: 'databases', title: '数据库' },
   { key: 'logs', title: '日志' },
   { key: 'cert', title: '证书' },
   { key: 'backup', title: '备份' },
@@ -177,6 +179,10 @@ async function remove() {
       <RuntimeTab :site="current" />
     </template>
 
+    <template #tab-databases>
+      <SiteDatabasesTab :site="current" />
+    </template>
+
     <template #tab-logs>
       <LogsTab :site="current" />
     </template>
@@ -208,8 +214,8 @@ async function remove() {
   <UiModal :visible="deleteOpen" title="删除站点" :width="520" @cancel="deleteOpen = false">
     <div class="delete">
       <UiAlert type="warning">
-        删除后配置进入回收站 30 天；<code>{{ current.root }}</code> 及 <code>{{ webRoot }}</code>
-        里的网站内容全部保留，面板不会删除。
+        删除后配置和数据库绑定关系进入回收站 30 天，恢复站点时会一并恢复绑定；数据库、数据库服务器、
+        <code>{{ current.root }}</code> 及 <code>{{ webRoot }}</code> 里的网站内容全部保留，面板不会删除。
       </UiAlert>
       <p>请输入站点 ID <code>{{ current.id }}</code> 确认：</p>
       <UiInput v-model="deleteConfirm" :placeholder="current.id" />

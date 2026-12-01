@@ -17,6 +17,7 @@ import (
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
 	"saopanel/internal/core/invoke"
+	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/policy"
 	"saopanel/pkg/tool"
 )
@@ -80,12 +81,16 @@ func (r *Runner) emitCall(ctx context.Context, s *Session, call client.ToolCall,
 	emit(EventToolCall, toolCallPayload{
 		ID: call.ID, CardID: cardID, Name: call.Name, Args: previewText,
 		ArgsBytes: len(argsText), ArgsTruncated: len(previewText) != len(argsText),
-		Risk: r.riskOf(call.Name),
+		Risk: r.riskOf(call.Name), Node: nodeOf(ctx),
 	})
+	extra := map[string]any{
+		"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
+	}
+	if node := nodeOf(ctx); node != "" {
+		extra["node_id"] = node
+	}
 	audit.Emit(ctx, audit.Event{Event: "ai.tool_call", Module: "ai", SessionID: s.ID,
-		Tool: call.Name, Extra: map[string]any{
-			"turn_calls": s.CallsThisTurn, "session_calls": s.CallsTotal,
-		}})
+		Tool: call.Name, Extra: extra})
 	return argsText
 }
 
@@ -99,17 +104,28 @@ func (r *Runner) askApproval(ctx context.Context, s *Session, call client.ToolCa
 		return false, coded("approval_create_failed", "%v", err)
 	}
 	s.Pending = &Pending{ApprovalID: a.ID, Nonce: a.Nonce, CallID: call.ID,
-		CardID: cardID, Tool: call.Name, Args: call.Args}
+		CardID: cardID, Tool: call.Name, Args: call.Args, Node: nodeOf(ctx)}
 	s.ApprovalIDs = append(s.ApprovalIDs, a.ID)
+	extra := map[string]any{}
+	if node := nodeOf(ctx); node != "" {
+		extra["node_id"] = node
+	}
 	audit.Emit(ctx, audit.Event{
 		Event: "ai.approval_requested", Module: "ai", SessionID: s.ID,
-		Tool: call.Name, ApprovalID: a.ID,
+		Tool: call.Name, ApprovalID: a.ID, Extra: extra,
 	})
 	emit(EventApproval, approvalPayload{
 		ApprovalID: a.ID, CallID: call.ID, CardID: cardID, Tool: call.Name,
 		Args: argsText, ArgsBytes: len(argsText), Roots: r.rootsFor(call.Name),
+		Node: nodeOf(ctx),
 	})
 	return true, nil
+}
+
+// nodeOf reports the explicit node selector carried by the turn, if any.
+func nodeOf(ctx context.Context) string {
+	id, _ := nodehub.NodeIDFromContext(ctx)
+	return id
 }
 
 // validate is the loop's own copy of the three guards, so a bad call becomes a

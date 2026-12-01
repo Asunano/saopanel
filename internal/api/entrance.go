@@ -94,7 +94,7 @@ func isEntrance(p, path string) bool {
 // failed logins. The body and headers are identical for every miss, so probing
 // for the entrance cannot be told apart from probing for a random word.
 func (o Options) notFoundOrLimited(w http.ResponseWriter, r *http.Request) {
-	if o.Limiter != nil && !o.Limiter.Probe(clientIP(r)) {
+	if o.Limiter != nil && !o.Limiter.Probe(o.clientIP(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 		return
 	}

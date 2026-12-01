@@ -98,7 +98,14 @@ func sortedKeys(m map[string][]string) []string {
 // Catalogue budget tiers (08 §6 ⑧).
 //
 //	A tool list up to 15 tools must fit 5 KB, up to 30 must fit 8 KB, up to 60
-//	must fit 12 KB.
+//	must fit 12 KB, up to 120 must fit 40 KB and up to 200 must fit 64 KB.
+//
+// The larger tiers exist because every module now ships AI tools and the real
+// registry is above 100: 112 tools cost ~34.7 KB with every schema kept, so the
+// 12 KB tier can no longer hold them without folding. 40 KB at 120 and 64 KB at
+// 200 are measured from that shape (about 220 B per tool after the block) and are
+// still far below the 200 KB context budget (ContextChars is 512 KB). Beyond 200
+// tools the schemas collapse anyway.
 //
 // The budget is a context cost, not a feature switch: when a tier is exceeded the
 // catalogue drops the duplicated schemas and the assistant calls tool.describe to
@@ -109,10 +116,14 @@ const (
 	tierSmall = 15
 	tierMid   = 30
 	tierLarge = 60
+	tierXL    = 120
+	tierMax   = 200
 
 	budgetSmall = 5 << 10
 	budgetMid   = 8 << 10
 	budgetLarge = 12 << 10
+	budgetXL    = 40 << 10
+	budgetMax   = 64 << 10
 )
 
 // CatalogueBudget is the byte budget for a tool list of this size.
@@ -124,8 +135,12 @@ func CatalogueBudget(n int) int {
 		return budgetMid
 	case n <= tierLarge:
 		return budgetLarge
+	case n <= tierXL:
+		return budgetXL
+	case n <= tierMax:
+		return budgetMax
 	default:
-		return budgetLarge
+		return budgetMax
 	}
 }
 

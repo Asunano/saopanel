@@ -32,7 +32,7 @@ func (i *Installer) previousPath(id string) string {
 // "no file", and the difference decides between removing current and restoring
 // it.
 func (i *Installer) rememberPrevious(id, target string) error {
-	if err := os.MkdirAll(filepath.Join(i.root, id), 0o755); err != nil {
+	if err := ensureAppTreeDir(filepath.Join(i.root, id)); err != nil {
 		return coded("symlink_failed", "create app dir", err)
 	}
 	if err := os.WriteFile(i.previousPath(id), []byte(target), 0o644); err != nil {
@@ -124,6 +124,10 @@ func (i *Installer) verifyCurrent(app manifest.Manifest) error {
 func (i *Installer) restore(ctx context.Context, app manifest.Manifest, previous string) error {
 	if err := i.pointCurrent(app.ID, previous); err != nil {
 		return err
+	}
+	if app.IsFiles() {
+		// A files app has no process of its own: current is the whole restore.
+		return i.verifyCurrent(app)
 	}
 	// The unit may have been written a moment ago and never loaded; settle first
 	// so systemd reads the file it is about to start.

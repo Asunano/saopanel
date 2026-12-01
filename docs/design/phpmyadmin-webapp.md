@@ -3,6 +3,10 @@
 Status: design only. No product code in this document. It assumes the M4
 database management gate and the `php-fpm-v8.3.36-sao-r2` package.
 
+> **Implementation note（2026-11-28）**：当前 `kind: files` + nginx 8081 的实现是临时形态，
+> 不满足本文的安全要求。目标仍是通过 site 流程提供 HTTPS + basic auth（或回环代理 + 面板认证），
+> 安装后执行 `nginx -t` + reload。详见 `docs/plan/09-方向修正-服务器直接接管.md`。
+
 ## 1. Goal
 
 Install phpMyAdmin as a managed PHP site from the app store, expose it only to

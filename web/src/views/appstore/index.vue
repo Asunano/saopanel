@@ -1,91 +1,146 @@
 <script setup lang="ts">
-// The store: one row per app, with the install/uninstall action and the live
-// progress of whichever operation is running. The frame is ListPage, so the
-// page inherits the same header, table and spacing as every other list.
+// Card grid, not a wide table: an app has a version pair, state, requirements
+// and a primary action, and those do not fit into five narrow columns on the
+// same 1600px workspace. Index state sits above the grid so a signature or
+// download failure is never hidden behind a generic list error.
 
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ListPage, UiButton, UiModal, UiProgress, UiTag } from '../../components/ui'
-import { act, AppError, listApps, type AppView } from '../../api/appstore'
+import {
+  PageHeader,
+  PageShell,
+  UiAlert,
+  UiButton,
+  UiEmpty,
+  UiSkeleton,
+  toast,
+} from '../../components/ui'
+import {
+  act,
+  AppError,
+  getIndex,
+  listApps,
+  refreshIndex,
+  upgradeApp,
+  type AppIndexStatus,
+  type AppView,
+} from '../../api/appstore'
+import { session } from '../../state'
+import AppActionModal from './components/AppActionModal.vue'
+import AppStoreCard from './components/AppStoreCard.vue'
+import IndexStatusBar from './components/IndexStatusBar.vue'
 
 const apps = ref<AppView[]>([])
+const index = ref<AppIndexStatus | null>(null)
 const error = ref('')
+const indexError = ref('')
 const loading = ref(true)
+const indexLoading = ref(false)
+const refreshing = ref(false)
 const busy = ref('')
 let timer: number | undefined
 
-const columns = [
-  { title: '应用', dataIndex: 'name', slotName: 'name' },
-  { title: '版本', dataIndex: 'version', slotName: 'version' },
-  { title: '状态', dataIndex: 'state', slotName: 'state' },
-  { title: '端口', dataIndex: 'ports', slotName: 'ports' },
-  { title: '操作', dataIndex: 'id', slotName: 'actions' },
-]
+const isAdmin = computed(() => session.user?.role === 'admin')
+const anyBusy = computed(() =>
+  apps.value.some((app) => app.state === 'installing' || app.state === 'removing'),
+)
 
-const anyBusy = computed(() => apps.value.some((a) => a.state === 'installing' || a.state === 'removing'))
+const action = ref<{
+  open: boolean
+  mode: 'install' | 'upgrade'
+  app: AppView | null
+  error: string
+}>({ open: false, mode: 'install', app: null, error: '' })
 
-const stateText: Record<string, string> = {
-  not_installed: '未安装',
-  installing: '安装中',
-  running: '运行中',
-  stopped: '已停止',
-  removing: '卸载中',
+function describe(e: unknown): string {
+  return e instanceof AppError ? `${e.code}: ${e.message}` : String(e)
 }
 
-const stateColour = (state: string) => {
-  if (state === 'running') return 'green'
-  if (state === 'installing' || state === 'removing') return 'orange'
-  return 'gray'
-}
-
-async function refresh() {
+async function loadApps() {
   try {
     apps.value = await listApps()
     error.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取失败'
+    error.value = describe(e)
   } finally {
     loading.value = false
   }
 }
 
-// A files app is served by another app; installing it needs a decision, not a
-// click: what it needs must exist, and its page is plain HTTP on a port.
-const dialog = ref<{ open: boolean; app: AppView | null }>({ open: false, app: null })
-
-function askInstall(app: AppView) {
-  dialog.value = { open: true, app }
-}
-
-async function confirmInstall() {
-  const app = dialog.value.app
-  dialog.value = { open: false, app: null }
-  if (app) await run('install', app.id)
-}
-
-const capabilityText: Record<string, string> = {
-  'web-server': 'Web 服务器（Nginx）',
-  php83_fpm: 'PHP-FPM 8.3',
-  mysql: 'MySQL / MariaDB',
-}
-
-async function run(action: string, id: string) {
-  busy.value = id
+async function loadIndex() {
+  if (!isAdmin.value) return
+  indexLoading.value = true
   try {
-    apps.value = await act(action, id)
-    error.value = ''
+    index.value = await getIndex()
+    indexError.value = ''
   } catch (e) {
-    error.value = e instanceof AppError ? `${e.code}: ${e.message}` : String(e)
+    indexError.value = describe(e)
+  } finally {
+    indexLoading.value = false
+  }
+}
+
+async function refreshSignedIndex() {
+  if (!isAdmin.value || refreshing.value) return
+  refreshing.value = true
+  try {
+    const result = await refreshIndex()
+    index.value = result
+    apps.value = result.apps ?? []
+    indexError.value = ''
+    error.value = ''
+    toast.success(`索引已刷新，共 ${result.manifest_count} 个应用`)
+  } catch (e) {
+    indexError.value = describe(e)
+    toast.error('索引刷新失败，继续使用上一份可用缓存')
+  } finally {
+    refreshing.value = false
+  }
+}
+
+function ask(mode: 'install' | 'upgrade', app: AppView) {
+  action.value = { open: true, mode, app, error: '' }
+}
+
+async function confirmAction() {
+  const target = action.value.app
+  if (!target) return
+  busy.value = target.id
+  action.value.error = ''
+  try {
+    const result =
+      action.value.mode === 'upgrade'
+        ? await upgradeApp(target.id)
+        : { apps: await act('install', target.id), job: undefined }
+    apps.value = result.apps ?? []
+    action.value.open = false
+    action.value.app = null
+    error.value = ''
+    toast.success(action.value.mode === 'upgrade' ? `已提交 ${target.name} 升级` : `已提交 ${target.name} 安装`)
+  } catch (e) {
+    action.value.error = describe(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function run(op: string, app: AppView) {
+  busy.value = app.id
+  try {
+    apps.value = await act(op, app.id)
+    error.value = ''
+    toast.success(`${app.name}：操作已提交`)
+  } catch (e) {
+    error.value = describe(e)
   } finally {
     busy.value = ''
   }
 }
 
 onMounted(() => {
-  refresh()
-  // A poll, not a stream: an install is a handful of steps and the card only
-  // needs to look alive. The interval stops when nothing is in flight.
+  void loadApps()
+  void loadIndex()
   timer = window.setInterval(() => {
-    if (anyBusy.value || apps.value.length === 0) refresh()
+    if (anyBusy.value || apps.value.length === 0) void loadApps()
   }, 1500)
 })
 
@@ -95,106 +150,112 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ListPage
-    title="应用商店"
-    description="静态包、面板托管配置；不调用系统包管理器。"
-    :columns="columns"
-    :data="apps"
-    :loading="loading"
-    :error="error"
-    row-key="id"
-  >
-    <template #name="{ record }">
-      <div class="app">
-        <strong>{{ record.name }}</strong>
-        <span class="summary">{{ record.summary }}</span>
-      </div>
-    </template>
-
-    <template #version="{ record }">
-      <span>{{ record.version }}-{{ record.build }}</span>
-    </template>
-
-    <template #state="{ record }">
-      <UiTag :color="stateColour(record.state)" size="small">{{ stateText[record.state] ?? record.state }}</UiTag>
-      <UiProgress
-        v-if="record.progress"
-        :percent="record.progress.percent / 100"
-        :show-text="false"
-        size="small"
-      />
-      <span v-if="record.message" class="summary">{{ record.message }}</span>
-    </template>
-
-    <template #ports="{ record }">
-      <span>{{ record.ports.join(' / ') || '—' }}</span>
-    </template>
-
-    <template #actions="{ record }">
-      <UiButton
-        v-if="record.state === 'not_installed'"
-        type="primary"
-        size="small"
-        :loading="busy === record.id"
-        @click="askInstall(record)"
-      >
-        安装
-      </UiButton>
-      <template v-else-if="record.state === 'installing'">
-        <UiButton size="small" status="danger" @click="run('cancel', record.id)">取消</UiButton>
-      </template>
-      <template v-else-if="record.kind === 'files'">
-        <UiButton size="small" status="danger" :loading="busy === record.id" @click="run('uninstall', record.id)">
-          卸载
+  <PageShell>
+    <PageHeader
+      title="应用商店"
+      description="静态包由面板托管；可选签名索引热更新，升级复用安装 job，失败保留或回滚旧版本。"
+    >
+      <template #extra>
+        <UiButton :loading="loading" @click="loadApps">刷新应用</UiButton>
+        <UiButton
+          v-if="isAdmin"
+          type="primary"
+          :loading="refreshing"
+          :disabled="!index?.configured"
+          @click="refreshSignedIndex"
+        >
+          刷新索引
         </UiButton>
       </template>
-      <template v-else>
-        <UiButton size="small" :loading="busy === record.id" @click="run('stop', record.id)">停止</UiButton>
-        <UiButton size="small" :loading="busy === record.id" @click="run('start', record.id)">启动</UiButton>
-        <UiButton size="small" status="danger" :loading="busy === record.id" @click="run('uninstall', record.id)">
-          卸载
-        </UiButton>
-      </template>
-    </template>
-  </ListPage>
+    </PageHeader>
 
-  <UiModal
-    v-model:visible="dialog.open"
-    :title="dialog.app ? `安装 ${dialog.app.name}` : '安装'"
-    :on-before-ok="confirmInstall"
-    @cancel="dialog = { open: false, app: null }"
-  >
-    <template v-if="dialog.app">
-      <p>安装前请确认这些能力已经具备（商店安装的，或系统自带的）：</p>
-      <ul class="checks">
-        <li v-for="need in dialog.app.requires" :key="need">{{ capabilityText[need] ?? need }}</li>
-      </ul>
-      <p v-if="dialog.app.ports.length">
-        安装后由 Nginx 提供：<code>http://&lt;本机地址&gt;:{{ dialog.app.ports.join(' / ') }}/</code>
+    <UiAlert v-if="!isAdmin" type="info" title="索引状态仅管理员可见">
+      当前账号可以查看和操作本地应用清单；签名索引配置与刷新不向非管理员开放。
+    </UiAlert>
+
+    <UiSkeleton v-if="indexLoading && !index" :animation="true" />
+    <IndexStatusBar v-else-if="index" :status="index" />
+
+    <UiAlert v-if="indexError" type="error" title="索引状态读取失败">
+      {{ indexError }}
+      <template #action>
+        <UiButton size="small" :loading="indexLoading" @click="loadIndex">重试</UiButton>
+      </template>
+    </UiAlert>
+
+    <UiAlert v-if="index && !index.configured" type="warning" title="签名索引尚未配置">
+      <p>
+        当前使用本地清单。要启用热更新，请在面板环境设置
+        <code>SAOPANEL_APPSTORE_INDEX_URL</code> 与
+        <code>SAOPANEL_APPSTORE_INDEX_PUBKEY</code>，然后重启面板。
       </p>
-      <p class="warn">它是纯 HTTP 页面，公开可访问会被人扫；只在内网或配合防火墙使用。</p>
-    </template>
-  </UiModal>
+      <p class="hint">
+        生产环境只接受 HTTPS；本地回环地址仅用于测试。索引和每个 manifest 都会校验大小、签名与 sha256。
+      </p>
+    </UiAlert>
+
+    <UiAlert v-if="error" type="error" title="应用操作失败">
+      {{ error }}
+      <template #action>
+        <UiButton size="small" @click="loadApps">重新读取</UiButton>
+      </template>
+    </UiAlert>
+
+    <UiSkeleton v-if="loading && apps.length === 0" :animation="true" />
+    <UiEmpty v-else-if="apps.length === 0 && !error" description="当前索引没有可用应用">
+      <UiButton
+        v-if="isAdmin && index?.configured"
+        type="primary"
+        :loading="refreshing"
+        @click="refreshSignedIndex"
+      >
+        刷新签名索引
+      </UiButton>
+    </UiEmpty>
+
+    <div v-else class="app-grid">
+      <AppStoreCard
+        v-for="app in apps"
+        :key="app.id"
+        :app="app"
+        :busy="busy === app.id"
+        @install="ask('install', $event)"
+        @upgrade="ask('upgrade', $event)"
+        @start="run('start', $event)"
+        @stop="run('stop', $event)"
+        @uninstall="run('uninstall', $event)"
+        @cancel="run('cancel', $event)"
+      />
+    </div>
+
+    <AppActionModal
+      v-model:visible="action.open"
+      :app="action.app"
+      :mode="action.mode"
+      :busy="!!busy"
+      :error="action.error"
+      @confirm="confirmAction"
+    />
+  </PageShell>
 </template>
 
 <style scoped>
-.app {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--sp-16);
+  align-items: stretch;
 }
 
-.summary {
-  font-size: var(--fs-hint);
+.hint {
+  margin: var(--sp-8) 0 0;
   color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 
-.checks {
-  margin: 0 0 var(--sp-8);
-  padding-left: 1.2em;
-}
-
-.warn {
-  color: var(--color-text-2);
+@media (max-width: 480px) {
+  .app-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

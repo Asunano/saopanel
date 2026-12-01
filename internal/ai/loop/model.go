@@ -12,6 +12,7 @@ import (
 	"saopanel/internal/ai/provider"
 	aitools "saopanel/internal/ai/tools"
 	"saopanel/internal/core/audit"
+	"saopanel/internal/core/nodehub"
 )
 
 // Wire payloads.
@@ -29,6 +30,9 @@ type (
 		// a second lookup in the browser. Unknown tools report read, which is
 		// the least alarming label for a call that will not run.
 		Risk string `json:"risk"`
+		// Node is the explicit execution target, empty when the turn uses the
+		// most recently active node.
+		Node string `json:"node,omitempty"`
 	}
 	toolResultPayload struct {
 		ID        string `json:"id"`
@@ -48,6 +52,8 @@ type (
 		Args      string   `json:"args"`
 		ArgsBytes int      `json:"args_bytes"`
 		Roots     []string `json:"roots,omitempty"`
+		// Node is the node the approved call will run on.
+		Node string `json:"node,omitempty"`
 	}
 	deltaPayload struct {
 		Text string `json:"text"`
@@ -134,6 +140,9 @@ func (r *Runner) toolList() ([]aitools.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.toolFilter != nil {
+		list = r.toolFilter(list)
+	}
 	return append(list, requestMoreCallsTool()), nil
 }
 
@@ -175,7 +184,11 @@ func retryable(err error) bool {
 // context_tokens wins over the panel default; it is a token budget, while the
 // stored value counts characters, so four characters approximate one token.
 func (r *Runner) messages(s *Session, block string, p providerChoice) []client.Message {
-	system := client.Message{Role: "system", Content: systemPrompt(block)}
+	hints := ""
+	if r.skillHints != nil {
+		hints = r.skillHints()
+	}
+	system := client.Message{Role: "system", Content: systemPrompt(block, hints)}
 	limit := r.limits.ContextChars
 	if p.ContextTokens > 0 {
 		if chars := p.ContextTokens * 4; chars <= 4*1024*1024 {
@@ -189,6 +202,15 @@ func (r *Runner) messages(s *Session, block string, p providerChoice) []client.M
 	out = append(out, system)
 	return append(out, body...)
 }
+
+// SetToolFilter installs the scenario filter. It is called once at startup;
+// the function itself may read configuration per turn.
+func (r *Runner) SetToolFilter(fn func([]aitools.Tool) []aitools.Tool) {
+	r.toolFilter = fn
+}
+
+// SetSkillHints installs the prompt fragment for enabled scenarios.
+func (r *Runner) SetSkillHints(fn func() string) { r.skillHints = fn }
 
 // trimContext drops the oldest *groups* until the character budget fits (24k
 // tokens approximated at 4 chars each).
@@ -266,9 +288,13 @@ func (r *Runner) auditSession(ctx context.Context, s *Session, errCode string, t
 }
 
 func (r *Runner) auditDecision(ctx context.Context, s *Session, approvalID, tool, decision string) {
+	extra := map[string]any{"decision": decision}
+	if id, ok := nodehub.NodeIDFromContext(ctx); ok {
+		extra["node_id"] = id
+	}
 	audit.Emit(ctx, audit.Event{
 		Event: "ai.approval_decision", Module: "ai", SessionID: s.ID,
 		Tool: tool, ApprovalID: approvalID, Actor: actorUser,
-		Extra: map[string]any{"decision": decision},
+		Extra: extra,
 	})
 }

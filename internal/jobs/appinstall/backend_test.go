@@ -45,6 +45,7 @@ func TestBackendSelection(t *testing.T) {
 const serviceScript = `#!/bin/sh
 case "${1:-}" in
 --fail) exit 3 ;;
+--exit) exit 3 ;;
 esac
 trap 'exit 0' TERM
 trap ':' USR1
@@ -123,6 +124,19 @@ func TestDirectRefusesAFailingConfigTest(t *testing.T) {
 	}
 }
 
+func TestDirectStartFailsWhenServiceExitsImmediately(t *testing.T) {
+	h, m := newDirectHarness(t)
+	m.Runtime.Args = []string{"--exit"}
+	err := h.inst.Start(context.Background(), m)
+	if err == nil || !strings.Contains(err.Error(), "start_failed") ||
+		!strings.Contains(err.Error(), "exited during startup") {
+		t.Fatalf("err = %v, want a start failure", err)
+	}
+	if _, statErr := os.Stat(directBackend{i: h.inst}.pidPath(m)); !os.IsNotExist(statErr) {
+		t.Fatal("a pid file survived a process that never stayed up")
+	}
+}
+
 // TestDataDirIsCreatedForTheRuntimeUser: a database server needs a directory it
 // can write before its first start, and it must own it — initdb and
 // mariadb-install-db run as that account, not as the installer.
@@ -147,6 +161,35 @@ func TestDataDirIsCreatedForTheRuntimeUser(t *testing.T) {
 	}
 	if !fi.IsDir() {
 		t.Fatalf("%s is not a directory", dir)
+	}
+}
+
+// TestDataDirUsesTheRuntimeGroup: a shared group is what lets the panel reach
+// a database's data directory without owning the server process.
+func TestDataDirUsesTheRuntimeGroup(t *testing.T) {
+	h := newHarness(t, &fakeEnv{arch: "amd64"})
+	u, err := user.Lookup(h.inst.serviceUser)
+	if err != nil {
+		t.Skip("the test host has no service account: " + err.Error())
+	}
+	g, err := user.LookupGroupId(u.Gid)
+	if err != nil {
+		t.Skip("the test host cannot resolve the service account group: " + err.Error())
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	m := manifest.Manifest{ID: "mariadb", Name: "MariaDB", Version: "11.4.2", Build: "sao-r1",
+		Runtime: manifest.Runtime{Kind: "systemd", Executable: "sbin/mariadbd",
+			User: h.inst.serviceUser, Group: g.Name, DataDir: true}}
+	if err := h.inst.makeAppDataDir(m, uid, 0); err != nil {
+		t.Fatalf("makeAppDataDir: %v", err)
+	}
+	dir := filepath.Join(filepath.Dir(h.inst.root), "data", "mariadb")
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("data dir: %v", err)
+	}
+	if fi.Mode().Perm() != 0o770 {
+		t.Fatalf("data dir mode = %o, want 770", fi.Mode().Perm())
 	}
 }
 

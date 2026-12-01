@@ -21,9 +21,13 @@ const testEntrance = "AbCdEfGhJk"
 // gateAuth is a hand-written Auth: the entrance tests care about cookies and
 // redirects, not about argon2 or SQL.
 type gateAuth struct {
-	hasUsers bool
-	sessions map[string]bool
-	setupErr error
+	hasUsers   bool
+	sessions   map[string]bool
+	setupErr   error
+	twoFactor  bool
+	challenge  string
+	validCode  string
+	totpStatus auth.TOTPStatus
 }
 
 func newGateAuth() *gateAuth { return &gateAuth{hasUsers: true, sessions: map[string]bool{}} }
@@ -41,13 +45,39 @@ func (f *gateAuth) Setup(_ context.Context, name, _ string) (auth.User, error) {
 	return auth.User{ID: 1, Username: name, Role: "admin"}, nil
 }
 
-func (f *gateAuth) Login(_ context.Context, name, password, _, _ string) (auth.User, string, time.Time, error) {
+func (f *gateAuth) Login(_ context.Context, in auth.LoginInput) (auth.LoginResult, error) {
+	name, password := in.Username, in.Password
 	if password != "good-password" {
-		return auth.User{}, "", time.Time{}, auth.ErrInvalidCredentials
+		return auth.LoginResult{}, auth.ErrInvalidCredentials
+	}
+	if f.twoFactor {
+		f.challenge = "gate-challenge"
+		return auth.LoginResult{
+			TwoFactorRequired: true,
+			Challenge:         f.challenge,
+			ChallengeExpires:  time.Now().Add(5 * time.Minute),
+		}, nil
 	}
 	tok := "sess-" + name
 	f.sessions[tok] = true
-	return auth.User{ID: 1, Username: name, Role: "admin"}, tok, time.Now().Add(time.Hour), nil
+	return auth.LoginResult{
+		User:    auth.User{ID: 1, Username: name, Role: "admin"},
+		Token:   tok,
+		Expires: time.Now().Add(time.Hour),
+	}, nil
+}
+
+func (f *gateAuth) LoginSecondFactor(_ context.Context, challenge, code, _, _ string) (auth.LoginResult, error) {
+	if f.challenge == "" || challenge != f.challenge || code != f.validCode {
+		return auth.LoginResult{}, auth.ErrInvalidCredentials
+	}
+	tok := "sess-admin-2fa"
+	f.sessions[tok] = true
+	return auth.LoginResult{
+		User:    auth.User{ID: 1, Username: "admin", Role: "admin"},
+		Token:   tok,
+		Expires: time.Now().Add(time.Hour),
+	}, nil
 }
 
 func (f *gateAuth) Session(_ context.Context, tok string) (auth.User, bool, error) {
@@ -60,6 +90,30 @@ func (f *gateAuth) Session(_ context.Context, tok string) (auth.User, bool, erro
 func (f *gateAuth) Logout(_ context.Context, tok string) error {
 	delete(f.sessions, tok)
 	return nil
+}
+
+func (f *gateAuth) TOTPStatusFor(context.Context, int64) (auth.TOTPStatus, error) {
+	return f.totpStatus, nil
+}
+
+func (f *gateAuth) BeginTOTPSetupFor(context.Context, int64) (auth.TOTPSetup, error) {
+	return auth.TOTPSetup{}, nil
+}
+
+func (f *gateAuth) EnableTOTPFor(context.Context, int64, string, string) (auth.TOTPEnableResult, error) {
+	return auth.TOTPEnableResult{}, nil
+}
+
+func (f *gateAuth) DisableTOTPFor(context.Context, int64, string, string) error { return nil }
+
+func (f *gateAuth) ListSessions(context.Context, string) ([]auth.SessionInfo, error) {
+	return nil, nil
+}
+
+func (f *gateAuth) RevokeSession(context.Context, string, string) error { return nil }
+
+func (f *gateAuth) RegenerateRecoveryCodesFor(context.Context, int64, string, string) (auth.TOTPRecoveryResult, error) {
+	return auth.TOTPRecoveryResult{}, nil
 }
 
 type gateTestEnv struct {
@@ -114,6 +168,10 @@ func (e *gateTestEnv) do(t *testing.T, method, target string, cookies map[string
 	}
 	for name, value := range cookies {
 		req.AddCookie(&http.Cookie{Name: name, Value: value})
+	}
+	if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions &&
+		!isEntrance(target, testEntrance) {
+		addTestCSRF(req)
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)

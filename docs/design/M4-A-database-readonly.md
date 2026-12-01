@@ -1,5 +1,8 @@
 # M4-A database read-only inventory: design freeze
 
+> **历史设计状态（2026-11-29）**：只读纳管仍是外部/无凭据资源的可选模式；当前数据库主路径已改为 server-first，
+> 最新实现与验收见 `docs/plan/08-交接说明（新助手接力）.md` 和 `docs/plan/09-方向修正-服务器直接接管.md`。
+
 状态：设计冻结。没有 M4 产品代码；不包含 M4-B container，也不改变 M3
 站点、证书、PHP runtime 或备份语义。
 

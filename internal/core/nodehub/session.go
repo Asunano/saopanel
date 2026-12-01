@@ -22,9 +22,10 @@ type session struct {
 	done chan struct{}
 	once sync.Once
 
-	mu      sync.Mutex
-	pending map[string]chan protocol.ToolResult
-	jobs    map[string]*jobWaiter
+	mu        sync.Mutex
+	pending   map[string]chan protocol.ToolResult
+	jobs      map[string]*jobWaiter
+	terminals map[string]*TerminalSession
 }
 
 // jobWaiter collects the frames of one agent-side job: progress can arrive any
@@ -38,11 +39,12 @@ type jobWaiter struct {
 
 func newSession(conn *websocket.Conn) *session {
 	return &session{
-		conn:    conn,
-		out:     make(chan protocol.Frame, 16),
-		done:    make(chan struct{}),
-		pending: make(map[string]chan protocol.ToolResult),
-		jobs:    make(map[string]*jobWaiter),
+		conn:      conn,
+		out:       make(chan protocol.Frame, 16),
+		done:      make(chan struct{}),
+		pending:   make(map[string]chan protocol.ToolResult),
+		jobs:      make(map[string]*jobWaiter),
+		terminals: make(map[string]*TerminalSession),
 	}
 }
 
@@ -106,10 +108,12 @@ func (s *session) keepalive(every time.Duration, log *slog.Logger) {
 func (s *session) close() {
 	s.once.Do(func() {
 		close(s.done)
-		_ = s.conn.WriteControl(websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
-			time.Now().Add(writeTimeout))
-		s.conn.Close()
+		if s.conn != nil {
+			_ = s.conn.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+				time.Now().Add(writeTimeout))
+			s.conn.Close()
+		}
 
 		s.mu.Lock()
 		for id, w := range s.jobs {
@@ -126,7 +130,14 @@ func (s *session) close() {
 			}
 			delete(s.pending, id)
 		}
+		terminals := make([]*TerminalSession, 0, len(s.terminals))
+		for _, t := range s.terminals {
+			terminals = append(terminals, t)
+		}
 		s.mu.Unlock()
+		for _, t := range terminals {
+			t.finish(protocol.TerminalEvent{Type: "error", Code: CodeNodeOffline, Msg: "node link closed"})
+		}
 	})
 }
 

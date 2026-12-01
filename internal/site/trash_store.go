@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -52,11 +53,14 @@ func (s *Store) InsertTrash(ctx context.Context, t Trash) error {
 	if t.SHA256 == "" && t.Conf != "" {
 		t.SHA256 = SHA256Hex(t.Conf)
 	}
+	if strings.TrimSpace(t.BindingsJSON) == "" {
+		t.BindingsJSON = "[]"
+	}
 	err := s.w.Exec(ctx, `INSERT INTO sp_site_trash
-			(id, site_id, site_json, conf, sha256, version, deleted_at, expires_at,
+			(id, site_id, site_json, bindings_json, conf, sha256, version, deleted_at, expires_at,
 			 restored_at, actor, tool, approval_id, note)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.SiteID, t.SiteJSON, t.Conf, t.SHA256, t.Version,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.SiteID, t.SiteJSON, t.BindingsJSON, t.Conf, t.SHA256, t.Version,
 		t.DeletedAt.UnixMilli(), t.ExpiresAt.UnixMilli(),
 		nullTime(t.RestoredAt), nullString(t.Actor), nullString(t.Tool),
 		nullString(t.ApprovalID), nullString(t.Note))
@@ -256,7 +260,7 @@ func ParseSiteSnapshot(raw string) (Site, error) {
 	return s, nil
 }
 
-const trashColumns = `id, site_id, site_json, conf, sha256, version, deleted_at,
+const trashColumns = `id, site_id, site_json, bindings_json, conf, sha256, version, deleted_at,
 	expires_at, restored_at, actor, tool, approval_id, note`
 
 func scanTrash(row interface{ Scan(...any) error }) (Trash, error) {
@@ -264,7 +268,7 @@ func scanTrash(row interface{ Scan(...any) error }) (Trash, error) {
 	var deleted, expires int64
 	var restored sql.NullInt64
 	var actor, tool, approval, note sql.NullString
-	err := row.Scan(&t.ID, &t.SiteID, &t.SiteJSON, &t.Conf, &t.SHA256, &t.Version,
+	err := row.Scan(&t.ID, &t.SiteID, &t.SiteJSON, &t.BindingsJSON, &t.Conf, &t.SHA256, &t.Version,
 		&deleted, &expires, &restored, &actor, &tool, &approval, &note)
 	if err != nil {
 		return Trash{}, err

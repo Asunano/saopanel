@@ -72,11 +72,16 @@ func (o Options) entrancePost(w http.ResponseWriter, r *http.Request, next strin
 		next = safeNext(v)
 	}
 
-	ip := clientIP(r)
+	ip := o.clientIP(r)
 	if o.Limiter != nil && !o.Limiter.Allow(ip) {
+		o.auditRateLimited(r, ip)
 		v := o.entranceView(r, next)
 		v.Error = "尝试过于频繁，请稍后再试"
 		o.renderEntrance(w, r, http.StatusTooManyRequests, v)
+		return
+	}
+	if challenge := r.PostFormValue("challenge"); challenge != "" {
+		o.entranceSecondFactor(w, r, next, ip, challenge)
 		return
 	}
 	o.entranceLogin(w, r, next, ip)
@@ -106,7 +111,11 @@ func (o Options) entranceLogin(w http.ResponseWriter, r *http.Request, next, ip 
 		}
 	}
 
-	_, token, expires, err := o.Auth.Login(r.Context(), v.Username, password, ip, r.UserAgent())
+	res, err := o.Auth.Login(r.Context(), auth.LoginInput{
+		Username: v.Username, Password: password,
+		IP: ip, UserAgent: r.UserAgent(),
+		RestrictedIfNoSecondFactor: o.Require2FAOnPublic,
+	})
 	if err != nil {
 		if o.Limiter != nil {
 			o.Limiter.Fail(ip)
@@ -119,10 +128,45 @@ func (o Options) entranceLogin(w http.ResponseWriter, r *http.Request, next, ip 
 		o.renderEntrance(w, r, http.StatusUnauthorized, v)
 		return
 	}
+	if res.TwoFactorRequired {
+		v.TwoFactor = true
+		v.Challenge = res.Challenge
+		o.renderEntrance(w, r, http.StatusOK, v)
+		return
+	}
 	if o.Limiter != nil {
 		o.Limiter.Succeed(ip)
 	}
-	setSessionCookie(w, r, token, expires)
+	setSessionCookie(w, r, res.Token, res.Expires)
+	o.issueGate(w, r)
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+// entranceSecondFactor is the second POST after the password was accepted. It
+// uses the same limiter as the password stage and only issues cookies after a
+// complete login.
+func (o Options) entranceSecondFactor(w http.ResponseWriter, r *http.Request, next, ip, challenge string) {
+	v := o.entranceView(r, next)
+	v.TwoFactor = true
+	v.Challenge = challenge
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	res, err := o.Auth.LoginSecondFactor(r.Context(), challenge, code, ip, r.UserAgent())
+	if err != nil {
+		if o.Limiter != nil && errors.Is(err, auth.ErrInvalidCredentials) {
+			o.Limiter.Fail(ip)
+		}
+		v.Error = "验证码或恢复码不正确"
+		if !errors.Is(err, auth.ErrInvalidCredentials) {
+			o.Logger.Error("entrance second factor failed", "err", err)
+			v.Error = "登录失败，请稍后重试"
+		}
+		o.renderEntrance(w, r, http.StatusUnauthorized, v)
+		return
+	}
+	if o.Limiter != nil {
+		o.Limiter.Succeed(ip)
+	}
+	setSessionCookie(w, r, res.Token, res.Expires)
 	o.issueGate(w, r)
 	http.Redirect(w, r, next, http.StatusFound)
 }

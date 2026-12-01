@@ -190,11 +190,13 @@ watch(() => [props.source.id, props.source.management_enabled], load)
                 {{ status(u) }}
               </UiTag>
               <UiTag v-if="u.super" size="small" color="red">superuser</UiTag>
+              <UiTag v-if="u.protected" size="small" color="gray">受保护</UiTag>
             </span>
             <span class="acts">
-              <UiButton size="mini" type="text" @click="openPassword(u)">改密</UiButton>
+              <UiButton v-if="!u.protected" size="mini" type="text" @click="openPassword(u)">改密</UiButton>
               <UiButton size="mini" type="text" @click="select(u)">授权</UiButton>
               <UiPopconfirm
+                v-if="!u.protected"
                 :content="`删除后，所有用 ${who(u)} 连接的应用会立刻失去权限，数据本身不受影响，但账号不可恢复。`"
                 @ok="drop(u)"
               >
@@ -213,7 +215,10 @@ watch(() => [props.source.id, props.source.management_enabled], load)
       <UiCard :bordered="false" :title="selected ? `授权 · ${who(selected)}` : '授权'">
         <UiAlert v-if="!selected" type="info">点用户名（或「授权」）查看这个账号已拿到的权限。</UiAlert>
         <template v-else>
-          <div class="tools">
+          <UiAlert v-if="selected.protected" type="info">
+            这是服务器或面板的系统账号，只能查看权限，不能改密、授权或删除。
+          </UiAlert>
+          <div v-if="!selected.protected" class="tools">
             <UiButton size="small" @click="openGrant(false)">授权</UiButton>
             <UiButton size="small" status="danger" @click="openGrant(true)">撤权</UiButton>
           </div>

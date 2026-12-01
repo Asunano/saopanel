@@ -74,33 +74,33 @@ func TestLoginSessionLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, _, err := svc.Login(ctx, "admin", "nope", "127.0.0.1", "test"); err != ErrInvalidCredentials {
+	if _, err := svc.Login(ctx, LoginInput{Username: "admin", Password: "nope", IP: "127.0.0.1", UserAgent: "test"}); err != ErrInvalidCredentials {
 		t.Fatalf("wrong password err = %v", err)
 	}
-	if _, _, _, err := svc.Login(ctx, "ghost", "saopanel2026", "127.0.0.1", "test"); err != ErrInvalidCredentials {
+	if _, err := svc.Login(ctx, LoginInput{Username: "ghost", Password: "saopanel2026", IP: "127.0.0.1", UserAgent: "test"}); err != ErrInvalidCredentials {
 		t.Fatalf("unknown user err = %v", err)
 	}
 
-	u, token, expires, err := svc.Login(ctx, "admin", "saopanel2026", "127.0.0.1", "test")
+	res, err := svc.Login(ctx, LoginInput{Username: "admin", Password: "saopanel2026", IP: "127.0.0.1", UserAgent: "test"})
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	if token == "" || !expires.After(time.Now()) {
-		t.Fatalf("token/expiry = %q %v", token, expires)
+	if res.Token == "" || !res.Expires.After(time.Now()) {
+		t.Fatalf("token/expiry = %q %v", res.Token, res.Expires)
 	}
 
-	got, ok, err := svc.Session(ctx, token)
-	if err != nil || !ok || got.ID != u.ID {
+	got, ok, err := svc.Session(ctx, res.Token)
+	if err != nil || !ok || got.ID != res.User.ID {
 		t.Fatalf("session = %+v ok=%v err=%v", got, ok, err)
 	}
-	if _, ok, _ := svc.Session(ctx, token+"x"); ok {
+	if _, ok, _ := svc.Session(ctx, res.Token+"x"); ok {
 		t.Fatal("tampered token must not resolve")
 	}
 
-	if err := svc.Logout(ctx, token); err != nil {
+	if err := svc.Logout(ctx, res.Token); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := svc.Session(ctx, token); ok {
+	if _, ok, _ := svc.Session(ctx, res.Token); ok {
 		t.Fatal("session must be dead after logout")
 	}
 }
@@ -114,10 +114,11 @@ func TestSessionExpiresAndRolls(t *testing.T) {
 	if _, err := svc.Setup(ctx, "admin", "saopanel2026"); err != nil {
 		t.Fatal(err)
 	}
-	_, token, _, err := svc.Login(ctx, "admin", "saopanel2026", "127.0.0.1", "test")
+	res, err := svc.Login(ctx, LoginInput{Username: "admin", Password: "saopanel2026", IP: "127.0.0.1", UserAgent: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	token := res.Token
 
 	// Two days later the session still works and its expiry moved forward.
 	now = now.Add(48 * time.Hour)
@@ -164,8 +165,27 @@ func TestLimiterLocksAfterFiveFailures(t *testing.T) {
 		t.Fatal("lockout must be per IP")
 	}
 
-	now = now.Add(11 * time.Minute)
+	now = now.Add(6 * time.Minute)
 	if !l.Allow("1.2.3.4") {
-		t.Fatal("lockout must expire after ten minutes")
+		t.Fatal("lockout must expire after the default five minutes")
+	}
+}
+
+func TestLimiterLockoutIsConfigurable(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	l := NewLimiter(WithLockout(2 * time.Minute))
+	l.now = func() time.Time { return now }
+
+	for i := 0; i < 5; i++ {
+		l.Allow("1.2.3.4")
+		l.Fail("1.2.3.4")
+	}
+	now = now.Add(90 * time.Second)
+	if l.Allow("1.2.3.4") {
+		t.Fatal("custom lockout expired too early")
+	}
+	now = now.Add(31 * time.Second)
+	if !l.Allow("1.2.3.4") {
+		t.Fatal("custom lockout did not expire")
 	}
 }

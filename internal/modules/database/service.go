@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	bkp "saopanel/internal/backup"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
+	"saopanel/internal/core/rt"
 	"saopanel/internal/jobs"
 	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
@@ -39,21 +42,45 @@ type Deps struct {
 	Jobs      Queue
 	Approvals Approver
 	// LocalApps answers "what has the app store installed here", for the
-	// one-click management gate. Nil means the gate can only be opened by hand.
+	// one-click management gate and server auto-registration. Nil means the
+	// gate can only be opened by hand.
 	LocalApps LocalApps
+	// Remote is the optional provider-neutral backup copy. Nil is local-only.
+	Remote *bkp.Remote
 }
 
 // Module implements registry.Module.
 type Module struct {
-	deps  Deps
-	st    *sourceStore
-	locks sync.Map // id -> *sync.Mutex
+	deps    Deps
+	st      *sourceStore
+	servers *serverStore
+	// verifyAdminDSN checks an adopted credential before it is persisted.
+	// Tests replace the real connection with a fake; New never leaves it nil.
+	verifyAdminDSN func(context.Context, remoteSpec) error
+	// lookPath resolves the dump/import client the job runner will execute.
+	// Tests replace it so a Windows runner without mysqldump/pg_dump still
+	// exercises the submit path; New never leaves it nil.
+	lookPath func(string) (string, error)
+	// resolveBackupTools maps a server and operation to the dump/import
+	// binaries handed to the job. Tests replace it when they do not want to
+	// build a fake app package tree.
+	resolveBackupTools serverBackupToolResolver
+	// backupFS owns the filesystem primitives used to hand one managed
+	// socket backup directory to the packaged service user.
+	backupFS serverBackupFS
+	// dropDatabase is the destructive primitive behind DeleteServerDatabase.
+	// It is injectable so the safe-delete tests can prove DROP is only reached
+	// after a ready safety dump without opening a MySQL/PostgreSQL connection.
+	dropDatabase func(context.Context, Server, string) error
+	locks        sync.Map // id -> *sync.Mutex
+	remoteMu     sync.Mutex
 }
 
 // Queue is the part of the job service database backups use.
 type Queue interface {
 	Submit(ctx context.Context, spec jobs.Spec) (jobs.Job, bool, error)
 	List(ctx context.Context, limit int) ([]jobs.Job, error)
+	Get(ctx context.Context, id string) (jobs.Job, error)
 }
 
 // Approver is the approval service the destructive restore/import path uses.
@@ -70,7 +97,17 @@ func New(d Deps) *Module {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Module{deps: d, st: newSourceStore(d.DB, d.Writer, d.Now)}
+	m := &Module{
+		deps: d, st: newSourceStore(d.DB, d.Writer, d.Now),
+		servers:            newServerStore(d.DB, d.Writer, d.Now),
+		lookPath:           exec.LookPath,
+		resolveBackupTools: nil,
+		backupFS:           defaultServerBackupFS(),
+	}
+	m.resolveBackupTools = m.defaultServerBackupTools
+	m.verifyAdminDSN = verifyAdminSpec
+	m.dropDatabase = m.execDropDatabase
+	return m
 }
 
 // SetJobs attaches the queue after the job service exists.
@@ -82,7 +119,7 @@ func (m *Module) SetJobs(q Queue) { m.deps.Jobs = q }
 // remove their secrets, so it runs after the directory is in place.
 func (m *Module) Start(ctx context.Context) error {
 	if strings.TrimSpace(m.deps.DataDir) != "" {
-		dir := filepath.Join(m.deps.DataDir, "secrets", "databases")
+		dir := m.secretDir()
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			m.deps.Logger.Warn("database.secret_dir", "path", dir, "err", err)
 			return nil
@@ -93,6 +130,9 @@ func (m *Module) Start(ctx context.Context) error {
 		m.sweepJobSecrets(m.deps.Now())
 	}
 	m.sweepTrashOnStart(ctx)
+	if m.deps.Remote != nil && m.deps.Remote.AutoUpload {
+		rt.Go("database.backup_remote", func(ctx context.Context) { m.remoteLoop(ctx) })
+	}
 	return nil
 }
 

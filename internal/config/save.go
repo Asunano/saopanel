@@ -66,31 +66,7 @@ func SaveEntrance(path string, u EntranceUpdate) error {
 	}
 	dropLegacyEntrance(root)
 
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return err
-	}
-
-	// In-place write, not temp-file+rename. /etc/saopanel is root:saopanel
-	// 0750 — the service user may write its own config but not create files in
-	// the directory, because the same directory holds agent credentials (root,
-	// 0600) and a creatable directory would let the panel replace them.
-	//
-	// The whole document is marshalled into memory first and written with one
-	// call, so a crash cannot leave a half-rewritten YAML file behind.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(out); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return writeYAMLDocument(path, &doc)
 }
 
 // dropLegacyEntrance removes the M0-6b spellings after they have been written
@@ -127,7 +103,12 @@ func setMapping(m *yaml.Node, key string, value *yaml.Node) {
 		if existing.Kind == value.Kind {
 			// Keep the node so its comments and quoting style survive; only
 			// the value changes ("path: "abc"" stays quoted).
-			existing.Tag, existing.Value = value.Tag, value.Value
+			existing.Tag = value.Tag
+			if existing.Kind == yaml.SequenceNode {
+				existing.Content = value.Content
+				return
+			}
+			existing.Value = value.Value
 			return
 		}
 		*existing = *value
@@ -165,4 +146,39 @@ func intNode(v int) *yaml.Node {
 
 func boolNode(v bool) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(v)}
+}
+
+func strListNode(values []string) *yaml.Node {
+	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	n.Content = make([]*yaml.Node, 0, len(values))
+	for _, value := range values {
+		n.Content = append(n.Content, strNode(value))
+	}
+	return n
+}
+
+// writeYAMLDocument writes the document with one in-place call.
+//
+// In-place, not temp-file+rename: /etc/saopanel is root:saopanel 0750 — the
+// service user may write its own config but not create files in the directory,
+// because the same directory holds agent credentials (root, 0600) and a
+// creatable directory would let the panel replace them.
+func writeYAMLDocument(path string, doc *yaml.Node) error {
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(out); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

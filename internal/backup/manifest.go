@@ -40,6 +40,8 @@ type Manifest struct {
 	Actor         string          `json:"actor,omitempty"`
 	Tool          string          `json:"tool,omitempty"`
 	DBIncluded    bool            `json:"db_included"`
+	Databases     []DatabaseDump  `json:"databases,omitempty"`
+	DatabaseBytes int64           `json:"database_bytes,omitempty"`
 	SourceVersion int             `json:"source_version,omitempty"`
 	// These two are filled only in the sidecar: a file cannot contain its own
 	// archive digest. The archive's copy leaves them zero.
@@ -61,6 +63,33 @@ func (m Manifest) Validate() error {
 	if len(m.SiteJSON) == 0 {
 		return fmt.Errorf("backup manifest has no site snapshot")
 	}
+	if m.DBIncluded != (len(m.Databases) > 0) {
+		return fmt.Errorf("backup manifest database flag does not match its dump list")
+	}
+	if m.DatabaseBytes < 0 {
+		return fmt.Errorf("backup manifest has a negative database byte count")
+	}
+	seen := map[string]bool{}
+	seenEntry := map[string]bool{}
+	var databaseBytes int64
+	for _, dump := range m.Databases {
+		if err := dump.Validate(); err != nil {
+			return err
+		}
+		databaseBytes += dump.SizeBytes
+		key := dump.ServerID + "\x00" + dump.Database
+		if seen[key] {
+			return fmt.Errorf("backup manifest lists database %s/%s twice", dump.ServerID, dump.Database)
+		}
+		seen[key] = true
+		if seenEntry[dump.Entry] {
+			return fmt.Errorf("backup manifest lists archive entry %s twice", dump.Entry)
+		}
+		seenEntry[dump.Entry] = true
+	}
+	if databaseBytes != m.DatabaseBytes {
+		return fmt.Errorf("backup manifest database bytes do not match its dumps")
+	}
 	return nil
 }
 
@@ -78,6 +107,7 @@ type CreateRequest struct {
 	Conf      string
 	Root      string
 	Archive   string
+	Databases []DatabaseSource
 	CreatedAt time.Time
 	Node      string
 	Actor     string
@@ -110,5 +140,6 @@ type Staged struct {
 	Manifest  Manifest
 	Files     int64
 	Bytes     int64
+	Databases []StagedDatabase
 	ArchiveID string
 }

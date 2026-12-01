@@ -29,8 +29,8 @@ func TestAIDisabledRemovesEndpointAndMenu(t *testing.T) {
 	if _, ok := reg.HTTPHandlers()["ai"]; !ok {
 		t.Fatal("ai endpoint is not mounted while the module is on")
 	}
-	if len(reg.AllMenus()) != 14 {
-		t.Fatalf("roster = %d, want 14 modules", len(reg.AllMenus()))
+	if len(reg.AllMenus()) != 16 {
+		t.Fatalf("roster = %d, want 16 modules", len(reg.AllMenus()))
 	}
 
 	if err := reg.Disable("ai"); err != nil {
@@ -39,10 +39,10 @@ func TestAIDisabledRemovesEndpointAndMenu(t *testing.T) {
 	if _, ok := reg.HTTPHandlers()["ai"]; ok {
 		t.Fatal("a disabled module must not contribute an endpoint")
 	}
-	// The roster still has 14 entries so /api/modules can explain the absence;
+	// The roster still has 16 entries so /api/modules can explain the absence;
 	// the SPA renders only enabled ones.
-	if len(reg.AllMenus()) != 14 {
-		t.Fatalf("roster after disable = %d, want 14", len(reg.AllMenus()))
+	if len(reg.AllMenus()) != 16 {
+		t.Fatalf("roster after disable = %d, want 16", len(reg.AllMenus()))
 	}
 	for _, m := range reg.Menus() {
 		if m.Name == "ai" {

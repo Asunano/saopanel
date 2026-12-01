@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	cronpkg "saopanel/internal/cron"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 )
 
 // TickEvery is how often the scheduler looks at the clock. A task can fire up to
@@ -195,11 +197,6 @@ func (s *Scheduler) run(ctx context.Context, t cronstore.Task) {
 		s.record(ctx, t, cronstore.StatusMissed, "", nil)
 		return
 	}
-	argv, err := SplitCommand(t.Command)
-	if err != nil {
-		s.record(ctx, t, cronstore.StatusSkippedOverlap, "", err)
-		return
-	}
 	if t.Overlap == cronstore.OverlapSkip && s.running(ctx, t.ID) {
 		// The previous run has not finished. Record the tick rather than starting
 		// a second copy: two "sleep 90" tasks a minute apart is how a box fills up.
@@ -211,8 +208,20 @@ func (s *Scheduler) run(ctx context.Context, t cronstore.Task) {
 		Kind:     jobs.KindCronRun,
 		Target:   t.ID,
 		Priority: jobs.PrioritySchedule,
-		Command:  argv,
 		RunAs:    t.RunAs,
+		// The task's own budget used to be applied only by "run now"; a
+		// scheduled run fell back to the scope's two hours.
+		RuntimeMaxSec: t.TimeoutSec,
+	}
+	if t.IsShell() {
+		argv, err := SplitCommand(t.Command)
+		if err != nil {
+			s.record(ctx, t, cronstore.StatusSkippedOverlap, "", err)
+			return
+		}
+		spec.Command = argv
+	} else {
+		spec.Cron = t.CronPayload(cronpkg.LogRoots(paths.Default().Log()))
 	}
 	job, _, err := s.jobs.Submit(ctx, spec)
 	if err != nil {

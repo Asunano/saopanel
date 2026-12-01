@@ -18,6 +18,7 @@ import (
 
 	"saopanel/internal/ai/client"
 	"saopanel/internal/ai/provider"
+	aitools "saopanel/internal/ai/tools"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/policy"
@@ -131,6 +132,11 @@ type Runner struct {
 	log       *slog.Logger
 	now       func() time.Time
 	limits    Limits
+	// toolFilter and skillHints are optional. They are installed by the AI
+	// module when the operator enables one or more scenarios. A nil filter must
+	// behave exactly like the pre-A4 catalogue.
+	toolFilter func([]aitools.Tool) []aitools.Tool
+	skillHints func() string
 }
 
 // New validates what the loop cannot work without.

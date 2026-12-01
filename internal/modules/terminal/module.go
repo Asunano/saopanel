@@ -1,47 +1,201 @@
-// Package terminal is the 终端 module (M0-2 shell).
-//
-// Shell only: it declares its menu, route, tools and resource needs and
-// implements nothing else. Behaviour lands with the milestone that owns it
-// (00 §3.2 / 05 §1).
+// Package terminal is the administrator PTY module. The panel is only the
+// door and the browser bridge: the shell itself runs on the node agent, never
+// in the panel process.
 package terminal
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
 
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/rt"
+	"saopanel/pkg/protocol"
 	"saopanel/pkg/tool"
 )
 
-// Name is the module id. Tool names must be prefixed with it.
+// Name is the module id and the mount prefix (/api/terminal).
 const Name = "terminal"
 
+const (
+	defaultMaxPerNode = 2
+	defaultIdle       = 10 * time.Minute
+	defaultLifetime   = 30 * time.Minute
+)
+
+// Peer is one live PTY. *nodehub.TerminalSession satisfies it structurally;
+// the module never imports nodehub, so its policy is testable with a fake.
+type Peer interface {
+	ID() string
+	NodeID() string
+	Input([]byte) error
+	Resize(cols, rows uint16) error
+	Close(reason string) error
+	Events() <-chan protocol.TerminalEvent
+	Release(n int)
+	Opened() protocol.TerminalOpened
+}
+
+// Dialer opens a terminal on the freshest online node. The composition root
+// adapts *nodehub.Hub to this interface.
+type Dialer interface {
+	TerminalNode(context.Context) (string, error)
+	DialTerminal(context.Context) (Peer, error)
+}
+
+// Deps configures policy. Zero values keep the production defaults.
+type Deps struct {
+	Logger     *slog.Logger
+	Now        func() time.Time
+	TicketTTL  time.Duration
+	MaxPerNode int
+	Idle       time.Duration
+	Lifetime   time.Duration
+}
+
 // Module implements registry.Module.
-type Module struct{}
+type Module struct {
+	deps Deps
 
-func (Module) Name() string { return Name }
+	mu       sync.Mutex
+	dialer   Dialer
+	tickets  map[string]*ticket
+	active   map[string]int
+	sessions map[string]*browserSession
+	ctx      context.Context
+}
 
-// Meta drives the sidebar entry (title/icon/order/group).
-func (Module) Meta() registry.Meta {
+func New(d Deps) *Module {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.TicketTTL <= 0 {
+		d.TicketTTL = defaultTicketTTL
+	}
+	if d.MaxPerNode <= 0 {
+		d.MaxPerNode = defaultMaxPerNode
+	}
+	if d.Idle <= 0 {
+		d.Idle = defaultIdle
+	}
+	if d.Lifetime <= 0 {
+		d.Lifetime = defaultLifetime
+	}
+	return &Module{
+		deps:     d,
+		tickets:  make(map[string]*ticket),
+		active:   make(map[string]int),
+		sessions: make(map[string]*browserSession),
+	}
+}
+
+func (m *Module) Name() string { return Name }
+
+func (m *Module) Meta() registry.Meta {
 	return registry.Meta{Title: "终端", Icon: "terminal", Order: 40, Group: "系统"}
 }
 
-func (Module) Depends() []string { return nil }
+func (m *Module) Depends() []string { return nil }
 
-// Register is the module-private hook; a shell has nothing imperative to add.
-func (Module) Register(*registry.Registry) error { return nil }
+func (m *Module) Register(*registry.Registry) error { return nil }
 
-func (Module) Start(context.Context) error { return nil }
-func (Module) Stop(context.Context) error  { return nil }
-
-// Routes declares the page. RouteBuiltin means a Vue component ships with the
-// panel; the component itself arrives in M0-4.
-func (Module) Routes() []registry.Route {
-	return []registry.Route{{Path: "/terminal", Title: "终端", Kind: registry.RouteBuiltin}}
+// SetDialer is second-half wiring: the hub exists after module registration.
+func (m *Module) SetDialer(d Dialer) {
+	m.mu.Lock()
+	m.dialer = d
+	m.mu.Unlock()
 }
 
-// Tools is empty until this module's milestone registers real capabilities.
-// A module without tools is invisible to the AI (05 red line 10).
-func (Module) Tools() []tool.Tool { return nil }
+func (m *Module) Start(ctx context.Context) error {
+	m.mu.Lock()
+	m.ctx = ctx
+	m.mu.Unlock()
+	rt.Go("terminal.shutdown", func(context.Context) {
+		<-ctx.Done()
+		m.closeAll("panel_shutdown")
+	})
+	return nil
+}
 
-// Resources declares nothing: undeclared resources are unusable (01 §7.5).
-func (Module) Resources() tool.Resources { return tool.Resources{} }
+func (m *Module) Stop(context.Context) error {
+	m.closeAll("module_stop")
+	return nil
+}
+
+// Routes names the builtin component; ModuleView imports it.
+func (m *Module) Routes() []registry.Route {
+	return []registry.Route{{Path: "/terminal", Title: "终端", Kind: registry.RouteBuiltin, Component: "terminal"}}
+}
+
+// Tools stays empty: an AI tool that can type into a root shell would bypass
+// the human approval model entirely.
+func (m *Module) Tools() []tool.Tool { return nil }
+
+func (m *Module) Resources() tool.Resources { return tool.Resources{} }
+
+// HTTP serves the ticket endpoint and the browser WebSocket. The registry
+// mounts it under /api/terminal.
+func (m *Module) HTTP() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /sessions", m.handleCreateSession)
+	mux.HandleFunc("GET /ws", m.handleWebSocket)
+	return mux
+}
+
+func (m *Module) now() time.Time { return m.deps.Now() }
+
+func (m *Module) reserve(node string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.active[node] >= m.deps.MaxPerNode {
+		return false
+	}
+	m.active[node]++
+	return true
+}
+
+func (m *Module) release(node string) {
+	m.mu.Lock()
+	if m.active[node] > 0 {
+		m.active[node]--
+	}
+	if m.active[node] == 0 {
+		delete(m.active, node)
+	}
+	m.mu.Unlock()
+}
+
+func (m *Module) addSession(s *browserSession) {
+	m.mu.Lock()
+	m.sessions[s.id] = s
+	m.mu.Unlock()
+}
+
+func (m *Module) dropSession(id string) {
+	m.mu.Lock()
+	delete(m.sessions, id)
+	m.mu.Unlock()
+}
+
+func (m *Module) closeAll(reason string) {
+	m.mu.Lock()
+	all := make([]*browserSession, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		all = append(all, s)
+	}
+	m.mu.Unlock()
+	for _, s := range all {
+		s.finish(serverFrame{Type: "exit", Reason: reason}, reason)
+	}
+}
+
+func (m *Module) getDialer() Dialer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.dialer
+}

@@ -78,7 +78,7 @@ func randomHex(size int) (string, error) {
 // otherwise.
 func (i *Installer) writeRendered(app manifest.Manifest, r manifest.Render, dest string, body []byte) error {
 	dir := filepath.Dir(dest)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := ensureAppTreeDir(dir); err != nil {
 		return coded(CodeUnpack, "create render dir", err)
 	}
 	f, err := os.CreateTemp(dir, "."+filepath.Base(dest)+"-*")

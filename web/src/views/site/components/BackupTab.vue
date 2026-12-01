@@ -17,13 +17,18 @@ import {
   deleteSiteBackup,
   listSiteBackups,
   restoreSiteBackup,
-  SiteError,
   type Site,
   type SiteBackupMeta,
-  type SiteBackupState,
 } from '../../../api/site'
 import { formatDate } from '../format'
-
+import BackupCreateDialog from './BackupCreateDialog.vue'
+import {
+  backupState,
+  backupStateColor as stateColor,
+  backupStateText as stateText,
+  formatBytes as bytes,
+  restoreWarning,
+} from './backupFormat'
 const props = defineProps<{ site: Site }>()
 const emit = defineEmits<{
   (e: 'restored', site: Site): void
@@ -33,10 +38,14 @@ const emit = defineEmits<{
 const backups = ref<SiteBackupMeta[]>([])
 const loading = ref(true)
 const busy = ref('')
+const createOpen = ref(false)
+const includeDB = ref(false)
+const createError = ref('')
 const restoreOpen = ref(false)
 const restoreTarget = ref<SiteBackupMeta | null>(null)
 const restoreConfirm = ref('')
 const restoreError = ref('')
+const restoreResultWarning = ref('')
 const cloneOpen = ref(false)
 const cloneTarget = ref<SiteBackupMeta | null>(null)
 const cloneID = ref('')
@@ -50,34 +59,10 @@ const columns = [
   { title: '状态', dataIndex: 'state', slotName: 'state' },
   { title: '大小', dataIndex: 'size_bytes', slotName: 'size' },
   { title: '文件', dataIndex: 'files_count', slotName: 'files' },
+  { title: '数据库', slotName: 'databases' },
   { title: '校验', dataIndex: 'sha256', slotName: 'sha' },
   { title: '操作', slotName: 'actions' },
 ]
-
-const stateText: Record<SiteBackupState, string> = {
-  creating: '创建中',
-  ready: '可恢复',
-  failed: '失败',
-  deleted: '已删除',
-}
-
-const stateColor: Record<SiteBackupState, string> = {
-  creating: 'orange',
-  ready: 'green',
-  failed: 'red',
-  deleted: 'gray',
-}
-
-function backupState(record: SiteBackupMeta): SiteBackupState {
-  return record.state
-}
-
-function bytes(value: number): string {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MiB`
-  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GiB`
-}
 
 async function load() {
   loading.value = true
@@ -90,14 +75,22 @@ async function load() {
   }
 }
 
+function openCreate() {
+  includeDB.value = false
+  createError.value = ''
+  createOpen.value = true
+}
+
 async function create() {
   busy.value = 'create'
   try {
-    await createSiteBackup(props.site.id)
-    toast.success('备份已创建')
+    const res = await createSiteBackup(props.site.id, includeDB.value)
+    const count = res.backup.databases?.length ?? 0
+    toast.success(count > 0 ? `备份已创建，包含 ${count} 个数据库` : '备份已创建')
+    createOpen.value = false
     await load()
   } catch (e) {
-    reportError(e)
+    createError.value = reportError(e)
   } finally {
     busy.value = ''
   }
@@ -107,6 +100,7 @@ function openRestore(row: SiteBackupMeta) {
   restoreTarget.value = row
   restoreConfirm.value = ''
   restoreError.value = ''
+  restoreResultWarning.value = ''
   restoreOpen.value = true
 }
 
@@ -119,7 +113,17 @@ async function restore() {
   busy.value = 'restore'
   try {
     const res = await restoreSiteBackup(restoreTarget.value.id, restoreConfirm.value.trim())
-    toast.success('站点已恢复，配置写入新版本')
+    if (res.state === 'partial') {
+      restoreResultWarning.value = restoreWarning(res)
+      toast.warning('恢复为部分成功，请查看数据库状态')
+      await load()
+      return
+    }
+    if (res.warnings?.length) {
+      toast.warning(`站点已恢复；${res.warnings.join('；')}`)
+    } else {
+      toast.success('站点已恢复，配置写入新版本')
+    }
     restoreOpen.value = false
     emit('restored', res.site)
     await load()
@@ -155,7 +159,11 @@ async function clone() {
       domains,
       root: cloneRoot.value.trim() || undefined,
     })
-    toast.success(`已克隆为 ${res.site.id}`)
+    if (res.warnings?.length) {
+      toast.warning(`${res.site.id} 已创建；${res.warnings.join('；')}`)
+    } else {
+      toast.success(`已克隆为 ${res.site.id}`)
+    }
     cloneOpen.value = false
     emit('cloned', res.site)
     await load()
@@ -186,12 +194,12 @@ watch(() => props.site.id, load)
 <template>
   <div class="backups">
     <UiAlert type="info">
-      备份包含站点配置与 <code>{{ site.root }}</code> 下的文件；数据库备份暂不可用。
-      恢复会先 staging 校验，再走六步配置变更；克隆必须使用新 ID 和新域名。
+      备份包含站点配置与 <code>{{ site.root }}</code> 下的文件，可选择同时导出已绑定的数据库。
+      恢复会先 staging 校验，再走六步配置变更；克隆只复制文件与配置，不会导入数据库。
     </UiAlert>
 
     <div class="toolbar">
-      <UiButton type="primary" :loading="busy === 'create'" @click="create">创建备份</UiButton>
+      <UiButton type="primary" :loading="busy === 'create'" @click="openCreate">创建备份</UiButton>
       <UiButton :loading="loading" @click="load">刷新</UiButton>
       <span class="hint">默认保留 7 份，备份文件在本机 data/backups。</span>
     </div>
@@ -226,6 +234,14 @@ watch(() => props.site.id, load)
       <template #files="{ record }">
         <span>{{ record.files_count }}</span>
       </template>
+      <template #databases="{ record }">
+        <div v-if="record.db_included && record.databases?.length" class="stack">
+          <span v-for="db in record.databases" :key="`${db.server_id}:${db.database_name}`">
+            {{ db.server_id }}:{{ db.database_name }} · {{ bytes(db.size_bytes) }}
+          </span>
+        </div>
+        <span v-else class="hint">未包含</span>
+      </template>
       <template #sha="{ record }">
         <code class="sha" :title="record.sha256">{{ record.sha256.slice(0, 12) || '—' }}</code>
       </template>
@@ -257,7 +273,14 @@ watch(() => props.site.id, load)
         </UiPopconfirm>
       </template>
     </UiTable>
-
+    <BackupCreateDialog
+      v-model:includeDB="includeDB"
+      :visible="createOpen"
+      :busy="busy === 'create'"
+      :error="createError"
+      @cancel="createOpen = false"
+      @create="create"
+    />
     <UiModal
       :visible="restoreOpen"
       title="恢复备份"
@@ -270,6 +293,18 @@ watch(() => props.site.id, load)
           恢复会用备份里的配置和文件覆盖当前站点。请输入站点 ID
           <code>{{ site.id }}</code> 确认。
         </UiAlert>
+        <UiAlert v-if="restoreTarget?.databases?.length" type="warning">
+          将覆盖以下数据库：
+          <span
+            v-for="db in restoreTarget.databases"
+            :key="`${db.server_id}:${db.database_name}`"
+            class="db-risk"
+          >
+            {{ db.server_id }}:{{ db.database_name }}
+          </span>
+          每个库导入前会创建安全 dump；任一库失败时站点文件不会被替换。
+        </UiAlert>
+        <UiAlert v-if="restoreResultWarning" type="warning">{{ restoreResultWarning }}</UiAlert>
         <UiInput v-model="restoreConfirm" :placeholder="site.id" />
         <div class="row actions">
           <UiButton @click="restoreOpen = false">取消</UiButton>
@@ -277,7 +312,6 @@ watch(() => props.site.id, load)
         </div>
       </div>
     </UiModal>
-
     <UiModal
       :visible="cloneOpen"
       title="克隆备份"
@@ -289,6 +323,10 @@ watch(() => props.site.id, load)
         <UiAlert type="info">
           克隆只支持同节点；目标 ID 和域名必须重新输入，root 默认取
           <code>/www/&lt;新 ID&gt;</code>。
+        </UiAlert>
+        <UiAlert v-if="cloneTarget?.db_included" type="warning">
+          这份备份包含 {{ cloneTarget.databases?.length || 0 }} 个数据库 dump；克隆只复制文件与配置，
+          不会导入数据库，也不会覆盖同名库。
         </UiAlert>
         <label class="field">
           <span>新站点 ID</span>
@@ -342,16 +380,18 @@ watch(() => props.site.id, load)
   gap: var(--sp-4);
 }
 
+.db-risk {
+  display: inline-block;
+  margin-right: var(--sp-8);
+  font-family: var(--font-mono, monospace);
+}
 .dialog {
   gap: var(--sp-12);
 }
 
-.hint,
-
 .hint {
   color: var(--color-text-3);
 }
-
 
 .sha {
   font-size: var(--fs-hint);

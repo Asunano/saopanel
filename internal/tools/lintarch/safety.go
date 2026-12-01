@@ -42,29 +42,69 @@ func checkWrites(fset *token.FileSet, rel string, f *ast.File) []violation {
 	return out
 }
 
-// writeExempt lists the infrastructure that writes its own files, not user
-// files: the agent credential, the node token, job specs and rotated job logs.
-// Business modules never appear here.
+// writeExemptPaths lists the infrastructure that writes its own files, not
+// user files: the agent credential, the node token, job specs and rotated job
+// logs. Business modules never appear here. The slice is package-level so the
+// checking function stays inside the architecture budget.
+var writeExemptPaths = []string{
+	"internal/core/safety/pipeline/",
+	"internal/agentcore/",
+	"internal/core/nodehub/",
+	"internal/jobs/",
+	// Backup artifacts are job outputs like the rotated job log: the
+	// archive is built by the privileged child, not a business module
+	// editing a user file. The archive format never reaches the panel's
+	// write pipeline.
+	"internal/backup/",
+	// The provider's master key is a credential file like the agent token,
+	// not a user file: it never passes through the pipeline because no
+	// approval or snapshot may govern it (08 §6 ①).
+	"internal/ai/provider/",
+	// Database DSNs are panel-owned credential files, not user files. The
+	// exemption is scoped to the one file that stages, reads and removes
+	// them; the database module itself still has no general write door.
+	"internal/modules/database/secrets.go",
+	// The auth key encrypts the administrator TOTP secret. It is a
+	// credential file like ai/master.key, not a user file: no approval or
+	// snapshot may govern it, and the write stays in one file.
+	"internal/auth/totp_crypto.go",
+	// The panel TLS fallback certificate and key are panel-owned
+	// credentials, not user files. They are created once under state/certs
+	// and never overwritten; no business module can reach this path.
+	"internal/paneltls/",
+	// Trash is the panel's recovery store: entries live under
+	// state/trash and are written by the panel, never by the user. Moving a
+	// user path in or out still goes through pipeline OpTrash/OpRestore;
+	// this exemption covers only meta.json and the final purge of an entry
+	// the user already deleted.
+	"internal/core/trash/",
+	// Archive builders write their own scratch file/directory under
+	// state/work. Extraction is committed to the user's tree by the
+	// pipeline, so this package never becomes a second write door for user
+	// paths.
+	"internal/archive/",
+	// Log rotation writes panel-owned log slots: it renames a file the
+	// panel was handed and deletes only archives it created itself. It
+	// never edits a user path through this door; the file module remains
+	// the only user-file writer.
+	"internal/loglife/",
+	// Panel self-backup is the database recovery path: VACUUM INTO,
+	// manifests and the pre-restore safety copies are panel-owned state,
+	// not user files. The CLI restore calls into this package so the
+	// remove/rename sequence still has one owner.
+	"internal/selfbackup/",
+	// Remote storage providers write only objects below their configured
+	// root/prefix. They are an infrastructure adapter like internal/backup:
+	// user files still go through the file module and pipeline.
+	"internal/storage/",
+	// Audit retention writes monthly gzip archives under log/audit and
+	// deletes rows only after the archive has been read back. Those are
+	// panel-owned security records, not user files.
+	"internal/core/audit/",
+}
+
 func writeExempt(rel string) bool {
-	for _, p := range []string{
-		"internal/core/safety/pipeline/",
-		"internal/agentcore/",
-		"internal/core/nodehub/",
-		"internal/jobs/",
-		// Backup artifacts are job outputs like the rotated job log: the
-		// archive is built by the privileged child, not a business module
-		// editing a user file. The archive format never reaches the panel's
-		// write pipeline.
-		"internal/backup/",
-		// The provider's master key is a credential file like the agent token,
-		// not a user file: it never passes through the pipeline because no
-		// approval or snapshot may govern it (08 §6 ①).
-		"internal/ai/provider/",
-		// Database DSNs are panel-owned credential files, not user files. The
-		// exemption is scoped to the one file that stages, reads and removes
-		// them; the database module itself still has no general write door.
-		"internal/modules/database/secrets.go",
-	} {
+	for _, p := range writeExemptPaths {
 		if strings.HasPrefix(rel, p) {
 			return true
 		}

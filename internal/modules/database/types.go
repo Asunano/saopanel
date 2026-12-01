@@ -98,10 +98,14 @@ type ManagementInfo struct {
 
 // BackupEntry is one file in the independent database backup directory.
 type BackupEntry struct {
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
-	Size      int64     `json:"size"`
-	CreatedAt time.Time `json:"created_at"`
+	Name           string     `json:"name"`
+	Kind           string     `json:"kind"`
+	Size           int64      `json:"size"`
+	CreatedAt      time.Time  `json:"created_at"`
+	RemoteProvider string     `json:"remote_provider,omitempty"`
+	UploadedAt     *time.Time `json:"uploaded_at,omitempty"`
+	RemoteError    string     `json:"remote_error,omitempty"`
+	RemoteKey      string     `json:"-"`
 }
 
 // BackupList is the backup tab payload.

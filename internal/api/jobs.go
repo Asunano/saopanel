@@ -9,7 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"saopanel/internal/core/audit"
 	"saopanel/internal/jobs"
+	"saopanel/pkg/tool"
 )
 
 // JobService is the jobs surface the transport needs. Keeping it an interface
@@ -56,6 +58,12 @@ func (o Options) handleJobsCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "internal", "job runtime is not wired")
 		return
 	}
+	if !o.allowRisk(w, r, tool.RiskWrite) {
+		return
+	}
+	if !o.allowAPIKeyWrite(w, r) {
+		return
+	}
 	var spec jobs.Spec
 	body := http.MaxBytesReader(w, r.Body, maxJobBody)
 	if err := json.NewDecoder(body).Decode(&spec); err != nil {
@@ -67,6 +75,14 @@ func (o Options) handleJobsCreate(w http.ResponseWriter, r *http.Request) {
 		writeJobError(w, err)
 		return
 	}
+	actor, _ := UserFrom(r.Context())
+	audit.Emit(r.Context(), audit.Event{
+		Event: "job.submit", Actor: actor.Username, Module: "jobs",
+		Extra: map[string]any{
+			"job_id": job.ID, "node_id": job.Node, "kind": string(job.Kind),
+			"created": created,
+		},
+	})
 	status := http.StatusOK
 	if created {
 		status = http.StatusAccepted
@@ -112,6 +128,12 @@ func (o Options) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "internal", "job runtime is not wired")
 		return
 	}
+	if !o.allowRisk(w, r, tool.RiskWrite) {
+		return
+	}
+	if !o.allowAPIKeyWrite(w, r) {
+		return
+	}
 	job, err := o.Jobs.Cancel(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeJobError(w, err)
@@ -123,6 +145,12 @@ func (o Options) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 func (o Options) handleJobRetry(w http.ResponseWriter, r *http.Request) {
 	if o.Jobs == nil {
 		writeError(w, http.StatusServiceUnavailable, "internal", "job runtime is not wired")
+		return
+	}
+	if !o.allowRisk(w, r, tool.RiskWrite) {
+		return
+	}
+	if !o.allowAPIKeyWrite(w, r) {
 		return
 	}
 	job, err := o.Jobs.Retry(r.Context(), chi.URLParam(r, "id"))

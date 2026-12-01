@@ -15,17 +15,29 @@
 # Safety rules this file is held to (06 §3.5):
 #   * set -euo pipefail, every expansion quoted, temp dir removed on exit;
 #   * https only, no redirect to http, checksum failure is fatal — no bypass;
+#   * a supplied Ed25519 public key makes latest.txt and SHA256SUMS signatures
+#     mandatory for network and offline installs; without one the install says
+#     clearly it is UNSIGNED;
+#   * an upgrade refuses to go backwards unless the operator explicitly allows
+#     it; crossing a major version needs an extra acknowledgement;
 #   * the node token is copied with install(1) and never printed.
 #
 set -euo pipefail
 umask 022
 
 PROG=${0##*/}
-INSTALLER_VERSION="0.1.0"
+INSTALLER_VERSION="0.3.0"
 
 # Release base. `latest` is resolved through <base>/<channel>/latest.txt, which
-# is the one-line version pointer the release job publishes (M5 makes it live).
+# is the one-line version pointer the release job signs (M7).
 BASE_URL="${SAOPANEL_BASE_URL:-https://get.saopanel.com}"
+
+# A pinned Ed25519 public key makes release metadata verification mandatory.
+# Accepted forms are base64 of the raw 32-byte key, SubjectPublicKeyInfo DER, or
+# PEM. The value itself is never printed. Without it the installer continues
+# with SHA256 only, but prints an explicit UNSIGNED warning.
+RELEASE_PUBKEY="${SAOPANEL_RELEASE_PUBKEY:-}"
+PUBKEY_PEM=""
 
 # One root holds everything the panel owns: binaries, config, state, site
 # sources, logs, manifests and the unit bodies (docs/design/path-model.md §1).
@@ -84,6 +96,10 @@ SVC_USER=saopanel
 # logs in as this account, it only runs php-fpm.
 WEB_USER=www-php
 WEB_HOME=/nonexistent
+# DB_GROUP is the shared group between the panel account and the packaged
+# database servers. It owns their sockets and data directories; www-php is
+# deliberately not a member.
+DB_GROUP=saopanel-db
 MIN_DISK_KB=204800   # 200 MB
 
 # ---- defaults -------------------------------------------------------------
@@ -93,11 +109,15 @@ ENTRANCE_PATH=""     # empty: generate ten characters from crypto/rand
 NO_SECRET=false
 CHANNEL=stable
 WANT_VERSION=latest
+TARGET_VERSION=""
+VERSION_RELATION=unknown
 PROXY=""
 NO_AGENT=false
 AGENT_ONLY=false
 OFFLINE_PKG=""
 DRY_RUN=false
+ALLOW_DOWNGRADE=false
+FORCE_DOWNGRADE=false
 DO_UNINSTALL=false
 PURGE=false
 # FORCE_CLEAN overrides the old-layout refusal. It installs the new root and
@@ -113,6 +133,9 @@ WORK=""
 # restart even when the binary did not change, otherwise --no-secret would
 # report success while the old process keeps gating "/".
 CONFIG_CHANGED=false
+# The UNSIGNED explanation is printed once per install; offline directories can
+# otherwise produce the same three-line warning for latest.txt and SHA256SUMS.
+UNSIGNED_WARNED=false
 
 # ---- output ---------------------------------------------------------------
 say()  { printf '%s\n' "$*"; }
@@ -154,12 +177,18 @@ usage: sudo bash install.sh [options]
                         (nothing is migrated and the old tree is not deleted)
   --channel <c>         stable | beta (default stable)
   --version <v>         release version, default latest
+  --pubkey <base64>     Ed25519 release public key; verifies latest.txt and
+                        SHA256SUMS signatures (or set SAOPANEL_RELEASE_PUBKEY)
   --proxy <url>         proxy for downloads, e.g. http://127.0.0.1:7890
-  --offline <tar.gz>    install from a local package (no network)
+  --offline <dir|tar.gz>
+                        install from a local package or a release directory
   --no-agent            control plane only; the node agent is installed elsewhere
   --agent-only          node agent only (for container mode B / extra nodes)
   --server <ws-url>     agent-only: panel endpoint (default ws://127.0.0.1:8080/agent)
   --upgrade             same as a plain run: idempotent upgrade
+  --allow-downgrade     allow a downgrade within the same major version
+  --force-downgrade     allow a cross-major downgrade; prints an irreversible
+                        data warning and does not make the data reversible
   --dry-run             print every action, write nothing
   --print-unit <panel|agent>
                         print the profile's reference unit content and exit
@@ -167,12 +196,267 @@ usage: sudo bash install.sh [options]
   --purge               with --uninstall: also delete data, logs and config
   -h, --help            this text
 
+release trust:
+  With --pubkey / SAOPANEL_RELEASE_PUBKEY, latest.txt.sig and SHA256SUMS.sig are
+  mandatory for both network and --offline installs, and verified with OpenSSL
+  before the package hash is trusted. An offline directory with a pinned key
+  must contain SHA256SUMS and SHA256SUMS.sig. Without a key, an explicit
+  "未验签（UNSIGNED）" warning is printed and only TLS/SHA256 is checked.
+
+upgrade policy:
+  A lower target version is refused with downgrade_blocked. Same-major
+  downgrades need --allow-downgrade; cross-major downgrades need
+  --force-downgrade and warn that database migrations are not reversible.
+  Installing the same version again is an idempotent no-op upgrade.
+
 exit codes: 0 ok, 1 failure (nothing is left half-installed), 2 usage error.
 EOF
 }
 
 # ---- argument parsing -----------------------------------------------------
 need_value() { [ $# -ge 2 ] || die "$1 needs a value (see --help)"; }
+validate_release_version() {
+	[ "$1" != latest ] ||
+		die "release version must be concrete, not 'latest'"
+	[[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] ||
+		die "invalid release version (letters, digits, . _ + - only): $1"
+}
+
+# ---- version policy -------------------------------------------------------
+# Versions are release tags such as 0.1.0, v0.1.0, 0.1.0-rc.2 or
+# 0.1.0-local-20261201T110301Z. Ordering is semver-like: the leading v is
+# ignored, the numeric dotted core is compared first, a prerelease sorts before
+# the release, and build metadata (+...) is ignored. This is implemented in awk
+# so the installer does not depend on GNU sort -V (BusyBox, BSD and mawk hosts
+# all work).
+version_has_numeric_core() {
+	local v=${1#[vV]}
+	[[ $v =~ ^[0-9]+(\.[0-9]+)*([-+._][A-Za-z0-9._+-]+)?$ ]]
+}
+
+version_display() {
+	local v=${1#[vV]}
+	printf '%s' "${v%%+*}"
+}
+
+version_major() {
+	local v major
+	v=${1#[vV]}
+	major=${v%%.*}
+	printf '%s' "$((10#$major))"
+}
+
+version_compare() {
+	LC_ALL=C awk -v a="$1" -v b="$2" '
+	function strip(s,   p) {
+		sub(/^[vV]/, "", s)
+		p = index(s, "+")
+		if (p) s = substr(s, 1, p - 1)
+		return s
+	}
+	function coreof(s,   p) {
+		p = index(s, "-")
+		return p ? substr(s, 1, p - 1) : s
+	}
+	function preof(s,   p) {
+		p = index(s, "-")
+		return p ? substr(s, p + 1) : ""
+	}
+	function cmpcore(x, y,   nx, ny, ax, ay, i, u, v) {
+		nx = split(x, ax, ".")
+		ny = split(y, ay, ".")
+		for (i = 1; i <= nx || i <= ny; i++) {
+			u = (i <= nx ? ax[i] + 0 : 0)
+			v = (i <= ny ? ay[i] + 0 : 0)
+			if (u < v) return -1
+			if (u > v) return 1
+		}
+		return 0
+	}
+	function cmppre(x, y,   nx, ny, ax, ay, i, u, v) {
+		if (x == "" && y == "") return 0
+		if (x == "") return 1
+		if (y == "") return -1
+		nx = split(x, ax, "[.-]")
+		ny = split(y, ay, "[.-]")
+		for (i = 1; i <= nx || i <= ny; i++) {
+			if (i > nx) return -1
+			if (i > ny) return 1
+			u = ax[i]
+			v = ay[i]
+			if (u ~ /^[0-9]+$/ && v ~ /^[0-9]+$/) {
+				if (u + 0 < v + 0) return -1
+				if (u + 0 > v + 0) return 1
+			} else if (u ~ /^[0-9]+$/) {
+				return -1
+			} else if (v ~ /^[0-9]+$/) {
+				return 1
+			} else if (u < v) {
+				return -1
+			} else if (u > v) {
+				return 1
+			}
+		}
+		return 0
+	}
+	BEGIN {
+		a = strip(a)
+		b = strip(b)
+		c = cmpcore(coreof(a), coreof(b))
+		if (c != 0) {
+			print c
+			exit
+		}
+		print cmppre(preof(a), preof(b))
+	}'
+}
+
+# versions_equal normalizes the optional v prefix and compares with the same
+# ordering used by the downgrade policy.
+versions_equal() {
+	if version_has_numeric_core "$1" && version_has_numeric_core "$2"; then
+		if [ "$(version_compare "$1" "$2")" -eq 0 ]; then
+			return 0
+		fi
+		return 1
+	fi
+	if [ "$1" = "$2" ]; then
+		return 0
+	fi
+	return 1
+}
+
+# installed_version reads what is actually on disk. The binary is authoritative
+# because a failed install can leave VERSION ahead of the restored .prev binary;
+# VERSION is the fallback for a cross-arch binary that cannot execute or an
+# older install that predates the file. Output is empty on a fresh host.
+installed_version() {
+	local v="" bin bins=("$BIN_DIR/saopanel" "$BIN_DIR/saopanel-agent")
+	if $AGENT_ONLY; then
+		bins=("$BIN_DIR/saopanel-agent" "$BIN_DIR/saopanel")
+	fi
+	for bin in "${bins[@]}"; do
+		[ -x "$bin" ] || continue
+		v=$("$bin" -version 2>/dev/null | awk 'NR == 1 { print $2; exit }' || true)
+		v=${v#[vV]}
+		if version_has_numeric_core "$v"; then
+			printf '%s' "$v"
+			return 0
+		fi
+	done
+	if [ -f "$ROOT/VERSION" ]; then
+		v=$(head -n 1 "$ROOT/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+		v=${v#[vV]}
+		if version_has_numeric_core "$v"; then
+			printf '%s' "$v"
+		fi
+	fi
+	return 0
+}
+
+# version_from_package_name is the last-resort target version for a legacy
+# package without a VERSION file. It only accepts the documented release
+# naming, so a custom file name still needs --version.
+version_from_package_name() {
+	local base v
+	base=$(basename "$1")
+	case "$base" in
+	saopanel_*_linux_"${ARCH}".tar.gz) ;;
+	*) return 1 ;;
+	esac
+	v=${base#saopanel_}
+	v=${v%_linux_"${ARCH}".tar.gz}
+	version_has_numeric_core "$v" || return 1
+	printf '%s' "$v"
+}
+
+# resolve_target_version fills TARGET_VERSION from the package's top-level
+# VERSION file (release.sh writes one) or from an explicit --version. A package
+# whose VERSION disagrees with --version is refused before any host path is
+# touched.
+resolve_target_version() {
+	local pkgver=""
+	if [ -f "$WORK/pkg/VERSION" ]; then
+		pkgver=$(head -n 1 "$WORK/pkg/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+	fi
+	if [ -n "$pkgver" ]; then
+		validate_release_version "$pkgver"
+		if [ "$WANT_VERSION" != latest ] && ! versions_equal "$pkgver" "$WANT_VERSION"; then
+			die "package VERSION ($pkgver) does not match requested version ($WANT_VERSION)"
+		fi
+		TARGET_VERSION=$pkgver
+	elif [ "$WANT_VERSION" != latest ]; then
+		TARGET_VERSION=$WANT_VERSION
+	elif [ -n "${TGZ:-}" ]; then
+		TARGET_VERSION=$(version_from_package_name "$TGZ" || true)
+	fi
+	if [ -n "$TARGET_VERSION" ]; then
+		validate_release_version "$TARGET_VERSION"
+		note "version : package $(version_display "$TARGET_VERSION")"
+	else
+		warn "version : package has no VERSION file and no --version; downgrade protection cannot run"
+	fi
+}
+
+# enforce_downgrade_policy is the upgrade gate. It runs after the package is
+# unpacked (so the version is the package's, not a server's claim) and before
+# the database backup or any binary replacement.
+enforce_downgrade_policy() {
+	local installed target cmp imajor tmajor
+	installed=$(installed_version)
+	target=${TARGET_VERSION:-}
+	if [ -z "$installed" ]; then
+		VERSION_RELATION=unknown
+		note "version : no installed version detected (fresh install or legacy); downgrade check skipped"
+		return 0
+	fi
+	if [ -z "$target" ]; then
+		VERSION_RELATION=unknown
+		warn "version : target version unknown; downgrade check skipped"
+		return 0
+	fi
+	if ! version_has_numeric_core "$installed" || ! version_has_numeric_core "$target"; then
+		VERSION_RELATION=unknown
+		warn "version : cannot compare '$installed' -> '$target'; downgrade check skipped"
+		return 0
+	fi
+	note "version : installed $(version_display "$installed"), target $(version_display "$target")"
+	cmp=$(version_compare "$target" "$installed")
+	case "$cmp" in
+	0)
+		VERSION_RELATION=same
+		note "version : same version; upgrade is idempotent"
+		return 0
+		;;
+	1)
+		VERSION_RELATION=upgrade
+		return 0
+		;;
+	-1) VERSION_RELATION=downgrade ;;
+	*) die "internal error: version comparison returned '$cmp'" ;;
+	esac
+
+	imajor=$(version_major "$installed")
+	tmajor=$(version_major "$target")
+	if [ "$imajor" != "$tmajor" ]; then
+		if $FORCE_DOWNGRADE; then
+			warn "强制降级（--force-downgrade）：$(version_display "$installed") -> $(version_display "$target")，跨大版本 $imajor -> $tmajor。"
+			warn "数据库 schema 只前进不后退；新版本可能已经迁移数据，旧二进制读取新 schema 可能失败或损坏数据。"
+			warn "这不可逆。继续前请确认已有 $STATE_DIR/saopanel.db 的独立备份；安装器随后还会再复制一份。"
+			return 0
+		fi
+		die "downgrade_blocked: installed $(version_display "$installed") is newer than target $(version_display "$target") and the major version differs ($imajor -> $tmajor).
+       Refusing a cross-major downgrade. Migrations are forward-only and data may already be in the new schema.
+       If you accept that irreversible risk, re-run with --force-downgrade."
+	fi
+	if $ALLOW_DOWNGRADE || $FORCE_DOWNGRADE; then
+		warn "downgrade allowed: $(version_display "$installed") -> $(version_display "$target") (same major $imajor)"
+		warn "keep a backup of $STATE_DIR/saopanel.db; migrations are forward-only"
+		return 0
+	fi
+	die "downgrade_blocked: installed $(version_display "$installed") is newer than target $(version_display "$target").
+       Re-run with --allow-downgrade to accept a same-major downgrade, or pin the newer release."
+}
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -191,10 +475,14 @@ while [ $# -gt 0 ]; do
 	--channel=*) CHANNEL=${1#*=} ;;
 	--version) need_value "$@"; WANT_VERSION=$2; shift ;;
 	--version=*) WANT_VERSION=${1#*=} ;;
+	--pubkey) need_value "$@"; RELEASE_PUBKEY=$2; shift ;;
+	--pubkey=*) RELEASE_PUBKEY=${1#*=} ;;
 	--proxy) need_value "$@"; PROXY=$2; shift ;;
 	--proxy=*) PROXY=${1#*=} ;;
 	--offline) need_value "$@"; OFFLINE_PKG=$2; shift ;;
 	--offline=*) OFFLINE_PKG=${1#*=} ;;
+	--allow-downgrade) ALLOW_DOWNGRADE=true ;;
+	--force-downgrade) FORCE_DOWNGRADE=true; ALLOW_DOWNGRADE=true ;;
 	--server) need_value "$@"; AGENT_SERVER=$2; shift ;;
 	--server=*) AGENT_SERVER=${1#*=} ;;
 	--print-unit) need_value "$@"; PRINT_UNIT=$2; shift ;;
@@ -234,6 +522,7 @@ case "$ROOT" in /*) ;; *) die "--root must be an absolute path: $ROOT" ;; esac
 case "$ROOT" in *" "*) die "--root must not contain spaces: $ROOT" ;; esac
 case "$ROOT" in / | /opt | /var | /var/lib | /usr | /etc) die "--root is too broad: $ROOT" ;; esac
 case "$CHANNEL" in stable | beta) ;; *) die "--channel must be stable or beta, got: $CHANNEL" ;; esac
+[ "$WANT_VERSION" = latest ] || validate_release_version "$WANT_VERSION"
 $PURGE && ! $DO_UNINSTALL && die "--purge only makes sense with --uninstall"
 $AGENT_ONLY && $NO_AGENT && die "--no-agent and --agent-only contradict each other"
 if [ -n "$AGENT_SERVER" ] && ! $AGENT_ONLY; then
@@ -448,6 +737,10 @@ preflight() {
 		command -v "$bin" >/dev/null 2>&1 || die "missing required command: $bin"
 	done
 	command -v curl >/dev/null 2>&1 || true # only needed for network installs
+	if [ -n "$RELEASE_PUBKEY" ]; then
+		command -v openssl >/dev/null 2>&1 ||
+			die "openssl is required to verify release signatures (or omit --pubkey and accept the UNSIGNED warning)"
+	fi
 	command -v useradd >/dev/null 2>&1 || command -v adduser >/dev/null 2>&1 ||
 		die "missing useradd/adduser"
 
@@ -515,11 +808,216 @@ preflight() {
 	fi
 }
 
-# ---- 3/12 package ---------------------------------------------------------
+# ---- 3/12 package: signed metadata, then package hash ---------------------
+warn_unverified() {
+	warn "未验签（UNSIGNED）：$1"
+	if $UNSIGNED_WARNED; then
+		return 0
+	fi
+	UNSIGNED_WARNED=true
+	warn "  TLS/SHA256 alone do not prove who published this release."
+	warn "  Pass --pubkey <base64> or set SAOPANEL_RELEASE_PUBKEY to verify Ed25519 signatures."
+}
+
+# prepare_release_pubkey accepts base64 of raw 32-byte Ed25519, of
+# SubjectPublicKeyInfo DER, or of a PEM public key. It writes a PEM into WORK and
+# never echoes the supplied value.
+prepare_release_pubkey() {
+	PUBKEY_PEM=""
+	[ -n "$RELEASE_PUBKEY" ] || return 0
+	command -v openssl >/dev/null 2>&1 ||
+		die "openssl is required to verify release signatures"
+
+	local raw b64 size spki
+	b64="$WORK/release-pubkey.b64"
+	raw="$WORK/release-pubkey.raw"
+	spki="$WORK/release-pubkey-spki.der"
+	printf '%s' "$RELEASE_PUBKEY" | tr -d '[:space:]' >"$b64"
+	[ -s "$b64" ] || die "empty release public key"
+	openssl base64 -d -A -in "$b64" -out "$raw" 2>/dev/null ||
+		die "release public key is not valid base64"
+	size=$(wc -c <"$raw")
+	if [ "$size" -eq 32 ]; then
+		# Ed25519 SubjectPublicKeyInfo prefix followed by the raw public key.
+		{
+			printf '\060\052\060\005\006\003\053\145\160\003\041\000'
+			cat "$raw"
+		} >"$spki"
+		openssl pkey -pubin -inform DER -in "$spki" -out "$WORK/release-pubkey.pem" 2>/dev/null ||
+			die "invalid raw Ed25519 public key"
+	elif grep -aq '^-----BEGIN ' "$raw"; then
+		openssl pkey -pubin -in "$raw" -out "$WORK/release-pubkey.pem" 2>/dev/null ||
+			die "invalid PEM release public key"
+	else
+		openssl pkey -pubin -inform DER -in "$raw" -out "$WORK/release-pubkey.pem" 2>/dev/null ||
+			die "invalid release public key (expected raw/DER/PEM Ed25519)"
+	fi
+	openssl pkey -pubin -in "$WORK/release-pubkey.pem" -text -noout >"$WORK/release-pubkey.info" 2>/dev/null ||
+		die "cannot inspect the release public key"
+	grep -q '^ED25519 ' "$WORK/release-pubkey.info" ||
+		die "release public key is not Ed25519"
+	PUBKEY_PEM="$WORK/release-pubkey.pem"
+	note "trust   : Ed25519 public key pinned; signatures are mandatory"
+}
+
+verify_release_signature() {
+	local file=$1 sig=$2 label=$3
+	[ -n "$PUBKEY_PEM" ] || die "internal error: release public key not prepared"
+	[ -f "$sig" ] ||
+		die "signature missing for $label: $(basename "$sig") (refusing unsigned install)"
+	tr -d '\r\n' <"$sig" >"$WORK/release-signature.b64"
+	[ "$(wc -c <"$WORK/release-signature.b64")" -eq 88 ] ||
+		die "signature for $label is not one-line base64 of 64 bytes"
+	grep -Eq '^[A-Za-z0-9+/]{86}==$' "$WORK/release-signature.b64" ||
+		die "signature for $label is not valid Ed25519 base64"
+	openssl base64 -d -A -in "$WORK/release-signature.b64" \
+		-out "$WORK/release-signature.bin" 2>/dev/null ||
+		die "signature for $label is not valid base64"
+	[ "$(wc -c <"$WORK/release-signature.bin")" -eq 64 ] ||
+		die "signature for $label is not 64 bytes"
+	openssl pkeyutl -verify -pubin -inkey "$PUBKEY_PEM" -rawin -in "$file" \
+		-sigfile "$WORK/release-signature.bin" >/dev/null 2>&1 ||
+		die "Ed25519 signature verification FAILED for $label (refusing to install)"
+	note "signature: $label ok"
+}
+
+# offline_dir accepts the two documented --offline shapes: a package file or a
+# release/channel directory. It always prints an absolute directory so the
+# checksum and signature lookups stay next to the package.
+offline_dir() {
+	local path=$1
+	if [ -d "$path" ]; then
+		(cd "$path" && pwd)
+		return 0
+	fi
+	if [ -f "$path" ]; then
+		(cd "$(dirname "$path")" && pwd)
+		return 0
+	fi
+	die "offline package path not found: $path"
+}
+
+# offline_resolve sets OFFLINE_DIR and TGZ. A directory with latest.txt is
+# resolved like a channel directory, and with a pinned key that pointer is
+# verified before it is parsed. A plain package file is used as-is.
+offline_resolve() {
+	local path=$1 dir latest latest_ver f alt matches=()
+	dir=$(offline_dir "$path")
+	OFFLINE_DIR=$dir
+
+	if [ -d "$path" ]; then
+		latest="$dir/latest.txt"
+		if [ -f "$latest" ]; then
+			if [ -n "$RELEASE_PUBKEY" ]; then
+				[ -f "${latest}.sig" ] ||
+					die "offline latest.txt.sig is missing (refusing unsigned version metadata)"
+				verify_release_signature "$latest" "${latest}.sig" "latest.txt"
+			else
+				warn_unverified "offline latest.txt is not signature-verified (no --pubkey)"
+			fi
+			latest_ver=$(head -n 1 "$latest" 2>/dev/null | tr -d '[:space:]' || true)
+			[ -n "$latest_ver" ] || die "offline latest.txt is empty"
+			validate_release_version "$latest_ver"
+			if [ "$WANT_VERSION" = latest ]; then
+				WANT_VERSION=$latest_ver
+			elif ! versions_equal "$WANT_VERSION" "$latest_ver"; then
+				die "offline latest.txt says $latest_ver but --version is $WANT_VERSION"
+			fi
+			note "offline : latest = $(version_display "$latest_ver")"
+		fi
+
+		if [ "$WANT_VERSION" != latest ]; then
+			TGZ="$dir/saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz"
+			if [ ! -f "$TGZ" ]; then
+				case "$WANT_VERSION" in
+				[vV]*) alt="$dir/saopanel_${WANT_VERSION#[vV]}_linux_${ARCH}.tar.gz" ;;
+				*) alt="$dir/saopanel_v${WANT_VERSION}_linux_${ARCH}.tar.gz" ;;
+				esac
+				if [ -f "$alt" ]; then
+					TGZ=$alt
+				fi
+			fi
+			[ -f "$TGZ" ] || die "offline package not found: $TGZ"
+		else
+			for f in "$dir"/saopanel_*_linux_"${ARCH}".tar.gz; do
+				if [ -f "$f" ]; then
+					matches+=("$f")
+				fi
+			done
+			case ${#matches[@]} in
+			1) TGZ=${matches[0]} ;;
+			0)
+				die "offline directory has no saopanel_*_linux_${ARCH}.tar.gz package: $dir (pass the package file explicitly for a custom name)"
+				;;
+			*)
+				die "offline directory has ${#matches[@]} packages and no latest.txt; pass --version or the package file"
+				;;
+			esac
+		fi
+	else
+		TGZ="$dir/$(basename "$path")"
+	fi
+	[ -f "$TGZ" ] || die "offline package not found: $TGZ"
+	note "offline : $TGZ"
+}
+
+# verify_sha256_from_sums trusts only the named SHA256SUMS file. The caller must
+# verify its detached signature first when a key is pinned.
+verify_sha256_from_sums() {
+	local tgz=$1 sums=$2 base line want got
+	[ -f "$sums" ] || die "checksum file not found: $sums"
+	base=$(basename "$tgz")
+	line=$(awk -v f="$base" '{
+		n = $2; sub(/^\*/, "", n); sub(/^\.\//, "", n); sub(/\r$/, "", n);
+		if (n == f) { print; exit }
+	}' "$sums")
+	[ -n "$line" ] || die "no entry for $base in $sums"
+	want=${line%% *}
+	got=$(sha256sum "$tgz" | awk '{print $1}')
+	[ "$want" = "$got" ] ||
+		die "checksum mismatch for $base: want $want, got $got (refusing to install)"
+}
+
+# verify_offline_metadata is the offline counterpart of the network signature
+# order: verify SHA256SUMS.sig before the package hash. With a pinned key the
+# metadata is mandatory, so a lone package + .sha256 cannot silently downgrade
+# the trust model. Without a key the install stays usable but says UNSIGNED.
+verify_offline_metadata() {
+	local sums="$OFFLINE_DIR/SHA256SUMS"
+	if [ -n "$RELEASE_PUBKEY" ]; then
+		[ -f "$sums" ] ||
+			die "offline install with --pubkey requires $sums (refusing unsigned package)"
+		[ -f "${sums}.sig" ] ||
+			die "offline install with --pubkey requires ${sums}.sig (refusing unsigned package)"
+		verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
+		verify_sha256_from_sums "$TGZ" "$sums"
+	else
+		warn_unverified "offline install is using SHA256 only; pass --pubkey to verify SHA256SUMS.sig"
+		verify_sha256 "$TGZ"
+	fi
+}
+
 fetch_package() {
 	if $DRY_RUN; then
 		WORK="/tmp/saopanel-install.XXXXXX"
 		note "[dry-run] would fetch saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz + SHA256SUMS"
+		if [ -n "$OFFLINE_PKG" ]; then
+			if [ -n "$RELEASE_PUBKEY" ]; then
+				note "[dry-run] would verify offline latest.txt.sig (when present) and SHA256SUMS.sig; a missing signature is fatal"
+			else
+				warn_unverified "offline install would use SHA256 only"
+			fi
+		elif [ -n "$RELEASE_PUBKEY" ]; then
+			note "[dry-run] would verify latest.txt.sig (when resolving latest) and SHA256SUMS.sig before SHA256"
+		else
+			warn_unverified "latest.txt and SHA256SUMS would not be signature-verified"
+		fi
+		if [ "$WANT_VERSION" != latest ]; then
+			TARGET_VERSION=$WANT_VERSION
+			enforce_downgrade_policy
+		else
+			note "[dry-run] would check the target version against the installed version after resolving it"
+		fi
 		note "[dry-run] would verify the checksum and unpack into a temp dir, then copy only our own files"
 		return 0
 	fi
@@ -527,14 +1025,20 @@ fetch_package() {
 	WORK=$(mktemp -d)
 	mkdir -p "$WORK/pkg"
 
-	local name="saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz" sums
-
+	local name sums latest latest_sig
 	if [ -n "$OFFLINE_PKG" ]; then
-		TGZ=$(readlink -f "$OFFLINE_PKG")
-		[ -f "$TGZ" ] || die "offline package not found: $OFFLINE_PKG"
-		note "offline : $TGZ"
+		if [ -n "$RELEASE_PUBKEY" ]; then
+			prepare_release_pubkey
+		fi
+		offline_resolve "$OFFLINE_PKG"
+		verify_offline_metadata
 	else
 		command -v curl >/dev/null 2>&1 || die "curl is required for a network install (or use --offline)"
+		if [ -n "$RELEASE_PUBKEY" ]; then
+			prepare_release_pubkey
+		else
+			warn_unverified "latest.txt and SHA256SUMS are not signature-verified"
+		fi
 		local curl_args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
 			--connect-timeout 10 --retry 2 --retry-delay 2 -o)
 		if [ -n "$PROXY" ]; then
@@ -542,13 +1046,24 @@ fetch_package() {
 		fi
 
 		if [ "$WANT_VERSION" = "latest" ]; then
+			latest="$WORK/latest.txt"
+			latest_sig="${latest}.sig"
 			note "resolving $CHANNEL/latest.txt"
-			WANT_VERSION=$(curl "${curl_args[@]}" - "$BASE_URL/$CHANNEL/latest.txt" | tr -d '[:space:]') ||
+			curl "${curl_args[@]}" "$latest" "$BASE_URL/$CHANNEL/latest.txt" ||
 				die "cannot resolve the $CHANNEL channel at $BASE_URL"
+			if [ -n "$RELEASE_PUBKEY" ]; then
+				curl "${curl_args[@]}" "$latest_sig" "$BASE_URL/$CHANNEL/latest.txt.sig" ||
+					die "download failed: $BASE_URL/$CHANNEL/latest.txt.sig (signature is mandatory)"
+				# Signature first: never parse a version pointer before its
+				# detached signature has been accepted.
+				verify_release_signature "$latest" "$latest_sig" "latest.txt"
+			fi
+			WANT_VERSION=$(tr -d '[:space:]' <"$latest")
 			[ -n "$WANT_VERSION" ] || die "empty version from $BASE_URL/$CHANNEL/latest.txt"
-			name="saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz"
+			validate_release_version "$WANT_VERSION"
 		fi
 
+		name="saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz"
 		TGZ="$WORK/$name"
 		sums="$WORK/SHA256SUMS"
 		note "download: $BASE_URL/$CHANNEL/$name"
@@ -556,18 +1071,25 @@ fetch_package() {
 			die "download failed: $BASE_URL/$CHANNEL/$name (use --proxy or --offline)"
 		curl "${curl_args[@]}" "$sums" "$BASE_URL/$CHANNEL/SHA256SUMS" ||
 			die "download failed: $BASE_URL/$CHANNEL/SHA256SUMS"
+		if [ -n "$RELEASE_PUBKEY" ]; then
+			curl "${curl_args[@]}" "${sums}.sig" "$BASE_URL/$CHANNEL/SHA256SUMS.sig" ||
+				die "download failed: $BASE_URL/$CHANNEL/SHA256SUMS.sig (signature is mandatory)"
+			verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
+		fi
+		verify_sha256 "$TGZ"
 	fi
 
-	verify_sha256 "$TGZ"
 	note "sha256  : ok"
 
 	unpack "$TGZ"
+	resolve_target_version
+	enforce_downgrade_policy
 }
 
 # verify_sha256 is deliberately strict: no sidecar and no SHA256SUMS means the
 # install stops. "Skip the check" is not an option (06 §3.5).
 verify_sha256() {
-	local tgz=$1 dir base line want got
+	local tgz=$1 dir base
 	dir=$(dirname "$tgz")
 	base=$(basename "$tgz")
 
@@ -577,16 +1099,7 @@ verify_sha256() {
 		return 0
 	fi
 	if [ -f "$dir/SHA256SUMS" ]; then
-		# Accept the three common spellings: "hash  name", "hash *name" and
-		# "hash  ./name" (sha256sum's output differs by how it was invoked).
-		line=$(awk -v f="$base" '{
-			n = $2; sub(/^\*/, "", n); sub(/^\.\//, "", n);
-			if (n == f) { print; exit }
-		}' "$dir/SHA256SUMS")
-		[ -n "$line" ] || die "no entry for $base in $dir/SHA256SUMS"
-		want=${line%% *}
-		got=$(sha256sum "$tgz" | awk '{print $1}')
-		[ "$want" = "$got" ] || die "checksum mismatch for $base: want $want, got $got (refusing to install)"
+		verify_sha256_from_sums "$tgz" "$dir/SHA256SUMS"
 		return 0
 	fi
 	die "no checksum next to $base: put $base.sha256 or SHA256SUMS beside the package (checks are never skipped)"
@@ -686,13 +1199,52 @@ ensure_web_user() {
 	note "group   : $SVC_USER added to $WEB_USER"
 }
 
-# ensure_app_accounts creates the accounts database packages name in
-# runtime.user. MySQL and PostgreSQL refuse to run as root, and running them as
-# the panel's account would hand the panel's database and keys to the database
-# server; each gets its own account, created here and only here.
+# ensure_db_group creates the group the database packages share with the panel.
+# The panel joins it so it can dial a unix socket whose directory is 0770; the
+# database account owns the socket but the group is allowed to traverse.
+#
+# Idempotent: an upgrade reuses the group and does not duplicate the membership.
+# www-php is never added here - a site's PHP must not reach a database socket it
+# was not granted through a site-specific account.
+ensure_db_group() {
+	if getent group "$DB_GROUP" >/dev/null 2>&1 ||
+		grep -q "^${DB_GROUP}:" /etc/group 2>/dev/null; then
+		note "group   : $DB_GROUP already exists (not recreated)"
+	elif command -v groupadd >/dev/null 2>&1; then
+		run groupadd --system "$DB_GROUP"
+	else
+		run addgroup -S "$DB_GROUP"
+	fi
+
+	if ! id -u "$SVC_USER" >/dev/null 2>&1; then
+		note "group   : $SVC_USER is absent (agent-only node), skipped $DB_GROUP membership"
+		return 0
+	fi
+	local groups
+	groups=$(id -nG "$SVC_USER" 2>/dev/null || true)
+	case " $groups " in
+	*" $DB_GROUP "*)
+		note "group   : $SVC_USER is already in $DB_GROUP (not re-added)"
+		return 0
+		;;
+	esac
+	if command -v usermod >/dev/null 2>&1; then
+		run usermod -aG "$DB_GROUP" "$SVC_USER" ||
+			die "could not add $SVC_USER to group $DB_GROUP (usermod failed)"
+	else
+		run gpasswd -a "$SVC_USER" "$DB_GROUP" ||
+			die "could not add $SVC_USER to group $DB_GROUP (gpasswd failed)"
+	fi
+	note "group   : $SVC_USER added to $DB_GROUP"
+}
+
+# ensure_app_accounts creates the accounts service packages name in
+# runtime.user. MySQL, PostgreSQL and Redis refuse or must not run as root, and
+# running them as the panel's account would hand the panel's database and keys
+# to the service; each gets its own account, created here and only here.
 ensure_app_accounts() {
 	local name
-	for name in mysql postgres; do
+	for name in mysql postgres redis; do
 		if getent group "$name" >/dev/null 2>&1 ||
 			grep -q "^${name}:" /etc/group 2>/dev/null; then
 			note "group   : $name already exists (not recreated)"
@@ -712,7 +1264,26 @@ ensure_app_accounts() {
 		else
 			run adduser -S -H -h /nonexistent -G "$name" -s /sbin/nologin "$name"
 		fi
-		note "user    : $name created (database runtime only: no home, no login)"
+		note "user    : $name created (service runtime only: no home, no login)"
+	done
+	for name in mysql postgres redis; do
+		if id -u "$name" >/dev/null 2>&1; then
+			case " $(id -nG "$name" 2>/dev/null || true) " in
+			*" $DB_GROUP "*)
+				note "group   : $name is already in $DB_GROUP (not re-added)"
+				;;
+			*)
+				if command -v usermod >/dev/null 2>&1; then
+					run usermod -aG "$DB_GROUP" "$name" ||
+						die "could not add $name to group $DB_GROUP (usermod failed)"
+				else
+					run gpasswd -a "$name" "$DB_GROUP" ||
+						die "could not add $name to group $DB_GROUP (gpasswd failed)"
+				fi
+				note "group   : $name added to $DB_GROUP"
+				;;
+			esac
+		fi
 	done
 }
 
@@ -774,7 +1345,10 @@ ensure_dirs() {
 	chmod 0700 "$STATE_DIR/certs" "$STATE_DIR/secrets"
 
 	# Logs: nginx and the panel write here, the agent may chown a site's log.
-	chown "$SVC_USER:$SVC_USER" "$LOG_DIR" "$LOG_DIR/sites" "$LOG_DIR/apps"
+	# log/ is traversable by the web group because log/apps is written by
+	# php-fpm as www-php; log/sites stays owned by the nginx service account.
+	chown "$SVC_USER:$WEB_USER" "$LOG_DIR" "$LOG_DIR/apps"
+	chown "$SVC_USER:$SVC_USER" "$LOG_DIR/sites"
 	chmod 0750 "$LOG_DIR" "$LOG_DIR/sites" "$LOG_DIR/apps"
 
 	# Site sources. The top level is root:root 0755 and the agent creates the
@@ -980,7 +1554,9 @@ Group=$SVC_USER
 # journalctl is the panel's only log reader. Without this group, a correctly
 # running panel gets "No journal files were opened due to insufficient
 # permissions" and the AI logs tools return only "exit status 1".
-SupplementaryGroups=systemd-journal
+# saopanel-db is the group the packaged database sockets use: membership is
+# what lets the panel dial /run/saopanel/<app> without root.
+SupplementaryGroups=systemd-journal $DB_GROUP
 UMask=0077
 ExecStart=$BIN_DIR/saopanel serve -config $PANEL_CONFIG$tiny_flag
 # 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
@@ -1076,7 +1652,7 @@ LimitNOFILE=8192
 #   etc/agent/      its config, the node token and the node id it persists
 #                   (agent.id). 0700 root:root: the panel user cannot enter it,
 #                   and the agent is root already, so this grants no new power.
-#   /etc/nginx/conf.d  the include pointer a distro nginx reads
+#   /etc/nginx      the conf.d pointer and host nginx.conf takeover writes
 #   /run            nginx -t creates and removes its pid file there
 #   /var/log/nginx  nginx -t also opens the logs its own nginx.conf declares.
 #                   Under strict they are read-only and -t fails with open()
@@ -1087,7 +1663,7 @@ LimitNOFILE=8192
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$APPS_DIR -$APP_DATA_DIR -$UNIT_SRC_DIR -$ETC_DIR/agent -$ETC_DIR/nginx -/etc/nginx/conf.d -/etc/systemd/system -/run -/var/log/nginx
+ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$APPS_DIR -$APP_DATA_DIR -$UNIT_SRC_DIR -$ETC_DIR/agent -$ETC_DIR/nginx -/etc/nginx -/etc/systemd/system -/run -/var/log/nginx
 NoNewPrivileges=true
 
 [Install]
@@ -1198,6 +1774,46 @@ include $STATE_DIR/site-conf/*.conf;"
 	fi
 }
 
+# install_logrotate writes the host's daily fallback. The panel rotates
+# in-process (works in a container); this file is for a normal host where the
+# distribution's logrotate timer already exists. copytruncate is deliberate:
+# nginx and php-fpm may hold an open descriptor, and a reload is not ours to
+# trigger from this unprivileged unit.
+install_logrotate() {
+	local conf=/etc/logrotate.d/saopanel
+	local content
+	if ! command -v logrotate >/dev/null 2>&1; then
+		note "logrotate: not installed; the panel's in-process lifecycle remains active"
+		return 0
+	fi
+	if [ ! -d /etc/logrotate.d ]; then
+		note "logrotate: /etc/logrotate.d missing; skipped the system fallback"
+		return 0
+	fi
+	content="# Managed by saopanel; do not edit.
+$LOG_DIR/*.log $LOG_DIR/apps/*.log $LOG_DIR/sites/*.log {
+    daily
+    rotate 7
+    maxsize 10M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    su root root
+}"
+	if $DRY_RUN; then
+		note "[dry-run] write $conf (0644 root:root)"
+		return 0
+	fi
+	if file_equals "$conf" "$content"; then
+		note "logrotate: $conf unchanged"
+		return 0
+	fi
+	write_file "$conf" 0644 root:root "$content"
+	note "logrotate: $conf written (copytruncate fallback)"
+}
+
 # ---- 9/12 start + health --------------------------------------------------
 # health_wait uses our own binary, so a box without curl (or with a broken
 # curl) can still prove the panel serves.
@@ -1221,6 +1837,137 @@ start_panel() {
 		return 0
 	fi
 	health_wait
+}
+
+# ---- database backup before migrations -----------------------------------
+# The new binary runs migrations on start; a failed upgrade must not be the
+# first time anyone notices there is no database copy. state/backups is the
+# documented location (06 §5), and only the five newest installer backups are
+# kept. sqlite3 .backup is used when available; otherwise the panel is stopped
+# for a consistent file copy (WAL included) and restarted immediately.
+prune_db_backups() {
+	local dir=$1 old f
+	old=$(ls -1t "$dir"/saopanel-*.db 2>/dev/null | tail -n +6 || true)
+	[ -n "$old" ] || return 0
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		if ! rm -f "$f" "${f}-wal" "${f}-shm"; then
+			warn "database: could not prune $(basename "$f")"
+			continue
+		fi
+		note "database: pruned $(basename "$f")"
+	done <<EOF
+$old
+EOF
+}
+
+backup_panel_db() {
+	local db="$STATE_DIR/saopanel.db" dir="$STATE_DIR/backups"
+	local ver ts dest tmp was_active=false i=1
+	[ -f "$db" ] || {
+		note "database: fresh install (no $db); nothing to back up"
+		return 0
+	}
+	if [ "$VERSION_RELATION" = same ]; then
+		note "database: same version; no migration, skipping backup"
+		return 0
+	fi
+	ver=$(installed_version)
+	[ -n "$ver" ] || ver=unknown
+	ts=$(date -u +%Y%m%dT%H%M%SZ)
+	dest="$dir/saopanel-${ver}-${ts}.db"
+	while [ -e "$dest" ]; do
+		dest="$dir/saopanel-${ver}-${ts}-${i}.db"
+		i=$((i + 1))
+	done
+	if $DRY_RUN; then
+		note "[dry-run] would copy $db to $dest (keep 5)"
+		return 0
+	fi
+	mkdir -p "$dir" || die "cannot create database backup directory: $dir"
+
+	if command -v sqlite3 >/dev/null 2>&1; then
+		tmp="${dest}.tmp.$$"
+		rm -f "$tmp"
+		sqlite3 "$db" ".timeout 5000" ".backup '$tmp'" || {
+			rm -f "$tmp"
+			die "database backup failed: sqlite3 .backup did not finish"
+		}
+		[ -s "$tmp" ] || {
+			rm -f "$tmp"
+			die "database backup failed: sqlite3 produced an empty file"
+		}
+		mv -f "$tmp" "$dest" || die "database backup failed: cannot publish $dest"
+	else
+		# No sqlite3 CLI: stop the panel so WAL is checkpointed and copy the
+		# database (plus any remaining WAL/SHM) as one consistent set.
+		if command -v systemctl >/dev/null 2>&1 && unit_active "$PANEL_SVC"; then
+			systemctl stop "$PANEL_SVC" ||
+				die "cannot stop $PANEL_SVC for a consistent database copy"
+			was_active=true
+		fi
+		tmp="${dest}.tmp.$$"
+		rm -f "$tmp" "${tmp}-wal" "${tmp}-shm"
+		if ! cp -p "$db" "$tmp"; then
+			rm -f "$tmp"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot copy $db"
+		fi
+		if [ -f "${db}-wal" ] && ! cp -p "${db}-wal" "${tmp}-wal"; then
+			rm -f "$tmp" "${tmp}-wal"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot copy ${db}-wal"
+		fi
+		if [ -f "${db}-shm" ] && ! cp -p "${db}-shm" "${tmp}-shm"; then
+			rm -f "$tmp" "${tmp}-wal" "${tmp}-shm"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot copy ${db}-shm"
+		fi
+		mv -f "$tmp" "$dest" || {
+			rm -f "$tmp" "${tmp}-wal" "${tmp}-shm"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot publish $dest"
+		}
+		if [ -f "${tmp}-wal" ] && ! mv -f "${tmp}-wal" "${dest}-wal"; then
+			rm -f "$dest" "${dest}-wal" "${dest}-shm" "${tmp}-wal" "${tmp}-shm"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot publish the WAL sidecar"
+		fi
+		if [ -f "${tmp}-shm" ] && ! mv -f "${tmp}-shm" "${dest}-shm"; then
+			rm -f "$dest" "${dest}-wal" "${dest}-shm" "${tmp}-shm"
+			$was_active && systemctl start "$PANEL_SVC" || true
+			die "database backup failed: cannot publish the SHM sidecar"
+		fi
+		if $was_active; then
+			systemctl start "$PANEL_SVC" ||
+				warn "database backup finished but $PANEL_SVC did not restart"
+		fi
+	fi
+
+	if [ "${SAOPANEL_INSTALL_LIB_ONLY:-}" != "1" ]; then
+		chown "$SVC_USER:$SVC_USER" "$dest" 2>/dev/null || true
+		[ -f "${dest}-wal" ] && chown "$SVC_USER:$SVC_USER" "${dest}-wal" 2>/dev/null || true
+		[ -f "${dest}-shm" ] && chown "$SVC_USER:$SVC_USER" "${dest}-shm" 2>/dev/null || true
+	fi
+	chmod 0600 "$dest" 2>/dev/null || true
+	[ -f "${dest}-wal" ] && chmod 0600 "${dest}-wal" 2>/dev/null || true
+	[ -f "${dest}-shm" ] && chmod 0600 "${dest}-shm" 2>/dev/null || true
+	note "database: $dest"
+	prune_db_backups "$dir"
+}
+
+write_version_file() {
+	local v=${1:-}
+	[ -n "$v" ] || return 0
+	if $DRY_RUN; then
+		note "[dry-run] would write $ROOT/VERSION = $v"
+		return 0
+	fi
+	if ! write_file "$ROOT/VERSION" 0644 root:root "$v"; then
+		warn "version : could not write $ROOT/VERSION; future checks will read the binary"
+		return 0
+	fi
+	note "version : $ROOT/VERSION = $v"
 }
 
 # ---- 10/12 rollback -------------------------------------------------------
@@ -1413,6 +2160,7 @@ install_panel() {
 	new_agent="$WORK/pkg/saopanel-agent"
 
 	step "4/12 backup"
+	backup_panel_db
 	if [ -x "$BIN_DIR/saopanel" ]; then
 		old_ver=$("$BIN_DIR/saopanel" -version 2>/dev/null || true)
 		run cp -a "$BIN_DIR/saopanel" "$BIN_DIR/saopanel.prev"
@@ -1441,6 +2189,7 @@ install_panel() {
 
 	step "6/12 user and directories"
 	ensure_user
+	ensure_db_group
 	ensure_web_user
 	ensure_app_accounts
 	ensure_dirs
@@ -1459,6 +2208,7 @@ install_panel() {
 
 	step "8b/12 host nginx include"
 	install_nginx_include
+	install_logrotate
 
 	step "9/12 start and health check"
 	if $DRY_RUN; then
@@ -1481,6 +2231,7 @@ install_panel() {
 			systemctl restart "$PANEL_SVC"
 		fi
 		health_wait || rollback
+		write_version_file "${TARGET_VERSION:-}"
 	fi
 
 	if ! $NO_AGENT; then wire_agent; fi
@@ -1514,6 +2265,7 @@ install_agent_only() {
 		run cp -a "$BIN_DIR/saopanel-agent" "$BIN_DIR/saopanel-agent.prev"
 	fi
 	run install -m 0755 "$WORK/pkg/saopanel-agent" "$BIN_DIR/saopanel-agent"
+	write_version_file "${TARGET_VERSION:-}"
 
 	step "4/6 directories"
 	ensure_agent_dirs
@@ -1521,12 +2273,14 @@ install_agent_only() {
 	# creates are chowned to it, and a node without it falls back to root-owned
 	# roots that PHP cannot write.
 	ensure_web_user
+	ensure_db_group
 	ensure_app_accounts
 	note "token   : expected at $AGENT_TOKEN (0600, copied from the panel host)"
 
 	step "5/6 unit"
 	write_agent_config
 	install_nginx_include
+	install_logrotate
 	install_unit "$AGENT_SVC" "$(agent_unit)" || true
 	if [ ! -f "$AGENT_TOKEN" ] && ! $DRY_RUN; then
 		warn "no token at $AGENT_TOKEN yet: copy it from the panel host, then: systemctl restart $AGENT_SVC"
@@ -1586,6 +2340,7 @@ do_uninstall() {
 	# the root goes away, so nginx never includes a path that no longer exists.
 	# The body stays where it is until --purge, next to the site configs.
 	run rm -f "$NGINX_CONF_DIR/saopanel.conf"
+	run rm -f /etc/logrotate.d/saopanel
 
 	run rm -f "$BIN_DIR/saopanel" "$BIN_DIR/saopanel.prev"
 	run rm -f "$BIN_DIR/saopanel-agent" "$BIN_DIR/saopanel-agent.prev"
@@ -1622,6 +2377,13 @@ do_uninstall() {
 }
 
 # ---- entry ---------------------------------------------------------------
+# Test-only source seam: tests/release-signature-test.sh sources this file to
+# exercise the real key parser and signature verifier without installing.
+if [ "${SAOPANEL_INSTALL_LIB_ONLY:-}" = "1" ] &&
+	[ "${BASH_SOURCE[0]}" != "$0" ]; then
+	return 0
+fi
+
 # The reference units under deploy/systemd are rendered from these same
 # functions; --print-unit is the seam scripts/gen-units.sh uses because the
 # installer writes one filename whose content depends on the profile.

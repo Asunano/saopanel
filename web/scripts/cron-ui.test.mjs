@@ -1,0 +1,88 @@
+// Source-level contract checks for the scheduled-task page. The backend
+// contracts are fixed; these tests keep the UI from drifting back to a
+// shell-only form or dropping the SSRF wording.
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = (path) => readFileSync(join(root, path), 'utf8')
+
+test('cron API carries the four task types and the newest run fields', () => {
+  const api = read('src/api/cron.ts')
+  assert.match(api, /export type TaskType = 'shell' \| 'backup' \| 'url' \| 'log'/)
+  assert.match(api, /export interface CronParams/)
+  assert.match(api, /source\?: string/)
+  assert.match(api, /expect_contains\?: string/)
+  assert.match(api, /older_than_days\?: number/)
+  assert.match(api, /last_duration_ms: number/)
+  assert.match(api, /last_error\?: string/)
+  assert.match(api, /\/api\/cron\/runs\?limit=\$\{limit\}/)
+})
+
+test('cron errors get an operator-facing Chinese hint', () => {
+  const api = read('src/api/cron.ts')
+  for (const code of ['args_invalid', 'cron_unavailable', 'root_requires_human', 'unsupported_for_backend']) {
+    assert.match(api, new RegExp(`${code}: '[^']*[\\u4e00-\\u9fff]`))
+  }
+  assert.match(api, /export function describeCronError/)
+})
+
+test('the form switches fields by type instead of showing one shell form', () => {
+  const modal = read('src/views/cron/CronTaskModal.vue')
+  for (const value of ['shell', 'backup', 'url', 'log']) {
+    assert.match(modal, new RegExp(`value: '${value}'`))
+  }
+  assert.match(modal, /v-model:params="paramsModel"/)
+  assert.match(modal, /if \(task.type !== 'shell'\) task.command = ''/)
+
+  const fields = read('src/views/cron/TaskParamsFields.vue')
+  assert.match(fields, /type === 'backup'/)
+  assert.match(fields, /type === 'url'/)
+  assert.match(fields, /保留份数/)
+  assert.match(fields, /期望状态码/)
+  assert.match(fields, /早于（天）/)
+  assert.match(fields, /只记录将删除的文件/)
+})
+
+test('the URL form states the SSRF rule and keeps the opt-in', () => {
+  const fields = read('src/views/cron/TaskParamsFields.vue')
+  assert.match(fields, /默认拒绝 loopback、私有地址、链路本地与云元数据地址/)
+  assert.match(fields, /params.allow_private/)
+  assert.match(fields, /元数据地址/)
+})
+
+test('the list shows type, latest result and a readable failure', () => {
+  const page = read('src/views/cron/index.vue')
+  assert.match(page, /typeTone\(record.type\)/)
+  assert.match(page, /record.last_duration_ms/)
+  assert.match(page, /record.last_error/)
+  assert.match(page, /durationText/)
+  assert.match(page, /CronHistoryModal/)
+})
+
+test('rows keep three actions and destructive delete needs a typed confirmation', () => {
+  const page = read('src/views/cron/index.vue')
+  assert.match(page, /:scroll-x="1116"/)
+  assert.match(page, /@click="openMore\(record\)"/)
+  assert.doesNotMatch(page, /@click="startEdit\(record\)"/)
+  assert.doesNotMatch(page, /@click="remove\(record\)"/)
+  assert.match(page, /<UiTypedConfirm/)
+  assert.match(page, /title="删除计划任务"/)
+  assert.match(page, /不再按计划触发/)
+  assert.match(page, /历史记录仍保留/)
+  assert.match(page, /@confirm="remove"/)
+})
+
+test('cron columns reserve readable widths and render a compact next run', () => {
+  const format = read('src/views/cron/format.ts')
+  assert.match(format, /width: 250/)
+  assert.match(format, /width: 200/)
+  assert.match(format, /export const nextWhen/)
+  const page = read('src/views/cron/index.vue')
+  assert.match(page, /nextWhen\(record\.next_run\)/)
+  assert.match(page, /:title="record\.next_run \? when\(record\.next_run\) : undefined"/)
+})

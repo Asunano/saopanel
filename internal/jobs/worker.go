@@ -34,12 +34,16 @@ func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) 
 		return appinstall.RunForJob(ctx, appinstall.JobRequest{
 			AppID: spec.Target, Kind: string(spec.Kind), AppsRoot: spec.AppsRoot,
 			UnitDir: spec.UnitDir, ManifestDir: spec.ManifestDir, DBPath: cs.DBPath,
+			DockerSocket: os.Getenv("SAOPANEL_DOCKER_SOCKET"),
 		}, rep, logw)
 	case KindBackup:
 		return backup(ctx, spec.Target, spec.Dest, rep, logw)
 	case KindScan:
 		return scan(ctx, spec.Target, rep, logw)
 	case KindCronRun:
+		if spec.Cron != nil {
+			return runCronTask(ctx, spec, rep, logw)
+		}
 		return runCommand(ctx, spec.Command, rep, logw)
 	case KindProbe:
 		return probe(ctx, spec.ProbeSec, rep)
@@ -75,6 +79,16 @@ func siteBackup(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) 
 		return fmt.Errorf("estimate site tree: %w", err)
 	}
 	estimate += int64(len(b.Conf))
+	databases := make([]bkp.DatabaseSource, 0, len(b.Databases))
+	for _, dump := range b.Databases {
+		estimate += dump.SizeBytes
+		databases = append(databases, bkp.DatabaseSource{
+			ServerID: dump.ServerID, Database: dump.Database, Engine: dump.Engine,
+			Tool: dump.Tool, Charset: dump.Charset, BackupName: dump.BackupName,
+			SourcePath: dump.SourcePath, SizeBytes: dump.SizeBytes,
+			SHA256: dump.SHA256, CreatedAt: dump.CreatedAt,
+		})
+	}
 	if err := bkp.CheckDisk(filepath.Dir(b.Archive), estimate); err != nil {
 		return fmt.Errorf("insufficient_disk: %w", err)
 	}
@@ -84,10 +98,17 @@ func siteBackup(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) 
 		Domains: snap.Domains, Runtime: snap.Runtime, Template: snap.Template,
 		TemplateV: snap.TemplateVersion, SiteJSON: b.SiteJSON, Conf: b.Conf,
 		Root: b.Root, Archive: b.Archive, Node: "local", Actor: b.Actor,
-		Tool: b.Tool, Rate: backupRate,
+		Tool: b.Tool, Rate: backupRate, Databases: databases,
 	})
 	if err != nil {
 		return err
+	}
+	// The archive is written by this root job child, but the panel is the
+	// process that opens it again for restore and serves the download. Hand the
+	// file to the panel account now; a root:root 0600 archive left restore
+	// failing with permission denied on every multi-user deployment.
+	if err := publishDatabaseArtifact(b.Archive, RunAsService); err != nil {
+		return fmt.Errorf("publish site archive: %w", err)
 	}
 	fmt.Fprintf(logw, "site backup ready: %d bytes sha256=%s files=%d\n",
 		res.Size, res.SHA256, res.Manifest.FilesCount)
@@ -115,6 +136,11 @@ func siteStage(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) e
 	})
 	if err != nil {
 		return err
+	}
+	if len(staged.Databases) > 0 {
+		if err := allowPanelDatabaseRead(b.Staging); err != nil {
+			return fmt.Errorf("make staged database dumps readable: %w", err)
+		}
 	}
 	fmt.Fprintf(logw, "%s: staged %d files, %d bytes, config sha256=%s\n",
 		spec.Kind, staged.Files, staged.Bytes, staged.Manifest.ConfigSHA256)

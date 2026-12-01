@@ -12,12 +12,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
 	"saopanel/internal/core/approval"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/jobs"
+	"saopanel/internal/paths"
 )
 
 type taskListResponse struct {
@@ -27,12 +29,22 @@ type taskListResponse struct {
 	// grey out the one that will fail rather than letting the user find out on
 	// save.
 	Backends backends `json:"backends"`
+	// Presets are the panel's own directories, shown as placeholders instead of
+	// asking an operator to remember them.
+	Presets presets `json:"presets"`
 }
 
 type backends struct {
 	Internal bool   `json:"internal"`
 	System   bool   `json:"system"`
 	Reason   string `json:"system_reason,omitempty"`
+}
+
+type presets struct {
+	WebRoot         string `json:"web_root"`
+	Logs            string `json:"logs"`
+	Backups         string `json:"backups"`
+	DatabaseBackups string `json:"database_backups"`
 }
 
 func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +63,12 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, taskListResponse{
 		Tasks: list, Count: len(list),
 		Backends: backends{Internal: true, System: false, Reason: why},
+		Presets: presets{
+			WebRoot:         paths.Default().WWW(),
+			Logs:            paths.Default().Log(),
+			Backups:         paths.Default().Backups(),
+			DatabaseBackups: paths.Default().DatabaseBackups(""),
+		},
 	})
 }
 
@@ -221,6 +239,23 @@ func (m *Module) handleRootApproval(w http.ResponseWriter, r *http.Request) {
 
 func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
 	list, err := m.History(r.Context(), taskID(r), 50)
+	if err != nil {
+		writeCronError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": list, "count": len(list)})
+}
+
+// handleRuns lists recent runs across every task. The per-task history answers
+// "what did this one do"; this answers "what has the scheduler done".
+func (m *Module) handleRuns(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	list, err := m.Runs(r.Context(), limit)
 	if err != nil {
 		writeCronError(w, err)
 		return

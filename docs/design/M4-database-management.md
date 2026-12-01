@@ -1,6 +1,15 @@
 # M4 database management and phpMyAdmin design freeze
 
-状态：设计冻结，不包含产品代码。基线为 `master=bf8454e`，即 M4-A
+> **Superseded（2026-11-28）**：本文的"单库 source / 先注册只读库再开启管理"模型已被
+> `docs/plan/09-方向修正-服务器直接接管.md` 取代。当前方向是 `DatabaseServer → Database → DatabaseUser`，
+> 商店安装自动初始化/注册，面板自建/接管默认全功能；只读只用于外部/无凭据资源。
+> 当前测试阶段不做旧 source 模型兼容。phpMyAdmin 的安全目标仍是 site + HTTPS + auth，而不是裸 8081。
+>
+> **实现状态（2026-11-29）**：本文只保留历史设计；当前 server-first 数据库已通过真实建删库/账号/授权、
+> 站点绑定与删除/恢复绑定、MariaDB/PG managed socket 备份/恢复及删库前安全 dump。最新状态以
+> `docs/plan/08-交接说明（新助手接力）.md` 和 `docs/plan/09-方向修正-服务器直接接管.md` 为准。
+
+状态：历史设计冻结，不包含产品代码。基线为 `master=bf8454e`，即 M4-A
 SQLite/MySQL/Postgres 只读纳管已完成。本文不改变 M3 站点、证书、PHP
 runtime 或备份语义，也不启动 M4-B container。
 

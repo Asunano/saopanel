@@ -62,6 +62,10 @@ func buildManifest(ctx context.Context, req CreateRequest) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, fmt.Errorf("hash site tree: %w", err)
 	}
+	databases, databaseBytes, err := databaseManifest(req.Databases, req.CreatedAt)
+	if err != nil {
+		return Manifest{}, err
+	}
 	manifest := Manifest{
 		Format: FormatVersion, SiteID: req.SiteID, SiteName: req.SiteName,
 		Domains: append([]string(nil), req.Domains...), Root: req.Root,
@@ -70,6 +74,7 @@ func buildManifest(ctx context.Context, req CreateRequest) (Manifest, error) {
 		ConfigSHA256: fileSHA([]byte(req.Conf)), FilesSHA256: filesSHA,
 		FilesCount: files, Bytes: bytes, CreatedAt: req.CreatedAt.UTC(),
 		Node: req.Node, Actor: req.Actor, Tool: req.Tool,
+		DBIncluded: len(databases) > 0, Databases: databases, DatabaseBytes: databaseBytes,
 	}
 	return manifest, manifest.Validate()
 }
@@ -118,6 +123,9 @@ func streamArchive(ctx context.Context, f io.Writer, req CreateRequest, manifest
 		return err
 	}
 	if err := writeBytes(tw, "site.conf", []byte(req.Conf), 0o644); err != nil {
+		return err
+	}
+	if err := writeDatabaseDumps(ctx, tw, req.Databases, manifest.Databases); err != nil {
 		return err
 	}
 	if err := writeTree(ctx, tw, req.Root); err != nil {

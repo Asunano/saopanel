@@ -14,12 +14,58 @@ import (
 // This file is the panel → node direction: pick an online node, send a tool
 // call, wait for the result, and publish the node-level tools.
 
-// Call sends one tool call to the most recently active online node.
+// nodeContextKey carries an explicit node selector through invoke.
+type nodeContextKey struct{}
+
+// WithNodeID binds a tool call to one node. CallNode still validates the id and
+// liveness; this helper only carries the selector through module code.
+func WithNodeID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, nodeContextKey{}, id)
+}
+
+// NodeIDFromContext returns the explicit selector, if the transport supplied
+// one. An empty value keeps the legacy "most recently active node" behavior.
+func NodeIDFromContext(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(nodeContextKey{}).(string)
+	return id, ok && id != ""
+}
+
+// Call sends one tool call to the node selected by the context, or to the most
+// recently active online node when no selector is present.
 func (h *Hub) Call(ctx context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
+	if nodeID, ok := NodeIDFromContext(ctx); ok {
+		return h.CallNode(ctx, nodeID, name, args)
+	}
 	id, sess, why := h.pick()
 	if sess == nil {
 		return "", nil, &LinkError{CodeName: CodeNodeOffline, Msg: why}
 	}
+	return h.callSession(ctx, id, sess, name, args)
+}
+
+// CallNode sends one tool call to exactly nodeID. It never falls back to a
+// different node: an unknown id is node_not_found and a known but stale node is
+// node_offline (the selected-node HTTP path maps that to 409).
+func (h *Hub) CallNode(ctx context.Context, nodeID, name string, args json.RawMessage) (string, json.RawMessage, error) {
+	id, err := protocol.NormalizeNodeID(nodeID)
+	if err != nil {
+		return "", nil, &LinkError{CodeName: "args_invalid", Msg: err.Error()}
+	}
+	n, sess, why := h.selectNode(id)
+	if sess == nil {
+		code := CodeNodeOffline
+		if n == nil {
+			code = protocol.CodeNodeNotFound
+		}
+		return id, nil, &LinkError{CodeName: code, Msg: why}
+	}
+	return h.callSession(ctx, id, sess, name, args)
+}
+
+// callSession performs the frame round-trip on a session that was already
+// selected. Keeping this separate makes Call and CallNode share one timeout and
+// one result path.
+func (h *Hub) callSession(ctx context.Context, id string, sess *session, name string, args json.RawMessage) (string, json.RawMessage, error) {
 
 	reqID := fmt.Sprintf("c%d", h.seq.Add(1))
 	ch := make(chan protocol.ToolResult, 1)
@@ -45,6 +91,27 @@ func (h *Hub) Call(ctx context.Context, name string, args json.RawMessage) (stri
 		}
 		return id, res.Data, nil
 	}
+}
+
+// selectNode returns the selected node row and session. n is nil only for an
+// id the hub has never seen; a known node with no live session returns n with a
+// nil session so the caller can answer "offline" instead of "unknown".
+func (h *Hub) selectNode(id string) (*node, *session, string) {
+	now := h.now()
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	n := h.nodes[id]
+	if n == nil {
+		return nil, nil, "node " + id + " is not connected to this panel"
+	}
+	if n.sess == nil {
+		return n, nil, "node " + id + " is offline"
+	}
+	if now.Sub(n.lastSeen) > h.offlineAfter {
+		return n, nil, fmt.Sprintf("node %s is offline (last seen %.0fs ago)",
+			id, now.Sub(n.lastSeen).Seconds())
+	}
+	return n, n.sess, ""
 }
 
 // pick returns the session of the freshest node that is still online, plus a

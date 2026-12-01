@@ -37,17 +37,25 @@ type progress struct {
 
 // Deps is what the module needs from the composition root.
 type Deps struct {
-	Installer   *appinstall.Installer
+	// Installer is the app lifecycle executor. Boot recovery uses Running and
+	// Start, a files-app change uses Reload, and a failed local job uses Cleanup.
+	Installer   Runner
 	State       Store
 	Jobs        Queue
 	ManifestDir string
 	AppsRoot    string
 	UnitDir     string
+	// CacheDir is the writable root for signed index generations. Empty uses
+	// <state>/appstore/manifests; tests inject a temporary directory.
+	CacheDir string
 	// HostCapabilities reports what the machine provides by itself, so an app can
 	// be installed on a host that runs nginx/PHP/MySQL from its own packages.
 	// Nil means "managed apps only", which is what tests want.
 	HostCapabilities func() []string
 	Logger           *slog.Logger
+	// ContainerStatus is optional live Docker state for runtime: docker cards.
+	// The composition root wires it after both modules are constructed.
+	ContainerStatus ContainerStatusReader
 }
 
 // Queue is the part of the job service this module uses.
@@ -72,10 +80,29 @@ type Store interface {
 	Get(ctx context.Context, id string) (state.Record, bool, error)
 }
 
+// Runner is the part of *appinstall.Installer the module uses. It is an
+// interface so boot recovery and files-app web-server reloads can be tested
+// without starting a real process.
+type Runner interface {
+	Start(ctx context.Context, app manifest.Manifest) error
+	Running(ctx context.Context, app manifest.Manifest) (bool, error)
+	Reload(ctx context.Context, app manifest.Manifest) error
+	Cleanup(ctx context.Context, app manifest.Manifest)
+}
+
+var _ Runner = (*appinstall.Installer)(nil)
+
 // Module implements registry.Module.
 type Module struct {
-	deps Deps
-	mu   sync.Mutex // guards deps.Jobs, which is handed over after construction
+	deps     Deps
+	catalog  catalogManager
+	mu       sync.Mutex // guards deps.Jobs, which is handed over after construction
+	reloadMu sync.Mutex // guards reloadedJobs
+	// reloadedJobs records the install/uninstall job ids whose files-app
+	// web-server reload has already been attempted. It is in memory on purpose:
+	// after a restart the newest successful job is replayed once, then recorded
+	// again.
+	reloadedJobs map[string]struct{}
 }
 
 // New builds the module.
@@ -83,7 +110,9 @@ func New(d Deps) *Module {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &Module{deps: d}
+	return &Module{
+		deps: d, catalog: newCatalog(d), reloadedJobs: map[string]struct{}{},
+	}
 }
 
 // SetJobs attaches the queue after it exists: the job service is built after the
@@ -104,7 +133,6 @@ func (*Module) Meta() registry.Meta {
 func (*Module) Depends() []string { return nil }
 
 func (*Module) Register(*registry.Registry) error { return nil }
-func (*Module) Start(context.Context) error       { return nil }
 func (*Module) Stop(context.Context) error        { return nil }
 
 func (*Module) Routes() []registry.Route {
@@ -119,7 +147,10 @@ func (*Module) Resources() tool.Resources { return tool.Resources{} }
 func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /apps", m.handleList)
+	mux.HandleFunc("GET /index", m.handleIndex)
+	mux.HandleFunc("POST /refresh", m.handleRefresh)
 	mux.HandleFunc("POST /install", m.handleInstall)
+	mux.HandleFunc("POST /upgrade", m.handleUpgrade)
 	mux.HandleFunc("POST /uninstall", m.handleUninstall)
 	mux.HandleFunc("POST /start", m.handleStart)
 	mux.HandleFunc("POST /stop", m.handleStop)
@@ -130,74 +161,7 @@ func (m *Module) HTTP() http.Handler {
 
 // Manifests reads the built-in package directory.
 func (m *Module) Manifests() ([]manifest.Manifest, error) {
-	return manifest.LoadDir(m.deps.ManifestDir)
-}
-
-// View is one card: the manifest plus what is installed and what is happening.
-type View struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Version      string   `json:"version"`
-	Build        string   `json:"build"`
-	Summary      string   `json:"summary"`
-	Capabilities []string `json:"capabilities"`
-	// Kind and Requires are what the install dialog needs: a files app has no
-	// start/stop, and the requirements say what has to exist first.
-	Kind         string    `json:"kind"`
-	Requires     []string  `json:"requires"`
-	Ports        []int     `json:"ports"`
-	State        string    `json:"state"`
-	InstalledVer string    `json:"installed_version,omitempty"`
-	Message      string    `json:"message,omitempty"`
-	Progress     *progress `json:"progress,omitempty"`
-}
-
-// settleView folds one app's job into its card.
-//
-// reclaim is what moves the state row (install → running, uninstall → gone, a
-// failed job → stopped), and the card was built from that row before it ran. So
-// the row is read back here: without this the poll that arrives right after a
-// successful install still says "installing" for one more round — exactly what a
-// user sees when they click install and refresh once, and what the clean-machine
-// acceptance tripped over when it polled exactly once.
-func (m *Module) settleView(ctx context.Context, v *View, mf manifest.Manifest, job jobs.Job) {
-	if p := progressOf(job); p != nil {
-		v.Progress = p
-	}
-	m.reclaim(ctx, mf, job)
-	if !job.Status.Terminal() {
-		return
-	}
-	if m.deps.State != nil {
-		if rec, found, err := m.deps.State.Get(ctx, mf.ID); err == nil && found {
-			v.State = string(rec.State)
-			v.InstalledVer = rec.Version + "-" + rec.Build
-			v.Message = rec.Message
-		} else if err == nil {
-			v.State, v.InstalledVer, v.Message = string(state.NotInstalled), "", ""
-		}
-	}
-	if job.Status != jobs.StatusSucceeded {
-		m.applyJobState(v, mf, job)
-	}
-}
-
-// applyJobState renders a job that did not succeed into the card: the state comes
-// from the filesystem, the message from the job.
-func (m *Module) applyJobState(v *View, mf manifest.Manifest, job jobs.Job) {
-	// A cancelled install is not automatically "stopped": cancelling a first
-	// install leaves nothing (not_installed), cancelling a reinstall leaves the
-	// previous version serving (running).
-	if job.Kind == jobs.KindAppInstall || job.Kind == jobs.KindAppUninstall {
-		st, installed := m.project(mf)
-		v.State = string(st)
-		if !installed {
-			v.InstalledVer = ""
-		}
-	} else {
-		v.State = string(state.Stopped)
-	}
-	v.Message = job.Message
+	return manifest.LoadDir(m.manifestDir())
 }
 
 // List joins manifests with installed state.
@@ -222,24 +186,7 @@ func (m *Module) List(ctx context.Context) ([]View, error) {
 	}
 	out := make([]View, 0, len(manifests))
 	for _, mf := range manifests {
-		v := View{ID: mf.ID, Name: mf.Name, Version: mf.Version, Build: mf.Build,
-			Summary: mf.Summary, Capabilities: mf.Capabilities, Requires: mf.Requires,
-			Ports: mf.Ports, State: string(state.NotInstalled)}
-		if mf.IsFiles() {
-			v.Kind = manifest.KindFiles
-		}
-		if len(v.Ports) == 0 && len(mf.Services) > 0 {
-			v.Ports = mf.Services[0].Ports
-		}
-		if rec, ok := byID[mf.ID]; ok {
-			v.State = string(rec.State)
-			v.InstalledVer = rec.Version + "-" + rec.Build
-			v.Message = rec.Message
-		}
-		if job, ok := m.jobFor(ctx, mf.ID); ok {
-			m.settleView(ctx, &v, mf, job)
-		}
-		out = append(out, v)
+		out = append(out, m.viewFor(ctx, mf, byID))
 	}
 	return out, nil
 }
@@ -300,6 +247,9 @@ func (m *Module) uninstall(ctx context.Context, mf manifest.Manifest) error {
 }
 
 func unitOf(m manifest.Manifest) string {
+	if m.IsDocker() && m.Docker != nil {
+		return m.Docker.EffectiveContainerName(m.ID)
+	}
 	if len(m.Services) > 0 {
 		return m.Services[0].Unit
 	}
@@ -348,6 +298,13 @@ func (m *Module) stateOf(ctx context.Context, id string) (state.Record, bool) {
 		return state.Record{ID: id, State: state.NotInstalled}, false
 	}
 	return rec, true
+}
+
+func updateAvailable(rec state.Record, mf manifest.Manifest) bool {
+	if rec.State != state.Running && rec.State != state.Stopped {
+		return false
+	}
+	return rec.Version != mf.Version || rec.Build != mf.Build
 }
 
 // startedAt is used by tests to keep the import list honest.

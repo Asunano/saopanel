@@ -28,6 +28,38 @@ func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(p
 		_ = id
 		return protocol.JobResult{ID: run.ID, Code: CodeExecutorUnavailable, Msg: why}, ErrNoAgent
 	}
+	return h.runJobOn(ctx, sess, run, onProgress, onLog)
+}
+
+// RunJobNode is the strict variant used when a job names a target node. The
+// node must exist and be live; there is no fallback to another agent.
+func (h *Hub) RunJobNode(ctx context.Context, nodeID string, run protocol.JobRun,
+	onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error) {
+	id, err := protocol.NormalizeNodeID(nodeID)
+	if err != nil {
+		return protocol.JobResult{ID: run.ID, Code: CodeExecutorUnavailable, Msg: err.Error()}, ErrNoAgent
+	}
+	if run.NodeID != "" && run.NodeID != id {
+		msg := "job node_id does not match the selected node"
+		return protocol.JobResult{ID: run.ID, Code: "args_invalid", Msg: msg},
+			&LinkError{CodeName: "args_invalid", Msg: msg}
+	}
+	run.NodeID = id
+	n, sess, why := h.selectNode(id)
+	if sess == nil {
+		code := protocol.CodeNodeNotFound
+		if n != nil {
+			code = CodeNodeOffline
+		}
+		return protocol.JobResult{ID: run.ID, Code: code, Msg: why},
+			&LinkError{CodeName: code, Msg: why}
+	}
+	return h.runJobOn(ctx, sess, run, onProgress, onLog)
+}
+
+// runJobOn is the shared frame/stream loop once a session has been chosen.
+func (h *Hub) runJobOn(ctx context.Context, sess *session, run protocol.JobRun,
+	onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error) {
 	w := sess.expectJob(run.ID)
 	defer sess.forgetJob(run.ID)
 

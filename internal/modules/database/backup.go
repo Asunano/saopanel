@@ -12,6 +12,7 @@ import (
 
 	bkp "saopanel/internal/backup"
 	"saopanel/internal/core/approval"
+	"saopanel/internal/core/rt"
 	"saopanel/internal/jobs"
 	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
@@ -51,7 +52,8 @@ func (m *Module) ListBackups(ctx context.Context, id string) (BackupList, error)
 	out := make([]BackupEntry, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || strings.HasSuffix(e.Name(), ".tmp") ||
-			strings.HasSuffix(e.Name(), ".pass") || strings.HasSuffix(e.Name(), ".safety") {
+			strings.HasSuffix(e.Name(), ".pass") || strings.HasSuffix(e.Name(), ".safety") ||
+			strings.HasSuffix(e.Name(), ".remote.json") {
 			continue
 		}
 		info, err := e.Info()
@@ -59,7 +61,11 @@ func (m *Module) ListBackups(ctx context.Context, id string) (BackupList, error)
 			continue
 		}
 		kind := strings.SplitN(e.Name(), "-", 2)[0]
-		out = append(out, BackupEntry{Name: e.Name(), Kind: kind, Size: info.Size(), CreatedAt: info.ModTime().UTC()})
+		path := filepath.Join(dir, e.Name())
+		meta, _ := bkp.ReadRemoteMeta(path)
+		out = append(out, BackupEntry{Name: e.Name(), Kind: kind, Size: info.Size(),
+			CreatedAt: info.ModTime().UTC(), RemoteProvider: meta.Provider,
+			UploadedAt: timePtr(meta.UploadedAt), RemoteError: meta.Error, RemoteKey: meta.Key})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return BackupList{Source: src, Backups: out}, nil
@@ -119,6 +125,10 @@ func (m *Module) CreateBackup(ctx context.Context, id, kind string) (jobs.Job, e
 		return jobs.Job{}, err
 	}
 	m.audit(ctx, "database.backup", id, src.Engine, map[string]any{"job": job.ID, "kind": kind})
+	if m.deps.Remote != nil && m.deps.Remote.AutoUpload {
+		rt.GoTimeout("database.backup_remote."+job.ID, 31*time.Minute,
+			func(ctx context.Context) { m.watchLegacyBackup(ctx, id, name, archive, job.ID) })
+	}
 	return job, nil
 }
 
@@ -136,7 +146,7 @@ func (m *Module) BackupApproval(ctx context.Context, id, name, confirm string) (
 	if strings.TrimSpace(confirm) != name {
 		return "", coded(CodeConfirmInvalid, "confirm must equal the backup name")
 	}
-	if _, err := m.backupPath(id, name); err != nil {
+	if _, err := m.ensureLegacyBackupLocal(ctx, id, name); err != nil {
 		return "", err
 	}
 	if m.deps.Approvals == nil {
@@ -166,7 +176,7 @@ func (m *Module) RestoreBackup(ctx context.Context, id, name, nonce string) (job
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	archive, err := m.backupPath(id, name)
+	archive, err := m.ensureLegacyBackupLocal(ctx, id, name)
 	if err != nil {
 		return jobs.Job{}, err
 	}
@@ -216,6 +226,13 @@ func (m *Module) DeleteBackup(ctx context.Context, id, name, confirm string) err
 	if err := bkp.RemoveArtifact(path); err != nil {
 		return coded(CodeBackupInvalid, "cannot delete database backup")
 	}
+	meta, _ := bkp.ReadRemoteMeta(path)
+	if m.deps.Remote != nil && meta.Key != "" {
+		if err := m.deps.Remote.DeleteArtifact(context.WithoutCancel(ctx), meta.Key); err != nil {
+			m.deps.Logger.Warn("database.backup_remote_delete", "id", id, "backup", name, "err", err)
+		}
+	}
+	_ = bkp.RemoveRemoteMeta(path)
 	m.audit(ctx, "database.backup_delete", id, src.Engine, map[string]any{"backup": name})
 	return nil
 }
@@ -232,6 +249,17 @@ func (m *Module) managedSource(ctx context.Context, id string) (Source, error) {
 }
 
 func (m *Module) backupPath(id, name string) (string, error) {
+	path, err := m.backupCandidate(id, name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", coded(CodeBackupNotFound, "backup not found")
+	}
+	return path, nil
+}
+
+func (m *Module) backupCandidate(id, name string) (string, error) {
 	if name == "" || strings.ContainsAny(name, "/\\\x00\r\n") || name == "." || name == ".." ||
 		filepath.Base(name) != name || strings.HasSuffix(name, ".tmp") {
 		return "", coded(CodeBackupInvalid, "invalid backup name")
@@ -243,9 +271,6 @@ func (m *Module) backupPath(id, name string) (string, error) {
 	path := filepath.Join(dir, name)
 	if !within(dir, path) {
 		return "", coded(CodeBackupInvalid, "backup path escapes its directory")
-	}
-	if _, err := os.Stat(path); err != nil {
-		return "", coded(CodeBackupNotFound, "backup not found")
 	}
 	return path, nil
 }

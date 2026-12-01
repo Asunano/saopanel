@@ -26,7 +26,9 @@ panel_args="serve"
 [ -f "$PANEL_CONF" ] && panel_args="serve -config $PANEL_CONF"
 
 if [ "$AGENT" = "off" ]; then
-	exec saopanel $panel_args
+	exec setpriv --reuid=saopanel --regid=saopanel --init-groups \
+		--inh-caps +net_bind_service --ambient-caps +net_bind_service \
+		--bounding-set +net_bind_service saopanel $panel_args
 fi
 
 # The share and manifests slots are where the app store reads from; a container
@@ -35,13 +37,39 @@ mkdir -p "$ROOT/share/manifests" "$ROOT/state/site-conf" "$ROOT/state/site-trash
 	"$ROOT/state/certs" "$ROOT/state/acme" "$ROOT/state/backups" "$ROOT/state/snapshots" \
 	"$ROOT/state/work" "$ROOT/log/sites" "$ROOT/log/apps" "$ROOT/data" "$ROOT/apps" "$ROOT/www"
 
+# Older containers stored database DSN secrets directly under <root>/secrets.
+# The layout owns <root>/state/secrets. Copy only when the new directory has no
+# files, and never overwrite a secret that already exists there.
+legacy_secrets="$ROOT/secrets/databases"
+state_secrets="$ROOT/state/secrets/databases"
+if [ -d "$legacy_secrets" ] && { [ ! -d "$state_secrets" ] || [ -z "$(ls -A "$state_secrets" 2>/dev/null)" ]; }; then
+	mkdir -p "$state_secrets"
+	for secret in "$legacy_secrets"/*; do
+		[ -e "$secret" ] || continue
+		[ -e "$state_secrets/${secret##*/}" ] && continue
+		cp -a "$secret" "$state_secrets/"
+	done
+fi
+
+# The panel runs as saopanel, the agent as root. State belongs to the panel;
+# the agent can still read it as root. This also repairs volumes created by the
+# older all-root container without deleting anything.
+chown -R saopanel:saopanel "$ROOT/state" 2>/dev/null || true
+if [ -f "$PANEL_CONF" ]; then
+	chown root:saopanel "$PANEL_CONF" 2>/dev/null || true
+	chmod 0640 "$PANEL_CONF" 2>/dev/null || true
+fi
+
 # systemd creates RuntimeDirectory= per unit; a direct-run app has no systemd, so
 # the shared socket directories are the image's job. php-fpm binds
 # /run/saopanel/php/php-fpm83.sock and refuses to start if the directory is
-# missing or not writable by its account.
-for d in /run/saopanel/php /run/saopanel/mariadb /run/saopanel/postgresql; do
+# missing or not writable by its account. The database directories are group
+# 0770 with saopanel-db: the server owns the socket, the panel (root here) and
+# any process the panel starts as a group member can reach it.
+for d in /run/saopanel/php /run/saopanel/mariadb /run/saopanel/postgresql /run/saopanel/redis; do
 	mkdir -p "$d"
 done
+mkdir -p /run/saopanel/apps
 # log/apps is written by two accounts: nginx runs as saopanel, php-fpm and the
 # database servers as their own. A shared group is what a host gets from
 # install.sh (saopanel joins www-php); in the image the directory is group-writable
@@ -54,16 +82,36 @@ chmod 2775 "$ROOT/log/apps" 2>/dev/null || true
 chgrp -R www-php "$ROOT/log/apps" 2>/dev/null || true
 chmod -R g+w "$ROOT/log/apps" 2>/dev/null || true
 
+# Site logs are written by nginx, which runs as the service account, not root.
+# install.sh hands log/ and log/sites to that account; a container has no
+# install.sh, so do the same here. The --prepare pass also repairs old files,
+# but nginx starts before the next site save can run.
+chown saopanel:www-php "$ROOT/log" 2>/dev/null || true
+chown saopanel:saopanel "$ROOT/log/sites" 2>/dev/null || true
+chown -R saopanel:saopanel "$ROOT/log/sites" 2>/dev/null || true
+chmod 0750 "$ROOT/log" "$ROOT/log/sites" 2>/dev/null || true
+
 chown -R www-php:www-php /run/saopanel/php 2>/dev/null || true
-chown -R mysql:mysql /run/saopanel/mariadb 2>/dev/null || true
-chown -R postgres:postgres /run/saopanel/postgresql 2>/dev/null || true
+chown -R mysql:saopanel-db /run/saopanel/mariadb 2>/dev/null || true
+chown -R postgres:saopanel-db /run/saopanel/postgresql 2>/dev/null || true
+chown -R redis:saopanel-db /run/saopanel/redis 2>/dev/null || true
+chown saopanel:saopanel /run/saopanel/apps 2>/dev/null || true
+chmod 0770 /run/saopanel/mariadb /run/saopanel/postgresql 2>/dev/null || true
+chmod 2770 /run/saopanel/redis 2>/dev/null || true
+chmod 0755 /run/saopanel/apps 2>/dev/null || true
+
+# Older images and volumes may predate the shared DB group. Keep the account
+# contract idempotent; the unit/package socket group must be saopanel-db.
+addgroup mysql saopanel-db 2>/dev/null || true
+addgroup postgres saopanel-db 2>/dev/null || true
 
 # The agent's config is generated once and kept: a deployment that mounts its own
 # agent.yaml (a different node name, a remote panel) wins.
 if [ ! -f "$AGENT_CONF" ]; then
 	mkdir -p "$ROOT/etc/agent"
-	umask 077
-	cat >"$AGENT_CONF" <<EOF
+	(
+		umask 077
+		cat >"$AGENT_CONF" <<EOF
 data_dir: "$ROOT"
 server: "ws://127.0.0.1:$port/agent"
 site:
@@ -74,9 +122,15 @@ site:
   cert_dir: "$ROOT/state/certs"
   acme_root: "$ROOT/state/acme"
 EOF
+	)
 fi
+# appinstall creates the app trees with explicit modes; keep the panel and
+# agent themselves at the normal container umask after the secret config write.
+umask 022
 
-saopanel $panel_args &
+setpriv --reuid=saopanel --regid=saopanel --init-groups \
+	--inh-caps +net_bind_service --ambient-caps +net_bind_service \
+	--bounding-set +net_bind_service saopanel $panel_args &
 panel=$!
 trap 'kill -TERM "$panel" "${agent:-0}" 2>/dev/null || true' TERM INT
 

@@ -43,34 +43,43 @@ func TestTheToolListHasTheWriteTools(t *testing.T) {
 	}
 	for _, want := range []string{
 		"site.create", "site.update", "site.restore", "site.trash.restore", "site.apply",
+		"site.backup_create", "site.backup_list", "site.backup_restore",
+		"site.conflicts", "site.nginx_test", "site.logs_top", "site.reload",
 	} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("tool %q is missing from %v", want, names)
 		}
 	}
-	if len(list) != 15 {
-		t.Fatalf("tools = %d, want the site, version, trash and SSL capabilities", len(list))
+	if len(list) != 22 {
+		t.Fatalf("tools = %d, want the site, version, trash, SSL, backup and diagnostics capabilities", len(list))
 	}
 }
 
 func TestTheToolRisksAreRight(t *testing.T) {
 	m, _, _, _, _, _ := newChangeModule(t)
 	want := map[string]tool.Risk{
-		"site.list":          tool.RiskRead,
-		"site.get":           tool.RiskRead,
-		"site.preview":       tool.RiskRead,
-		"site.versions":      tool.RiskRead,
-		"site.trash.list":    tool.RiskRead,
-		"site.apply":         tool.RiskWrite,
-		"site.create":        tool.RiskWrite,
-		"site.update":        tool.RiskWrite,
-		"site.restore":       tool.RiskWrite,
-		"site.trash.restore": tool.RiskWrite,
-		"site.delete":        tool.RiskDestructive,
-		"site.ssl.status":    tool.RiskRead,
-		"site.ssl.issue":     tool.RiskWrite,
-		"site.ssl.renew":     tool.RiskWrite,
-		"site.ssl.settings":  tool.RiskWrite,
+		"site.list":           tool.RiskRead,
+		"site.get":            tool.RiskRead,
+		"site.preview":        tool.RiskRead,
+		"site.versions":       tool.RiskRead,
+		"site.trash.list":     tool.RiskRead,
+		"site.apply":          tool.RiskWrite,
+		"site.create":         tool.RiskWrite,
+		"site.update":         tool.RiskWrite,
+		"site.restore":        tool.RiskWrite,
+		"site.trash.restore":  tool.RiskWrite,
+		"site.delete":         tool.RiskDestructive,
+		"site.ssl.status":     tool.RiskRead,
+		"site.ssl.issue":      tool.RiskWrite,
+		"site.ssl.renew":      tool.RiskWrite,
+		"site.ssl.settings":   tool.RiskWrite,
+		"site.backup_create":  tool.RiskWrite,
+		"site.backup_list":    tool.RiskRead,
+		"site.backup_restore": tool.RiskDestructive,
+		"site.conflicts":      tool.RiskRead,
+		"site.nginx_test":     tool.RiskRead,
+		"site.logs_top":       tool.RiskRead,
+		"site.reload":         tool.RiskWrite,
 	}
 	for name, risk := range want {
 		if got := toolByName(t, m, name).Risk; got != risk {
@@ -145,8 +154,8 @@ func TestTheToolSchemasAreWithinBudget(t *testing.T) {
 			total += size
 		}
 	}
-	if total > 4096 {
-		t.Fatalf("site schemas cost %d bytes, over the 4096-byte budget", total)
+	if total > 6144 {
+		t.Fatalf("site schemas cost %d bytes, over the 6144-byte budget", total)
 	}
 }
 

@@ -124,19 +124,22 @@ func (v Version) Meta() VersionMeta {
 //
 // The web root is not in here on purpose. It was never the panel's to delete.
 type Trash struct {
-	ID         string
-	SiteID     string
-	SiteJSON   string
-	Conf       string
-	SHA256     string
-	Version    int
-	DeletedAt  time.Time
-	ExpiresAt  time.Time
-	RestoredAt *time.Time
-	Actor      string
-	Tool       string
-	ApprovalID string
-	Note       string
+	ID       string
+	SiteID   string
+	SiteJSON string
+	// BindingsJSON is the site/database association snapshot taken before the
+	// site row was deleted. The restore path rebuilds the rows from it.
+	BindingsJSON string
+	Conf         string
+	SHA256       string
+	Version      int
+	DeletedAt    time.Time
+	ExpiresAt    time.Time
+	RestoredAt   *time.Time
+	Actor        string
+	Tool         string
+	ApprovalID   string
+	Note         string
 }
 
 // TrashMeta is a trash entry without the row and the configuration.

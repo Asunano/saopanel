@@ -96,9 +96,57 @@ func (m *SiteManager) runTest(ctx context.Context, limit int, t nginxTarget, arg
 	return m.runLimited(ctx, limit, bin, argv...)
 }
 
-// setprivPath is where util-linux keeps the helper. A full path is used because
-// the agent's PATH is not the operator's.
-const setprivPath = "/usr/bin/setpriv"
+// setprivCandidates are the fixed install locations of util-linux's setpriv,
+// most likely first: Debian and most distributions ship /usr/bin/setpriv,
+// Alpine's util-linux package puts it in /bin, and busybox does not ship it at
+// all. The slice is a variable only so a test can point it at a fake; it is
+// never read from configuration or input.
+var setprivCandidates = []string{"/usr/bin/setpriv", "/bin/setpriv"}
+
+// resolveSetpriv returns the absolute path of a setpriv that can switch uid and
+// gid, or "" when the host has none.
+//
+// A full path is used because the agent's PATH is not the operator's; the PATH
+// lookup is a last resort for an unusual layout, and is accepted only when it
+// is absolute and an executable regular file.
+//
+// Alpine's base image ships /bin/setpriv as a busybox applet. That setpriv only
+// adjusts capabilities and no_new_privs and rejects --reuid/--regid, so for
+// this call it is not a setpriv at all: the caller must fall back exactly as on
+// a host without one, instead of turning every site save into an "unrecognized
+// option" failure.
+func resolveSetpriv() string {
+	for _, p := range setprivCandidates {
+		if usableSetpriv(p) {
+			return p
+		}
+	}
+	p, err := exec.LookPath("setpriv")
+	if err != nil || !filepath.IsAbs(p) || !usableSetpriv(p) {
+		return ""
+	}
+	return p
+}
+
+// usableSetpriv reports whether p is an executable regular file that is not a
+// busybox applet. os.Stat follows symlinks, so the executable check alone
+// accepts Alpine's /bin/setpriv -> /bin/busybox; EvalSymlinks names the binary
+// the link resolves to, which is how the applet is told apart from util-linux.
+func usableSetpriv(p string) bool {
+	if !isExecutableFile(p) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(p)
+	return err == nil && filepath.Base(real) != "busybox"
+}
+
+// isExecutableFile reports whether p is a regular file with an execute bit.
+// os.Stat follows symlinks, so a distro's /bin -> /usr/bin symlink resolves to
+// the real binary.
+func isExecutableFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0
+}
 
 // asService rewrites an nginx argv so the process runs as the account the
 // instance serves under.
@@ -130,7 +178,8 @@ func (m *SiteManager) asService(t nginxTarget, argv []string) (string, []string)
 		// every site save into a puzzling failure.
 		return t.bin, argv
 	}
-	if _, err := os.Stat(setprivPath); err != nil {
+	setpriv := resolveSetpriv()
+	if setpriv == "" {
 		return t.bin, argv
 	}
 	head := []string{
@@ -140,7 +189,7 @@ func (m *SiteManager) asService(t nginxTarget, argv []string) (string, []string)
 		"--bounding-set", "+net_bind_service",
 		t.bin,
 	}
-	return setprivPath, append(head, argv...)
+	return setpriv, append(head, argv...)
 }
 
 // full is the argv nginx needs: the instance flags first, then the command.

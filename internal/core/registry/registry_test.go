@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"saopanel/pkg/tool"
@@ -12,6 +13,7 @@ type fakeModule struct {
 	name  string
 	tools []tool.Tool
 	perms []string
+	mcp   http.Handler
 }
 
 func (f fakeModule) Name() string                { return f.name }
@@ -22,6 +24,7 @@ func (f fakeModule) Start(context.Context) error { return nil }
 func (f fakeModule) Stop(context.Context) error  { return nil }
 func (f fakeModule) Tools() []tool.Tool          { return f.tools }
 func (f fakeModule) Perms() []string             { return f.perms }
+func (f fakeModule) MCP() http.Handler           { return f.mcp }
 
 func readTool(name string) tool.Tool {
 	return tool.Tool{
@@ -55,6 +58,25 @@ func TestRegisterKeepsOrderAndRejectsDuplicates(t *testing.T) {
 	}
 	if r.Len() != 2 {
 		t.Fatalf("len = %d, want 2", r.Len())
+	}
+}
+
+func TestMCPHandlerFollowsModuleState(t *testing.T) {
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	r := New()
+	if err := r.Register(fakeModule{name: "ai", mcp: h}); err != nil {
+		t.Fatal(err)
+	}
+	if r.MCPHandler() == nil {
+		t.Fatal("MCP handler not aggregated")
+	}
+	r.DisableRuntime("ai")
+	if r.MCPHandler() != nil {
+		t.Fatal("disabled module must not expose MCP")
+	}
+	r.EnableRuntime("ai")
+	if r.MCPHandler() == nil {
+		t.Fatal("re-enabled module lost MCP")
 	}
 }
 

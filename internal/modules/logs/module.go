@@ -21,8 +21,11 @@ import (
 	"strings"
 	"sync"
 
+	"saopanel/internal/core/audit"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
+	"saopanel/internal/loglife"
+	"saopanel/internal/selfbackup"
 	"saopanel/pkg/tool"
 )
 
@@ -62,6 +65,10 @@ type Module struct {
 	sources    map[string]Source
 	order      []string
 	siteLogDir string
+	life       *loglife.Manager
+	backups    *selfbackup.Service
+	audit      *audit.SQLSink
+	reg        *registry.Registry
 }
 
 // New builds the module with its registered sources.
@@ -113,6 +120,47 @@ func (m *Module) source(id string) (Source, bool) {
 	return s, ok
 }
 
+// SetLifecycle attaches the in-process rotation manager. Called once at
+// startup, after the registry is built; nil makes the HTTP surface answer
+// lifecycle_unavailable instead of pretending rotation is configured.
+func (m *Module) SetLifecycle(v *loglife.Manager) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.life = v
+}
+
+// SetBackups attaches the panel self-backup service.
+func (m *Module) SetBackups(v *selfbackup.Service) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.backups = v
+}
+
+// SetAudit attaches the hash-chained audit reader.
+func (m *Module) SetAudit(v *audit.SQLSink) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.audit = v
+}
+
+func (m *Module) lifecycle() *loglife.Manager {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.life
+}
+
+func (m *Module) backupService() *selfbackup.Service {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.backups
+}
+
+func (m *Module) auditSink() *audit.SQLSink {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.audit
+}
+
 // Sources lists the registered sources in registration order.
 func (m *Module) Sources() []Source {
 	m.discoverSiteSources()
@@ -134,7 +182,18 @@ func (m *Module) Meta() registry.Meta {
 
 func (m *Module) Depends() []string { return nil }
 
-func (m *Module) Register(*registry.Registry) error { return nil }
+// Register captures the registry so backup.* can resolve site/database tools
+// at call time, then publishes the menu-less backup namespace. Order does not
+// matter: the delegated tools only have to exist when a backup.* call runs.
+func (m *Module) Register(r *registry.Registry) error {
+	if r == nil {
+		return fmt.Errorf("logs: registry is nil")
+	}
+	m.mu.Lock()
+	m.reg = r
+	m.mu.Unlock()
+	return r.RegisterToolProvider(backupProvider, m.backupTools()...)
+}
 
 func (m *Module) Start(context.Context) error { return nil }
 func (m *Module) Stop(context.Context) error  { return nil }

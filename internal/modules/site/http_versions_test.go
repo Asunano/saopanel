@@ -167,14 +167,19 @@ func TestRestoreFromTheTrash(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		Site  sitemodel.Site      `json:"site"`
-		Trash sitemodel.TrashMeta `json:"trash"`
+		Site             sitemodel.Site      `json:"site"`
+		Trash            sitemodel.TrashMeta `json:"trash"`
+		BindingsRestored int                 `json:"bindings_restored"`
+		BindingWarnings  []string            `json:"binding_warnings"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.Site.ID != "blog" || body.Trash.RestoredAt == nil {
 		t.Fatalf("restore response = %+v", body)
+	}
+	if body.BindingsRestored != 0 || len(body.BindingWarnings) != 0 {
+		t.Fatalf("restore binding fields = %d/%v", body.BindingsRestored, body.BindingWarnings)
 	}
 }
 

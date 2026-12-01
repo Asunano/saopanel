@@ -10,8 +10,21 @@
 #
 # Precedence: defaults < flags < this file < environment.
 # Environment: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+#              SAOPANEL_PANEL_TLS_ENABLED, SAOPANEL_PANEL_TLS_LISTEN,
+#              SAOPANEL_PANEL_TLS_CERT_FILE, SAOPANEL_PANEL_TLS_KEY_FILE,
+#              SAOPANEL_PANEL_TLS_SELF_SIGNED,
 #              SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE,
 #              SAOPANEL_ACME_EMAIL, SAOPANEL_ACME_DIRECTORY,
+#              SAOPANEL_DOCKER_ENABLED, SAOPANEL_DOCKER_SOCKET,
+#              SAOPANEL_DOCKER_ALLOW_ALL,
+#              SAOPANEL_FILE_TRASH_DIR, SAOPANEL_FILE_TRASH_KEEP_DAYS,
+#              SAOPANEL_LOG_LIFECYCLE_ENABLED, SAOPANEL_LOG_LIFECYCLE_SCHEDULE,
+#              SAOPANEL_LOG_LIFECYCLE_MAX_SIZE_MB, SAOPANEL_LOG_LIFECYCLE_MAX_AGE_DAYS,
+#              SAOPANEL_LOG_LIFECYCLE_KEEP_FILES, SAOPANEL_LOG_LIFECYCLE_COMPRESS,
+#              SAOPANEL_SELF_BACKUP_ENABLED, SAOPANEL_SELF_BACKUP_DIR,
+#              SAOPANEL_SELF_BACKUP_KEEP, SAOPANEL_SELF_BACKUP_AT,
+#              SAOPANEL_AUDIT_RETENTION_DAYS,
+#              SAOPANEL_APPSTORE_INDEX_URL, SAOPANEL_APPSTORE_INDEX_PUBKEY,
 #              SAOPANEL_GOGC, SAOPANEL_GOMEMLIMIT
 #
 # Unknown keys are rejected at startup: a typo fails loudly instead of being
@@ -28,15 +41,33 @@ log_level: info
 http:
   port: 8080
 
+# Optional second HTTPS listener. HTTP is never disabled: if the certificate
+# or the HTTPS port is broken, the HTTP entrance remains available for rescue.
+# With cert_file/key_file empty and self_signed true, the panel creates
+# state/certs/panel-tls.crt|key once (key 0600) and never overwrites it.
+# Setting self_signed false without a pair refuses HTTPS instead of silently
+# creating a self-signed endpoint.
+panel_tls:
+  enabled: false
+  listen: ":8443"
+  cert_file: ""
+  key_file: ""
+  self_signed: true
+
 # The entrance gate (06 §3.2.1). It is anti-scanning, not authentication: keep
 # the password, the login limiter and 2FA.
-# `enabled` only takes effect together with a path: a gate without a door cannot
-# work, so the panel logs a warning and keeps "/" reachable.
+# The binary's default is enabled: true, and a gate without a door (enabled with
+# an empty path) is fail-closed, not off: every path except /healthz, /api/health,
+# /agent and /favicon.ico returns 404 and the startup line reads
+# gate="on path=unset (all 404 except /healthz)". Running without the gate is an
+# explicit choice: enabled: false here, install.sh --no-secret, or
+# SAOPANEL_ENTRANCE=off in the environment, which is what deploy/docker-compose.yml
+# sets by default for a container that sits behind a reverse proxy.
 security:
   entrance:
     enabled: false
-    # The one-time entrance. Empty means the gate is off: "/" is reachable
-    # directly, which is what a container behind a reverse proxy wants.
+    # The one-time entrance. enabled: false above is what leaves "/" reachable
+    # directly in this example; an empty path alone does not turn the gate off.
     # install.sh generates ten random characters on a fresh install and reuses
     # this value on every reinstall.
     path: ""
@@ -68,3 +99,77 @@ security:
 # rejected even when they appear below an allowed directory.
 database:
   sqlite_allow_dirs: []
+
+# Host Docker management is off by default: the Docker socket is effectively
+# root. The agent process opens this socket; the panel never mounts it. Enable
+# only on a host whose agent you trust with admin-equivalent power.
+# allowed_containers entries are exact names or prefixes ending in "*".
+# Start/stop/restart/remove, logs/stats and Compose project actions are
+# restricted to this list; inspect/list stay readable for the admin.
+# pull/prune are module-wide image operations. `allow_all_containers` bypasses
+# the container list and should be used only on a dedicated host.
+# socket is also read by the host agent (etc/agent/agent.yaml or
+# SAOPANEL_DOCKER_SOCKET); the panel only uses it for status display.
+docker:
+  enabled: false
+  socket: /var/run/docker.sock
+  allowed_containers: []
+  allow_all_containers: false
+
+# Application-store signed index (M6). Both values are environment variables,
+# not panel.yaml keys: the index is a deployment trust anchor and does not need
+# to be editable from the web UI.
+#
+#   SAOPANEL_APPSTORE_INDEX_URL     absolute URL ending in /index.json
+#                                  production must be https; plain http is only
+#                                  accepted for a loopback test source
+#   SAOPANEL_APPSTORE_INDEX_PUBKEY  base64 of the raw 32-byte Ed25519 public key
+#
+# The detached signature is fetched from the same path with a `.sig` suffix
+# (`index.json.sig`) and covers the exact index bytes. Both variables must be
+# set together; setting only one is shown as a configuration error and leaves
+# the local share/manifests usable. With neither set, the store stays local.
+#
+# Cache: <state>/appstore/manifests (paths.State()/appstore/manifests). A
+# refresh downloads and verifies the index, verifies every manifest sha256, and
+# atomically switches `current.json`. A failed refresh keeps the previous
+# generation and the previous ManifestDir; it never serves a half-written
+# index. Startup tries one background refresh and does not block HTTP.
+# SAOPANEL_APPSTORE_INDEX_URL=https://apps.example.com/index.json
+# SAOPANEL_APPSTORE_INDEX_PUBKEY=<base64-ed25519-public-key>
+
+# Log lifecycle. The panel rotates in-process, so this works in a container
+# without systemd or the host's logrotate. install.sh additionally writes
+# /etc/logrotate.d/saopanel as a system fallback (copytruncate).
+#
+# dirs empty means <root>/log (panel/app logs) plus the configured site log
+# directory. An explicit list may only name a directory below one of those
+# roots; symlinks are resolved and an escape is refused. Retention deletes only
+# archives this package created; the active .log is never deleted. Rotation
+# uses copytruncate because nginx/php-fpm may hold an open descriptor and the
+# unprivileged panel cannot signal them to reopen; the generated logrotate file
+# uses the same mode.
+log_lifecycle:
+  enabled: true
+  dirs: []
+  max_size_mb: 10
+  max_age_days: 7
+  keep_files: 3
+  compress: true
+  schedule: daily      # daily (03:20 local) | hourly
+
+# The panel backs up its own SQLite database every day at 03:10 with
+# VACUUM INTO. Each snapshot has a .sha256 sidecar and a manifest; the newest
+# `keep` snapshots are retained. state/secrets/auth.key is copied beside the
+# database because a restored TOTP secret is unreadable without it.
+#
+# Restore: stop the panel, then
+#   saopanel restore --from /opt/saopanel/state/backups/panel/panel-....db --yes
+# `--recover` without --from picks the newest backup that passes the hash and
+# integrity checks; it never creates an empty database.
+self_backup:
+  enabled: true
+  dir: ""              # default <root>/state/backups/panel
+  keep: 7
+  at: "03:10"
+  audit_retention_days: 90

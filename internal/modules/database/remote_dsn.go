@@ -25,6 +25,9 @@ type dialInfo struct {
 	User     string
 	Database string
 	Password string
+	// Socket is a Unix socket path or a PostgreSQL socket directory. It is
+	// empty for TCP connections.
+	Socket string
 }
 
 // schemeOf names the URL scheme a dsn starts with, if any.
@@ -88,6 +91,9 @@ func normalizeMySQLDSN(raw string) string {
 	trimmed, isURL := stripMySQLScheme(raw)
 	if !isURL {
 		return strings.TrimSpace(raw)
+	}
+	if cfg, ok := mysqlUnixURIConfig(trimmed); ok {
+		return cfg.FormatDSN()
 	}
 	cfg, ok := mysqlURIConfig(trimmed)
 	if !ok {
@@ -183,20 +189,6 @@ func mysqlURIConfig(rest string) (*mysql.Config, bool) {
 		cfg.Addr = joinHostPort(location, "3306")
 	}
 	return cfg, true
-}
-
-// joinHostPort brackets IPv6 exactly once: pasted `[::1]` must not become `[[::1]]`.
-func joinHostPort(host, port string) string {
-	host = strings.TrimSpace(host)
-	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
-		host = host[1 : len(host)-1]
-	}
-	return net.JoinHostPort(host, port)
-}
-
-func validPort(port string) bool {
-	n, err := strconv.Atoi(port)
-	return err == nil && n > 0 && n < 65536
 }
 
 // redactDSN keeps the shape of what was typed and hides the secret.

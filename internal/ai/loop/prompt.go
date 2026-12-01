@@ -8,7 +8,7 @@ import "strings"
 // systemPrompt renders the fixed skeleton plus the tool catalogue. The text is
 // deliberately short: it is charged against the same 24k budget as everything
 // else, and every line here is repeated on every turn.
-func systemPrompt(block string) string {
+func systemPrompt(block, hints string) string {
 	var b strings.Builder
 	b.WriteString("你是 saopanel 的服务器运维助手。回答用中文，先给结论再给证据。\n")
 	b.WriteString("你可以调用下面列出的工具。工具调用必须先由用户在界面上确认；在确认之前不要声称已经执行。\n")
@@ -19,6 +19,10 @@ func systemPrompt(block string) string {
 	if block != "" {
 		b.WriteString("\n可用工具：\n")
 		b.WriteString(block)
+	}
+	if hints != "" {
+		b.WriteString("\n本轮已启用的技能：")
+		b.WriteString(hints)
 	}
 	return b.String()
 }

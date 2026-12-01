@@ -9,14 +9,23 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
+	"saopanel/internal/ai/automation"
 	"saopanel/internal/ai/client"
+	aidocs "saopanel/internal/ai/docs"
 	aihist "saopanel/internal/ai/history"
 	ailp "saopanel/internal/ai/loop"
+	"saopanel/internal/ai/mcp"
+	"saopanel/internal/ai/observability"
 	"saopanel/internal/ai/provider"
+	"saopanel/internal/ai/skills"
+	aitools "saopanel/internal/ai/tools"
+	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
+	"saopanel/internal/core/rt"
 	"saopanel/internal/core/sse"
 	"saopanel/pkg/tool"
 )
@@ -54,6 +63,17 @@ type Deps struct {
 	// Loop is the orchestration the chat endpoint drives. A nil Loop means the
 	// streaming-only behaviour from the previous package (tests use both).
 	Loop Loop
+	// Nodes validates an explicit node selector before a turn starts. The
+	// concrete *nodehub.Hub satisfies it; nil keeps the legacy "most recent
+	// node" behaviour and makes an explicit node_id a 503 instead of a guess.
+	Nodes NodeLister
+}
+
+// NodeLister is the roster the chat endpoint needs to answer "unknown" and
+// "offline" before streaming opens. Keeping it narrow avoids importing the hub
+// itself into the module's wiring.
+type NodeLister interface {
+	List() []nodehub.NodeView
 }
 
 // Loop is the orchestration surface the module needs. internal/ai/loop
@@ -75,6 +95,15 @@ type providerChoice struct {
 type Module struct {
 	deps Deps
 	reg  *registry.Registry
+
+	docs   *aidocs.Store
+	skills *skills.Store
+	stats  *observability.Store
+	auto   *automation.Service
+	mcp    *mcp.Server
+
+	stopOnce sync.Once
+	stop     chan struct{}
 }
 
 // New builds the module with its dependencies. The registry is captured in
@@ -94,13 +123,40 @@ func (*Module) Depends() []string { return nil }
 // No I/O: the projection happens per request.
 func (m *Module) Register(r *registry.Registry) error {
 	m.reg = r
+	m.initStores()
+	if m.docs == nil {
+		return nil
+	}
+	if err := r.RegisterToolProvider("docs", m.docTools()...); err != nil {
+		return err
+	}
+	if err := r.RegisterToolProvider("plan", m.planTools()...); err != nil {
+		return err
+	}
 	return nil
 }
 
-// Start/Stop have nothing to do: a turn opens and closes its own resources, and
-// an idle panel must not hold an HTTP client warm for a feature nobody uses.
-func (*Module) Start(context.Context) error { return nil }
-func (*Module) Stop(context.Context) error  { return nil }
+// Start launches the daily inspection scheduler. It is a no-op when the AI
+// database layer is not wired; the chat path itself still opens no resources
+// until a turn is requested.
+func (m *Module) Start(context.Context) error {
+	if m.auto == nil || m.stop != nil {
+		return nil
+	}
+	m.stop = make(chan struct{})
+	rt.Go("ai.automation", func(context.Context) { m.automationLoop() })
+	return nil
+}
+
+func (m *Module) Stop(context.Context) error {
+	m.stopOnce.Do(func() {
+		if m.stop != nil {
+			close(m.stop)
+			m.stop = nil
+		}
+	})
+	return nil
+}
 
 // Routes declares the page. RouteBuiltin means a Vue component ships with the
 // panel; the chat view lands with the frontend package.
@@ -131,13 +187,42 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /conversations/{id}", m.handleConversationGet)
 	mux.HandleFunc("PUT /conversations/{id}", m.handleConversationSave)
 	mux.HandleFunc("DELETE /conversations/{id}", m.handleConversationDelete)
+	mux.HandleFunc("GET /docs", m.handleDocsList)
+	mux.HandleFunc("POST /docs", m.handleDocsCreate)
+	mux.HandleFunc("GET /docs/{id}", m.handleDocsGet)
+	mux.HandleFunc("PATCH /docs/{id}", m.handleDocsPatch)
+	mux.HandleFunc("DELETE /docs/{id}", m.handleDocsDelete)
+	mux.HandleFunc("GET /skills", m.handleSkillsList)
+	mux.HandleFunc("PUT /skills", m.handleSkillsSave)
+	mux.HandleFunc("GET /stats", m.handleStats)
+	mux.HandleFunc("GET /automation", m.handleAutomationGet)
+	mux.HandleFunc("PUT /automation", m.handleAutomationSave)
+	mux.HandleFunc("POST /automation/run", m.handleAutomationRun)
+	mux.HandleFunc("POST /mcp", m.handleMCP)
 	return mux
 }
 
 // UseLoop attaches the orchestrator. It is called once at startup, after the
 // registry exists: the loop needs the registry, and the registry needs the
 // module, so one of them has to be wired second.
-func (m *Module) UseLoop(l Loop) { m.deps.Loop = l }
+func (m *Module) UseLoop(l Loop) {
+	m.deps.Loop = l
+	cfg, ok := l.(interface {
+		SetToolFilter(func([]aitools.Tool) []aitools.Tool)
+		SetSkillHints(func() string)
+	})
+	if !ok || m.skills == nil {
+		return
+	}
+	cfg.SetToolFilter(m.toolFilter)
+	cfg.SetSkillHints(m.skillHints)
+}
+
+// SetNodes wires the roster after the hub exists. The composition root builds
+// modules before the hub, so this is the same second-half wiring UseLoop uses.
+func (m *Module) SetNodes(n NodeLister) {
+	m.deps.Nodes = n
+}
 
 func (m *Module) client() *client.Client {
 	if m.deps.Client != nil {

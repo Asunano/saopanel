@@ -49,6 +49,22 @@ type Sink interface {
 	Emit(ctx context.Context, ev Event)
 }
 
+// MultiSink fans one event out to several sinks. It is how the panel keeps the
+// structured journal line while also writing the hash-chained SQLite table:
+// call sites still see one Emit.
+type MultiSink struct {
+	Sinks []Sink
+}
+
+// Emit sends to every non-nil sink in order.
+func (m MultiSink) Emit(ctx context.Context, ev Event) {
+	for _, s := range m.Sinks {
+		if s != nil {
+			s.Emit(ctx, ev)
+		}
+	}
+}
+
 // LogSink writes one structured line per event: `msg=audit` plus the event's
 // fields as attributes. With a JSON log handler the line is a JSON object; with
 // the default text handler it is key=value, which journalctl filters happily.

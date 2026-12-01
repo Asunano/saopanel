@@ -11,12 +11,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"time"
 
+	"saopanel/internal/auth"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/registry"
+	"saopanel/pkg/protocol"
 	"saopanel/pkg/tool"
 )
 
@@ -26,6 +29,7 @@ const (
 	CodeUnauthenticated  = "unauthenticated"
 	CodePermissionDenied = "permission_denied"
 	CodeNodeOffline      = "node_offline"
+	CodeNodeNotFound     = protocol.CodeNodeNotFound
 	CodeToolNotFound     = "tool_not_found"
 	CodeArgsInvalid      = "args_invalid"
 	CodeApprovalRequired = "approval_required"
@@ -68,12 +72,16 @@ type Meta struct {
 // Request is the invoke body. request_id is filled in by the transport, never
 // by the client.
 type Request struct {
-	Tool      string          `json:"tool"`
-	Args      json.RawMessage `json:"args,omitempty"`
-	Approval  string          `json:"approval,omitempty"`
-	Actor     string          `json:"-"`
-	Role      string          `json:"-"`
-	RequestID string          `json:"-"`
+	Tool     string          `json:"tool"`
+	Args     json.RawMessage `json:"args,omitempty"`
+	Approval string          `json:"approval,omitempty"`
+	Actor    string          `json:"-"`
+	Role     string          `json:"-"`
+	// APIKey marks a script principal. It is set by the transport, never by a
+	// client body, and only tightens the risk gate.
+	APIKey    bool     `json:"-"`
+	Scopes    []string `json:"-"`
+	RequestID string   `json:"-"`
 }
 
 // Approver is the approval gate. Consume validates the nonce and burns it.
@@ -112,7 +120,7 @@ func (d *Dispatcher) Invoke(ctx context.Context, req Request) (Envelope, int) {
 	}
 	env.Meta.Module = module
 
-	ctx, code, msg = d.gate(ctx, req, t)
+	ctx, code, msg = d.gate(ctx, req, module, t)
 	if code != "" {
 		return env.fail(code, msg, start)
 	}
@@ -165,8 +173,24 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 // gate enforces the approval requirement for write-risk tools. The nonce is
 // bound to the tool and a hash of the arguments, so an approval for one payload
 // cannot be replayed for another.
-func (d *Dispatcher) gate(ctx context.Context, req Request, t tool.Tool) (context.Context, string, string) {
-	ctx = approval.WithRole(approval.WithActor(ctx, req.Actor), req.Role)
+func (d *Dispatcher) gate(ctx context.Context, req Request, module string, t tool.Tool) (context.Context, string, string) {
+	// A transport may authenticate once and carry the principal in context
+	// (MCP does). Explicit request fields win, but an empty field must not
+	// silently erase an already-authenticated role or key scope.
+	req = requestPrincipal(ctx, req)
+	ctx = approval.WithPrincipal(ctx, approval.Principal{
+		Actor: req.Actor, Role: req.Role, APIKey: req.APIKey, Scopes: req.Scopes,
+	})
+	if !auth.CanTool(req.Role, module, t.Risk) {
+		return ctx, CodePermissionDenied,
+			"role " + roleLabel(req.Role) + " may not run " + t.Risk.String() +
+				" tools in module " + module
+	}
+	// API keys are stricter than their role: even an admin key must opt in to
+	// destructive tools explicitly at creation time (01 §4.7).
+	if req.APIKey && t.Risk == tool.RiskDestructive && !auth.AllowsDestructive(req.Scopes) {
+		return ctx, CodePermissionDenied, "this api key may not run destructive tools"
+	}
 	if !t.Risk.NeedsApproval() {
 		return ctx, "", ""
 	}
@@ -183,6 +207,37 @@ func (d *Dispatcher) gate(ctx context.Context, req Request, t tool.Tool) (contex
 		return ctx, code, err.Error()
 	}
 	return approval.WithID(ctx, a.ID), "", ""
+}
+
+// requestPrincipal fills the authorization fields from the context principal
+// when the caller did not set them. The direction is deliberately one-way:
+// context can tighten or supply a credential, but a request body never sets
+// these fields (Request marks them json:"-").
+func requestPrincipal(ctx context.Context, req Request) Request {
+	p, ok := approval.PrincipalFrom(ctx)
+	if !ok {
+		return req
+	}
+	if req.Actor == "" {
+		req.Actor = p.Actor
+	}
+	if req.Role == "" {
+		req.Role = p.Role
+	}
+	if !req.APIKey {
+		req.APIKey = p.APIKey
+	}
+	if len(req.Scopes) == 0 {
+		req.Scopes = p.Scopes
+	}
+	return req
+}
+
+func roleLabel(role string) string {
+	if role == "" {
+		return "internal"
+	}
+	return role
 }
 
 // run applies the timeout and maps a tool error to its envelope code.
@@ -203,6 +258,10 @@ func (d *Dispatcher) run(ctx context.Context, req Request, t tool.Tool, module s
 			code = coded.Code()
 		case errors.Is(err, context.DeadlineExceeded):
 			code = CodeTimeout
+		case errors.Is(err, fs.ErrPermission):
+			// A tool that hits EACCES/EPERM (file.* on a root-owned path,
+			// an unreadable secret) must surface as 403, not 500.
+			code = CodePermissionDenied
 		}
 		d.log.Warn("tool failed", "tool", req.Tool, "module", module, "code", code, "err", err)
 		return nil, code, err.Error()
@@ -228,6 +287,8 @@ func StatusFor(code string) int {
 	case CodePermissionDenied, CodeOutsideToolRoots:
 		return 403
 	case CodeToolNotFound:
+		return 404
+	case CodeNodeNotFound:
 		return 404
 	case CodeArgsInvalid:
 		return 422

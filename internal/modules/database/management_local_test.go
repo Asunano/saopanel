@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	mysql "github.com/go-sql-driver/mysql"
@@ -20,7 +21,7 @@ func TestLocalProviderForFindsPackagedApp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mariadb discovery: %v", err)
 	}
-	if provider.AppID != "mariadb" || provider.User != "root" || provider.Database != "mysql" {
+	if provider.AppID != "mariadb" || provider.SocketFile != "mysqld.sock" {
 		t.Fatalf("provider = %+v", provider)
 	}
 
@@ -167,7 +168,7 @@ func TestLocalAdminSpecRoundTrip(t *testing.T) {
 	provider := localProvider{
 		AppID: "mariadb",
 		localEngine: localEngine{
-			Engine: engineMySQL, SocketFile: "mysqld.sock", User: "root", Database: "mysql",
+			Engine: engineMySQL, SocketFile: "mysqld.sock",
 		},
 	}
 	if provider.socketPath() != filepath.Join(runDir, "mariadb", "mysqld.sock") {
@@ -181,7 +182,7 @@ func TestLocalAdminSpecRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse built dsn: %v", err)
 	}
-	if cfg.Net != "unix" || cfg.Addr != provider.socketPath() || cfg.User != "root" || cfg.DBName != "mysql" {
+	if cfg.Net != "unix" || cfg.Addr != provider.socketPath() || cfg.User != "saopanel" || cfg.DBName != "mysql" {
 		t.Fatalf("built dsn = %+v", cfg)
 	}
 	// The same value must parse back: openAdminSession reads this file later.
@@ -191,7 +192,7 @@ func TestLocalAdminSpecRoundTrip(t *testing.T) {
 
 	pg := localProvider{
 		AppID:       "postgresql",
-		localEngine: localEngine{Engine: enginePostgres, User: "postgres", Database: "postgres"},
+		localEngine: localEngine{Engine: enginePostgres},
 	}
 	pgSpec, err := localAdminSpec(pg)
 	if err != nil {
@@ -201,8 +202,8 @@ func TestLocalAdminSpecRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("postgres parse back: %v", err)
 	}
-	if back.engine != enginePostgres {
-		t.Fatalf("postgres spec engine = %s", back.engine)
+	if back.engine != enginePostgres || !strings.Contains(back.secretDSN, "saopanel") {
+		t.Fatalf("postgres spec = %+v", back)
 	}
 }
 

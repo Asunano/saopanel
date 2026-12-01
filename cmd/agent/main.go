@@ -86,7 +86,7 @@ func run(args []string) error {
 	if source != "flag" {
 		logger.Debug("node token loaded", "source", source)
 	}
-	return runAgent(o, prof, logger, dataDir, server, token, cfg.Site)
+	return runAgent(o, prof, logger, dataDir, server, token, cfg.Site, cfg.DockerSocket())
 }
 
 func parseAgentFlags(args []string) (agentOpts, error) {
@@ -128,7 +128,8 @@ func resolveTargets(o agentOpts, cfg config.Config, logger *slog.Logger) (string
 	return dataDir, server
 }
 
-func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string, siteCfg config.Site) error {
+func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, server, token string,
+	siteCfg config.Site, dockerSocket string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// data_dir is the installation root for both halves; everything the agent
@@ -136,13 +137,15 @@ func runAgent(o agentOpts, prof profile.Profile, logger *slog.Logger, dataDir, s
 	paths.SetRoot(dataDir)
 
 	agent, err := agentcore.New(agentcore.Options{
-		Server:      server,
-		Token:       token,
-		DataDir:     paths.AgentDir(),
-		Logger:      logger,
-		Version:     Version,
-		Tiny:        o.tiny,
-		SampleEvery: prof.SampleEvery,
+		Server:       server,
+		Token:        token,
+		DataDir:      paths.AgentDir(),
+		Root:         paths.Root(),
+		Logger:       logger,
+		Version:      Version,
+		Tiny:         o.tiny,
+		SampleEvery:  prof.SampleEvery,
+		DockerSocket: dockerSocket,
 		Site: agentcore.SiteOptions{
 			NginxBin:    siteCfg.NginxBin,
 			ConfDir:     siteCfg.ConfDir,

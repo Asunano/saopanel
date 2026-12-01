@@ -77,17 +77,22 @@ func (m *Module) Archive(ctx context.Context, id string) error {
 // the configuration is in the trash and the row is still there, so the site
 // is a row with no configuration. It has to be put back.
 func (m *Module) archiveSite(ctx context.Context, st Store, archiver Archiver, trash TrashStore, v sitemodel.Site) error {
+	bindingsJSON, err := m.snapshotSiteDatabases(ctx, v.ID)
+	if err != nil {
+		return fmt.Errorf("the site database bindings could not be snapshotted: %w", err)
+	}
 	// The trash entry is written first. If the archive on the node fails,
 	// nothing has moved yet and the entry can simply be removed.
 	entry := sitemodel.Trash{
-		ID:        m.trashID(v.ID),
-		SiteID:    v.ID,
-		SiteJSON:  siteJSON(v),
-		Conf:      m.currentConf(ctx, v),
-		Version:   v.Version,
-		DeletedAt: time.Now().UTC(),
-		Actor:     "panel",
-		Tool:      "site.delete",
+		ID:           m.trashID(v.ID),
+		SiteID:       v.ID,
+		SiteJSON:     siteJSON(v),
+		BindingsJSON: bindingsJSON,
+		Conf:         m.currentConf(ctx, v),
+		Version:      v.Version,
+		DeletedAt:    time.Now().UTC(),
+		Actor:        "panel",
+		Tool:         "site.delete",
 	}
 	if err := trash.InsertTrash(ctx, entry); err != nil {
 		return fmt.Errorf("the site could not be put in the trash: %w", err)

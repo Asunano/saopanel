@@ -1,5 +1,5 @@
-// M4-A read-only database inventory endpoints. JSON in, JSON out; errors
-// carry a stable code so the page can show the right state.
+// Database server management plus the legacy read-only inventory. JSON in,
+// JSON out; errors carry a stable code so the page can show the right state.
 
 export interface DatabaseSource {
   id: string
@@ -25,6 +25,116 @@ export interface DatabaseList {
   count: number
   sqlite_enabled: boolean
   allow_dirs?: string[]
+}
+
+export interface DatabaseServer {
+  id: string
+  node_id: string
+  engine: string
+  version?: string
+  listen: string
+  management_mode: 'managed' | 'adopted' | 'readonly'
+  app_id?: string
+  auth_mode: 'socket' | 'secret'
+  capabilities: string[]
+  state: string
+  has_admin_secret: boolean
+  created_at: string
+  last_ok_at?: string
+}
+
+export interface DatabaseServerList {
+  servers: DatabaseServer[]
+  count: number
+}
+
+/** The panel records removed and the database assets deliberately retained. */
+export interface UnregisterDatabaseServerResult {
+  unregistered: string
+  engine: string
+  management_mode: string
+  catalog_databases: number
+  backup_records: number
+  backup_files_retained: number
+  site_bindings: number
+  secret_removed: boolean
+  warnings: string[]
+}
+
+export interface AdoptDatabaseServerInput {
+  id: string
+  engine: 'mysql' | 'postgres'
+  dsn: string
+  management_mode: 'adopted' | 'readonly'
+  confirm: string
+}
+
+export interface ManagedDatabase {
+  id: string
+  server_id: string
+  name: string
+  charset?: string
+  state: string
+  size_bytes: number
+  created_at: string
+}
+
+export interface ServerDatabaseList {
+  server: DatabaseServer
+  databases: ManagedDatabase[]
+  stale?: boolean
+  warning?: string
+}
+
+/** One retained logical dump of a server-first database. */
+export interface ServerDatabaseBackup {
+  server_id: string
+  database_name: string
+  backup_name: string
+  job_id?: string
+  size_bytes: number
+  state: string
+  error_code?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ServerDatabaseBackupList {
+  server: DatabaseServer
+  database: string
+  backups: ServerDatabaseBackup[]
+}
+
+export interface ServerDatabaseBackupResult {
+  job: { id: string; status: string }
+  backup: ServerDatabaseBackup
+}
+
+export interface ServerUserList {
+  server: DatabaseServer
+  users: DatabaseUser[]
+}
+
+export interface NewServerUser {
+  user: string
+  host: string
+  password: string
+}
+
+export interface ServerGrantInput {
+  host: string
+  database: string
+  schema?: string
+  table?: string
+  privileges: string[]
+  confirm?: string
+}
+
+export interface ServerGrantList {
+  server: DatabaseServer
+  user: DatabaseUser
+  database?: string
+  grants: DatabaseGrant[]
 }
 
 export interface DatabaseColumn {
@@ -111,6 +221,7 @@ export interface DatabaseUser {
   locked?: boolean
   can_login?: boolean
   super?: boolean
+  protected?: boolean
 }
 
 export interface DatabaseUsers {
@@ -201,6 +312,257 @@ async function read<T>(response: Response): Promise<T> {
 
 export async function listDatabases(): Promise<DatabaseList> {
   return read<DatabaseList>(await fetch('/api/database/databases'))
+}
+
+export async function listDatabaseServers(): Promise<DatabaseServerList> {
+  return read<DatabaseServerList>(await fetch('/api/database/servers'))
+}
+
+export async function adoptDatabaseServer(
+  input: AdoptDatabaseServerInput,
+): Promise<DatabaseServer> {
+  const body = await read<{ server: DatabaseServer }>(
+    await fetch('/api/database/servers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.server
+}
+
+export async function getDatabaseServer(id: string): Promise<DatabaseServer> {
+  const body = await read<{ server: DatabaseServer }>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}`),
+  )
+  return body.server
+}
+
+export async function unregisterDatabaseServer(
+  id: string,
+  confirm: string,
+): Promise<UnregisterDatabaseServerResult> {
+  const q = `?confirm=${encodeURIComponent(confirm)}`
+  return read<UnregisterDatabaseServerResult>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}${q}`, { method: 'DELETE' }),
+  )
+}
+
+export async function listServerDatabases(id: string): Promise<ServerDatabaseList> {
+  return read<ServerDatabaseList>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}/databases`),
+  )
+}
+
+export async function createServerDatabase(
+  id: string,
+  name: string,
+  confirm: string,
+): Promise<ManagedDatabase> {
+  const body = await read<{ database: ManagedDatabase }>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}/databases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, confirm }),
+    }),
+  )
+  return body.database
+}
+
+export async function deleteServerDatabase(
+  id: string,
+  name: string,
+  confirm: string,
+): Promise<void> {
+  const q = `?confirm=${encodeURIComponent(confirm)}`
+  await read<unknown>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(name)}${q}`,
+      { method: 'DELETE' },
+    ),
+  )
+}
+
+export async function listServerDatabaseBackups(
+  id: string,
+  database: string,
+): Promise<ServerDatabaseBackupList> {
+  return read<ServerDatabaseBackupList>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups`,
+    ),
+  )
+}
+
+export async function createServerDatabaseBackup(
+  id: string,
+  database: string,
+  name = '',
+): Promise<ServerDatabaseBackupResult> {
+  return read<ServerDatabaseBackupResult>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(name ? { name } : {}),
+      },
+    ),
+  )
+}
+
+export async function deleteServerDatabaseBackup(
+  id: string,
+  database: string,
+  backup: string,
+  confirm: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm }),
+      },
+    ),
+  )
+}
+
+export async function restoreServerDatabaseBackup(
+  id: string,
+  database: string,
+  backup: string,
+  confirm: string,
+): Promise<{ job: { id: string; status: string } }> {
+  return read<{ job: { id: string; status: string } }>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}/restore`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm }),
+      },
+    ),
+  )
+}
+
+/**
+ * serverDatabaseBackupDownloadURL is a same-origin URL. A plain anchor click
+ * carries the HttpOnly session cookie, and the browser streams the dump to
+ * disk instead of buffering the whole file in JavaScript.
+ */
+export function serverDatabaseBackupDownloadURL(
+  id: string,
+  database: string,
+  backup: string,
+): string {
+  return `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}/download`
+}
+
+export async function listServerUsers(id: string): Promise<ServerUserList> {
+  const body = await read<{ server: DatabaseServer; users?: UserWire[] }>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}/users`),
+  )
+  return { server: body.server, users: (body.users ?? []).map(toUser) }
+}
+
+export async function createServerUser(
+  id: string,
+  input: NewServerUser,
+): Promise<DatabaseUser> {
+  const body = await read<{ user: DatabaseUser }>(
+    await fetch(`/api/database/servers/${encodeURIComponent(id)}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.user
+}
+
+export async function deleteServerUser(
+  id: string,
+  user: string,
+  host: string,
+  confirm: string,
+): Promise<DatabaseUser> {
+  const q = `?host=${encodeURIComponent(host)}&confirm=${encodeURIComponent(confirm)}`
+  const body = await read<{ user: DatabaseUser }>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}${q}`,
+      { method: 'DELETE' },
+    ),
+  )
+  return body.user
+}
+
+export async function listServerUserGrants(
+  id: string,
+  user: string,
+  host: string,
+  database = '',
+): Promise<ServerGrantList> {
+  const q = new URLSearchParams({ host })
+  if (database) q.set('database', database)
+  return read<ServerGrantList>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants?${q}`,
+    ),
+  )
+}
+
+export async function grantServerUser(
+  id: string,
+  user: string,
+  input: ServerGrantInput,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+    ),
+  )
+}
+
+export async function revokeServerUser(
+  id: string,
+  user: string,
+  input: ServerGrantInput,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+    ),
+  )
+}
+
+export async function setServerUserPassword(
+  id: string,
+  user: string,
+  host: string,
+  password: string,
+  confirm: string,
+): Promise<void> {
+  await read<unknown>(
+    await fetch(
+      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, password, confirm }),
+      },
+    ),
+  )
 }
 
 export interface RemoteDSNParts {

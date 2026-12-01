@@ -1,14 +1,10 @@
 // Package site is the 网站 module (M3 S1): a site is a row, and nginx is told
 // about it through one file per site.
 //
-// The split is the point. The panel validates, renders and remembers; the
-// agent (root) writes the file, proves it with `nginx -t`, reloads, and puts
-// the old file back when either step fails. The panel has no write access to
-// the host's nginx tree and no business having one.
+// The split is the point: the panel validates and remembers, while the agent
+// writes, proves with `nginx -t`, reloads and rolls back on failure.
 //
-// S1 is static sites on port 80: no PHP, no proxy, no TLS, and no taking over
-// the host's nginx. The only host-side file is the include symlink; its body
-// lives in the panel root, and the agent refuses to replace one it did not write.
+// S1 is static sites on port 80; the only host-side file is the include symlink.
 package site
 
 import (
@@ -21,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"saopanel/internal/backup"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
-	"saopanel/internal/jobs"
 	"saopanel/internal/paths"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/tool"
@@ -164,11 +160,15 @@ type Deps struct {
 	// DB answers the list's two aggregates (backup count, certificate
 	// expiry). Nil means both columns read "unknown"; see list_extra.go.
 	DB Queryer
-	// Backups is the local backup catalog. BackupDir is the data directory
-	// under which archives live; BackupKeep is the per-site retention count.
+	// Backups is the catalog; BackupDir and BackupKeep tune its archives.
 	Backups    BackupStore
 	BackupDir  string
 	BackupKeep int
+	// Remote is the optional provider-neutral copy. Nil keeps v1 local-only.
+	Remote   *backup.Remote
+	Bindings DatabaseBindingStore
+	// Databases supplies/restores site dumps; nil refuses include_db.
+	Databases DatabaseBackupService
 	// Node is the node the backups belong to. Only "local" is served: a remote
 	// provider is explicitly unsupported in S5 rather than silently approximate.
 	Node string
@@ -222,7 +222,7 @@ type Module struct {
 	// second one.
 	trashSeq atomic.Uint64
 	// jobs is attached after the queue exists, like the app store's queue.
-	jobs *jobs.Service
+	jobs JobQueue
 }
 
 // New builds the module.
@@ -380,6 +380,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /backups/{id}/clone", m.handleBackupClone)
 	mux.HandleFunc("DELETE /backups/{id}", m.handleBackupDelete)
 	mux.HandleFunc("POST /preview", m.handlePreview)
+	m.siteDatabaseRoutes(mux)
 	return mux
 }
 

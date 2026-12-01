@@ -54,3 +54,22 @@ func TestStatusForTheOtherCodesDidNotMove(t *testing.T) {
 		}
 	}
 }
+
+// TestStatusForSiteDatabaseCodes pins the site/database HTTP contract. These
+// codes are used by the site detail page: an admin gate is 403, a missing
+// catalog object is 404, a missing binding table is 503, and a malformed bind
+// request is 422.
+func TestStatusForSiteDatabaseCodes(t *testing.T) {
+	for code, want := range map[string]int{
+		CodeAdminRequired:           403,
+		CodeDatabaseServerNotFound:  404,
+		CodeDatabaseNotFound:        404,
+		CodeDatabaseBindingNotFound: 404,
+		CodeDatabaseBindingStore:    503,
+		CodeDatabaseBindingInvalid:  422,
+	} {
+		if got := statusFor(code); got != want {
+			t.Fatalf("statusFor(%s) = %d, want %d", code, got, want)
+		}
+	}
+}

@@ -18,6 +18,15 @@ func TestDatabaseExistsErrorMapping(t *testing.T) {
 	}
 }
 
+func TestDatabaseMissingErrorMapping(t *testing.T) {
+	if code := codeOf(mysqlError(&mysql.MySQLError{Number: 1049})); code != CodeDatabaseNotFound {
+		t.Fatalf("mysql 1049 code = %s", code)
+	}
+	if code := codeOf(postgresError(&pgconn.PgError{Code: "3D000"})); code != CodeDatabaseNotFound {
+		t.Fatalf("postgres 3D000 code = %s", code)
+	}
+}
+
 func TestParseRemoteDSNRedactsSecrets(t *testing.T) {
 	mysqlSpec, err := parseRemoteDSN(engineMySQL,
 		"reader:very-secret@tcp(127.0.0.1:3306)/app?parseTime=false")

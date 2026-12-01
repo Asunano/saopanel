@@ -3,6 +3,7 @@ module saopanel
 go 1.23.0
 
 require (
+	github.com/creack/pty v1.1.21
 	github.com/go-acme/lego/v4 v4.24.0
 	github.com/go-chi/chi/v5 v5.1.0
 	github.com/go-sql-driver/mysql v1.9.3

@@ -10,11 +10,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/safety/pipeline"
+	"saopanel/internal/core/trash"
 	"saopanel/pkg/tool"
 )
 
@@ -29,6 +31,12 @@ type Deps struct {
 	Approvals Approver
 	DataDir   string
 	Logger    *slog.Logger
+	// TrashKeep overrides the 7-day retention. TrashDir overrides
+	// <DataDir>/state/trash. Both are optional so the composition root does
+	// not need a change; the environment fallbacks are documented in
+	// deploy/config.example.yaml.
+	TrashKeep time.Duration
+	TrashDir  string
 }
 
 // Approver is the approval gate; the module only calls Consume.
@@ -39,6 +47,7 @@ type Approver interface {
 // Module implements registry.Module.
 type Module struct {
 	deps Deps
+	tr   *trash.Store
 }
 
 // New builds the module.
@@ -46,7 +55,7 @@ func New(d Deps) *Module {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &Module{deps: d}
+	return &Module{deps: d, tr: trash.New(trashOptions(d))}
 }
 
 func (m *Module) Name() string { return Name }
@@ -61,8 +70,13 @@ func (m *Module) Depends() []string { return nil }
 // Register is the module-private hook; dependencies arrive through New.
 func (m *Module) Register(*registry.Registry) error { return nil }
 
-func (m *Module) Start(context.Context) error { return nil }
-func (m *Module) Stop(context.Context) error  { return nil }
+func (m *Module) Start(context.Context) error {
+	if _, err := m.tr.PurgeExpired(); err != nil {
+		m.deps.Logger.Warn("file: purge expired trash entries failed", "err", err)
+	}
+	return nil
+}
+func (m *Module) Stop(context.Context) error { return nil }
 
 // Routes declares the page.
 func (m *Module) Routes() []registry.Route {
@@ -77,6 +91,8 @@ func (m *Module) Tools() []tool.Tool {
 	return []tool.Tool{
 		m.listTool(), m.statTool(), m.readTool(), m.searchTool(),
 		m.writeTool(), m.mkdirTool(), m.renameTool(), m.deleteTool(), m.copyTool(), m.moveTool(),
+		m.chmodTool(), m.chownTool(), m.compressTool(), m.extractTool(),
+		m.trashListTool(), m.trashRestoreTool(), m.trashPurgeTool(),
 	}
 }
 

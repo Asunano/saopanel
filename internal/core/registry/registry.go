@@ -61,7 +61,7 @@ type Menu struct {
 	Component string
 	// Enabled is false for a module that is registered but switched off in
 	// config or by the supervisor. Menus() hides those; AllMenus() keeps them
-	// so /api/modules can report the full 14-item roster with an explicit flag
+	// so /api/modules can report the full 16-item roster with an explicit flag
 	// (05 §M0-4 ②).
 	Enabled bool
 	// Health is "ok" or "unhealthy". A module can be unhealthy while still
@@ -100,6 +100,9 @@ type (
 	// invoke's JSON envelope (1GB uploads, downloads). The registry only
 	// stores and mounts it; api never imports a module.
 	HTTPProvider interface{ HTTP() http.Handler }
+	// MCPProvider exposes the module's JSON-RPC handler at the top-level
+	// /mcp endpoint. The registry still owns enable/disable semantics.
+	MCPProvider interface{ MCP() http.Handler }
 )
 
 // toolProvider is a non-menu namespace that publishes tools (e.g. "host", the
@@ -122,6 +125,8 @@ type Entry struct {
 	// mounted under /api/<module>/ and never carries business logic that could
 	// have been a tool.
 	HTTP http.Handler
+	// MCP is the optional top-level JSON-RPC handler.
+	MCP http.Handler
 }
 
 // Registry holds registered modules in declaration order.
@@ -199,6 +204,9 @@ func (r *Registry) Register(m Module) error {
 	if p, ok := m.(HTTPProvider); ok {
 		e.HTTP = p.HTTP()
 	}
+	if p, ok := m.(MCPProvider); ok {
+		e.MCP = p.MCP()
+	}
 
 	for _, t := range e.Tools {
 		if err := r.checkTool(name, t); err != nil {
@@ -270,6 +278,22 @@ func (r *Registry) HTTPHandlers() map[string]http.Handler {
 		out[name] = e.HTTP
 	}
 	return out
+}
+
+// MCPHandler returns the single enabled module's MCP handler. Registration
+// order decides if a future build contributes more than one; today only the
+// AI module does.
+func (r *Registry) MCPHandler() http.Handler {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, name := range r.order {
+		e := r.mods[name]
+		if e.MCP == nil || r.disabled[name] || r.runtime[name] {
+			continue
+		}
+		return e.MCP
+	}
+	return nil
 }
 
 // Len reports how many modules are registered, disabled ones included.

@@ -4,6 +4,7 @@ package cronstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -60,13 +61,17 @@ const (
 
 // Task is one row.
 type Task struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Expr    string  `json:"expr"`
-	Command string  `json:"command"`
-	Backend Backend `json:"backend"`
-	Enabled bool    `json:"enabled"`
-	Overlap Overlap `json:"overlap"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Expr    string `json:"expr"`
+	Command string `json:"command"`
+	// Type is shell, backup, url or log. An old row has no opinion and reads as
+	// shell, which is exactly what it ran before this column existed.
+	Type    cron.TaskType `json:"type"`
+	Params  cron.Params   `json:"params"`
+	Backend Backend       `json:"backend"`
+	Enabled bool          `json:"enabled"`
+	Overlap Overlap       `json:"overlap"`
 	// CatchUp decides what a missed window does. The default is to skip it: a
 	// backup that should have run at 03:00 is not more correct at 09:00, and a
 	// pile of catch-up runs after an outage is how a box falls over.
@@ -107,40 +112,83 @@ func Normalize(t Task) (Task, error) {
 	t.Name = strings.TrimSpace(t.Name)
 	t.Command = strings.TrimSpace(t.Command)
 	t.Expr = strings.TrimSpace(t.Expr)
-	if t.ID == "" {
-		return Task{}, &ErrInvalid{"id is required"}
-	}
-	if len(t.ID) > 64 || strings.ContainsAny(t.ID, " \t/\\") {
-		return Task{}, &ErrInvalid{"id must be a short name without spaces or slashes"}
-	}
-	if t.Command == "" {
-		return Task{}, &ErrInvalid{"command is required"}
+	if err := normalizeType(&t); err != nil {
+		return Task{}, err
 	}
 	if _, err := cron.Parse(t.Expr); err != nil {
 		// The parser already names the field; do not bury it.
 		return Task{}, &ErrInvalid{err.Error()}
 	}
+	if err := normalizeRun(&t); err != nil {
+		return Task{}, err
+	}
+	return t, nil
+}
+
+// normalizeType validates the id, fills the type default and checks the payload
+// against that type. A command belongs to a shell task and nowhere else.
+func normalizeType(t *Task) error {
+	t.Type = cron.TaskType(strings.TrimSpace(string(t.Type)))
+	if t.Type == "" {
+		// Compatibility: every row written before task types existed was a shell
+		// task, and it must keep running as one.
+		t.Type = cron.TypeShell
+	}
+	if t.ID == "" {
+		return &ErrInvalid{"id is required"}
+	}
+	if len(t.ID) > 64 || strings.ContainsAny(t.ID, " \t/\\") {
+		return &ErrInvalid{"id must be a short name without spaces or slashes"}
+	}
+	params := t.Params
+	params.Type = string(t.Type)
+	params, err := cron.NormalizeParams(params)
+	if err != nil {
+		return &ErrInvalid{err.Error()}
+	}
+	t.Params = params
+	if t.Type == cron.TypeShell {
+		if t.Command == "" {
+			return &ErrInvalid{"command is required for a shell task"}
+		}
+	} else {
+		// A non-shell task is not an argv. Keeping a command would let the UI
+		// show one thing and the child run another.
+		t.Command = ""
+	}
+	return nil
+}
+
+// normalizeRun validates the scheduling knobs, whose bounds depend on the type:
+// an HTTP check gets minutes, a backup gets hours.
+func normalizeRun(t *Task) error {
 	switch t.Backend {
 	case "":
 		t.Backend = BackendInternal
 	case BackendInternal, BackendSystem:
 	default:
-		return Task{}, &ErrInvalid{"backend must be internal or system"}
+		return &ErrInvalid{"backend must be internal or system"}
 	}
 	switch t.Overlap {
 	case "":
 		t.Overlap = OverlapSkip
 	case OverlapSkip, OverlapAllow:
 	default:
-		return Task{}, &ErrInvalid{"overlap must be skip or allow"}
+		return &ErrInvalid{"overlap must be skip or allow"}
+	}
+	maxTimeout := 7200
+	if t.Type == cron.TypeURL {
+		maxTimeout = 300
 	}
 	if t.TimeoutSec <= 0 {
-		// One hour, the same default the job runtime uses: a task that hangs should
-		// be killed by the thing that started it, not by tomorrow's operator.
+		// An HTTP check that waits an hour is a broken check, not a slow one.
 		t.TimeoutSec = 3600
+		if t.Type == cron.TypeURL {
+			t.TimeoutSec = 30
+		}
 	}
-	if t.TimeoutSec > 7200 {
-		return Task{}, &ErrInvalid{"timeout_sec must be at most 7200 (2h)"}
+	if t.TimeoutSec > maxTimeout {
+		return &ErrInvalid{fmt.Sprintf("timeout_sec must be at most %d for a %s task", maxTimeout, t.Type)}
 	}
 	switch t.RunAs {
 	case "":
@@ -148,14 +196,14 @@ func Normalize(t Task) (Task, error) {
 		t.RunAs = RunAsService
 	case RunAsService, RunAsRoot:
 	default:
-		return Task{}, &ErrInvalid{"run_as must be saopanel or root"}
+		return &ErrInvalid{"run_as must be saopanel or root"}
 	}
 	if t.RunAs == RunAsRoot && t.Name == "" {
 		// A root task is confirmed by typing its name; without one there is
 		// nothing for the operator to type and nothing to recognise in a list.
-		return Task{}, &ErrInvalid{"a root task needs a name"}
+		return &ErrInvalid{"a root task needs a name"}
 	}
-	return t, nil
+	return nil
 }
 
 // Save inserts or updates a task and recomputes its next run.
@@ -174,17 +222,19 @@ func (s *Store) Save(ctx context.Context, t Task) (Task, error) {
 		t.CreatedAt = t.UpdatedAt
 	}
 	err = s.w.Exec(ctx, `INSERT INTO sp_cron_tasks
-			(id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
+			(id, name, expr, command, type, params, backend, enabled, overlap, catch_up, timeout_sec,
 			 next_run_at, last_run_at, last_status, last_job_id, last_boot_id, run_as,
 			 created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			name=excluded.name, expr=excluded.expr, command=excluded.command,
+			type=excluded.type, params=excluded.params,
 			backend=excluded.backend, enabled=excluded.enabled, overlap=excluded.overlap,
 			catch_up=excluded.catch_up, timeout_sec=excluded.timeout_sec,
 			next_run_at=excluded.next_run_at, run_as=excluded.run_as,
 			updated_at=excluded.updated_at`,
-		t.ID, t.Name, t.Expr, t.Command, string(t.Backend), boolInt(t.Enabled), string(t.Overlap),
+		t.ID, t.Name, t.Expr, t.Command, string(t.Type), encodeParams(t.Params),
+		string(t.Backend), boolInt(t.Enabled), string(t.Overlap),
 		boolInt(t.CatchUp), t.TimeoutSec, t.NextRunAt, t.LastRunAt, t.LastStatus,
 		t.LastJobID, t.LastBootID, t.RunAs, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
@@ -284,14 +334,15 @@ func nextRun(expr string, enabled bool, now time.Time) (int64, error) {
 	return next.UnixMilli(), nil
 }
 
-const columns = `id, name, expr, command, backend, enabled, overlap, catch_up, timeout_sec,
+const columns = `id, name, expr, command, type, params, backend, enabled, overlap, catch_up, timeout_sec,
 	next_run_at, last_run_at, last_status, last_job_id, last_boot_id, run_as, created_at, updated_at`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	var backend, overlap string
+	var backend, overlap, typeName, paramsJSON string
 	var enabled, catchUp int64
-	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &backend, &enabled, &overlap, &catchUp,
+	err := row.Scan(&t.ID, &t.Name, &t.Expr, &t.Command, &typeName, &paramsJSON,
+		&backend, &enabled, &overlap, &catchUp,
 		&t.TimeoutSec, &t.NextRunAt, &t.LastRunAt, &t.LastStatus, &t.LastJobID,
 		&t.LastBootID, &t.RunAs, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
@@ -299,6 +350,13 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	}
 	t.Backend = Backend(backend)
 	t.Overlap = Overlap(overlap)
+	t.Type = cron.TaskType(typeName)
+	if t.Type == "" {
+		t.Type = cron.TypeShell
+	}
+	if paramsJSON != "" && paramsJSON != "{}" {
+		_ = json.Unmarshal([]byte(paramsJSON), &t.Params)
+	}
 	t.Enabled = enabled == 1
 	t.CatchUp = catchUp == 1
 	return t, nil

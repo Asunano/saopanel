@@ -15,6 +15,9 @@ import (
 
 // Uninstall stops the unit and deletes only what the manifest lists.
 func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Progress) error {
+	if app.IsDocker() {
+		return i.uninstallDocker(ctx, app, p)
+	}
 	if stale := i.staleAttempt(app); stale {
 		return nil
 	}
@@ -148,30 +151,18 @@ func (i *Installer) verifyGone(app manifest.Manifest) error {
 }
 
 // Upgrade installs the new version beside the old one, tests it, switches the
-// current symlink, restarts and probes; on any failure it switches back.
+// current symlink, restarts and probes; on any failure activate() rolls back.
+// The lifecycle lives in activate so an upgrade via Install follows the same
+// stop-before-start path.
 func (i *Installer) Upgrade(ctx context.Context, app manifest.Manifest, p Progress) error {
-	previous, hadPrevious := i.currentTarget(app.ID)
-	if err := i.Install(ctx, app, p); err != nil {
-		return err
-	}
-	if hadPrevious && previous != "" {
-		// Restart rather than reload: a reload forks the old binary, so the
-		// running process would keep serving the version being replaced.
-		progress(p, 98, "切换到新版本")
-		if err := i.backend.Start(ctx, app); err != nil {
-			i.rollback(ctx, app, previous)
-			return err
-		}
-		if err := i.probe(ctx, ports(app)); err != nil {
-			i.rollback(ctx, app, previous)
-			return err
-		}
-	}
-	return nil
+	return i.Install(ctx, app, p)
 }
 
 // Start and Stop operate the unit without touching files.
 func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
+	if app.IsDocker() {
+		return i.startDocker(ctx, app)
+	}
 	if err := app.Runtime.ValidateForInstall(); err != nil {
 		return coded(CodeManifest, err.Error(), nil)
 	}
@@ -183,6 +174,9 @@ func (i *Installer) Start(ctx context.Context, app manifest.Manifest) error {
 
 // Stop stops the unit.
 func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
+	if app.IsDocker() {
+		return i.stopDocker(ctx, app)
+	}
 	if stale := i.staleAttempt(app); stale {
 		return nil
 	}
@@ -194,6 +188,9 @@ func (i *Installer) Stop(ctx context.Context, app manifest.Manifest) error {
 // pools. It writes nothing and takes no per-app lock, so the command's exit
 // status is the whole answer.
 func (i *Installer) Reload(ctx context.Context, app manifest.Manifest) error {
+	if app.IsDocker() {
+		return coded(CodeManifest, "runtime docker cannot reload; restart the container instead", nil)
+	}
 	if err := app.Runtime.ValidateForInstall(); err != nil {
 		return coded(CodeManifest, err.Error(), nil)
 	}
@@ -211,27 +208,76 @@ func (i *Installer) Reload(ctx context.Context, app manifest.Manifest) error {
 
 // Running reports whether the service is up, through whichever backend runs it.
 func (i *Installer) Running(ctx context.Context, app manifest.Manifest) (bool, error) {
+	if app.IsDocker() {
+		return i.runningDocker(ctx, app)
+	}
 	return i.backend.Running(ctx, app)
 }
 
-// rollback restores the symlink and restarts.
+// abortActivation removes the process and tree this attempt created, puts
+// current back and starts the version that was there before. cleanupFailed
+// unregisters the failed unit, so rollback registers it again before starting
+// the previous tree.
+func (i *Installer) abortActivation(ctx context.Context, app manifest.Manifest, dir, previous string, hadPrevious bool, cause error) error {
+	i.cleanupFailed(ctx, app, dir)
+	if hadPrevious {
+		i.rollback(ctx, app, previous)
+	} else {
+		i.dropCurrent(app)
+	}
+	i.forgetPrevious(app.ID)
+	return cause
+}
+
+// rollback restores the previous version after a failed activation: stop the
+// failed process, point current back, make the unit visible to systemd again,
+// then start and probe the old tree. cleanupFailed unregisters the unit, so
+// Register is not optional here.
 func (i *Installer) rollback(ctx context.Context, app manifest.Manifest, previous string) {
 	i.log.Warn("upgrade failed, rolling back", "app", app.ID, "to", previous)
-	if err := i.pointCurrent(app.ID, previous); err != nil {
-		i.log.Error("rollback symlink", "err", err)
-	}
 	if err := i.backend.Stop(ctx, app); err != nil {
 		i.log.Error("rollback stop", "err", err)
 	}
+	if err := i.pointCurrent(app.ID, previous); err != nil {
+		i.log.Error("rollback symlink", "err", err)
+		return
+	}
+	if err := i.backend.Register(ctx, app); err != nil {
+		i.log.Error("rollback register", "err", err)
+	}
+	if err := i.backend.Settle(ctx, app); err != nil {
+		i.log.Error("rollback settle", "err", err)
+	}
 	if err := i.backend.Start(ctx, app); err != nil {
 		i.log.Error("rollback start", "err", err)
+		return
+	}
+	if err := i.probe(ctx, ports(app)); err != nil {
+		i.log.Error("rollback probe", "err", err)
 	}
 }
 
-// cleanupFailed removes what this attempt created and resets the unit.
+// cleanupFailed stops the failed process before deleting its tree and unit.
 func (i *Installer) cleanupFailed(ctx context.Context, app manifest.Manifest, dir string) {
-	os.RemoveAll(dir)
-	_ = i.backend.Unregister(ctx, app)
+	if !app.IsFiles() {
+		if err := i.backend.Stop(ctx, app); err != nil {
+			i.log.Warn("stop failed activation", "app", app.ID, "err", err)
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		i.log.Warn("remove failed activation tree", "app", app.ID, "path", dir, "err", err)
+	}
+	if !app.IsFiles() {
+		if err := i.backend.Unregister(ctx, app); err != nil {
+			i.log.Warn("unregister failed activation", "app", app.ID, "err", err)
+		}
+	}
+}
+
+func (i *Installer) dropCurrent(app manifest.Manifest) {
+	if err := os.Remove(i.Current(app.ID)); err != nil && !os.IsNotExist(err) {
+		i.log.Warn("remove current after a failed install", "app", app.ID, "err", err)
+	}
 }
 
 func (i *Installer) currentTarget(id string) (string, bool) {
@@ -245,6 +291,9 @@ func (i *Installer) currentTarget(id string) (string, bool) {
 func (i *Installer) pointCurrent(id, dir string) error {
 	link := i.Current(id)
 	tmp := link + ".new"
+	if err := ensureAppTreeDir(filepath.Dir(link)); err != nil {
+		return coded("symlink_failed", "create app dir", err)
+	}
 	_ = os.Remove(tmp)
 	if err := os.Symlink(dir, tmp); err != nil {
 		return coded("symlink_failed", "point current at "+dir, err)

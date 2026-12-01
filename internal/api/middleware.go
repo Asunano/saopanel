@@ -111,6 +111,14 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 // securityHeaders applies the baseline from 01 §3.3.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// phpMyAdmin sets its own CSP (including inline scripts/eval) on the
+		// HTML it renders. Adding the panel's CSP here would intersect the two
+		// policies and break the app, so the proxy path owns its response
+		// headers. It is still same-origin and behind requireAuth.
+		if isPHPMyAdminPath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")

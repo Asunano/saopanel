@@ -13,6 +13,7 @@ const props = defineProps<{
   argsBytes?: number
   roots: string[]
   risk?: string
+  node?: string
   busy?: boolean
 }>()
 
@@ -72,6 +73,10 @@ const prettyArgs = computed(() => {
         <span class="label">工具</span>
         <code>{{ tool }}</code>
         <UiTag :color="colour" size="small">{{ riskLabel }}</UiTag>
+      </div>
+      <div v-if="node" class="row">
+        <span class="label">执行节点</span>
+        <code>{{ node }}</code>
       </div>
       <div class="row">
         <span class="label">参数</span>

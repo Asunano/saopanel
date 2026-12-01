@@ -133,13 +133,18 @@ func (l Layout) AI() string              { return l.join("state", "ai") }
 func (l Layout) AIKey() string           { return l.join("state", "ai", "master.key") }
 func (l Layout) Secrets() string         { return l.join("state", "secrets") }
 func (l Layout) DatabaseSecrets() string { return l.join("state", "secrets", "databases") }
-func (l Layout) SiteConf() string        { return l.join("state", "site-conf") }
-func (l Layout) SiteTrash() string       { return l.join("state", "site-trash") }
-func (l Layout) Certs() string           { return l.join("state", "certs") }
-func (l Layout) Acme() string            { return l.join("state", "acme") }
-func (l Layout) Backups() string         { return l.join("state", "backups") }
-func (l Layout) Snapshots() string       { return l.join("state", "snapshots") }
-func (l Layout) Work() string            { return l.join("state", "work") }
+
+// AuthKey encrypts the administrator TOTP secret. It is a credential file:
+// losing it makes an enabled second factor unverifiable, so it belongs in the
+// same backup as state/saopanel.db.
+func (l Layout) AuthKey() string   { return l.join("state", "secrets", "auth.key") }
+func (l Layout) SiteConf() string  { return l.join("state", "site-conf") }
+func (l Layout) SiteTrash() string { return l.join("state", "site-trash") }
+func (l Layout) Certs() string     { return l.join("state", "certs") }
+func (l Layout) Acme() string      { return l.join("state", "acme") }
+func (l Layout) Backups() string   { return l.join("state", "backups") }
+func (l Layout) Snapshots() string { return l.join("state", "snapshots") }
+func (l Layout) Work() string      { return l.join("state", "work") }
 
 // SiteConfFile is the rendered configuration of one site.
 func (l Layout) SiteConfFile(id string) string { return l.join("state", "site-conf", id+".conf") }
@@ -218,6 +223,7 @@ func AI() string              { return Default().AI() }
 func AIKey() string           { return Default().AIKey() }
 func Secrets() string         { return Default().Secrets() }
 func DatabaseSecrets() string { return Default().DatabaseSecrets() }
+func AuthKey() string         { return Default().AuthKey() }
 func SiteConf() string        { return Default().SiteConf() }
 func SiteTrash() string       { return Default().SiteTrash() }
 func Certs() string           { return Default().Certs() }

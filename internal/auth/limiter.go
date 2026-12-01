@@ -6,15 +6,16 @@ import (
 )
 
 // Login throttling, per 01 §3.3: 10 attempts/minute per IP, and five failures
-// inside five minutes lock that IP for ten minutes.
+// inside five minutes lock that IP for five minutes (security.login_lock_minutes
+// may raise or lower it within 1–60 minutes).
 //
 // State is in memory on purpose: a panel restart clearing the lockout is
 // acceptable, a write to SQLite on every failed login is not.
 const (
-	loginPerMinute  = 10
-	failWindow      = 5 * time.Minute
-	failThreshold   = 5
-	lockoutDuration = 10 * time.Minute
+	loginPerMinute = 10
+	failWindow     = 5 * time.Minute
+	failThreshold  = 5
+	defaultLockout = 5 * time.Minute
 	// probePerMinute is the budget for unmatched paths. It is far looser than
 	// the login budget on purpose: a normal browser produces a handful of 404s
 	// (favicon, source map, a mistyped bookmark), a scanner produces hundreds.
@@ -25,9 +26,10 @@ const (
 
 // Limiter is a small per-IP bucket. It is safe for concurrent use.
 type Limiter struct {
-	mu   sync.Mutex
-	now  func() time.Time
-	byIP map[string]*ipState
+	mu      sync.Mutex
+	now     func() time.Time
+	lockout time.Duration
+	byIP    map[string]*ipState
 }
 
 type ipState struct {
@@ -38,9 +40,26 @@ type ipState struct {
 	lastSeen    time.Time
 }
 
+// LimiterOption customises one process-wide limiter.
+type LimiterOption func(*Limiter)
+
+// WithLockout overrides the default five-minute lockout. Values <= 0 keep the
+// default so a bad config cannot accidentally disable the lock.
+func WithLockout(d time.Duration) LimiterOption {
+	return func(l *Limiter) {
+		if d > 0 {
+			l.lockout = d
+		}
+	}
+}
+
 // NewLimiter returns an empty limiter.
-func NewLimiter() *Limiter {
-	return &Limiter{now: time.Now, byIP: make(map[string]*ipState)}
+func NewLimiter(opts ...LimiterOption) *Limiter {
+	l := &Limiter{now: time.Now, lockout: defaultLockout, byIP: make(map[string]*ipState)}
+	for _, opt := range opts {
+		opt(l)
+	}
+	return l
 }
 
 // Allow reports whether this IP may attempt a login now.
@@ -71,7 +90,7 @@ func (l *Limiter) Fail(ip string) {
 	s.fails = pruneBefore(s.fails, now.Add(-failWindow))
 	s.fails = append(s.fails, now)
 	if len(s.fails) >= failThreshold {
-		s.lockedUntil = now.Add(lockoutDuration)
+		s.lockedUntil = now.Add(l.lockout)
 		s.fails = nil
 	}
 }

@@ -81,7 +81,7 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 |---|---|---|
 | `saopanel` | 除 `etc/agent/` 外全根 | `state/`、`log/`、`www/`（组写） |
 | `www-php` | `www/<site>`、`apps/phpmyadmin/*/payload`、`data/php-fpm8*/` | `www/<site>`、`data/php-fpm8*/sessions/`、`log/apps/php-fpm*` |
-| `root`（agent） | 全根 | `state/`、`log/`、`www/`、`apps/`、`data/`、`units/`、`/etc/nginx/conf.d` |
+| `root`（agent） | 全根 | `state/`、`log/`、`www/`、`apps/`、`data/`、`units/`、`/etc/nginx`（含 conf.d/http.d 指针；`nginx.conf` 仅在需要插入 include 时由 takeover 备份后修改） |
 
 落到模式上：
 
@@ -110,10 +110,12 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 | 路径 | 为什么在外面 | 我们放什么 |
 |---|---|---|
 | `/etc/systemd/system/saopanel-*.service` | systemd 只认这里 | **软链**指向 `units/` |
-| `/etc/nginx/conf.d/saopanel.conf` | 宿主 nginx 的 include 目录由 nginx 决定 | **软链**指向 `etc/nginx/saopanel.conf` |
+| `/etc/nginx/conf.d/saopanel.conf`（Debian 布局）或 `/etc/nginx/http.d/saopanel.conf`（Alpine 包布局） | 宿主 nginx 的 include 目录由 nginx 决定 | **软链**指向 `etc/nginx/saopanel.conf`；必要时 takeover 备份 `nginx.conf` 后在 http{} 插入 `conf.d/*.conf` include |
 | `/run/saopanel/` | 必须 tmpfs（socket、pid） | 运行时目录，`RuntimeDirectory=` 创建 |
 
 除此之外不得有第五处。新增一处必须进本文并在评审里说明。
+
+> **takeover 布局差异（2026-11-30）**：指针位置由 `nginx -V` 的 conf-path 与 include 上下文决定：Debian 默认 `/etc/nginx/conf.d/saopanel.conf`；Alpine 包布局的 `conf.d` 在 root 上下文、`http.d` 在 http 内，指针落 `/etc/nginx/http.d/saopanel.conf` 且不改 `nginx.conf`。只有宿主没有可用 http{} include 目录时，才在备份后插入 `include /etc/nginx/conf.d/*.conf;`。详见 `07` §2.18。
 
 ## 6. 命名约定
 
@@ -210,7 +212,7 @@ func AgentToken() string      // etc/agent/token
 func RunDir() string                    // /run/saopanel
 func PHPSocket(version string) string   // /run/saopanel/php/php-fpm<ver>.sock
 func UnitDir() string                   // /etc/systemd/system
-func NginxConfDir() string              // /etc/nginx/conf.d
+func NginxConfDir() string              // /etc/nginx/conf.d（Debian 默认；Alpine 包布局指针落 /etc/nginx/http.d）
 ```
 
 ## 9. 校验机制

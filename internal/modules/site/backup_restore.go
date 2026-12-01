@@ -6,9 +6,11 @@ package site
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"time"
 
+	"saopanel/internal/backup"
 	"saopanel/internal/jobs"
 	sitemodel "saopanel/internal/site"
 	"saopanel/pkg/protocol"
@@ -16,8 +18,12 @@ import (
 
 // BackupRestoreResult is a restored site.
 type BackupRestoreResult struct {
-	Site   sitemodel.Site       `json:"site"`
-	Backup sitemodel.BackupMeta `json:"backup"`
+	Site      sitemodel.Site                 `json:"site"`
+	Backup    sitemodel.BackupMeta           `json:"backup"`
+	State     string                         `json:"state"`
+	Databases []backup.DatabaseRestoreResult `json:"databases,omitempty"`
+	Warnings  []string                       `json:"warnings,omitempty"`
+	Error     string                         `json:"error,omitempty"`
 }
 
 // CloneRequest names the new site. The id and domain list are required: a clone
@@ -31,8 +37,10 @@ type CloneRequest struct {
 
 // CloneResult is a new site made from an archive.
 type CloneResult struct {
-	Site   sitemodel.Site       `json:"site"`
-	Backup sitemodel.BackupMeta `json:"backup"`
+	Site     sitemodel.Site       `json:"site"`
+	Backup   sitemodel.BackupMeta `json:"backup"`
+	State    string               `json:"state"`
+	Warnings []string             `json:"warnings,omitempty"`
 }
 
 // RestoreBackup puts a backup's files and exact configuration back on the
@@ -100,11 +108,25 @@ func (m *Module) restoreFiles(ctx context.Context, b sitemodel.Backup, norm, cur
 	staging := m.stagingPath(b.ID)
 	oldRoot := norm.Root + ".saopanel-old-" + b.ID
 	failedRoot := norm.Root + ".saopanel-failed-" + b.ID
-	if err := m.stageBackup(ctx, jobs.KindSiteRestore, b, staging, actor, tool); err != nil {
+	manifest, err := m.stageBackup(ctx, jobs.KindSiteRestore, b, staging, actor, tool)
+	if err != nil {
 		return BackupRestoreResult{}, err
+	}
+	dbOutcome := m.restoreBackupDatabases(ctx, b.SiteID, staging, manifest)
+	if dbOutcome.Err != nil {
+		m.removeRoot(ctx, staging)
+		if !dbOutcome.AnyRestored {
+			return BackupRestoreResult{}, databaseRestoreError(dbOutcome.Err)
+		}
+		return m.partialRestore(current, b, dbOutcome,
+			"database restore failed before site files were replaced"), nil
 	}
 	if err := m.swapFiles(ctx, norm.Root, filepath.Join(staging, "www"), staging, oldRoot, hadOld); err != nil {
 		m.removeRoot(ctx, staging)
+		if dbOutcome.AnyRestored {
+			return m.partialRestore(current, b, dbOutcome,
+				"site files were not replaced because the file swap failed: "+err.Error()), nil
+		}
 		return BackupRestoreResult{}, err
 	}
 	plan := changePlan{
@@ -117,12 +139,51 @@ func (m *Module) restoreFiles(ctx context.Context, b sitemodel.Backup, norm, cur
 	res, err := m.finishRestore(ctx, st, versions, plan)
 	if err != nil {
 		m.rollbackFiles(ctx, norm.Root, oldRoot, failedRoot, hadOld)
+		if dbOutcome.AnyRestored {
+			return m.partialRestore(current, b, dbOutcome,
+				"site files were rolled back because the configuration change failed: "+err.Error()), nil
+		}
 		return BackupRestoreResult{}, err
 	}
 	if hadOld {
 		m.removeRoot(ctx, oldRoot)
 	}
-	return BackupRestoreResult{Site: res.Site, Backup: b.Meta()}, nil
+	return BackupRestoreResult{
+		Site: res.Site, Backup: backupMeta(m, b), State: "restored",
+		Databases: dbOutcome.Results, Warnings: dbOutcome.Warnings,
+	}, nil
+}
+
+func databaseRestoreError(err error) error {
+	var codedErr interface{ Code() string }
+	if asCoded(err, &codedErr) {
+		switch codedErr.Code() {
+		case "database_admin_required":
+			return coded(CodeAdminRequired, err.Error())
+		case CodeBackupDBUnavailable:
+			return coded(CodeBackupDBUnavailable, err.Error())
+		}
+	}
+	return coded(CodeBackupDBFailed, err.Error())
+}
+
+func backupMeta(m *Module, b sitemodel.Backup) sitemodel.BackupMeta {
+	meta := b.Meta()
+	m.enrichBackupMeta(&meta)
+	return meta
+}
+
+func (m *Module) partialRestore(site sitemodel.Site, b sitemodel.Backup,
+	out databaseRestoreOutcome, reason string) BackupRestoreResult {
+	warnings := []string{reason}
+	warnings = append(warnings, out.Warnings...)
+	if out.Err != nil {
+		warnings = append(warnings, out.Err.Error())
+	}
+	return BackupRestoreResult{
+		Site: site, Backup: backupMeta(m, b), State: "partial",
+		Databases: out.Results, Warnings: warnings, Error: reason,
+	}
 }
 
 // CloneBackup makes a new site from an archive. The target id and domains are
@@ -195,7 +256,8 @@ func (m *Module) cloneFiles(ctx context.Context, b sitemodel.Backup, norm sitemo
 	actor, tool, approvalID string) (CloneResult, error) {
 	staging := m.stagingPath(b.ID + "-clone-" + norm.ID)
 	failedRoot := norm.Root + ".saopanel-failed-" + b.ID
-	if err := m.stageBackup(ctx, jobs.KindSiteClone, b, staging, actor, tool); err != nil {
+	manifest, err := m.stageBackup(ctx, jobs.KindSiteClone, b, staging, actor, tool)
+	if err != nil {
 		return CloneResult{}, err
 	}
 	if err := m.swapFiles(ctx, norm.Root, filepath.Join(staging, "www"), staging, "", false); err != nil {
@@ -214,7 +276,16 @@ func (m *Module) cloneFiles(ctx context.Context, b sitemodel.Backup, norm sitemo
 	if current, getErr := m.Get(ctx, norm.ID); getErr == nil {
 		site = current
 	}
-	return CloneResult{Site: site, Backup: b.Meta()}, nil
+	warnings := make([]string, 0, 1)
+	if len(manifest.Databases) > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"%d database dump(s) stay in the archive and were not imported into the clone",
+			len(manifest.Databases)))
+	}
+	return CloneResult{
+		Site: site, Backup: backupMeta(m, b), State: "cloned_files_only",
+		Warnings: warnings,
+	}, nil
 }
 
 func (m *Module) readyBackup(ctx context.Context, backupID string) (sitemodel.Backup, error) {
@@ -233,17 +304,26 @@ func (m *Module) readyBackup(ctx context.Context, backupID string) (sitemodel.Ba
 }
 
 func (m *Module) stageBackup(ctx context.Context, kind jobs.Kind, b sitemodel.Backup,
-	staging, actor, tool string) error {
+	staging, actor, tool string) (backup.Manifest, error) {
+	archive, cleanup, err := m.ensureBackupLocal(ctx, b)
+	if err != nil {
+		return backup.Manifest{}, err
+	}
+	defer cleanup()
 	jobID, err := m.submitBackup(ctx, kind, &protocol.BackupRun{
-		ID: b.ID, SiteID: b.SiteID, Archive: b.Path, Staging: staging,
+		ID: b.ID, SiteID: b.SiteID, Archive: archive, Staging: staging,
 		Actor: actor, Tool: tool,
 	})
 	if err != nil {
-		return err
+		return backup.Manifest{}, err
 	}
 	job, err := m.waitJob(ctx, jobID)
 	if err != nil || job.Status != jobs.StatusSucceeded {
-		return coded(CodeBackupFailed, "backup staging failed: "+jobMessage(job, err))
+		return backup.Manifest{}, coded(CodeBackupFailed, "backup staging failed: "+jobMessage(job, err))
 	}
-	return nil
+	manifest, err := backup.ReadArchiveManifest(archive)
+	if err != nil {
+		return backup.Manifest{}, coded(CodeBackupFailed, "backup manifest: "+err.Error())
+	}
+	return manifest, nil
 }

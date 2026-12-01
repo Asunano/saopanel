@@ -34,9 +34,10 @@ type DetachedSpec struct {
 	// RunAs is the user the scope executes as. Empty keeps the agent's identity.
 	RunAs string `json:"run_as,omitempty"`
 
-	ManifestDir string `json:"manifest_dir,omitempty"`
-	AppsRoot    string `json:"apps_root,omitempty"`
-	UnitDir     string `json:"unit_dir,omitempty"`
+	ManifestDir  string `json:"manifest_dir,omitempty"`
+	AppsRoot     string `json:"apps_root,omitempty"`
+	UnitDir      string `json:"unit_dir,omitempty"`
+	DockerSocket string `json:"docker_socket,omitempty"`
 
 	RuntimeMaxSec int `json:"runtime_max_sec,omitempty"`
 	ProbeSec      int `json:"probe_sec,omitempty"`
@@ -44,6 +45,7 @@ type DetachedSpec struct {
 	// kinds. The child gets every path and the exact configuration bytes.
 	Backup   *protocol.BackupRun   `json:"backup,omitempty"`
 	Database *protocol.DatabaseRun `json:"database,omitempty"`
+	Cron     *protocol.CronTask    `json:"cron,omitempty"`
 }
 
 // Timeout is the job's own budget, capped by the scope's 2h.
@@ -71,7 +73,7 @@ func RunDetached(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw io
 	case KindCronRun, KindBackup, KindScan, KindProbe:
 		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
 			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
-			Command: spec.Command, ProbeSec: spec.ProbeSec,
+			Command: spec.Command, ProbeSec: spec.ProbeSec, Cron: spec.Cron,
 		}}, rep, logw)
 	case KindSiteBackup, KindSiteRestore, KindSiteClone:
 		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
@@ -97,7 +99,8 @@ func runDetachedApp(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw
 	}
 	inst, err := appinstall.New(appinstall.Options{
 		AppsRoot: spec.AppsRoot, UnitDir: spec.UnitDir,
-		Env: appinstall.NewHost(), Logger: slog.New(slog.NewTextHandler(logw, nil)),
+		DockerSocket: spec.DockerSocket,
+		Env:          appinstall.NewHost(), Logger: slog.New(slog.NewTextHandler(logw, nil)),
 	})
 	if err != nil {
 		return fmt.Errorf("installer: %w", err)

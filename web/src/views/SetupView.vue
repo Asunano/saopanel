@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, api } from '../api'
+import { ApiError, api, ensureCsrfToken } from '../api'
 import { loadModules, loadSession } from '../state'
 import {
+  AuthLayout,
   UiAlert,
   UiButton,
-  UiCard,
   UiForm,
   UiFormItem,
   UiInput,
@@ -30,6 +30,7 @@ async function onSubmit() {
   busy.value = true
   error.value = ''
   try {
+    await ensureCsrfToken()
     await api.setup(form.username.trim(), form.password)
     await loadSession()
     await loadModules(true)
@@ -43,42 +44,48 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="auth">
-    <UiCard class="auth-card">
-      <div class="brand">
-        <span class="brand-mark">S</span>
-        <span class="brand-name">saopanel</span>
-      </div>
-      <p class="auth-sub">首次使用，设置管理员账号</p>
+  <AuthLayout
+    eyebrow="FIRST RUN"
+    title="设置管理员账号"
+    subtitle="这是面板的第一次启动。创建账号后即可接管当前服务器。"
+  >
+    <div v-if="error" class="form-alert" aria-live="polite">
+      <UiAlert type="error">{{ error }}</UiAlert>
+    </div>
 
-      <div v-if="error" class="form-alert"><UiAlert type="error">{{ error }}</UiAlert></div>
+    <UiForm :model="form" layout="vertical" @submit="onSubmit">
+      <UiFormItem field="username" label="用户名">
+        <UiInput v-model="form.username" placeholder="admin" size="large" autocomplete="username" />
+      </UiFormItem>
+      <UiFormItem field="password" label="密码">
+        <UiInputPassword
+          v-model="form.password"
+          placeholder="至少 8 位"
+          size="large"
+          autocomplete="new-password"
+        />
+      </UiFormItem>
+      <UiFormItem field="confirm" label="确认密码">
+        <UiInputPassword
+          v-model="form.confirm"
+          placeholder="再输入一次"
+          size="large"
+          autocomplete="new-password"
+        />
+      </UiFormItem>
+      <UiButton type="primary" size="large" long html-type="submit" :loading="busy">
+        创建并进入面板
+      </UiButton>
+    </UiForm>
 
-      <UiForm :model="form" layout="vertical" @submit="onSubmit">
-        <UiFormItem field="username" label="用户名">
-          <UiInput v-model="form.username" placeholder="admin" size="large" autocomplete="username" />
-        </UiFormItem>
-        <UiFormItem field="password" label="密码">
-          <UiInputPassword
-            v-model="form.password"
-            placeholder="至少 8 位"
-            size="large"
-            autocomplete="new-password"
-          />
-        </UiFormItem>
-        <UiFormItem field="confirm" label="确认密码">
-          <UiInputPassword
-            v-model="form.confirm"
-            placeholder="再输入一次"
-            size="large"
-            autocomplete="new-password"
-          />
-        </UiFormItem>
-        <UiButton type="primary" size="large" long html-type="submit" :loading="busy">
-          创建并进入面板
-        </UiButton>
-      </UiForm>
-
-      <p class="auth-foot">密码使用 argon2id 存储；登录后可在设置里开启两步验证。</p>
-    </UiCard>
-  </div>
+    <template #footer>
+      密码使用 argon2id 存储；登录后可在设置里开启两步验证。
+    </template>
+  </AuthLayout>
 </template>
+
+<style scoped>
+.form-alert {
+  margin-bottom: var(--sp-16);
+}
+</style>

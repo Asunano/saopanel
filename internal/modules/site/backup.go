@@ -23,6 +23,7 @@ const (
 	CodeBackupNotFound       = "backup_not_found"
 	CodeBackupNotReady       = "backup_not_ready"
 	CodeBackupDBUnavailable  = "backup_db_unavailable"
+	CodeBackupDBFailed       = "backup_database_failed"
 	CodeBackupUnavailable    = "backup_unavailable"
 	CodeBackupFailed         = "backup_failed"
 	CodeBackupSiteIncomplete = "backup_site_incomplete"
@@ -81,6 +82,9 @@ func (m *Module) Backups(ctx context.Context, siteID string) (BackupList, error)
 	if err != nil {
 		return BackupList{}, err
 	}
+	for i := range list {
+		m.enrichBackupMeta(&list[i])
+	}
 	return BackupList{Backups: list}, nil
 }
 
@@ -88,8 +92,8 @@ func (m *Module) Backups(ctx context.Context, siteID string) (BackupList, error)
 // child create the archive. It waits for the child so the API answer is either
 // a ready backup or a failure the operator can retry.
 func (m *Module) CreateBackup(ctx context.Context, siteID, actor, tool, approvalID string, includeDB bool) (BackupResult, error) {
-	if includeDB {
-		return BackupResult{}, coded(CodeBackupDBUnavailable, "database backups are not available in this release")
+	if includeDB && m.deps.Databases == nil {
+		return BackupResult{}, coded(CodeBackupDBUnavailable, "this panel has no database backup service")
 	}
 	if err := m.localBackups(); err != nil {
 		return BackupResult{}, err
@@ -104,37 +108,42 @@ func (m *Module) CreateBackup(ctx context.Context, siteID, actor, tool, approval
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return BackupResult{}, err
 	}
-	bs, _ := m.backupStore()
-	row := sitemodel.Backup{
-		ID: id, SiteID: site.ID, Node: "local", State: sitemodel.BackupCreating,
-		Path: archive, SiteJSON: sitemodel.SiteSnapshot(site), Conf: conf,
-		Actor: actor, Tool: tool, ApprovalID: approvalID, CreatedAt: time.Now().UTC(),
+	bs, row, err := m.insertBackupRow(ctx, site, conf, id, archive, actor, tool, approvalID)
+	if err != nil {
+		return BackupResult{}, err
 	}
-	if err := bs.InsertBackup(ctx, row); err != nil {
+	dumps, err := m.prepareBackupDumps(ctx, site.ID, id, archive, bs, includeDB)
+	if err != nil {
 		return BackupResult{}, err
 	}
 	jobID, err := m.submitBackup(ctx, jobs.KindSiteBackup, &protocol.BackupRun{
 		ID: id, SiteID: site.ID, SiteJSON: row.SiteJSON, Conf: conf,
 		Root: site.Root, Archive: archive, Actor: actor, Tool: tool,
+		Databases: protocolDatabaseDumps(dumps),
 	})
 	if err != nil {
+		m.discardDatabaseDumps(context.WithoutCancel(ctx), dumps)
 		_ = bs.MarkBackupFailed(context.Background(), id, err.Error(), time.Now().UTC())
 		return BackupResult{}, err
 	}
 	_ = bs.SetBackupJob(ctx, id, jobID)
 	job, err := m.waitJob(ctx, jobID)
 	if err != nil || job.Status != jobs.StatusSucceeded {
-		return BackupResult{}, m.failCreate(ctx, bs, id, archive, job, err)
+		return BackupResult{}, m.failCreate(ctx, bs, id, archive, job, err, dumps)
 	}
-	if err := m.finishBackup(ctx, bs, id, site.ID, conf, archive); err != nil {
+	if err := m.finishBackup(ctx, bs, id, site.ID, conf, archive, dumps); err != nil {
+		m.discardDatabaseDumps(context.WithoutCancel(ctx), dumps)
 		return BackupResult{}, err
 	}
+	m.discardDatabaseDumps(context.WithoutCancel(ctx), dumps)
 	m.applyBackupRetention(ctx, site.ID)
 	ready, err := bs.GetBackup(ctx, id)
 	if err != nil {
 		return BackupResult{}, err
 	}
-	return BackupResult{Backup: ready.Meta()}, nil
+	meta := ready.Meta()
+	m.enrichBackupMeta(&meta)
+	return BackupResult{Backup: meta}, nil
 }
 
 func checkBackupSite(site sitemodel.Site) error {
@@ -163,7 +172,9 @@ func (m *Module) captureBackup(ctx context.Context, siteID string) (sitemodel.Si
 	return site, conf, id, dir, filepath.Join(dir, id+".tar.gz"), nil
 }
 
-func (m *Module) failCreate(ctx context.Context, bs BackupStore, id, archive string, job jobs.Job, err error) error {
+func (m *Module) failCreate(ctx context.Context, bs BackupStore, id, archive string,
+	job jobs.Job, err error, dumps []backup.DatabaseSource) error {
+	m.discardDatabaseDumps(context.WithoutCancel(ctx), dumps)
 	msg := jobMessage(job, err)
 	_ = bs.MarkBackupFailed(context.Background(), id, msg, time.Now().UTC())
 	_ = backup.RemoveArtifact(archive)
@@ -174,7 +185,8 @@ func (m *Module) failCreate(ctx context.Context, bs BackupStore, id, archive str
 	return coded(code, "backup job failed: "+msg)
 }
 
-func (m *Module) finishBackup(ctx context.Context, bs BackupStore, id, siteID, conf, archive string) error {
+func (m *Module) finishBackup(ctx context.Context, bs BackupStore, id, siteID, conf, archive string,
+	dumps []backup.DatabaseSource) error {
 	side, err := backup.ReadSidecar(archive)
 	if err != nil {
 		_ = bs.MarkBackupFailed(context.Background(), id, err.Error(), time.Now().UTC())
@@ -184,14 +196,25 @@ func (m *Module) finishBackup(ctx context.Context, bs BackupStore, id, siteID, c
 		_ = bs.MarkBackupFailed(context.Background(), id, "manifest mismatch", time.Now().UTC())
 		return coded(CodeBackupFailed, "backup manifest does not match the captured site")
 	}
+	if err := verifyBackupDatabases(side, dumps); err != nil {
+		_ = bs.MarkBackupFailed(context.Background(), id, err.Error(), time.Now().UTC())
+		return coded(CodeBackupFailed, "backup manifest databases: "+err.Error())
+	}
 	size := side.ArchiveBytes
 	if size == 0 {
 		if info, statErr := os.Stat(archive); statErr == nil {
 			size = info.Size()
 		}
 	}
-	return bs.MarkBackupReady(ctx, id, size, side.ArchiveSHA256,
-		side.ConfigSHA256, side.FilesSHA256, side.FilesCount, time.Now().UTC())
+	if err := bs.MarkBackupReady(ctx, id, size, side.ArchiveSHA256,
+		side.ConfigSHA256, side.FilesSHA256, side.FilesCount, time.Now().UTC()); err != nil {
+		return err
+	}
+	if err := bs.SetBackupDBIncluded(ctx, id, side.DBIncluded); err != nil {
+		m.log().Warn("site.backup.db_included", "id", id, "err", err)
+	}
+	m.uploadBackupToRemote(ctx, bs, id, siteID, archive)
+	return nil
 }
 
 // DeleteBackup removes the artifact and retires its catalog row.
@@ -210,9 +233,16 @@ func (m *Module) DeleteBackup(ctx context.Context, backupID, actor, tool string)
 	if err := m.removeBackupFiles(b.Path); err != nil {
 		return BackupResult{}, err
 	}
+	if m.deps.Remote != nil && b.RemoteKey != "" {
+		if err := m.deps.Remote.DeleteArtifact(context.WithoutCancel(ctx), b.RemoteKey); err != nil {
+			m.log().Warn("site.backup.remote_delete", "id", backupID, "err", err)
+		}
+	}
 	if err := bs.MarkBackupDeleted(ctx, backupID, time.Now().UTC()); err != nil {
 		return BackupResult{}, err
 	}
 	b.State = sitemodel.BackupDeleted
-	return BackupResult{Backup: b.Meta()}, nil
+	meta := b.Meta()
+	m.enrichBackupMeta(&meta)
+	return BackupResult{Backup: meta}, nil
 }

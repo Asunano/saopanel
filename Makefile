@@ -109,11 +109,11 @@ units-check:
 	if ! grep -qE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel-agent.service; then \
 		echo "units-check: the agent needs /etc/systemd/system to write the units it manages"; bad=1; \
 	fi; \
-	for n in /etc/nginx/conf.d; do \
-		if grep -qF "$$n" $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; then \
+	for n in /etc/nginx; do \
+		if grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
 			echo "units-check: the panel must not write $$n (site includes belong to the agent)"; bad=1; \
 		fi; \
-		if ! grep -qF "$$n" $(UNIT_DIR)/saopanel-agent.service; then \
+		if ! grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel-agent.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
 			echo "units-check: the agent needs $$n to write site config"; bad=1; \
 		fi; \
 	done; \

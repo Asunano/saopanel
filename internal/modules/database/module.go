@@ -1,10 +1,12 @@
-// Package database is the M4-A read-only database inventory module.
+// Package database manages database servers and their catalogs.
 //
-// It registers existing databases explicitly, reads their schema, and serves
-// bounded, redacted preview/query results. It never writes to a target
-// database: SQLite is opened mode=ro with PRAGMA query_only; MySQL and
-// Postgres use a read-only session/transaction with a statement timeout. The
-// query layer also rejects obvious write statements as defense in depth.
+// The server-first path discovers the MariaDB/PostgreSQL packages the app store
+// installed, registers them as managed servers, and lets a signed-in
+// administrator create databases directly. The older source registry remains
+// for explicitly adopted read-only databases and its schema/query endpoints:
+// SQLite is opened mode=ro with PRAGMA query_only; MySQL and Postgres use a
+// read-only session/transaction with a statement timeout. The query layer also
+// rejects obvious write statements as defense in depth.
 package database
 
 import (
@@ -40,6 +42,34 @@ func (*Module) Routes() []registry.Route {
 // prefix, so these patterns are relative to it.
 func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
+	m.registerServerRoutes(mux)
+	m.registerLegacyRoutes(mux)
+	return mux
+}
+
+func (m *Module) registerServerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /servers", m.handleServers)
+	mux.HandleFunc("POST /servers", m.handleAdoptServer)
+	mux.HandleFunc("GET /servers/{id}", m.handleServer)
+	mux.HandleFunc("DELETE /servers/{id}", m.handleUnregisterServer)
+	mux.HandleFunc("GET /servers/{id}/databases", m.handleServerDatabases)
+	mux.HandleFunc("POST /servers/{id}/databases", m.handleCreateServerDatabase)
+	mux.HandleFunc("DELETE /servers/{id}/databases/{name}", m.handleDeleteServerDatabase)
+	mux.HandleFunc("GET /servers/{id}/databases/{name}/backups", m.handleServerBackups)
+	mux.HandleFunc("POST /servers/{id}/databases/{name}/backups", m.handleCreateServerBackup)
+	mux.HandleFunc("DELETE /servers/{id}/databases/{name}/backups/{backup}", m.handleDeleteServerBackup)
+	mux.HandleFunc("POST /servers/{id}/databases/{name}/backups/{backup}/restore", m.handleRestoreServerBackup)
+	mux.HandleFunc("GET /servers/{id}/databases/{name}/backups/{backup}/download", m.handleDownloadServerBackup)
+	mux.HandleFunc("GET /servers/{id}/users", m.handleServerUsers)
+	mux.HandleFunc("POST /servers/{id}/users", m.handleCreateServerUser)
+	mux.HandleFunc("DELETE /servers/{id}/users/{user}", m.handleDeleteServerUser)
+	mux.HandleFunc("GET /servers/{id}/users/{user}/grants", m.handleServerUserGrants)
+	mux.HandleFunc("POST /servers/{id}/users/{user}/grants", m.handleGrantServerUser)
+	mux.HandleFunc("DELETE /servers/{id}/users/{user}/grants", m.handleRevokeServerUser)
+	mux.HandleFunc("POST /servers/{id}/users/{user}/password", m.handleSetServerUserPassword)
+}
+
+func (m *Module) registerLegacyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /databases", m.handleList)
 	mux.HandleFunc("POST /databases", m.handleRegister)
 	mux.HandleFunc("POST /databases/probe", m.handleProbe)
@@ -80,9 +110,11 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /databases/{id}/preview", m.handlePreview)
 	mux.HandleFunc("POST /databases/{id}/query", m.handleQuery)
 	mux.HandleFunc("PUT /databases/{id}/query-enabled", m.handleSetQueryEnabled)
-	return mux
 }
 
-// Resources declares nothing: the module reads files the operator registered
-// and writes only its own table and secret directory.
-func (*Module) Resources() tool.Resources { return tool.Resources{} }
+// Resources declares the operator's file roots so invoke can check the
+// database.import/export path arguments before a human is asked to approve
+// them. The module itself rechecks the same roots in-process.
+func (m *Module) Resources() tool.Resources {
+	return tool.Resources{Roots: m.databasePathRoots()}
+}

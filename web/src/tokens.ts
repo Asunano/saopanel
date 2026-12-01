@@ -7,8 +7,16 @@
 // value by construction, not by convention.
 
 export const SPACE = [4, 8, 12, 16, 24, 32] as const
-export const FONT = { page: 20, section: 16, body: 14, hint: 12 } as const
-export const PAGE = { maxWidth: 1280 } as const
+export const FONT = {
+  metric: 28,
+  hero: 24,
+  page: 20,
+  section: 16,
+  body: 14,
+  hint: 12,
+} as const
+export const PAGE = { maxWidth: 1920, formWidth: 960 } as const
+export const LAYOUT = { sider: 224, rail: 64, topbar: 56 } as const
 
 export type Space = (typeof SPACE)[number]
 
@@ -21,8 +29,14 @@ export function applyTokens(): void {
   const style = document.documentElement.style
   for (const value of SPACE) style.setProperty(`--sp-${value}`, `${value}px`)
   style.setProperty('--fs-page', `${FONT.page}px`)
+  style.setProperty('--fs-hero', `${FONT.hero}px`)
+  style.setProperty('--fs-metric', `${FONT.metric}px`)
   style.setProperty('--fs-section', `${FONT.section}px`)
   style.setProperty('--fs-body', `${FONT.body}px`)
   style.setProperty('--fs-hint', `${FONT.hint}px`)
   style.setProperty('--page-max', `${PAGE.maxWidth}px`)
+  style.setProperty('--page-form', `${PAGE.formWidth}px`)
+  style.setProperty('--sider-w', `${LAYOUT.sider}px`)
+  style.setProperty('--sider-rail-w', `${LAYOUT.rail}px`)
+  style.setProperty('--topbar-h', `${LAYOUT.topbar}px`)
 }

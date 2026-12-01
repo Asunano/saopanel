@@ -63,3 +63,15 @@ systemctl status saopanel.service --no-pager
 `MemoryHigh`/`MemoryMax` require cgroup v2 (systemd ≥ 247). On a cgroup v1
 host systemd still starts the unit but silently ignores the memory ceilings;
 `systemd.unified_cgroup_hierarchy=1` is the fix.
+
+## Log rotation
+
+The panel rotates its own and site logs in-process (`log_lifecycle` in
+`panel.yaml`), so a container needs no host timer. `install.sh` additionally
+writes `/etc/logrotate.d/saopanel` when the `logrotate` package exists; that
+file uses `copytruncate` because nginx/php-fpm may hold an open descriptor and
+the unprivileged panel unit must not reload them. Verify it with:
+
+```bash
+sudo logrotate -d /etc/logrotate.d/saopanel
+```

@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	"saopanel/internal/jobs"
 	sitemodel "saopanel/internal/site"
 )
 
@@ -27,7 +28,15 @@ type BackupStore interface {
 	ListBackups(ctx context.Context, siteID string) ([]sitemodel.BackupMeta, error)
 	SetBackupJob(ctx context.Context, id, jobID string) error
 	MarkBackupReady(ctx context.Context, id string, size int64, sha, configSHA, filesSHA string, files int64, now time.Time) error
+	SetBackupDBIncluded(ctx context.Context, id string, included bool) error
 	MarkBackupFailed(ctx context.Context, id, msg string, now time.Time) error
 	MarkBackupDeleted(ctx context.Context, id string, now time.Time) error
 	ReadyBackups(ctx context.Context, siteID string) ([]sitemodel.BackupMeta, error)
+}
+
+// JobQueue is the part of the durable queue backup jobs use. Keeping it an
+// interface lets the backup flow be exercised without a running agent.
+type JobQueue interface {
+	Submit(ctx context.Context, spec jobs.Spec) (jobs.Job, bool, error)
+	Get(ctx context.Context, id string) (jobs.Job, error)
 }

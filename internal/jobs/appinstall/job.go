@@ -17,12 +17,13 @@ import (
 
 // JobRequest is what the child needs, all of it from the composition root.
 type JobRequest struct {
-	AppID       string
-	Kind        string
-	AppsRoot    string
-	UnitDir     string
-	ManifestDir string
-	DBPath      string
+	AppID        string
+	Kind         string
+	AppsRoot     string
+	UnitDir      string
+	ManifestDir  string
+	DBPath       string
+	DockerSocket string
 }
 
 // RunForJob installs one app and leaves the state row telling the truth.
@@ -36,7 +37,11 @@ func RunForJob(ctx context.Context, req JobRequest, rep func(pct int, msg string
 	if err != nil {
 		return err
 	}
-	inst, err := New(Options{AppsRoot: req.AppsRoot, UnitDir: req.UnitDir, Env: NewHost(), Logger: slog.New(slog.NewTextHandler(logw, nil))})
+	inst, err := New(Options{
+		AppsRoot: req.AppsRoot, UnitDir: req.UnitDir, Env: NewHost(),
+		DockerSocket: req.DockerSocket,
+		Logger:       slog.New(slog.NewTextHandler(logw, nil)),
+	})
 	if err != nil {
 		return err
 	}
@@ -64,23 +69,36 @@ func RunForJob(ctx context.Context, req JobRequest, rep func(pct int, msg string
 		return store.Put(ctx, rec)
 	}
 	step := func(pct int, msg string) { rep(pct, msg) }
-	switch req.Kind {
-	case "app_uninstall":
-		err = inst.Uninstall(ctx, app, step)
-	case "app_start":
-		err = inst.Start(ctx, app)
-	case "app_stop":
-		err = inst.Stop(ctx, app)
-	default:
-		err = inst.Install(ctx, app, step)
-	}
+	err = runOne(ctx, inst, app, req.Kind, step)
 	if err != nil {
 		rec.State, rec.Message = state.Stopped, err.Error()
+		if running, runErr := inst.Running(ctx, app); runErr == nil && running {
+			rec.State = state.Running
+		}
 		_ = store.Put(ctx, rec)
 		return err
 	}
+	if req.Kind == "app_uninstall" {
+		return store.Delete(ctx, app.ID)
+	}
 	rec.State, rec.Message = state.Running, ""
+	if req.Kind == "app_stop" {
+		rec.State = state.Stopped
+	}
 	return store.Put(ctx, rec)
+}
+
+func runOne(ctx context.Context, inst *Installer, app manifest.Manifest, kind string, step Progress) error {
+	switch kind {
+	case "app_uninstall":
+		return inst.Uninstall(ctx, app, step)
+	case "app_start":
+		return inst.Start(ctx, app)
+	case "app_stop":
+		return inst.Stop(ctx, app)
+	default:
+		return inst.Install(ctx, app, step)
+	}
 }
 
 // findManifest loads one manifest out of the package directory.
@@ -100,6 +118,9 @@ func findManifest(dir, id string) (manifest.Manifest, error) {
 // unitOfManifest mirrors the module's rule: the unit is the manifest's, and only
 // the manifest may name it.
 func unitOfManifest(m manifest.Manifest) string {
+	if m.IsDocker() && m.Docker != nil {
+		return m.Docker.EffectiveContainerName(m.ID)
+	}
 	if len(m.Services) > 0 {
 		return m.Services[0].Unit
 	}

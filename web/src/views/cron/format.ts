@@ -2,28 +2,100 @@
 // view stays inside its size budget and the mapping stays in one place: the
 // status words appear in the table, in the history dialog and in the toast.
 
+import type { CronTask, TaskType } from '../../api/cron'
+
 export interface CronColumn {
   title: string
   dataIndex: string
   slotName: string
+  width?: number
 }
 
 export const columns: CronColumn[] = [
-  { title: '任务', dataIndex: 'name', slotName: 'name' },
-  { title: '表达式', dataIndex: 'expr', slotName: 'expr' },
-  { title: '后端', dataIndex: 'backend', slotName: 'backend' },
-  { title: '用户', dataIndex: 'run_as', slotName: 'runAs' },
-  { title: '下次运行', dataIndex: 'next_run', slotName: 'next' },
-  { title: '上次结果', dataIndex: 'last_status', slotName: 'last' },
-  { title: '启用', dataIndex: 'enabled', slotName: 'enabled' },
-  { title: '操作', dataIndex: 'id', slotName: 'actions' },
+  { title: '任务', dataIndex: 'name', slotName: 'name', width: 250 },
+  { title: '类型', dataIndex: 'type', slotName: 'type', width: 90 },
+  { title: '表达式', dataIndex: 'expr', slotName: 'expr', width: 112 },
+  { title: '上次结果', dataIndex: 'last_status', slotName: 'last', width: 200 },
+  { title: '下次运行', dataIndex: 'next_run', slotName: 'next', width: 140 },
+  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 68 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 230 },
 ]
 
 export const statusText: Record<string, string> = {
+  queued: '排队中',
+  starting: '启动中',
+  running: '运行中',
   submitted: '已提交',
   skipped_overlap: '上次未结束，已跳过',
+  missed: '错过窗口',
   succeeded: '成功',
   failed: '失败',
+  timeout: '超时',
+  canceled: '已取消',
 }
 
 export const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '—')
+
+export const nextWhen = (iso?: string) => {
+  if (!iso) return '—'
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return iso
+  return at.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+export const typeText: Record<TaskType, string> = {
+  shell: 'Shell',
+  backup: '备份',
+  url: 'URL 检查',
+  log: '日志清理',
+}
+
+export const typeColor: Record<TaskType, string> = {
+  shell: 'gray',
+  backup: 'blue',
+  url: 'green',
+  log: 'orange',
+}
+
+export function typeLabel(type: string): string {
+  return typeText[type as TaskType] ?? type
+}
+
+export function typeTone(type: string): string {
+  return typeColor[type as TaskType] ?? 'gray'
+}
+
+export function statusColor(status: string): string {
+  if (status === 'succeeded') return 'green'
+  if (status === 'failed' || status === 'timeout') return 'red'
+  if (status === 'running' || status === 'queued' || status === 'starting') return 'blue'
+  return 'orange'
+}
+
+export function durationText(ms?: number): string {
+  if (!ms || ms <= 0) return ''
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`
+}
+
+// taskSummary is the one-line body under the name: what this task actually
+// does, without opening it.
+export function taskSummary(task: CronTask): string {
+  switch (task.type) {
+    case 'backup':
+      return `${task.params?.source ?? ''} → ${task.params?.dest ?? ''}`
+    case 'url':
+      return `${task.params?.method ?? 'GET'} ${task.params?.url ?? ''}`
+    case 'log':
+      return `${task.params?.path ?? ''} / ${task.params?.pattern ?? ''}`
+    default:
+      return task.command
+  }
+}

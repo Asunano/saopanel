@@ -153,6 +153,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /tasks/{id}/enable", m.handleToggle)
 	mux.HandleFunc("POST /tasks/{id}/run", m.handleRun)
 	mux.HandleFunc("GET /tasks/{id}/history", m.handleHistory)
+	mux.HandleFunc("GET /runs", m.handleRuns)
 	return mux
 }
 

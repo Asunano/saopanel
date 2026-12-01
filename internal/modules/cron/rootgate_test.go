@@ -25,6 +25,7 @@ type gateFixture struct {
 	mux  http.Handler
 	st   *cronstore.Store
 	appr *approval.Service
+	q    *fakeQueue
 }
 
 func newGateFixture(t *testing.T) *gateFixture {
@@ -48,11 +49,12 @@ func newGateFixture(t *testing.T) *gateFixture {
 		t.Fatal(err)
 	}
 	st := cronstore.New(db.SQL(), w, func() time.Time { return time.Unix(1_700_000_000, 0) })
+	q := &fakeQueue{}
 	m := New(Deps{
-		Store: st, Jobs: &fakeQueue{}, Approvals: appr,
+		Store: st, Jobs: q, Approvals: appr,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	return &gateFixture{mux: m.HTTP(), st: st, appr: appr}
+	return &gateFixture{mux: m.HTTP(), st: st, appr: appr, q: q}
 }
 
 func (f *gateFixture) do(t *testing.T, method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {

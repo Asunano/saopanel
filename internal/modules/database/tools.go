@@ -5,17 +5,51 @@ import (
 	"encoding/json"
 	"time"
 
+	"saopanel/internal/core/approval"
 	"saopanel/pkg/tool"
 )
 
 const idSchema = `{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`
 
 func (m *Module) Tools() []tool.Tool {
-	return []tool.Tool{
+	items := []tool.Tool{
 		m.registerTool(), m.listTool(), m.unregisterTool(), m.schemaTool(),
 		m.previewTool(), m.queryTool(), m.setQueryEnabledTool(), m.managementStatusTool(),
 		m.backupListTool(), m.backupCreateTool(), m.usersTool(), m.grantsTool(), m.catalogTool(),
 		m.userCreateTool(), m.userDropTool(),
+	}
+	items = append(items, m.serverTools()...)
+	for i := range items {
+		items[i] = guardDatabaseTool(items[i])
+	}
+	return items
+}
+
+// guardDatabaseTool makes the AI loop's empty role equivalent to the panel's
+// administrator while still refusing an explicit non-admin role. The HTTP
+// layer sets the real role on every authenticated request, so this wrapper
+// cannot turn an unauthenticated request into an admin one.
+func guardDatabaseTool(t tool.Tool) tool.Tool {
+	call := t.Call
+	if call == nil {
+		return t
+	}
+	t.Call = func(ctx context.Context, raw json.RawMessage) (any, error) {
+		ctx, err := databaseToolContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return call(ctx, raw)
+	}
+	return t
+}
+
+func databaseToolContext(ctx context.Context) (context.Context, error) {
+	switch approval.RoleFrom(ctx) {
+	case "", "admin":
+		return approval.WithRole(ctx, "admin"), nil
+	default:
+		return ctx, coded(CodeAdminRequired, "administrator role required")
 	}
 }
 

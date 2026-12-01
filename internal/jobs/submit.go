@@ -54,7 +54,11 @@ func (s *Service) Submit(ctx context.Context, spec Spec) (Job, bool, error) {
 
 	now := s.now().UTC()
 	specJSON := "{}"
-	if spec.Backup != nil {
+	if spec.Cron != nil {
+		if raw, err := json.Marshal(spec.Cron); err == nil {
+			specJSON = string(raw)
+		}
+	} else if spec.Backup != nil {
 		if raw, err := json.Marshal(spec.Backup); err == nil {
 			specJSON = string(raw)
 		}

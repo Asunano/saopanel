@@ -1,0 +1,248 @@
+package api
+
+// Session gates. They stay in their own file so the login handlers and this
+// policy layer each fit the size budget.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"saopanel/internal/auth"
+	"saopanel/pkg/tool"
+)
+
+// APIKeyAuthenticator is the optional half of the auth service that resolves
+// `Authorization: Bearer pk_...`. It stays separate from Auth so the router
+// tests' fake does not have to grow ten methods it never calls.
+type APIKeyAuthenticator interface {
+	AuthenticateAPIKey(ctx context.Context, token string) (auth.User, bool, error)
+}
+
+// twoFactorSetupBlocked reports the runtime public-bind policy. It is shared
+// by the JSON API gate and the phpMyAdmin page gate: a session that predates
+// the policy, or whose 2FA was just disabled, must be re-evaluated on every
+// request. Loopback and the explicit config-off path never query TOTP state.
+func (o Options) twoFactorSetupBlocked(ctx context.Context, userID int64) (bool, error) {
+	if !o.Require2FAOnPublic {
+		return false, nil
+	}
+	if o.Auth == nil {
+		return false, errors.New("auth is not wired")
+	}
+	st, err := o.Auth.TOTPStatusFor(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return !st.Enabled, nil
+}
+
+// requireAuth rejects unauthenticated API calls with 401, which is the only
+// signal the SPA needs to redirect to /login.
+func (o Options) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o.DevMode || o.Auth == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// csrfMiddleware may have already validated a bearer API key and
+		// attached the principal. Reusing it avoids a second hash lookup and
+		// keeps the API-key exemption limited to real keys.
+		if u, ok := UserFrom(r.Context()); ok && u.APIKey {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if token := bearerToken(r); token != "" {
+			u, ok := o.apiKeyPrincipal(w, r, token)
+			if !ok {
+				return
+			}
+			// An API key is a script credential, not an interactive session:
+			// the 2FA-setup restriction is a browser policy. The key's role and
+			// scopes are its complete authorization.
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
+			return
+		}
+		u, ok, err := o.Auth.Session(r.Context(), sessionToken(r))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "session lookup failed")
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+			return
+		}
+		// Public-bind policy is a runtime check, not only a login-time flag.
+		// This covers sessions that predate the switch and a full session whose
+		// 2FA was just disabled. A status read failure is fail-closed: the
+		// panel cannot prove the second factor is on.
+		policyBlocked, err := o.twoFactorSetupBlocked(r.Context(), u.ID)
+		if err != nil {
+			o.Logger.Error("two-factor status check failed", "err", err)
+			writeError(w, http.StatusServiceUnavailable, "two_factor_unavailable",
+				"cannot verify two-factor authentication state")
+			return
+		}
+		if (u.Restricted || policyBlocked) && !restrictedPathAllowed(r.URL.Path) {
+			writeError(w, http.StatusForbidden, "two_factor_setup_required",
+				"enable two-factor authentication before using this endpoint")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
+	})
+}
+
+// apiKeyPrincipal validates a bearer key and writes the 401/500/503 response
+// itself. The bool is false when a response was already written.
+func (o Options) apiKeyPrincipal(w http.ResponseWriter, r *http.Request, token string) (auth.User, bool) {
+	if !strings.HasPrefix(token, "pk_") {
+		writeError(w, http.StatusUnauthorized, "invalid_api_key", "invalid api key")
+		return auth.User{}, false
+	}
+	au, ok := o.Auth.(APIKeyAuthenticator)
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "internal", "api keys are not wired")
+		return auth.User{}, false
+	}
+	u, valid, err := au.AuthenticateAPIKey(r.Context(), token)
+	if err != nil {
+		o.Logger.Error("api key lookup failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "api key lookup failed")
+		return auth.User{}, false
+	}
+	if !valid {
+		writeError(w, http.StatusUnauthorized, "invalid_api_key", "invalid api key")
+		return auth.User{}, false
+	}
+	return u, true
+}
+
+// restrictedPathAllowed is the complete surface of a restricted session:
+// enough to see the app shell, log out and finish 2FA setup. Business APIs are
+// deliberately absent.
+func restrictedPathAllowed(path string) bool {
+	switch path {
+	case "/api/modules", "/api/auth/session", "/api/auth/logout",
+		"/api/auth/2fa/status", "/api/auth/2fa/setup",
+		"/api/auth/2fa/enable", "/api/auth/2fa/disable":
+		return true
+	}
+	// Everything else is denied, including recovery-code rotation: a session
+	// that has not satisfied the public-bind policy may only finish setup.
+	return false
+}
+
+// requireAdmin is a role gate for administrator-only handler groups. Per-account
+// 2FA deliberately does not use it: every human account owns its own factor.
+func (o Options) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFrom(r.Context())
+		if !ok || !auth.IsAdmin(u.Role) {
+			writeError(w, http.StatusForbidden, "admin_required", "administrator session required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireAdminSession is the stricter variant for identity and system
+// configuration. A script key must not be able to mint another admin, rewrite
+// the IP allowlist or rotate the entrance path, even when it carries the
+// destructive scope: those are human-session operations.
+func (o Options) requireAdminSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFrom(r.Context())
+		if !ok || !auth.IsAdmin(u.Role) {
+			writeError(w, http.StatusForbidden, "admin_required", "administrator session required")
+			return
+		}
+		if u.APIKey {
+			writeError(w, http.StatusForbidden, "session_required",
+				"this operation requires an interactive administrator session, not an API key")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireInteractiveSession allows every signed-in human account but refuses
+// a script API key. Per-account security actions (2FA, recovery codes) must be
+// available to viewer/operator accounts too, while a key cannot enrol a second
+// factor for the person who minted it.
+func (o Options) requireInteractiveSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFrom(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+			return
+		}
+		if u.APIKey {
+			writeError(w, http.StatusForbidden, "session_required",
+				"this operation requires an interactive session, not an API key")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// bearerToken extracts the Bearer scheme case-insensitively and returns "" for
+// any other Authorization header.
+func bearerToken(r *http.Request) string {
+	raw := strings.TrimSpace(r.Header.Get("Authorization"))
+	const prefix = "bearer "
+	if len(raw) <= len(prefix) || !strings.EqualFold(raw[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(raw[len(prefix):])
+}
+
+// allowRisk is the small role gate for REST endpoints that are writes but do
+// not go through invoke (job submit/cancel, approval decisions). It uses the
+// same policy as the tool gate so a viewer cannot bypass the risk model by
+// calling a job route directly.
+func (o Options) allowRisk(w http.ResponseWriter, r *http.Request, risk tool.Risk) bool {
+	u, ok := UserFrom(r.Context())
+	if !ok {
+		if o.DevMode {
+			return true
+		}
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+		return false
+	}
+	if !auth.Can(u.Role, risk) {
+		writeError(w, http.StatusForbidden, "permission_denied",
+			"this role may not perform the requested operation")
+		return false
+	}
+	if u.APIKey && risk == tool.RiskDestructive && !auth.AllowsDestructive(u.Scopes) {
+		writeError(w, http.StatusForbidden, "permission_denied",
+			"this api key may not run destructive tools")
+		return false
+	}
+	return true
+}
+
+// allowAPIKeyWrite closes the "script job" side door: only a key explicitly
+// minted with the destructive scope may submit, cancel or retry jobs. Normal
+// backups should go through their invoke tools (approval is still required).
+func (o Options) allowAPIKeyWrite(w http.ResponseWriter, r *http.Request) bool {
+	u, ok := UserFrom(r.Context())
+	if !ok {
+		return true
+	}
+	if u.APIKey && !auth.AllowsDestructive(u.Scopes) {
+		writeError(w, http.StatusForbidden, "permission_denied",
+			"this api key may not manage jobs without the destructive scope")
+		return false
+	}
+	return true
+}
+
+type userKey struct{}
+
+// UserFrom returns the authenticated user attached by requireAuth.
+func UserFrom(ctx context.Context) (auth.User, bool) {
+	u, ok := ctx.Value(userKey{}).(auth.User)
+	return u, ok
+}

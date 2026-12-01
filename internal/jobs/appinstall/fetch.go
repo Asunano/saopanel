@@ -83,7 +83,7 @@ func (i *Installer) unpack(archive, dst string) error {
 		target := filepath.Join(dst, clean)
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := ensureAppTreeDir(target); err != nil {
 				return coded(CodeUnpack, "mkdir "+clean, err)
 			}
 		case tar.TypeSymlink:
@@ -91,23 +91,33 @@ func (i *Installer) unpack(archive, dst string) error {
 			// service at a file outside its own tree.
 			return coded(CodeUnpack, "archive contains a symlink: "+h.Name, nil)
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return coded(CodeUnpack, "mkdir "+filepath.Dir(clean), err)
+			if err := unpackRegularFile(tr, target, clean, h); err != nil {
+				return err
 			}
-			mode := os.FileMode(h.Mode & 0o777)
-			if mode == 0 {
-				mode = 0o644
-			}
-			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-			if err != nil {
-				return coded(CodeUnpack, "create "+clean, err)
-			}
-			if _, err := io.Copy(out, io.LimitReader(tr, h.Size)); err != nil {
-				out.Close()
-				return coded(CodeUnpack, "write "+clean, err)
-			}
-			out.Close()
 		}
 	}
+	if err := ensureAppTreeDir(dst); err != nil {
+		return coded(CodeUnpack, "mkdir "+dst, err)
+	}
+	return nil
+}
+
+func unpackRegularFile(tr *tar.Reader, target, clean string, h *tar.Header) error {
+	if err := ensureAppTreeDir(filepath.Dir(target)); err != nil {
+		return coded(CodeUnpack, "mkdir "+filepath.Dir(clean), err)
+	}
+	mode := os.FileMode(h.Mode & 0o777)
+	if mode == 0 {
+		mode = 0o644
+	}
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return coded(CodeUnpack, "create "+clean, err)
+	}
+	if _, err := io.Copy(out, io.LimitReader(tr, h.Size)); err != nil {
+		out.Close()
+		return coded(CodeUnpack, "write "+clean, err)
+	}
+	out.Close()
 	return nil
 }

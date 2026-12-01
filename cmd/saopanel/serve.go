@@ -2,13 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
-	"runtime/debug"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -16,22 +13,24 @@ import (
 	"saopanel/internal/api"
 	"saopanel/internal/auth"
 	"saopanel/internal/core/approval"
+	"saopanel/internal/core/audit"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
-	"saopanel/internal/core/safety/pipeline"
-	"saopanel/internal/core/safety/snapshot"
 	"saopanel/internal/core/sse"
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
 	"saopanel/internal/jobs"
+	aipkg "saopanel/internal/modules/ai"
 	appstorepkg "saopanel/internal/modules/appstore"
 	cronpkg "saopanel/internal/modules/cron"
 	databasepkg "saopanel/internal/modules/database"
 	sitepkg "saopanel/internal/modules/site"
+	terminalpkg "saopanel/internal/modules/terminal"
 	"saopanel/internal/paths"
+	"saopanel/internal/selfbackup"
 	"saopanel/internal/store/writer"
 	"saopanel/internal/webui"
 )
@@ -54,6 +53,8 @@ type app struct {
 	// pol is the live allowlist: invoke enforces module root declarations
 	// against it, so it must be the same instance the file module uses.
 	pol *policy.Policy
+	// audit is closed before the writer and the database it reads.
+	audit *audit.SQLSink
 }
 
 // close releases services in reverse dependency order: jobs first (they write),
@@ -61,6 +62,9 @@ type app struct {
 func (a *app) close() {
 	if a.jobs != nil {
 		a.jobs.Shutdown()
+	}
+	if a.audit != nil {
+		a.audit.Close()
 	}
 	if a.writer != nil {
 		a.writer.Close()
@@ -86,49 +90,20 @@ func serve(b *boot) error {
 	if b.prof.Tiny {
 		rt.Go("panel.idle", func(context.Context) { idleRelease(ctx, &lastActivity, b.logger) })
 	}
+	// A restore must be able to tell that this process owns the database. The
+	// heartbeat is portable; the PID file adds a hard check on Unix.
+	if stopHeartbeat, err := selfbackup.MarkRunning(paths.State()); err != nil {
+		b.logger.Warn("panel liveness marker unavailable", "err", err)
+	} else {
+		defer stopHeartbeat()
+	}
 
 	a, err := newApp(ctx, b)
 	if err != nil {
 		return err
 	}
 	defer a.close()
-
-	// One-shot handback of the boot garbage (migrations, SQLite arenas, the
-	// embedded SPA) before the first request, so a `ps` taken right after
-	// startup sees the steady state, not the init peak.
-	//
-	// This is NOT tiny-only. Measured on this machine: the boot burst allocates
-	// ~40MB of garbage in either profile; with GOGC=25 the second GC happens to
-	// run at 39MB and reclaims it, with GOGC=50 the heap goal is 48MB so 43MB of
-	// garbage just sits there (heap_alloc 43MB / RSS 53MB). The profile should
-	// choose the steady-state budget, not whether boot garbage gets collected.
-	// Still one-shot: 01 §1.2 row 9 forbids periodic forced collections.
-	debug.FreeOSMemory()
-
-	srv := b.newServer(ctx, a, &lastActivity)
-	ln, err := net.Listen("tcp", b.listen)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", b.listen, err)
-	}
-	b.logStarted(a)
-
-	serveErr := make(chan error, 1)
-	rt.Go("panel.http", func(context.Context) {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- err
-		}
-	})
-
-	select {
-	case <-ctx.Done():
-		b.logger.Info("shutdown signal received")
-	case err := <-serveErr:
-		return fmt.Errorf("serve: %w", err)
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return b.serveHTTP(ctx, a, &lastActivity)
 }
 
 // logStarted keeps the entrance path out of the journal: the log would become
@@ -145,60 +120,6 @@ func (b *boot) logStarted(a *app) {
 		"jobs_isolation", a.jobs.Isolation())
 }
 
-// core is the storage + safety half of the panel, built before the modules so
-// a module can never hold a nil pipeline.
-type core struct {
-	db    *store.DB
-	w     *writer.Writer
-	pol   *policy.Policy
-	snaps *snapshot.Store
-	appr  *approval.Service
-	pipe  *pipeline.Pipeline
-}
-
-func (c *core) close() {
-	if c.w != nil {
-		c.w.Close()
-	}
-	if c.db != nil {
-		c.db.Close()
-	}
-}
-
-func openCore(ctx context.Context, b *boot) (*core, error) {
-	if err := os.MkdirAll(paths.State(), 0o700); err != nil {
-		return nil, fmt.Errorf("create state dir %s: %w", paths.State(), err)
-	}
-	db, err := store.Open(ctx, paths.DB())
-	if err != nil {
-		return nil, fmt.Errorf("open store: %w", err)
-	}
-	c := &core{db: db}
-	w, err := writer.Open(db.SQL(), writer.Options{Logger: b.logger})
-	if err != nil {
-		c.close()
-		return nil, err
-	}
-	c.w = w
-	w.Start(ctx)
-
-	c.pol = policy.New(policy.Options{DataDir: b.dataDir})
-	c.snaps = snapshot.New(paths.Snapshots(), snapshot.Options{})
-	appr, err := approval.New(approval.Options{DB: db.SQL(), Writer: w, Logger: b.logger})
-	if err != nil {
-		c.close()
-		return nil, err
-	}
-	c.appr = appr
-	pipe, err := pipeline.New(pipeline.Options{Policy: c.pol, Snapshots: c.snaps, Logger: b.logger})
-	if err != nil {
-		c.close()
-		return nil, err
-	}
-	c.pipe = pipe
-	return c, nil
-}
-
 // newApp wires the long-lived services in dependency order.
 func newApp(ctx context.Context, b *boot) (*app, error) {
 	c, err := openCore(ctx, b)
@@ -206,7 +127,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		return nil, err
 	}
 	backfillSiteState(ctx, b, c)
-	reg, aiDeps, streams, err := buildModules(b, c)
+	reg, aiDeps, streams, err := buildSecurityAwareModules(b, c)
 	if err != nil {
 		c.close()
 		return nil, err
@@ -219,7 +140,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	}
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
-	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol}
+	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol, audit: c.audit}
 	a.invoker = *invoke.NewDispatcher(reg, b.logger, c.appr, c.pol)
 	wireAI(b, c, reg, a, aiDeps)
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
@@ -227,27 +148,14 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 		a.close()
 		return nil, err
 	}
-	rt.Go("approval.sweep", func(context.Context) { sweepApprovals(ctx, c.appr, b.logger) })
-	rt.Go("snapshot.purge", func(context.Context) { purgeSnapshots(ctx, c.snaps, b.logger) })
-
-	if err := a.startJobs(ctx, b, c); err != nil {
+	if err := a.startMaintenance(ctx, b, c); err != nil {
+		a.close()
 		return nil, err
 	}
-	// The queue now knows where privileged work goes: the local agent when one
-	// is online, and a hard failure when one is expected but absent.
-	a.jobs.SetAgent(a.hub, !b.noAgent)
-	a.jobs.StartLogs(ctx)
-	rt.Go("jobs.purge", func(ctx context.Context) { a.jobs.PurgeLoop(ctx) })
-	if b.noAgent {
-		b.logger.Warn("jobs are disabled: every job runs in a scope on a node (M2-C)",
-			"kinds", "cron_run, backup, scan, app_install", "profile", b.prof.Name,
-			"hint", "this is only correct in a container or a test")
-		if b.prof.Tiny {
-			b.logger.Warn("tiny + --no-agent: jobs are disabled, not inherited by the panel's 48MiB high-water mark")
-		}
+	if err := a.startBackground(ctx, b, c); err != nil {
+		a.close()
+		return nil, err
 	}
-	handOverQueue(reg, a.jobs)
-	handOverNode(reg, a.hub)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -280,7 +188,11 @@ func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {
 }
 
 func (a *app) wireAuth(ctx context.Context, b *boot, db *store.DB) error {
-	a.auth = auth.New(db.SQL())
+	svc, err := auth.NewWithKey(db.SQL(), paths.AuthKey())
+	if err != nil {
+		return fmt.Errorf("auth: %w", err)
+	}
+	a.auth = svc
 	if n, err := a.auth.Sweep(ctx); err != nil {
 		b.logger.Warn("session sweep failed", "err", err)
 	} else if n > 0 {
@@ -309,24 +221,28 @@ func (a *app) startModules(ctx context.Context, b *boot) error {
 func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *http.Server {
 	return &http.Server{
 		Handler: api.New(api.Options{
-			Logger:    b.logger,
-			Version:   Version,
-			Commit:    Commit,
-			DataDir:   b.dataDir,
-			DB:        a.db,
-			Invoker:   &a.invoker,
-			Approvals: a.appr,
-			Nodes:     a.hub,
-			Modules:   a.reg,
-			Auth:      a.auth,
-			Limiter:   auth.NewLimiter(),
-			DevMode:   b.devMode,
-			Agent:     http.HandlerFunc(a.hub.HandleWS),
-			Gate:      b.entrance,
-			Jobs:      a.jobs,
-			Streams:   a.streams,
-			SPA:       a.ui.Handler(),
-			Activity:  activity,
+			Logger:             b.logger,
+			Version:            Version,
+			Commit:             Commit,
+			DataDir:            b.dataDir,
+			DB:                 a.db,
+			Invoker:            &a.invoker,
+			Approvals:          a.appr,
+			Nodes:              a.hub,
+			Modules:            a.reg,
+			Auth:               a.auth,
+			Limiter:            auth.NewLimiter(auth.WithLockout(b.cfg.LoginLockDuration())),
+			Require2FAOnPublic: b.require2FAOnPublic(),
+			AllowedIPs:         b.cfg.Security.AllowedIPs,
+			TrustedProxies:     b.cfg.Security.TrustedProxies,
+			DevMode:            b.devMode,
+			Agent:              http.HandlerFunc(a.hub.HandleWS),
+			Gate:               b.entrance,
+			Jobs:               a.jobs,
+			Streams:            a.streams,
+			SPA:                a.ui.Handler(),
+			Activity:           activity,
+			PanelTLS:           b.panelTLSStatus,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -338,10 +254,11 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 // handOverQueue gives the modules that need the queue a reference to it. The
 // modules are built before the queue is, so this is the second half of their
 // wiring: the app store installs through it, the cron scheduler runs through it.
-func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
+func handOverQueue(ctx context.Context, reg *registry.Registry, svc *jobs.Service) {
 	if mod, ok := reg.Get(appstorepkg.Name); ok {
 		if am, ok := mod.(*appstorepkg.Module); ok {
 			am.SetJobs(svc)
+			am.StartBoot(ctx)
 		}
 	}
 	if mod, ok := reg.Get(cronpkg.Name); ok {
@@ -359,15 +276,38 @@ func handOverQueue(reg *registry.Registry, svc *jobs.Service) {
 			dm.SetJobs(svc)
 		}
 	}
+	if smod, ok := reg.Get(sitepkg.Name); ok {
+		if sm, ok := smod.(*sitepkg.Module); ok {
+			if dmod, ok := reg.Get(databasepkg.Name); ok {
+				if dm, ok := dmod.(*databasepkg.Module); ok {
+					sm.SetDatabaseBackups(dm)
+				}
+			}
+		}
+	}
 }
 
 // handOverNode gives the modules that speak to the node its link. The node hub
 // registers tool providers and is created after the modules, so this is the
 // same second-half wiring the queue gets.
 func handOverNode(reg *registry.Registry, hub *nodehub.Hub) {
+	if mod, ok := reg.Get(aipkg.Name); ok {
+		if am, ok := mod.(*aipkg.Module); ok {
+			am.SetNodes(hub)
+		}
+	}
+	wireSecurityNode(reg, hub)
+	wireRedisNode(reg, hub)
+	wireDockerNode(reg, hub)
+	wireTakeoverNode(reg, hub)
 	if mod, ok := reg.Get(sitepkg.Name); ok {
 		if sm, ok := mod.(*sitepkg.Module); ok {
 			sm.SetAgent(hub)
+		}
+	}
+	if mod, ok := reg.Get(terminalpkg.Name); ok {
+		if tm, ok := mod.(*terminalpkg.Module); ok {
+			tm.SetDialer(terminalDialer{hub: hub})
 		}
 	}
 }

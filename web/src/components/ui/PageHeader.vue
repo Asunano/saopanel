@@ -21,14 +21,15 @@ defineProps<{ title: string; description?: string }>()
 .page-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-8) var(--sp-16);
-  min-height: 40px;
+  min-height: var(--sp-32);
 }
 
 .page-header-text {
   flex: 1 1 240px;
   min-width: 0;
+  max-width: 960px;
 }
 
 .page-header-title {
@@ -46,13 +47,16 @@ defineProps<{ title: string; description?: string }>()
   color: var(--color-text-3);
   font-size: var(--fs-hint);
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .page-header-extra {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--sp-8);
+  margin-left: auto;
   min-width: 0;
 }
 
@@ -66,6 +70,10 @@ defineProps<{ title: string; description?: string }>()
   .page-header-text,
   .page-header-extra {
     flex-basis: 100%;
+  }
+
+  .page-header-extra {
+    margin-left: 0;
   }
 
   .page-header-title {

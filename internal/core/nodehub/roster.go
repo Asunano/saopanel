@@ -148,6 +148,25 @@ func (h *Hub) History(id string) []protocol.Snapshot {
 	return nil
 }
 
+// HistorySince returns the in-memory ring points at or after since, oldest
+// first. It is a read-only projection: the ring's bound and copy semantics are
+// unchanged, so a metrics consumer can render a short window before SQLite has
+// its first durable sample.
+func (h *Hub) HistorySince(id string, since time.Time) []protocol.Snapshot {
+	points := h.History(id)
+	if since.IsZero() {
+		return points
+	}
+	cutoff := since.Unix()
+	out := make([]protocol.Snapshot, 0, len(points))
+	for _, snap := range points {
+		if snap.TakenAt >= cutoff {
+			out = append(out, snap)
+		}
+	}
+	return out
+}
+
 // Sweep closes sockets that have been silent far longer than the offline
 // threshold, so a half-open TCP connection stops holding a slot forever.
 func (h *Hub) Sweep() {

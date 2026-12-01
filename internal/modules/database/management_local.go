@@ -12,14 +12,11 @@ package database
 
 import (
 	"context"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
-
-	mysql "github.com/go-sql-driver/mysql"
 
 	"saopanel/internal/paths"
 )
@@ -48,14 +45,14 @@ type LocalAppsFunc func(ctx context.Context) ([]InstalledApp, error)
 func (f LocalAppsFunc) Installed(ctx context.Context) ([]InstalledApp, error) { return f(ctx) }
 
 // localEngine is how one engine is reached when the panel installed it: the
-// capabilities whose presence makes an app a provider, the socket file under
-// <RunDir>/<app-id>/, and the account the server starts with.
+// capabilities whose presence makes an app a provider and the socket file under
+// <RunDir>/<app-id>/. The account is the package's saopanel account, built by
+// localManagedDSN so the old one-click source gate and the server-first path
+// cannot drift apart.
 type localEngine struct {
 	Capabilities []string
 	Engine       string
 	SocketFile   string // empty when the socket directory is the address
-	User         string
-	Database     string
 }
 
 // localEngines is the contract with the app packages this panel ships. The
@@ -64,9 +61,8 @@ type localEngine struct {
 // is where a package puts its own run files.
 var localEngines = []localEngine{
 	{Capabilities: []string{"mysql", "mariadb"}, Engine: engineMySQL,
-		SocketFile: "mysqld.sock", User: "root", Database: "mysql"},
-	{Capabilities: []string{"postgres", "postgresql"}, Engine: enginePostgres,
-		User: "postgres", Database: "postgres"},
+		SocketFile: "mysqld.sock"},
+	{Capabilities: []string{"postgres", "postgresql"}, Engine: enginePostgres},
 }
 
 // localProvider is the installed app that provides one engine, plus where it
@@ -186,21 +182,15 @@ func (m *Module) discoverLocalServer(ctx context.Context, src Source) (localProv
 	return provider, nil
 }
 
-// localAdminSpec builds the admin session for one packaged server. The DSN is
-// parsed by the function that will read it back later, so this file cannot write
-// a secret that openAdminSession then refuses.
+// localAdminSpec builds the admin session for one packaged server through the
+// same saopanel socket credential the server-first path uses. The old source
+// management UI keeps its flow, but it no longer asks for root or postgres.
 func localAdminSpec(provider localProvider) (remoteSpec, error) {
-	if provider.Engine == enginePostgres {
-		raw := "postgres://" + provider.User + "@/" + provider.Database +
-			"?host=" + url.QueryEscape(provider.socketPath())
-		return parseAdminDSN(provider.Engine, raw)
+	raw, err := localManagedDSN(Server{Engine: provider.Engine, Listen: provider.socketPath()})
+	if err != nil {
+		return remoteSpec{}, err
 	}
-	cfg := mysql.NewConfig()
-	cfg.Net = "unix"
-	cfg.Addr = provider.socketPath()
-	cfg.User = provider.User
-	cfg.DBName = provider.Database
-	return parseAdminDSN(provider.Engine, cfg.FormatDSN())
+	return parseAdminDSN(provider.Engine, raw)
 }
 
 // EnableLocalManagement is the one-click gate: same gate as EnableManagement,

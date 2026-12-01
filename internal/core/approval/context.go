@@ -68,3 +68,53 @@ func RoleFrom(ctx context.Context) string {
 	v, _ := ctx.Value(roleKey{}).(string)
 	return v
 }
+
+// Principal is the authenticated caller carried into a tool call. Actor is
+// the audit name ("alice" or "key:nightly"); Role and Scopes are the
+// authorization decision made by the HTTP layer, never values read from a
+// request body.
+type Principal struct {
+	Actor  string
+	Role   string
+	APIKey bool
+	Scopes []string
+}
+
+type principalKey struct{}
+
+// WithPrincipal carries the full authenticated principal. It also updates the
+// legacy actor/role keys so existing module gates keep working unchanged.
+func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	p.Scopes = append([]string(nil), p.Scopes...)
+	ctx = WithActor(ctx, p.Actor)
+	ctx = WithRole(ctx, p.Role)
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// PrincipalFrom returns the principal carried by ctx. A caller that only set
+// the legacy actor/role keys still yields a principal without key scopes.
+func PrincipalFrom(ctx context.Context) (Principal, bool) {
+	if p, ok := ctx.Value(principalKey{}).(Principal); ok {
+		return p, true
+	}
+	actor, role := ActorFrom(ctx), RoleFrom(ctx)
+	if actor == "" && role == "" {
+		return Principal{}, false
+	}
+	return Principal{Actor: actor, Role: role}, true
+}
+
+// APIKeyFrom reports whether the carried principal is a script key.
+func APIKeyFrom(ctx context.Context) bool {
+	p, ok := PrincipalFrom(ctx)
+	return ok && p.APIKey
+}
+
+// ScopesFrom returns a copy of the principal's scopes.
+func ScopesFrom(ctx context.Context) []string {
+	p, ok := PrincipalFrom(ctx)
+	if !ok {
+		return nil
+	}
+	return append([]string(nil), p.Scopes...)
+}

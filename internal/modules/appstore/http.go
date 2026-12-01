@@ -14,6 +14,7 @@ import (
 
 	"saopanel/internal/jobs"
 	"saopanel/internal/jobs/appinstall"
+	"saopanel/pkg/protocol"
 )
 
 type actionRequest struct {
@@ -149,7 +150,15 @@ func writeInstallerError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case appinstall.CodeNotInstalled:
 		status = http.StatusNotFound
+	case "app_up_to_date":
+		status = http.StatusConflict
+	case "app_not_found":
+		status = http.StatusNotFound
 	case codeNotAService:
+		status = http.StatusConflict
+	case protocol.CodeDockerUnavailable, protocol.CodeDockerDisabled:
+		status = http.StatusServiceUnavailable
+	case protocol.CodeDockerConflict:
 		status = http.StatusConflict
 	}
 	detail := ce.Msg

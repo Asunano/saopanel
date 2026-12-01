@@ -96,11 +96,13 @@ export function startChat(
   sessionId: string | undefined,
   history: AiMessage[] = [],
   signal?: AbortSignal,
+  nodeId = '',
 ) {
   return stream('/api/ai/chat', {
     message,
     session_id: sessionId,
     ...(history.length ? { messages: history } : {}),
+    ...(nodeId ? { node_id: nodeId } : {}),
   }, signal)
 }
 

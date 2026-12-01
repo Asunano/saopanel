@@ -49,7 +49,8 @@ func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run
 	if err != nil {
 		return failed(run.ID, "scope_failed", "cannot find agent binary: "+err.Error())
 	}
-	proc, reader, err := startJobScope(exe, specPath, dir, run.ID, run.RunAs)
+	proc, reader, err := startJobScopeWithGroups(exe, specPath, dir, run.ID, run.RunAs,
+		run.RunAs == jobs.RunAsService && run.Database != nil && run.Database.Socket != "")
 	if err != nil {
 		return failed(run.ID, "scope_failed", err.Error())
 	}
@@ -73,6 +74,10 @@ func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run
 // startJobScope wires the pipes: stdout carries frames, stderr carries the
 // child's own complaints (one line each).
 func startJobScope(exe, specPath, dir, id, runAs string) (*jobs.ScopeProcess, *scopeReader, error) {
+	return startJobScopeWithGroups(exe, specPath, dir, id, runAs, false)
+}
+
+func startJobScopeWithGroups(exe, specPath, dir, id, runAs string, initGroups bool) (*jobs.ScopeProcess, *scopeReader, error) {
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
@@ -86,7 +91,8 @@ func startJobScope(exe, specPath, dir, id, runAs string) (*jobs.ScopeProcess, *s
 	proc, err := jobs.StartScope(jobs.ScopeRequest{
 		Unit: jobScopePrefix + id, Path: exe,
 		Args: []string{"run-job", "--spec", specPath},
-		Env:  os.Environ(), Dir: dir, User: runAs, Stdout: outW, Stderr: errW,
+		Env:  os.Environ(), Dir: dir, User: runAs, InitGroups: initGroups,
+		Stdout: outW, Stderr: errW,
 	})
 	outW.Close()
 	errW.Close()
@@ -301,8 +307,10 @@ func (a *Agent) detachedSpec(run protocol.JobRun) jobs.DetachedSpec {
 		JobID: run.ID, Kind: run.Kind, App: run.App,
 		Target: run.Target, Dest: run.Dest, Command: run.Command,
 		ManifestDir: a.appPaths.ManifestDir, AppsRoot: a.appPaths.AppsRoot, UnitDir: a.appPaths.UnitDir,
+		DockerSocket:  a.opts.DockerSocket,
 		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec, RunAs: run.RunAs,
 		Backup:   run.Backup,
 		Database: run.Database,
+		Cron:     run.Cron,
 	}
 }
