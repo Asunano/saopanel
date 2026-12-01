@@ -77,15 +77,20 @@
 
 ### 部署
 
-- 公开发布：`v0.1.3` <https://github.com/Asunano/saopanel/releases/tag/v0.1.3>，
+- 公开发布：`v0.1.4` <https://github.com/Asunano/saopanel/releases/tag/v0.1.4>，
   三架构包 + 签名元数据；`install.sh` 仍内置同一 Ed25519 公钥。
-- 主容器：`saopanel:0.1.3`，commit `2e13d2c`，healthy；
-  回滚容器 `saopanel-before-0.1.3-20261201T223658Z`。
-- systemd 实例：通过公网 `v0.1.3` 安装器在线升级 `0.1.2 → 0.1.3`，
+- 主容器：`saopanel:0.1.4`，commit `44af6a6`，healthy；
+  回滚容器 `saopanel-before-0.1.4-20261201T230845Z`。
+- systemd 实例：通过公网 `v0.1.4` 安装器在线升级 `0.1.3 → 0.1.4`，
   签名强制校验通过，agent 自动重连。
 - 容器模式修正：服务页不再显示“systemd 可用”的矛盾状态；主机无 sshd
   配置时 SSH 加固按钮禁用；应用能力标签中文化。
-- soak：`/root/saopanel-soak-0.1.3/soak.tsv`，起始 `2026-12-01T22:37:48Z`，
+- 设置写路径：升级前 `panel.yaml` 由 root 持有、容器 entrypoint 每次重置为
+  只读，Settings 保存返回 500。安装器升级与 entrypoint 现在把属主修成
+  面板用户；debug→info 保存/回读已通过。
+- 告警规则：新建 CPU>99 持续 300s 规则 → 列表可见 → 输入名称删除；
+  任务：运行一次 → 历史显示成功 432ms → 删除。
+- soak：`/root/saopanel-soak-0.1.4/soak.tsv`，起始 `2026-12-01T23:09:30Z`，
   未满 24h。
 
 ## 跨浏览器与终端补充（v0.1.2）
