@@ -250,9 +250,23 @@ cd web && pnpm typecheck && node scripts/lint-web.mjs && node --test scripts/*.t
 | 内存 | 1C1G 可运行；`--tiny` 为低内存档 |
 | 容器 | Docker + Docker Compose（可选） |
 
-### 方式一：一行命令安装（推荐，需要 HTTPS 镜像）
+### 方式一：GitHub Releases（当前公开签名源，推荐）
 
-和常见面板一样，安装器只依赖一个稳定的 HTTPS 目录。把签名后的 `make mirror` 产物
+```bash
+curl -fsSL https://github.com/Asunano/saopanel/releases/download/v0.1.0/install.sh | sudo bash
+```
+
+`install.sh` 内置本次发布的 Ed25519 公钥
+（`msOYiZh3S30zZsWcpahH9kPLzRQ/pXN7ZONdDFeO6lA=`），会强制验签 `latest.txt`、
+`SHA256SUMS`、`versions.json`。Release 资产是扁平布局（`RELEASE_LAYOUT=flat`），
+安装器会依次尝试 `<base>/<channel>/...` 与 `<base>/...`，两种布局不会混用。
+
+已在 Debian 12 + systemd 252 真机完成安装、重启、同版本幂等升级与 systemd
+服务启停验证；证据见 [`docs/evidence/v0.1.0-release.md`](docs/evidence/v0.1.0-release.md)。
+
+### 方式二：自建静态镜像（任意 HTTPS 站点）
+
+安装器同样只依赖一个稳定的 HTTPS 目录。把签名后的 `make mirror` 产物
 `dist/mirror/` 上传到任意静态站点后，执行：
 
 ```bash
@@ -294,7 +308,13 @@ SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem make mirror VERSION
 未提供公钥时仍只校验本地 SHA256，并明确打印“未验签（UNSIGNED）”。
 
 签名 key 的生成/保存、公钥分发和本地校验命令见 [`deploy/README.md`](deploy/README.md#发布包)。
-当前已在 qemu-user-static 下实际运行 arm64/armv7 的 `saopanel -version`、`saopanel-agent -version`，并启动临时实例通过 `/healthz` 200（日志 modules=16、tools=127）；这是 qemu 验证，不是真机。systemd 服务路径已在 `jrei/systemd-debian:12` systemd-enabled 容器中通过 panel→agent 验证服务列表/启停与关键 unit 保护；这不是裸机/原生发行版镜像。24h soak 在 systemd 测试后重新启动（PID 1504693，`/root/saopanel-soak-final5/soak.tsv`），未满 24 小时，仍不能写已通过。
+arm64/armv7 已通过 ELF class/machine 与 Go build-info 校验（`GOARCH`、`CGO_ENABLED=0`、
+`GOARM=7`），但本轮没有在真机执行；需要运行时证据时按 qemu 或真机另行验证。
+systemd 路径已在 Debian 12 / systemd 252 真机验证：unit 安装、重启恢复、
+同版本在线升级、systemd 服务列表与启停均通过；测试实例 root 为
+`/opt/saopanel-sysd`，端口 18088，不影响主容器。
+24h soak 已随 0.1.0 主容器重新开始（`/root/saopanel-soak-0.1.0/soak.tsv`），
+起始 `2026-12-01T13:13:59Z`，未满 24 小时，仍不能写“已通过”。
 
 本地测试 Ed25519 key 已跑过完整 `scripts/mirror.sh`：生成 amd64/arm64/armv7 三个包、`latest.txt.sig`、`SHA256SUMS.sig`、`versions.json.sig` 与 `release-pubkey.txt`；`verify-release.sh` 对 latest/SHA256SUMS/versions 均验证通过，`sha256sum -c` 三个包全部 OK，`versions.json` 含三架构 URL/哈希。该签名离线目录已在 `jrei/systemd-debian:12` systemd-enabled 容器中执行 `install.sh --offline --pubkey`：RC=0，`saopanel.service`/`saopanel-agent.service` active、agent backend=systemd、healthcheck `db=ok`；同版本 `--upgrade` 再次执行 RC=0 且服务健康。证据 `/root/saopanel-installer-evidence.txt`。仍是测试 key + 容器，不代表生产 key、裸机发行版或公网镜像已发布。
 
