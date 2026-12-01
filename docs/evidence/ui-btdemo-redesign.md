@@ -87,3 +87,14 @@
   配置时 SSH 加固按钮禁用；应用能力标签中文化。
 - soak：`/root/saopanel-soak-0.1.2/soak.tsv`，起始 `2026-12-01T21:36:40Z`，
   未满 24h。
+
+## 跨浏览器与终端补充（v0.1.2）
+
+- Chromium：41 个页面/Tab 组合（含站点详情 9 个分区），0 pageerror、
+  0 横向溢出。
+- Firefox 1572：dashboard、site、database、appstore、file、logs、security、
+  settings、ai、system × 1920/390。仅快速连续跳转时出现一次动态 chunk
+  取消（页面仍正常渲染）；settings@390 单独重测 1095 字符、0 错误。
+- WebKit 2388：同样 10 页 × 2 视口，0 pageerror、0 横向溢出。
+- 终端真实 PTY：主面板点击“连接终端”后状态为“已连接”，输入
+  `echo saop-pty-ok` 能在终端回显，0 pageerror。
