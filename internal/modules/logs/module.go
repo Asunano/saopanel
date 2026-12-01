@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -224,9 +225,27 @@ func DefaultSources(dataDir string) []Source {
 // site log directory is separate from dataDir because nginx runs as the
 // service account and writes under the layout's site log slot (paths.SiteLogs).
 func DefaultSourcesWithSiteLogs(logRoot, siteLogDir string) []Source {
-	out := []Source{
-		{ID: "panel", Title: "面板", Kind: KindJournal, Unit: "saopanel"},
-		{ID: "agent", Title: "节点 agent", Kind: KindJournal, Unit: "saopanel-agent"},
+	return defaultSources(logRoot, siteLogDir, journalUsable())
+}
+
+// journalUsable reports whether this process can read the host journal. A
+// container has no /run/systemd/system even when journalctl is on PATH, and
+// registering the source anyway only produces a permanently disconnected tail.
+func journalUsable() bool {
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		return false
+	}
+	_, err := exec.LookPath("journalctl")
+	return err == nil
+}
+
+func defaultSources(logRoot, siteLogDir string, journals bool) []Source {
+	out := []Source{}
+	if journals {
+		out = append(out,
+			Source{ID: "panel", Title: "面板", Kind: KindJournal, Unit: "saopanel"},
+			Source{ID: "agent", Title: "节点 agent", Kind: KindJournal, Unit: "saopanel-agent"},
+		)
 	}
 	// App logs live in <log root>/apps/<id>.log (path-model §6). The site log
 	// directory is scanned separately because its files are named per site.
