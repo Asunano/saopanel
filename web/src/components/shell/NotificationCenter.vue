@@ -1,0 +1,303 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useShellActivity } from '../../composables/useShellActivity'
+import { StatusTag, UiAlert, UiButton, type StatusTone } from '../ui'
+import ShellDrawer from './ShellDrawer.vue'
+import ShellIcon from './ShellIcon.vue'
+import {
+  ALERT_PAGE,
+  jobKindLabel,
+  jobPagePath,
+  jobStatusLabel,
+} from './notificationModel'
+
+const open = defineModel<boolean>('open', { default: false })
+const router = useRouter()
+const {
+  runningJobs,
+  openAlerts,
+  openAlertCount,
+  badgeCount,
+  loading,
+  refreshing,
+  error,
+  lastUpdated,
+  refresh,
+} = useShellActivity()
+
+const badgeLabel = computed(() => (badgeCount.value > 99 ? '99+' : String(badgeCount.value)))
+const ariaLabel = computed(() => `通知与任务，${badgeCount.value} 个未读`)
+
+function severityTone(severity: string): StatusTone {
+  if (severity === 'critical') return 'danger'
+  if (severity === 'warning') return 'warning'
+  return 'info'
+}
+
+function severityLabel(severity: string): string {
+  if (severity === 'critical') return '严重'
+  if (severity === 'warning') return '警告'
+  return '提示'
+}
+
+function statusLabel(status: string): string {
+  if (status === 'firing') return '触发中'
+  if (status === 'acknowledged') return '已确认'
+  if (status === 'resolved') return '已恢复'
+  if (status === 'closed') return '已关闭'
+  return status
+}
+
+function timeOf(ts: number): string {
+  return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
+}
+
+function go(path: string): void {
+  open.value = false
+  void router.push(path)
+}
+</script>
+
+<template>
+  <button
+    type="button"
+    class="nc-trigger"
+    :aria-label="ariaLabel"
+    aria-haspopup="dialog"
+    :aria-expanded="open"
+    @click="open = !open"
+  >
+    <ShellIcon name="bell" :size="17" />
+    <span class="nc-badge" :class="{ 'is-zero': badgeCount === 0 }" aria-hidden="true">
+      {{ badgeLabel }}
+    </span>
+  </button>
+
+  <ShellDrawer
+    :open="open"
+    title="通知与任务"
+    aria-label="通知与任务"
+    @close="open = false"
+  >
+    <div class="nc-summary">
+      <span><strong>{{ runningJobs.length }}</strong> 运行中</span>
+      <span><strong>{{ openAlertCount }}</strong> 未关闭告警</span>
+      <UiButton size="mini" :loading="refreshing" @click="refresh">刷新</UiButton>
+    </div>
+
+    <UiAlert v-if="error" type="error" :closable="false" class="nc-error">
+      {{ error }}
+      <template #action>
+        <UiButton size="mini" @click="refresh">重试</UiButton>
+      </template>
+    </UiAlert>
+
+    <div
+      v-if="loading && !runningJobs.length && !openAlerts.length"
+      class="nc-state"
+      role="status"
+    >
+      正在读取任务与告警…
+    </div>
+
+    <template v-else>
+      <section class="nc-section" aria-labelledby="nc-jobs-title">
+        <h3 id="nc-jobs-title" class="nc-section-title">
+          <ShellIcon name="task" :size="15" />
+          运行中的任务
+        </h3>
+        <p v-if="!runningJobs.length" class="nc-empty" role="status">
+          没有运行中的任务。新任务会在下一次检查时出现。
+        </p>
+        <ul v-else class="nc-list">
+          <li v-for="job in runningJobs" :key="job.id">
+            <button type="button" class="nc-item" @click="go(jobPagePath(job))">
+              <span class="nc-item-main">
+                <span class="nc-item-title">
+                  {{ jobKindLabel(job.kind) }} · {{ job.target || job.node || job.id }}
+                </span>
+                <span class="nc-item-meta">
+                  {{ jobStatusLabel(job.status) }} · {{ job.progress }}% · {{ job.node || '未指定节点' }}
+                </span>
+              </span>
+              <StatusTag tone="info" :text="jobStatusLabel(job.status)" dot />
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <section class="nc-section" aria-labelledby="nc-alerts-title">
+        <h3 id="nc-alerts-title" class="nc-section-title">
+          <ShellIcon name="alert" :size="15" />
+          最近告警
+        </h3>
+        <p v-if="!openAlerts.length" class="nc-empty" role="status">
+          最近没有未关闭的告警。
+        </p>
+        <ul v-else class="nc-list">
+          <li v-for="alert in openAlerts" :key="alert.id">
+            <button type="button" class="nc-item" @click="go(ALERT_PAGE)">
+              <span class="nc-item-main">
+                <span class="nc-item-title">{{ alert.rule_name || alert.message || alert.metric }}</span>
+                <span class="nc-item-meta">
+                  {{ alert.node_id || '未指定节点' }} · {{ statusLabel(alert.status) }} · {{ timeOf(alert.updated_at) }}
+                </span>
+              </span>
+              <StatusTag :tone="severityTone(alert.severity)" :text="severityLabel(alert.severity)" />
+            </button>
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <template #footer>
+      每 30 秒检查一次，页面隐藏时暂停。最后更新 {{ lastUpdated || '—' }}
+    </template>
+  </ShellDrawer>
+</template>
+
+<style scoped>
+.nc-trigger {
+  position: relative;
+  display: grid;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--border-radius-small);
+  background: transparent;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.nc-trigger:hover,
+.nc-trigger[aria-expanded='true'] {
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+}
+
+.nc-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: var(--sp-16);
+  height: var(--sp-16);
+  padding: 0 var(--sp-4);
+  border-radius: var(--border-radius-round);
+  background: rgb(var(--danger-6));
+  color: #fff;
+  font-size: var(--fs-hint);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--sp-16);
+  text-align: center;
+}
+
+.nc-badge.is-zero {
+  background: var(--color-fill-3);
+  color: var(--color-text-3);
+}
+
+.nc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8) var(--sp-12);
+  margin-bottom: var(--sp-16);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.nc-summary strong {
+  color: var(--color-text-1);
+  font-size: var(--fs-section);
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-summary :deep(.ui-button) {
+  margin-left: auto;
+}
+
+.nc-error {
+  margin-bottom: var(--sp-12);
+}
+
+.nc-state,
+.nc-empty {
+  margin: 0;
+  padding: var(--sp-16);
+  border: 1px dashed var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-align: center;
+}
+
+.nc-section + .nc-section {
+  margin-top: var(--sp-16);
+}
+
+.nc-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  margin: 0 0 var(--sp-8);
+  color: var(--color-text-2);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.nc-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nc-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--sp-12);
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nc-item:hover {
+  border-color: rgba(var(--primary-6), 0.38);
+  background: var(--color-fill-1);
+}
+
+.nc-item-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.nc-item-title,
+.nc-item-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nc-item-title {
+  font-size: var(--fs-body);
+}
+
+.nc-item-meta {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+</style>

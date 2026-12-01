@@ -28,6 +28,7 @@ export const DENSITY = {
   pageGap: 16,
   pagePadding: 24,
 } as const
+export const SCROLLBAR = { size: 8, radius: 4 } as const
 
 export type Space = (typeof SPACE)[number]
 
@@ -59,4 +60,6 @@ export function applyTokens(): void {
   style.setProperty('--sider-w', `${LAYOUT.sider}px`)
   style.setProperty('--sider-rail-w', `${LAYOUT.rail}px`)
   style.setProperty('--topbar-h', `${LAYOUT.topbar}px`)
+  style.setProperty('--scrollbar-size', `${SCROLLBAR.size}px`)
+  style.setProperty('--scrollbar-radius', `${SCROLLBAR.radius}px`)
 }

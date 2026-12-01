@@ -30,9 +30,61 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-body[arco-theme='dark'] {
+body {
+  --selection-bg: rgba(var(--primary-6), 0.22);
+}
+
+html body[arco-theme='dark'] {
   background: var(--color-bg-1);
   background-image: none;
+}
+
+/*
+ * Arco's dark palette is tuned for large display copy. The small text tokens
+ * below are raised just enough to stay readable on bg-1/bg-2/bg-3 and on the
+ * table's hover fill, while light mode keeps the untouched defaults.
+ */
+html body[arco-theme='dark'] {
+  --color-text-3: rgba(255, 255, 255, 0.58);
+  --color-text-4: rgba(255, 255, 255, 0.48);
+  --color-border: rgba(255, 255, 255, 0.26);
+  --color-border-2: rgba(255, 255, 255, 0.26);
+  /* Table rows hover with --color-fill-1; 0.07 stays distinct from bg-1. */
+  --color-fill-1: rgba(255, 255, 255, 0.07);
+  --selection-bg: rgba(var(--primary-6), 0.34);
+}
+
+/* ---------- global scrollbar and selection ---------- */
+
+/* Thin, token-driven scrollbars. The content pane already reserves its gutter,
+   so this changes the thumb, not the layout width. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-fill-4) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: var(--scrollbar-radius);
+  background-color: var(--color-fill-4);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-text-4);
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--color-text-1);
 }
 
 /* ---------- shell ---------- */
@@ -59,6 +111,11 @@ body[arco-theme='dark'] {
 
 .skip-link:focus {
   transform: none;
+}
+
+.skip-link:focus-visible {
+  border: 1px solid var(--color-border-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
 }
 
 .sider {
@@ -391,6 +448,28 @@ body[arco-theme='dark'] {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Opt-in for numeric table columns; body already inherits tabular-nums, this
+   keeps a cell correct when a component resets font-variant-numeric. */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Standard screen-reader-only text, used for labels that have no visible
+   counterpart. Source order in this file is the override. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
 .stat-label {
   display: flex;
   align-items: center;
@@ -467,10 +546,27 @@ body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
   font-size: var(--fs-table);
 }
 
-:where(a, [role='tab'], input, select, textarea):focus-visible,
-button:not(:disabled):focus-visible {
+html body button:not(:disabled):focus-visible,
+html body a[href]:focus-visible,
+html body input:not(:disabled):focus-visible,
+html body select:not(:disabled):focus-visible,
+html body textarea:not(:disabled):focus-visible,
+html body [tabindex]:focus-visible,
+html body [role='tab']:focus-visible {
   outline: 2px solid rgba(var(--primary-6), 0.9);
   outline-offset: 2px;
+}
+
+/* Pointer focus keeps the browser's default ring out of the way; only
+   :focus-visible (keyboard / assistive tech) gets the primary outline. */
+html body a[href]:focus:not(:focus-visible),
+html body button:focus:not(:focus-visible),
+html body input:focus:not(:focus-visible),
+html body select:focus:not(:focus-visible),
+html body textarea:focus:not(:focus-visible),
+html body [tabindex]:focus:not(:focus-visible),
+html body [role='tab']:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* Arco sets its own button focus treatment; the doubled class gives this one
@@ -542,6 +638,17 @@ button.ui-button.ui-button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The doubled :root outranks class-based transitions (including Vue's
+     scoped .class[data-v] rules) without an override flag. */
+  :root:root body *,
+  :root:root body *::before,
+  :root:root body *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
+
   .sider {
     transition: none;
   }

@@ -25,6 +25,7 @@ import {
 } from '../../api/site'
 import CreateWizard from './components/CreateWizard.vue'
 import NginxStatusStrip from './components/NginxStatusStrip.vue'
+import SiteStatsStrip from './components/SiteStatsStrip.vue'
 import SiteTrashDialog from './components/SiteTrashDialog.vue'
 import { useSiteBatch } from './components/useBatch'
 import { nginxStateLabel, runtimeLabel, siteBackupCell, siteCertCell } from './format'
@@ -45,13 +46,13 @@ const editingSite = ref<Site | null>(null)
 const trashOpen = ref(false)
 
 const columns = [
-  { title: '站点', dataIndex: 'name', slotName: 'name', width: 260 },
-  { title: '状态', dataIndex: 'runtime', slotName: 'state', width: 190 },
-  { title: '根目录', dataIndex: 'root', slotName: 'root', width: 220 },
-  { title: '证书', dataIndex: 'cert_not_after', slotName: 'cert', width: 110 },
-  { title: '备份', dataIndex: 'backup_count', slotName: 'backup', width: 96 },
-  { title: '探针', dataIndex: 'probe', slotName: 'probe', width: 150 },
-  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 108, fixed: 'right' as const },
+  { title: '站点', dataIndex: 'name', slotName: 'name', width: 230 },
+  { title: '状态', dataIndex: 'runtime', slotName: 'state', width: 160 },
+  { title: '根目录', dataIndex: 'root', slotName: 'root', width: 200 },
+  { title: '证书', dataIndex: 'cert_not_after', slotName: 'cert', width: 96 },
+  { title: '备份', dataIndex: 'backup_count', slotName: 'backup', width: 80 },
+  { title: '探针', dataIndex: 'probe', slotName: 'probe', width: 130 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 100, fixed: 'right' as const },
 ]
 
 const search = ref('')
@@ -59,9 +60,9 @@ const runtimeFilter = ref('all')
 const page = ref(1)
 const pageSize = ref(20)
 const runtimeOptions = [
-  { label: '全部运行环境', value: 'all' },
+  { label: '全部', value: 'all' },
   { label: '静态', value: 'static' },
-  { label: 'PHP-FPM', value: 'php' },
+  { label: 'PHP', value: 'php' },
   { label: '反向代理', value: 'proxy' },
 ]
 
@@ -224,14 +225,17 @@ onMounted(refresh)
     row-key="id"
     selectable
     description-collapsible
-    :scroll-x="1180"
+    :scroll-x="1050"
     v-model:selected-keys="selectedKeys"
     @page-change="(next) => (page = next)"
     @page-size-change="(size) => ((pageSize = size), (page = 1))"
   >
     <template #before>
-      <div class="banner">
-        <NginxStatusStrip :nginx="nginx" :conf-dir="confDir" :web-root="webRoot" />
+      <div class="site-top">
+        <SiteStatsStrip v-if="sites.length" :sites="sites" :extras="extras" />
+        <div class="banner">
+          <NginxStatusStrip :nginx="nginx" :conf-dir="confDir" :web-root="webRoot" />
+        </div>
       </div>
     </template>
 
@@ -347,6 +351,7 @@ onMounted(refresh)
 .hint { color: var(--color-text-3); font-size: var(--fs-hint); }
 .search { width: 220px; }
 .filter-field { flex: 0 0 150px; width: 150px; max-width: 100%; }
+.site-top { display: flex; flex-direction: column; gap: var(--sp-12); min-width: 0; }
 .banner {
   padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-2);

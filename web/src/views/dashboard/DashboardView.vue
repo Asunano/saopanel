@@ -17,6 +17,7 @@ import {
 import { session } from '../../state'
 import { nodeState, primaryNode, selectNode } from '../../composables/useNodeContext'
 import AssetOverview from './AssetOverview.vue'
+import DashboardApps from './DashboardApps.vue'
 import DashboardInsight from './DashboardInsight.vue'
 import DashboardNodes from './DashboardNodes.vue'
 import DashboardResourceCards from './DashboardResourceCards.vue'
@@ -190,6 +191,7 @@ watch(() => nodeState.epoch, () => {
         </UiCard>
 
         <AssetOverview :refresh-key="dataRefresh" />
+        <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
         <DashboardInsight
           v-if="primary"
           :node-id="primary.id"

@@ -6,6 +6,10 @@ import { menu, session } from '../state'
 import { isDark, toggleTheme } from '../theme'
 import { useNodeContext } from '../composables/useNodeContext'
 import NodeChip from './NodeChip.vue'
+import CommandPalette from './shell/CommandPalette.vue'
+import NotificationCenter from './shell/NotificationCenter.vue'
+import QuickActionsMenu from './shell/QuickActionsMenu.vue'
+import ShellSearchButton from './shell/ShellSearchButton.vue'
 import { UiButton, UiIcon } from './ui'
 
 const route = useRoute()
@@ -17,6 +21,9 @@ const version = ref('')
 const loggingOut = ref(false)
 const dark = ref(isDark())
 const priorOverflow = ref('')
+const paletteOpen = ref(false)
+const notificationsOpen = ref(false)
+const contentKey = ref(0)
 
 const compactQuery = window.matchMedia('(max-width: 1200px)')
 const mobileQuery = window.matchMedia('(max-width: 900px)')
@@ -80,6 +87,12 @@ function toggleRail() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    notificationsOpen.value = false
+    paletteOpen.value = !paletteOpen.value
+    return
+  }
   if (event.key === 'Escape' && drawerOpen.value) {
     closeDrawer()
     return
@@ -109,6 +122,15 @@ function onKeydown(event: KeyboardEvent) {
 function go(path: string) {
   closeDrawer(true)
   router.push(path)
+}
+
+function openPalette() {
+  notificationsOpen.value = false
+  paletteOpen.value = true
+}
+
+function refreshCurrent() {
+  contentKey.value += 1
 }
 
 function switchTheme() {
@@ -273,9 +295,11 @@ onBeforeUnmount(() => {
           </nav>
 
           <div class="topbar-end">
+            <ShellSearchButton @open="openPalette" />
             <NodeChip />
             <span v-if="version" class="topbar-version">v{{ version }}</span>
             <UiButton
+              class="topbar-theme"
               type="text"
               size="small"
               :aria-label="dark ? '切换到浅色' : '切换到深色'"
@@ -285,13 +309,22 @@ onBeforeUnmount(() => {
                 <UiIcon :name="dark ? 'sun' : 'moon'" :size="16" />
               </template>
             </UiButton>
+            <NotificationCenter v-model:open="notificationsOpen" />
+            <QuickActionsMenu @palette="openPalette" @refresh="refreshCurrent" />
           </div>
         </div>
       </header>
       <div id="main-content" class="content">
-        <RouterView />
+        <RouterView :key="contentKey" />
       </div>
     </main>
+
+    <CommandPalette
+      v-model:open="paletteOpen"
+      @refresh="refreshCurrent"
+      @theme="switchTheme"
+      @logout="logout"
+    />
   </div>
 </template>
 
@@ -321,5 +354,19 @@ onBeforeUnmount(() => {
 
 .sider.rail .rail-toggle {
   margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .crumbs {
+    display: none;
+  }
+
+  .topbar-theme {
+    display: none;
+  }
+
+  .topbar-version {
+    display: none;
+  }
 }
 </style>
