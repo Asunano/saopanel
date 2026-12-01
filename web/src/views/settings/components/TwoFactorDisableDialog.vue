@@ -19,7 +19,7 @@ const emit = defineEmits<{
   (e: 'disabled'): void
 }>()
 
-const form = ref({ password: '', code: '' })
+const form = ref({ password: '', code: '', typed: '' })
 const busy = ref(false)
 const error = ref('')
 
@@ -27,7 +27,7 @@ watch(
   () => props.visible,
   (visible) => {
     if (!visible) return
-    form.value = { password: '', code: '' }
+    form.value = { password: '', code: '', typed: '' }
     error.value = ''
     busy.value = false
   },
@@ -37,6 +37,10 @@ async function submit() {
   if (busy.value) return
   if (!form.value.password || !form.value.code.trim()) {
     error.value = '请输入密码，以及验证码或恢复码'
+    return
+  }
+  if (form.value.typed.trim() !== '关闭两步验证') {
+    error.value = '请输入确认词“关闭两步验证”'
     return
   }
   busy.value = true
@@ -61,7 +65,7 @@ function close() {
 </script>
 
 <template>
-  <UiModal :visible="visible" title="关闭两步验证" :width="460" :footer="false" @cancel="close">
+  <UiModal :visible="visible" title="关闭两步验证" :width="460" @cancel="close">
     <p class="hint">关闭需要验证密码，以及当前验证器验证码或一枚未使用的恢复码。</p>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <UiForm :model="form" layout="vertical">
@@ -71,11 +75,16 @@ function close() {
       <UiFormItem label="验证码或恢复码" required>
         <UiInput v-model="form.code" autocomplete="one-time-code" placeholder="6 位验证码或恢复码" />
       </UiFormItem>
+      <UiFormItem label="输入确认词" required>
+        <UiInput v-model="form.typed" placeholder="关闭两步验证" autocomplete="off" />
+      </UiFormItem>
+    </UiForm>
+    <template #footer>
       <div class="actions">
         <UiButton :disabled="busy" @click="close">取消</UiButton>
         <UiButton type="primary" :loading="busy" @click="submit">关闭两步验证</UiButton>
       </div>
-    </UiForm>
+    </template>
   </UiModal>
 </template>
 

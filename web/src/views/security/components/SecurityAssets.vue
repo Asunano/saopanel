@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { SecurityBaseline } from '../../../api/security'
-import { UiAlert, UiCard, UiDescriptions, UiProgress, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiCard, UiDescriptions, UiProgress, type StatusTone } from '../../../components/ui'
 
 const props = defineProps<{ baseline: SecurityBaseline }>()
 
@@ -29,11 +29,11 @@ function bytes(value: number): string {
   return `${n.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
 }
 
-function severityColour(value: string): string {
-  if (value === 'high') return 'red'
-  if (value === 'medium') return 'orange'
-  if (value === 'low') return 'blue'
-  return 'gray'
+function severityTone(value: string): StatusTone {
+  if (value === 'high') return 'danger'
+  if (value === 'medium') return 'warning'
+  if (value === 'low') return 'info'
+  return 'neutral'
 }
 
 function twoFactorText(value: string): string {
@@ -64,9 +64,7 @@ function formatDate(value?: string): string {
         <div v-else class="cert-list">
           <div v-for="item in baseline.certificates.items" :key="item.site_id" class="cert-row">
             <span class="mono">{{ item.domain }}</span>
-            <UiTag size="small" :color="severityColour(item.severity)">
-              {{ item.days_left }} 天
-            </UiTag>
+            <StatusTag :tone="severityTone(item.severity)" :text="`${item.days_left} 天`" dot />
             <span class="hint">{{ formatDate(item.not_after) }}</span>
           </div>
         </div>
@@ -82,9 +80,7 @@ function formatDate(value?: string): string {
           <UiProgress :percent="baseline.disk.used_pct / 100" :show-text="false" />
           <div class="disk-head">
             <strong>{{ baseline.disk.used_pct.toFixed(1) }}%</strong>
-            <UiTag size="small" :color="severityColour(baseline.disk.severity)">
-              {{ baseline.disk.severity }}
-            </UiTag>
+            <StatusTag :tone="severityTone(baseline.disk.severity)" :text="baseline.disk.severity" />
           </div>
           <UiDescriptions :data="diskRows" :column="{ xs: 1, sm: 1, md: 1, lg: 1, xl: 1, xxl: 1 }" />
         </template>
@@ -92,9 +88,10 @@ function formatDate(value?: string): string {
 
       <section>
         <h3>两步验证</h3>
-        <UiTag size="large" :color="baseline.two_factor.enabled ? 'green' : 'gray'">
-          {{ twoFactorText(baseline.two_factor.state) }}
-        </UiTag>
+        <StatusTag
+          :tone="baseline.two_factor.enabled ? 'success' : baseline.two_factor.available ? 'warning' : 'neutral'"
+          :text="twoFactorText(baseline.two_factor.state)"
+        />
         <p class="hint">{{ baseline.two_factor.reason || '登录表没有可识别的两步验证开关。' }}</p>
         <p class="hint mono">用户 {{ baseline.two_factor.users_enabled }} 个已开启</p>
         <RouterLink class="asset-link" to="/settings?tab=account">打开账户安全</RouterLink>

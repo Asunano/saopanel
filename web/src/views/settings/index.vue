@@ -4,9 +4,9 @@ import { useRoute } from 'vue-router'
 import {
   PageHeader,
   PageShell,
+  SettingsSection,
   UiAlert,
   UiButton,
-  UiCard,
   UiEmpty,
   UiPageTabs,
   UiSkeleton,
@@ -204,20 +204,23 @@ watch(() => route.hash, applyHashTab)
   <PageShell>
     <PageHeader
       title="设置"
-      description="面板信息、账户安全、访问控制与签名更新通道；网络相关修改仍需重启面板。"
+      description="面板信息、账户安全、访问控制与更新通道；保存边界按设置区段划分。"
+      compact
     />
 
     <UiPageTabs v-model:active-key="activeTab" :items="tabs" aria-label="设置分类">
       <template #tab-panel>
-        <div class="panel-grid">
+        <div class="settings-columns">
           <PanelInfoCard :health="health" :loading="healthLoading" />
           <PanelTlsCard :health="health" :loading="healthLoading" />
         </div>
       </template>
 
       <template #tab-account>
-        <TwoFactorCard />
-        <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
+        <div class="account-columns">
+          <TwoFactorCard />
+          <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
+        </div>
       </template>
 
       <template #tab-access>
@@ -241,12 +244,15 @@ watch(() => route.hash, applyHashTab)
       </template>
 
       <template #tab-ai>
-        <UiCard id="ai" :bordered="false" title="AI 模型">
-          <template #extra>
+        <SettingsSection
+          id="ai"
+          title="AI 模型"
+          description="Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。"
+          :show-footer="false"
+        >
+          <template #header>
             <UiButton v-if="providers.length" type="primary" @click="openAdd">添加模型</UiButton>
           </template>
-
-          <p class="hint">Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。</p>
 
           <UiAlert v-if="error" type="error" :title="unavailable ? 'AI 模块不可用' : '读取失败'">
             {{ error }}
@@ -275,7 +281,7 @@ watch(() => route.hash, applyHashTab)
               @remove="remove(provider)"
             />
           </div>
-        </UiCard>
+        </SettingsSection>
       </template>
     </UiPageTabs>
 
@@ -296,9 +302,16 @@ watch(() => route.hash, applyHashTab)
 </template>
 
 <style scoped>
-.panel-grid {
+.settings-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: var(--sp-16);
+  align-items: start;
+}
+
+.account-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(680px, 100%), 1fr));
   gap: var(--sp-16);
   align-items: start;
 }

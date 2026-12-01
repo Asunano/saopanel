@@ -1,4 +1,11 @@
-import type { Site, SiteRuntime, SiteVersionStatus, SiteVersionMeta } from '../../api/site'
+import type {
+  NginxSiteState,
+  Site,
+  SiteExtra,
+  SiteRuntime,
+  SiteVersionStatus,
+  SiteVersionMeta,
+} from '../../api/site'
 
 export interface DiffLine {
   kind: 'same' | 'add' | 'del'
@@ -9,6 +16,47 @@ export const runtimeText: Record<SiteRuntime, string> = {
   static: '静态',
   php: 'PHP',
   proxy: '反向代理',
+}
+
+export const nginxStateText: Record<NginxSiteState, string> = {
+  managed: '已加载',
+  unmanaged: '被其他配置占用',
+  missing: '未加载',
+  '': '未知',
+}
+
+export function runtimeLabel(runtime: string): string {
+  return runtimeText[runtime as SiteRuntime] ?? runtime
+}
+
+export function nginxStateLabel(state?: string): string {
+  return nginxStateText[(state ?? '') as NginxSiteState] ?? '未知'
+}
+
+type CellTone = 'success' | 'warning' | 'danger' | 'neutral' | 'info'
+
+/** The list's backup aggregate; absent extras mean the panel has no answer. */
+export function siteBackupCell(extra?: SiteExtra): { text: string; tone: CellTone } {
+  const count = extra?.backup_count
+  if (count === undefined) return { text: '—', tone: 'neutral' }
+  if (count === 0) return { text: '无备份', tone: 'neutral' }
+  return { text: `${count} 份`, tone: 'info' }
+}
+
+const DAY_MS = 86_400_000
+
+/**
+ * Certificate expiry has three operator questions in order: broken, this week,
+ * this month. Days round up; six hours left is still "1 天", not "0 天".
+ */
+export function siteCertCell(extra?: SiteExtra): { text: string; tone: CellTone } {
+  if (!extra) return { text: '—', tone: 'neutral' }
+  if (!extra.cert_not_after) return { text: '无证书', tone: 'neutral' }
+  const days = Math.ceil((extra.cert_not_after * 1000 - Date.now()) / DAY_MS)
+  if (days <= 0) return { text: '已过期', tone: 'danger' }
+  if (days <= 7) return { text: `${days} 天`, tone: 'danger' }
+  if (days <= 30) return { text: `${days} 天`, tone: 'warning' }
+  return { text: `${days} 天`, tone: 'success' }
 }
 
 export const statusText: Record<SiteVersionStatus, string> = {

@@ -10,12 +10,14 @@ import {
   type AuthSession,
 } from '../../../api/sessions'
 import {
+  EmptyState,
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
   UiAlert,
   UiButton,
-  UiEmpty,
-  UiModal,
   UiSkeleton,
-  UiTag,
+  UiTypedConfirm,
   toast,
 } from '../../../components/ui'
 
@@ -63,12 +65,6 @@ async function confirmRevoke() {
   }
 }
 
-function closeConfirm() {
-  if (busyId.value) return
-  confirmVisible.value = false
-  target.value = null
-}
-
 function formatTime(ts: number): string {
   if (!ts) return '—'
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
@@ -89,138 +85,92 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="section">
-    <div class="section-head">
-      <div>
-        <h2 class="section-title">活跃会话</h2>
-        <p class="hint">这里列出已登录的浏览器。踢下线会让对应 cookie 立即失效。</p>
-      </div>
-      <UiButton :loading="loading" @click="load">刷新</UiButton>
-    </div>
-
-    <UiAlert v-if="error" type="error" title="读取会话失败">
-      {{ error }}
-      <template #action>
-        <UiButton size="small" @click="load">重试</UiButton>
-      </template>
-    </UiAlert>
-
-    <UiSkeleton v-else-if="loading" :animation="true" />
-
-    <UiEmpty v-else-if="!sessions.length" description="没有活跃会话" />
-
-    <ul v-else class="list">
-      <li v-for="s in sessions" :key="s.id" class="session">
-        <div class="session-main">
-          <div class="session-title">
-            <span class="ip">{{ s.ip || '未知地址' }}</span>
-            <UiTag :color="s.current ? 'green' : 'gray'">
-              {{ s.current ? '当前会话' : '其他设备' }}
-            </UiTag>
-            <UiTag v-if="s.restricted" color="orange">受限</UiTag>
-          </div>
-          <div class="ua" :title="s.user_agent">{{ uaLabel(s.user_agent) }}</div>
-          <div class="meta">
-            最后活动 {{ formatTime(s.last_seen) }} · 到期 {{ formatTime(s.expires_at) }}
-          </div>
-        </div>
-        <UiButton
-          size="small"
-          status="danger"
-          :disabled="s.current"
-          :loading="busyId === s.id"
-          @click="askRevoke(s)"
-        >
-          {{ s.current ? '当前会话' : '踢下线' }}
-        </UiButton>
-      </li>
-    </ul>
-
-    <UiModal
-      :visible="confirmVisible"
-      title="踢下线"
-      :width="440"
-      :footer="false"
-      @cancel="closeConfirm"
+  <div class="session-stack">
+    <SettingsSection
+      title="活跃会话"
+      description="这里列出已登录的浏览器。踢下线会让对应 cookie 立即失效。"
+      :show-footer="false"
     >
-      <p class="hint">
-        确认让 <strong>{{ target?.ip || '未知地址' }}</strong> 上的会话立即失效？
-        该设备需要重新登录。
-      </p>
-      <div class="actions">
-        <UiButton :disabled="!!busyId" @click="closeConfirm">取消</UiButton>
-        <UiButton status="danger" :loading="!!busyId" @click="confirmRevoke">
-          确认踢下线
-        </UiButton>
-      </div>
-    </UiModal>
-  </section>
+      <template #header>
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
+      </template>
+
+      <UiAlert v-if="error" type="error" title="读取会话失败">
+        {{ error }}
+        <template #action>
+          <UiButton size="small" @click="load">重试</UiButton>
+        </template>
+      </UiAlert>
+
+      <UiSkeleton v-else-if="loading" :animation="true" />
+
+      <EmptyState
+        v-else-if="!sessions.length"
+        title="没有活跃会话"
+        reason="当前没有其他浏览器持有有效登录。"
+        next="登录过的设备会在这里显示，可逐个下线。"
+      />
+
+      <template v-else>
+        <SettingsRow
+          v-for="s in sessions"
+          :key="s.id"
+          :label="s.ip || '未知地址'"
+        >
+          <div class="session-main">
+            <div class="ua" :title="s.user_agent">{{ uaLabel(s.user_agent) }}</div>
+            <div class="meta">
+              最后活动 {{ formatTime(s.last_seen) }} · 到期 {{ formatTime(s.expires_at) }}
+            </div>
+          </div>
+          <template #status>
+            <StatusTag
+              :tone="s.current ? 'success' : 'neutral'"
+              :text="s.current ? '当前会话' : '其他设备'"
+              dot
+            />
+            <StatusTag v-if="s.restricted" tone="warning" text="受限" />
+          </template>
+          <template #hint>
+            <UiButton
+              size="small"
+              :status="s.current ? 'normal' : 'danger'"
+              :disabled="s.current"
+              :loading="busyId === s.id"
+              @click="askRevoke(s)"
+            >
+              {{ s.current ? '当前设备' : '踢下线' }}
+            </UiButton>
+          </template>
+        </SettingsRow>
+      </template>
+    </SettingsSection>
+
+    <UiTypedConfirm
+      v-model:visible="confirmVisible"
+      title="踢下线"
+      expected="踢下线"
+      :description="`确认让 ${target?.ip || '未知地址'} 上的会话立即失效？该设备需要重新登录。`"
+      confirm-label="确认踢下线"
+      danger
+      :busy="!!busyId"
+      @confirm="confirmRevoke"
+    />
+  </div>
 </template>
 
 <style scoped>
-.section {
+.session-stack {
   display: flex;
   flex-direction: column;
   gap: var(--sp-16);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
-  background: var(--color-bg-2);
-}
-
-.section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.section-title {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.session {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
-  background: var(--color-bg-1);
 }
 
 .session-main {
   display: flex;
-  min-width: 220px;
-  flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-}
-
-.session-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.ip {
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .ua {
@@ -234,12 +184,5 @@ onMounted(load)
 .meta {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-8);
-  margin-top: var(--sp-16);
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DockerStatus } from '../../../api/docker'
-import { UiTag } from '../../../components/ui'
+import { StatusTag } from '../../../components/ui'
 
 const props = defineProps<{ status: DockerStatus }>()
 
@@ -21,31 +21,36 @@ const state = computed(() => {
     <div class="identity">
       <span class="pulse" :class="state.pulse" aria-hidden="true" />
       <strong>Docker Engine</strong>
-      <UiTag :color="state.color" size="small">
-        {{ state.label }}
-      </UiTag>
+      <StatusTag
+        :tone="state.color === 'green' ? 'success' : state.color === 'red' ? 'danger' : 'neutral'"
+        :text="state.label"
+        dot
+      />
       <span v-if="status.version" class="version">v{{ status.version }}</span>
       <span v-if="status.api_version" class="hint">API {{ status.api_version }}</span>
     </div>
 
-    <div class="metrics">
-      <span class="metric">
-        <strong>{{ status.containers_running }}</strong>
-        <span>运行中</span>
-      </span>
-      <span class="metric">
-        <strong>{{ status.containers_total }}</strong>
-        <span>容器</span>
-      </span>
-      <span class="metric">
-        <strong>{{ status.images }}</strong>
-        <span>镜像</span>
-      </span>
-      <span class="metric">
-        <strong>{{ status.compose_projects }}</strong>
-        <span>Compose</span>
-      </span>
-    </div>
+    <details class="overview" open>
+      <summary>资源概览</summary>
+      <div class="metrics">
+        <span class="metric">
+          <strong>{{ status.containers_running }}</strong>
+          <span>运行中</span>
+        </span>
+        <span class="metric">
+          <strong>{{ status.containers_total }}</strong>
+          <span>容器</span>
+        </span>
+        <span class="metric">
+          <strong>{{ status.images }}</strong>
+          <span>镜像</span>
+        </span>
+        <span class="metric">
+          <strong>{{ status.compose_projects }}</strong>
+          <span>Compose</span>
+        </span>
+      </div>
+    </details>
 
     <div class="where">
       <span v-if="status.node_id" class="hint">节点 <span class="mono">{{ status.node_id }}</span></span>
@@ -77,6 +82,24 @@ const state = computed(() => {
 
 .identity {
   min-width: 260px;
+}
+
+.overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.overview summary {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  cursor: pointer;
+  list-style: none;
+}
+
+.overview summary::-webkit-details-marker {
+  display: none;
 }
 
 .pulse {
@@ -146,6 +169,11 @@ const state = computed(() => {
 
   .metrics {
     width: 100%;
+  }
+
+  .overview {
+    width: 100%;
+    flex-basis: 100%;
   }
 
   .where {

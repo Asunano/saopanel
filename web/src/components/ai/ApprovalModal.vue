@@ -66,7 +66,6 @@ const prettyArgs = computed(() => {
     title="AI 请求写操作"
     :mask-closable="false"
     :closable="false"
-    :footer="false"
   >
     <div class="body">
       <div class="row">
@@ -92,10 +91,12 @@ const prettyArgs = computed(() => {
       </div>
       <p class="hint">批准后立即执行；拒绝会把结果告诉模型，文件不会被修改。</p>
     </div>
-    <div class="actions">
-      <UiButton ref="denyRef" :disabled="busy" @click="emit('decide', 'deny')">拒绝</UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="busy" @click="emit('decide', 'approve')">批准</UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton ref="denyRef" :disabled="busy" @click="emit('decide', 'deny')">拒绝</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="busy" @click="emit('decide', 'approve')">批准</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 
@@ -110,6 +111,11 @@ const prettyArgs = computed(() => {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-8);
+}
+
+.row code {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .label {
@@ -151,8 +157,8 @@ const prettyArgs = computed(() => {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
 }
 </style>

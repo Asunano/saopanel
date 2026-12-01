@@ -30,7 +30,6 @@ export function useFileTrash(onRestored?: () => Promise<unknown>) {
       keepDays.value = res.keep_days ?? 7
       root.value = res.root ?? ''
     } catch (e) {
-      entries.value = []
       error.value = describeFileError(e)
     } finally {
       loading.value = false

@@ -1,81 +1,148 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import type { Overall, SecurityFinding } from '../../../api/security'
-import { UiAlert, UiCard, UiEmpty, UiTag } from '../../../components/ui'
+import {
+  EmptyState,
+  StatusTag,
+  TableFooter,
+  UiAlert,
+  UiCard,
+  UiTable,
+  type StatusTone,
+} from '../../../components/ui'
 
-defineProps<{ findings: SecurityFinding[]; overall: Overall }>()
+const props = defineProps<{ findings: SecurityFinding[]; overall: Overall }>()
 
-const colour: Record<string, string> = {
-  high: 'red',
-  medium: 'orange',
-  low: 'blue',
-  info: 'gray',
+const page = ref(1)
+const pageSize = ref(10)
+const rank: Record<string, number> = { high: 0, medium: 1, low: 2, info: 3 }
+const labels: Record<string, string> = { high: '高风险', medium: '中风险', low: '低风险', info: '提示' }
+const columns = [
+  { title: '等级', slotName: 'severity', width: 100 },
+  { title: '发现', slotName: 'finding' },
+  { title: '来源', slotName: 'source', width: 220 },
+]
+
+const sorted = computed(() =>
+  [...props.findings].sort(
+    (a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) || a.title.localeCompare(b.title),
+  ),
+)
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return sorted.value.slice(start, start + pageSize.value)
+})
+
+function tone(value: string): StatusTone {
+  if (value === 'high') return 'danger'
+  if (value === 'medium') return 'warning'
+  if (value === 'low') return 'info'
+  return 'neutral'
 }
 
-const label: Record<string, string> = {
-  high: '高',
-  medium: '中',
-  low: '低',
-  info: '提示',
+function rowKey(finding: SecurityFinding): string {
+  return `${finding.code}-${finding.source}-${finding.title}`
 }
+
+function changeSize(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
+watch(
+  () => props.findings.length,
+  () => {
+    const pages = Math.max(1, Math.ceil(props.findings.length / pageSize.value))
+    if (page.value > pages) page.value = pages
+  },
+)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="风险与提示">
+  <UiCard id="security-findings" :bordered="false" title="风险与提示">
     <UiAlert v-if="overall === 'risk'" type="error" title="存在高风险项">
-      先处理红色项，再考虑加固写操作。基线不会自动修复，也不会隐藏不可读的项。
+      先处理高风险项，再考虑加固写操作。基线不会自动修复，也不会隐藏不可读的项。
     </UiAlert>
     <UiAlert v-else-if="overall === 'attention'" type="warning" title="有需要关注的项">
       这些项不一定立刻造成故障，但应在下一次维护窗口处理。
     </UiAlert>
     <UiAlert v-else-if="overall === 'unknown'" type="info" title="信息不完整">
-      至少一个采集源不可用；详情在对应分区中，页面不会用零值冒充正常。
+      至少一个采集源不可用；页面不会用零值冒充正常。
     </UiAlert>
 
-    <UiEmpty v-if="findings.length === 0" description="没有发现需要列出的风险" />
-    <div v-else class="finding-list">
-      <article v-for="finding in findings" :key="finding.code + finding.source" class="finding">
-        <div class="finding-head">
-          <UiTag :color="colour[finding.severity] ?? 'gray'" size="small">
-            {{ label[finding.severity] ?? finding.severity }}
-          </UiTag>
-          <strong>{{ finding.title }}</strong>
-          <span class="mono hint">{{ finding.code }}</span>
-        </div>
-        <p>{{ finding.detail }}</p>
-        <div class="hint mono">{{ finding.source }}</div>
-      </article>
+    <div class="table-wrap">
+      <UiTable
+        :columns="columns"
+        :data="paged"
+        :pagination="false"
+        :scroll="{ x: '100%', minWidth: 720 }"
+        :row-key="rowKey"
+      >
+        <template #severity="{ record }">
+          <StatusTag :tone="tone(record.severity)" :text="labels[record.severity] ?? record.severity" />
+        </template>
+        <template #finding="{ record }">
+          <div class="finding-cell">
+            <strong>{{ record.title }}</strong>
+            <span>{{ record.detail }}</span>
+            <code>{{ record.code }}</code>
+          </div>
+        </template>
+        <template #source="{ record }">
+          <span class="mono">{{ record.source }}</span>
+        </template>
+        <template #empty>
+          <EmptyState
+            title="没有发现需要列出的风险"
+            reason="当前采集源返回的发现项为空。"
+            next="刷新基线以确认最新状态。"
+          />
+        </template>
+      </UiTable>
     </div>
+
+    <TableFooter
+      :total="sorted.length"
+      :shown="paged.length"
+      :page="page"
+      :page-size="pageSize"
+      :page-sizes="[10, 20, 50]"
+      @page-change="page = $event"
+      @page-size-change="changeSize"
+    />
   </UiCard>
 </template>
 
 <style scoped>
-.finding-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
+.table-wrap {
+  min-width: 0;
   margin-top: var(--sp-12);
+  overflow-x: auto;
 }
 
-.finding {
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
-  background: var(--color-fill-1);
-}
-
-.finding-head {
+.finding-cell {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding-block: var(--sp-8);
 }
 
-.finding p {
-  margin: var(--sp-8) 0;
-}
-
-.hint {
-  color: var(--color-text-3);
+.finding-cell span {
+  color: var(--color-text-2);
   font-size: var(--fs-hint);
+  white-space: normal;
+}
+
+.finding-cell code {
+  color: var(--color-text-3);
+  font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-family-code);
+  overflow-wrap: anywhere;
 }
 </style>

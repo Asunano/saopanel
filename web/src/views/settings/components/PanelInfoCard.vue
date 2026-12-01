@@ -2,7 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, type Health, type ModuleInfo, type NodeView } from '../../../api'
-import { UiAlert, UiCard, UiDescriptions, UiTag } from '../../../components/ui'
+import {
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
+  UiAlert,
+} from '../../../components/ui'
 
 // Health is owned by the settings page so this card never asks /api/health a
 // second time. Nodes and modules are independent reads: each failure only
@@ -26,9 +31,9 @@ const healthText = computed(() => {
   return props.health.ok && props.health.db === 'ok' ? '健康' : '异常'
 })
 
-const healthColour = computed(() => {
-  if (!props.health) return 'gray'
-  return props.health.ok && props.health.db === 'ok' ? 'green' : 'red'
+const healthTone = computed(() => {
+  if (!props.health) return 'neutral' as const
+  return props.health.ok && props.health.db === 'ok' ? ('success' as const) : ('danger' as const)
 })
 
 const databaseHealth = computed(() => {
@@ -115,54 +120,55 @@ onMounted(loadAuxiliary)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="面板信息">
-    <div class="head">
-      <UiTag :color="healthColour" size="small">{{ healthText }}</UiTag>
-      <span class="hint">数据来自 /api/health、/api/nodes 和 /api/modules。</span>
-    </div>
+  <SettingsSection
+    title="面板信息"
+    description="健康接口只返回 HTTPS 第二监听；HTTP 入口与模块开关由 panel.yaml 决定。"
+    :show-footer="false"
+  >
+    <template #header>
+      <StatusTag :tone="healthTone" :text="healthText" dot />
+    </template>
 
-    <UiDescriptions
-      :data="facts"
-      :column="{ xs: 1, sm: 1, md: 2, lg: 3, xl: 3, xxl: 3 }"
-    />
+    <SettingsRow
+      v-for="fact in facts"
+      :key="fact.label"
+      :label="fact.label"
+    >
+      <span class="value mono">{{ fact.value }}</span>
+    </SettingsRow>
 
-    <p class="hint">
-      健康接口只返回 HTTPS 第二监听；HTTP 入口与模块开关由 panel.yaml 决定。
-    </p>
-    <p v-if="nodesState === 'error'" class="hint">
-      节点列表不可用，在线节点数暂时无法确认，不影响其他面板信息。
-    </p>
-    <p v-if="modulesState === 'error'" class="hint">
-      模块列表不可用，系统页和安全页链接暂时无法确认。
-    </p>
+    <SettingsRow label="模块入口" hint="链接只在对应模块启用时出现。">
+      <template #control>
+        <div class="links">
+          <RouterLink v-if="systemPath" class="open-link" :to="systemPath">查看系统页</RouterLink>
+          <span v-else-if="modulesState === 'ok'" class="hint">系统页未启用</span>
+          <RouterLink v-if="securityPath" class="open-link" :to="securityPath">查看安全页</RouterLink>
+          <span v-else-if="modulesState === 'ok'" class="hint">安全页未启用</span>
+        </div>
+      </template>
+      <template #hint>
+        <span v-if="nodesState === 'error'">节点列表不可用，在线节点数暂时无法确认。</span>
+        <span v-if="modulesState === 'error'">模块列表不可用，系统页和安全页链接暂时无法确认。</span>
+        <span>数据来自 /api/health、/api/nodes 和 /api/modules。</span>
+      </template>
+    </SettingsRow>
 
     <UiAlert type="info" title="panel.yaml 修改需重启">
       监听地址、模块开关、数据库路径等配置在 panel.yaml 中修改；保存后需要重启面板，
       不支持热切换。
     </UiAlert>
-
-    <div class="links">
-      <RouterLink v-if="systemPath" class="open-link" :to="systemPath">查看系统页</RouterLink>
-      <span v-else-if="modulesState === 'ok'" class="hint">系统页未启用</span>
-
-      <RouterLink v-if="securityPath" class="open-link" :to="securityPath">查看安全页</RouterLink>
-      <span v-else-if="modulesState === 'ok'" class="hint">安全页未启用</span>
-    </div>
-  </UiCard>
+  </SettingsSection>
 </template>
 
 <style scoped>
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-12);
-}
-
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.value {
+  overflow-wrap: anywhere;
+  color: var(--color-text-1);
 }
 
 .links {
@@ -170,7 +176,6 @@ onMounted(loadAuxiliary)
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-12);
-  margin-top: var(--sp-12);
 }
 
 .open-link {

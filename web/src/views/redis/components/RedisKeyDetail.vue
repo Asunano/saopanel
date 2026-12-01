@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import type { RedisValue } from '../../../api/redis'
-import { UiAlert, UiDescriptions, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert } from '../../../components/ui'
 
 const props = defineProps<{
   value: RedisValue | null
@@ -19,6 +18,12 @@ function memoryLabel(value: number): string {
   return value < 0 ? '不可用' : `${value} B`
 }
 
+function ttlTone(ttl: number): 'success' | 'warning' | 'danger' {
+  if (ttl === -2) return 'danger'
+  if (ttl === -1) return 'success'
+  return 'warning'
+}
+
 function typeLabel(value: string): string {
   const labels: Record<string, string> = {
     string: 'String',
@@ -31,16 +36,6 @@ function typeLabel(value: string): string {
   return labels[value] ?? value
 }
 
-const rows = computed(() => {
-  const value = props.value
-  if (!value) return []
-  return [
-    { label: '类型', value: typeLabel(value.type) },
-    { label: 'TTL', value: ttlLabel(value.ttl) },
-    { label: 'MEMORY USAGE', value: memoryLabel(value.memory_usage) },
-    { label: '元素/长度', value: String(value.length) },
-  ]
-})
 </script>
 
 <template>
@@ -49,11 +44,13 @@ const rows = computed(() => {
     <UiAlert v-else-if="error" type="error" title="读取 key 详情失败">{{ error }}</UiAlert>
     <template v-else-if="value">
       <div class="head">
-        <UiTag color="blue">{{ typeLabel(value.type) }}</UiTag>
-        <UiTag v-if="value.truncated" color="orange">已截断</UiTag>
+        <StatusTag tone="info" :text="typeLabel(value.type)" />
+        <StatusTag :tone="ttlTone(value.ttl)" :text="`TTL ${ttlLabel(value.ttl)}`" />
+        <StatusTag tone="neutral" :text="`内存 ${memoryLabel(value.memory_usage)}`" />
+        <StatusTag tone="neutral" :text="`${value.length} 项`" />
+        <StatusTag v-if="value.truncated" tone="warning" text="已截断" />
         <span class="hint">内容上限：String 64 KiB，集合 100 项，Stream 最近 20 条。</span>
       </div>
-      <UiDescriptions :data="rows" :column="{ xs: 1, sm: 2, md: 2, lg: 4, xl: 4, xxl: 4 }" />
       <UiAlert v-if="value.truncated" type="warning" title="只显示部分内容">
         该类型超出 v1 的读取上限；下方内容不代表完整数据。删除操作仍作用于整个 key。
       </UiAlert>

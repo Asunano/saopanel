@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { UiAlert, UiTag } from '../../../components/ui'
+import { UiTag } from '../../../components/ui'
 import type { AppIndexStatus } from '../../../api/appstore'
 
 const props = defineProps<{ status: AppIndexStatus }>()
@@ -43,24 +43,25 @@ function dateText(raw: string): string {
       <span v-if="status.cached">{{ status.manifest_count }} 个应用</span>
     </div>
 
-    <div v-if="status.last_error" class="error-row">
-      <UiAlert type="error" title="索引读取或刷新失败">
+    <details v-if="status.last_error" class="error-row">
+      <summary>索引错误</summary>
+      <p>
         <span v-if="status.last_error_code" class="mono code">{{ status.last_error_code }}</span>
         <span>{{ status.last_error }}</span>
-      </UiAlert>
-    </div>
+      </p>
+    </details>
   </section>
 </template>
 
 <style scoped>
 .index-bar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-8) var(--sp-24);
-  padding: var(--sp-12) var(--sp-16);
+  padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-medium);
   background: var(--color-bg-2);
 }
 
@@ -79,6 +80,7 @@ function dateText(raw: string): string {
 .meta {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+  justify-content: flex-end;
 }
 
 .source {
@@ -91,8 +93,7 @@ function dateText(raw: string): string {
 }
 
 .code {
-  display: block;
-  margin-bottom: var(--sp-4);
+  margin-right: var(--sp-8);
 }
 
 .hint {
@@ -101,10 +102,30 @@ function dateText(raw: string): string {
 }
 
 .error-row {
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
+  color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
 }
 
-@media (max-width: 720px) {
+.error-row summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.error-row p {
+  margin: var(--sp-8) 0 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .index-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meta {
+    justify-content: flex-start;
+  }
+
   .source {
     max-width: 100%;
   }

@@ -7,25 +7,18 @@ import type { DatabaseServerList } from '../../api/database'
 import type { SecurityBaseline } from '../../api/security'
 import type { SiteList } from '../../api/site'
 import { session } from '../../state'
-import { UiButton, UiCard, UiIcon, UiSkeleton, UiTag } from '../../components/ui'
-
-// Asset summaries are deliberately outside the 10s host refresh. They are read
-// once on mount and when the operator presses Refresh; every request fails on
-// its own so one disabled module cannot make the dashboard look broken.
+import { EmptyState, UiButton, UiCard, UiIcon, UiSkeleton } from '../../components/ui'
 
 const props = withDefaults(defineProps<{ refreshKey?: number }>(), { refreshKey: 0 })
 
 type AssetKey = 'site' | 'database' | 'appstore' | 'security'
 type Tone = 'normal' | 'warning' | 'danger'
 
-interface AssetDefinition {
+interface AssetCard {
+  key: AssetKey
   module: string
   label: string
   icon: string
-}
-
-interface AssetCard extends AssetDefinition {
-  key: AssetKey
   value: string
   hint: string
   path: string
@@ -38,16 +31,11 @@ interface AssetResult {
   tone?: Tone
 }
 
-interface AssetRequest {
-  key: AssetKey
-  result: Promise<AssetResult>
-}
-
-const definitions: Record<AssetKey, AssetDefinition> = {
-  site: { module: '网站', label: '网站数', icon: 'globe' },
-  database: { module: '数据库', label: '数据库服务器', icon: 'database' },
-  appstore: { module: '应用商店', label: '应用状态', icon: 'apps' },
-  security: { module: '安全', label: '安全发现', icon: 'shield' },
+const definitions: Record<AssetKey, { module: string; label: string; icon: string }> = {
+  site: { module: '网站', label: '站点', icon: 'globe' },
+  database: { module: '数据库', label: '数据库', icon: 'database' },
+  appstore: { module: '应用商店', label: '应用', icon: 'apps' },
+  security: { module: '安全', label: '风险', icon: 'shield' },
 }
 
 const cards = ref<AssetCard[]>([])
@@ -84,10 +72,7 @@ function loadAsset(key: AssetKey): Promise<AssetResult> {
   if (key === 'site') {
     return request<SiteList>('/api/site/sites').then((res) => {
       const sites = res.sites ?? []
-      return {
-        value: String(sites.length),
-        hint: sites.length ? '已登记站点' : '还没有站点',
-      }
+      return { value: String(sites.length), hint: sites.length ? '已登记站点' : '还没有站点' }
     })
   }
   if (key === 'database') {
@@ -104,10 +89,7 @@ function loadAsset(key: AssetKey): Promise<AssetResult> {
     return request<{ apps: AppView[] }>('/api/appstore/apps').then((res) => {
       const apps = res.apps ?? []
       const running = apps.filter((app) => app.state === 'running').length
-      return {
-        value: `${running} / ${apps.length}`,
-        hint: '运行中 / 应用总数',
-      }
+      return { value: `${running} / ${apps.length}`, hint: '运行中 / 应用总数' }
     })
   }
   return request<SecurityBaseline>('/api/security/baseline').then((res) => {
@@ -126,7 +108,6 @@ async function load() {
   const current = ++sequence
   loading.value = true
   error.value = ''
-
   let modules: ModuleInfo[] = []
   let moduleError = false
   try {
@@ -142,26 +123,21 @@ async function load() {
     .filter((key) => key !== 'security' || session.user?.role === 'admin')
     .map((key) => baseCard(key, modules.find((module) => module.name === key)))
 
-  const requests: AssetRequest[] = []
-  for (const card of next) {
-    const module = modules.find((entry) => entry.name === card.key)
-    if (moduleError) {
-      card.hint = '模块列表读取失败，无法确认状态'
-    } else if (!module) {
-      card.hint = '模块未在 /api/modules 中注册'
-    } else if (!module.enabled) {
-      card.hint = '模块已在 panel.yaml 中禁用'
-    } else {
-      requests.push({ key: card.key, result: loadAsset(card.key) })
-    }
-  }
+  const requests = next
+    .filter((card) => {
+      const module = modules.find((entry) => entry.name === card.key)
+      if (moduleError) card.hint = '模块列表读取失败，无法确认状态'
+      else if (!module) card.hint = '模块未在 /api/modules 中注册'
+      else if (!module.enabled) card.hint = '模块已在 panel.yaml 中禁用'
+      else return true
+      return false
+    })
+    .map((card) => ({ key: card.key, result: loadAsset(card.key) }))
 
   const results = await Promise.allSettled(requests.map((entry) => entry.result))
   if (current !== sequence) return
-
   results.forEach((result, index) => {
-    const key = requests[index].key
-    const card = next.find((entry) => entry.key === key)
+    const card = next.find((entry) => entry.key === requests[index].key)
     if (!card) return
     if (result.status === 'fulfilled') {
       card.value = result.value.value
@@ -170,7 +146,6 @@ async function load() {
     } else {
       card.value = '不可用'
       card.hint = failureHint(result.reason)
-      card.tone = 'normal'
     }
   })
 
@@ -184,11 +159,11 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <section class="assets">
+  <UiCard class="asset-strip-card" :bordered="false">
     <div class="assets-head">
       <div>
         <h2 class="assets-title">资产概览</h2>
-        <p class="hint">模块状态来自 /api/modules；仅在打开页面或手动刷新时读取。</p>
+        <span class="hint">模块状态来自 /api/modules，打开页面或手动刷新时读取。</span>
       </div>
       <span class="hint">
         {{ loading ? '刷新中…' : refreshedAt ? `更新于 ${refreshedAt}` : '' }}
@@ -196,51 +171,61 @@ watch(() => props.refreshKey, load)
     </div>
 
     <div v-if="error" class="asset-error">
-      <p class="hint">{{ error }}</p>
+      <span class="hint">{{ error }}</span>
       <UiButton size="small" @click="load">重试</UiButton>
     </div>
-    <UiSkeleton v-if="loading && !cards.length" :animation="true" />
 
-    <div v-else class="stat-grid">
+    <UiSkeleton v-if="loading && !cards.length" :animation="true" />
+    <EmptyState
+      v-else-if="!cards.length"
+      :kind="error ? 'error' : 'empty'"
+      :title="error ? '资产状态不可用' : '没有可展示的资产'"
+      :reason="error || '模块列表为空或当前账号没有可读模块。'"
+      :next="error ? '检查模块接口后重试。' : '检查 panel.yaml 的模块开关后刷新。'"
+      cta="刷新资产"
+      @action="load"
+    />
+    <div v-else class="asset-strip">
       <component
         :is="card.path ? RouterLink : 'div'"
         v-for="card in cards"
         :key="card.key"
-        class="asset-card-link"
+        class="asset-item"
+        :class="`is-${card.tone}`"
         :to="card.path || undefined"
         :aria-label="card.path ? `打开${card.module}` : undefined"
       >
-        <UiCard class="asset-card" :bordered="false" :hoverable="!!card.path">
-          <div class="asset-head">
-            <UiTag size="small">{{ card.module }}</UiTag>
-            <span v-if="card.path" class="open-link">打开</span>
-          </div>
-          <div class="stat-label">
-            <UiIcon :name="card.icon" :size="16" />
-            <span>{{ card.label }}</span>
-          </div>
-          <div class="stat-value" :class="card.tone">{{ card.value }}</div>
-          <div class="hint">{{ card.hint }}</div>
-        </UiCard>
+        <span v-if="card.path" class="asset-open" aria-hidden="true">↗</span>
+        <span class="asset-label">
+          <UiIcon :name="card.icon" :size="14" />
+          {{ card.label }}
+        </span>
+        <strong class="asset-value">{{ card.value }}</strong>
+        <span class="asset-hint">{{ card.hint }}</span>
       </component>
     </div>
-  </section>
+  </UiCard>
 </template>
 
 <style scoped>
-.assets {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-  margin-top: var(--sp-24);
+.asset-strip-card {
+  min-width: 0;
 }
 
 .assets-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-8);
+  margin-bottom: var(--sp-12);
+}
+
+.assets-title {
+  display: inline;
+  margin: 0 var(--sp-8) 0 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
 }
 
 .asset-error {
@@ -248,53 +233,90 @@ watch(() => props.refreshKey, load)
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
 }
 
-.asset-error .hint {
-  margin: 0;
+.asset-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
 }
 
-.assets-title {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
-.asset-card-link {
-  display: block;
+.asset-item {
+  position: relative;
+  display: flex;
   min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-12) var(--sp-16);
+  border-right: 1px solid var(--color-border-2);
   color: inherit;
   text-decoration: none;
 }
 
-.asset-card {
-  height: 100%;
-}
-
-.asset-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-8);
-}
-
-.open-link {
-  color: rgb(var(--primary-6));
+.asset-open {
+  position: absolute;
+  top: var(--sp-8);
+  right: var(--sp-12);
+  color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.asset-item:last-child {
+  border-right: 0;
+}
+
+a.asset-item:hover {
+  background: var(--color-fill-1);
+}
+
+.asset-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.asset-value {
+  overflow: hidden;
+  font-size: var(--fs-hero);
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.asset-card-link:hover .open-link {
-  text-decoration: underline;
+.asset-hint {
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.stat-value.warning {
+.asset-item.is-warning .asset-value {
   color: rgb(var(--warning-6));
 }
 
-.stat-value.danger {
+.asset-item.is-danger .asset-value {
   color: rgb(var(--danger-6));
+}
+
+@media (max-width: 720px) {
+  .asset-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .asset-item {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-2);
+  }
+
+  .asset-item:last-child {
+    border-bottom: 0;
+  }
 }
 </style>

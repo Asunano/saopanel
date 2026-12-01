@@ -8,16 +8,15 @@ import {
   type UpdateStatus,
 } from '../../../api/settings'
 import {
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
   UiAlert,
   UiButton,
-  UiCard,
-  UiForm,
-  UiFormItem,
   UiInput,
   UiSelect,
   UiSkeleton,
   UiSwitch,
-  UiTag,
   UiTextarea,
   toast,
 } from '../../../components/ui'
@@ -27,26 +26,19 @@ const channelOptions = [
   { label: 'beta（预发布）', value: 'beta' },
 ]
 
-const form = reactive({
-  enabled: true,
-  channel: 'stable',
-  url: '',
-  pubkey: '',
-})
-
+const form = reactive({ enabled: true, channel: 'stable', url: '', pubkey: '' })
 const status = ref<UpdateStatus | null>(null)
+const baseline = ref('')
 const loading = ref(true)
 const saving = ref(false)
 const checking = ref(false)
 const error = ref('')
-
 const assets = computed(() =>
   Object.entries(status.value?.assets ?? {}).map(([arch, asset]) => ({ arch, ...asset })),
 )
-
 const command = computed(() => status.value?.upgrade_command || '')
-
 const checkedText = computed(() => status.value?.checked_at || '尚未检查')
+const dirty = computed(() => baseline.value !== '' && JSON.stringify(form) !== baseline.value)
 const statusError = computed(() => readableStatus(status.value?.error || ''))
 
 function readableStatus(raw: string): string {
@@ -76,6 +68,7 @@ function apply(view: UpdateStatus) {
   form.channel = view.channel || 'stable'
   form.url = view.url
   form.pubkey = view.pubkey
+  baseline.value = JSON.stringify(form)
 }
 
 async function load() {
@@ -88,6 +81,12 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function discard() {
+  if (!status.value) return
+  apply(status.value)
+  error.value = ''
 }
 
 async function save() {
@@ -117,7 +116,7 @@ async function check() {
   checking.value = true
   error.value = ''
   try {
-    apply(await checkUpdate())
+    status.value = await checkUpdate()
     if (status.value?.available) toast.success(`发现新版本 ${status.value.latest}`)
     else if (status.value?.error) toast.error('检查完成，但发布源返回错误')
     else toast.success('已是最新版本')
@@ -143,45 +142,32 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="更新">
-    <template #extra>
-      <UiTag :color="status?.available ? 'green' : 'gray'" size="small">
-        当前 {{ status?.current || '未知' }} · {{ status?.arch || '—' }}
-      </UiTag>
+  <SettingsSection
+    title="更新通道"
+    description="面板只检查签名发布清单，不会自动下载或安装；升级命令需要由你在服务器上执行。"
+    :dirty="dirty"
+    :saving="saving"
+    :error="error"
+    save-label="保存设置"
+    @save="save"
+    @discard="discard"
+  >
+    <template #header>
+      <StatusTag
+        :tone="status?.available ? 'success' : 'neutral'"
+        :text="`当前 ${status?.current || '未知'} · ${status?.arch || '—'}`"
+      />
+      <UiButton :disabled="saving" :loading="checking" @click="check">立即检查</UiButton>
     </template>
 
-    <UiAlert v-if="error" type="error" title="更新操作失败">
-      {{ error }}
-      <template #action>
-        <UiButton size="small" @click="load">重新读取</UiButton>
-      </template>
-    </UiAlert>
-
-    <UiSkeleton v-else-if="loading" :animation="true" />
+    <UiSkeleton v-if="loading" :animation="true" />
 
     <template v-else>
-      <p class="hint">
-        面板只检查签名发布清单，不会自动下载或安装。升级命令需要由你在服务器上执行，
-        并确认公钥指纹与发布页一致。
-      </p>
-
       <div class="summary-grid">
-        <div class="summary">
-          <span class="label">当前版本</span>
-          <span class="value mono">{{ status?.current || '—' }}</span>
-        </div>
-        <div class="summary">
-          <span class="label">目标版本</span>
-          <span class="value mono">{{ status?.latest || '未发现' }}</span>
-        </div>
-        <div class="summary">
-          <span class="label">最近检查</span>
-          <span class="value">{{ checkedText }}</span>
-        </div>
-        <div class="summary">
-          <span class="label">通道</span>
-          <span class="value">{{ status?.channel || 'stable' }}</span>
-        </div>
+        <div class="summary"><span class="label">当前版本</span><span class="value mono">{{ status?.current || '—' }}</span></div>
+        <div class="summary"><span class="label">目标版本</span><span class="value mono">{{ status?.latest || '未发现' }}</span></div>
+        <div class="summary"><span class="label">最近检查</span><span class="value">{{ checkedText }}</span></div>
+        <div class="summary"><span class="label">通道</span><span class="value">{{ status?.channel || 'stable' }}</span></div>
       </div>
 
       <UiAlert v-if="status?.available" type="success" title="有可用更新">
@@ -198,77 +184,68 @@ onMounted(load)
           安装器会先验证 <code>versions.json.sig</code> 与包 SHA256；失败会保留旧二进制。
         </p>
       </UiAlert>
-
       <UiAlert v-else-if="status?.downgrade_blocked" type="warning" title="已阻止降级">
         发布源中的版本低于当前安装。跨大版本回退会破坏数据库 schema，面板不会提示安装。
       </UiAlert>
-
       <UiAlert v-else-if="status?.error" type="error" title="最近一次检查失败">
         {{ statusError }}。上次成功结果与版本信息仍保留在下方。
       </UiAlert>
-
       <UiAlert v-else-if="status && !status.enabled" type="info" title="自动检查已关闭">
         仍可点击“立即检查”手动查询一次；不会后台发起请求。
       </UiAlert>
-
       <UiAlert v-else-if="status && !status.url" type="warning" title="未配置发布源">
-        更新地址为空时不会发起任何请求。填写以 <code>/versions.json</code> 结尾的 HTTPS
-        地址后保存。
+        更新地址为空时不会发起任何请求。填写以 <code>/versions.json</code> 结尾的 HTTPS 地址后保存。
       </UiAlert>
-
       <UiAlert v-else-if="status && !status.pubkey_set" type="warning" title="缺少发布公钥">
         没有固定公钥时拒绝检查，避免接受未签名或被替换的发布清单。
       </UiAlert>
 
       <div v-if="assets.length" class="assets">
         <h3 class="subtitle">发布包</h3>
-        <div class="asset-row" v-for="asset in assets" :key="asset.arch">
+        <div v-for="asset in assets" :key="asset.arch" class="asset-row">
           <span class="asset-arch">{{ asset.arch }}</span>
           <span class="mono asset-sha">{{ asset.sha256 }}</span>
-          <a v-if="asset.url" class="asset-link" :href="asset.url" target="_blank" rel="noopener">
-            下载
-          </a>
+          <a v-if="asset.url" class="asset-link" :href="asset.url" target="_blank" rel="noopener">下载</a>
         </div>
       </div>
 
-      <UiForm :model="form" layout="vertical" :disabled="saving" class="settings-form">
-        <div class="grid">
-          <UiFormItem label="自动检查" extra="每日最多一次；关闭后不会在后台请求发布源。">
-            <UiSwitch v-model="form.enabled" />
-          </UiFormItem>
-          <UiFormItem label="更新通道" extra="beta 可能包含未完成的迁移，生产默认 stable。">
-            <UiSelect v-model="form.channel" :options="channelOptions" />
-          </UiFormItem>
-        </div>
-
-        <UiFormItem
-          label="发布清单地址"
-          extra="支持 {channel} 占位符，必须以 /versions.json 结尾；留空表示不检查。"
-        >
-          <UiInput
-            v-model="form.url"
-            placeholder="https://get.saopanel.com/{channel}/versions.json"
-          />
-        </UiFormItem>
-
-        <UiFormItem
-          label="发布公钥"
-          extra="Ed25519 公钥：base64 原始 32 字节、SPKI DER base64 或 PEM。留空则检查失败。"
-        >
+      <SettingsRow label="自动检查" hint="每日最多一次；关闭后不会在后台请求发布源。">
+        <template #control><UiSwitch v-model="form.enabled" class="setting-switch" /></template>
+      </SettingsRow>
+      <SettingsRow
+        label="更新通道"
+        hint="beta 可能包含未完成的迁移，生产默认 stable。"
+        control-id="settings-update-channel"
+      >
+        <template #control>
+          <UiSelect id="settings-update-channel" v-model="form.channel" :options="channelOptions" />
+        </template>
+      </SettingsRow>
+      <SettingsRow
+        label="发布清单地址"
+        hint="支持 {channel} 占位符，必须以 /versions.json 结尾；留空表示不检查。"
+        control-id="settings-update-url"
+      >
+        <template #control>
+          <UiInput id="settings-update-url" v-model="form.url" placeholder="https://get.saopanel.com/{channel}/versions.json" />
+        </template>
+      </SettingsRow>
+      <SettingsRow
+        label="发布公钥"
+        hint="Ed25519 公钥：base64 原始 32 字节、SPKI DER base64 或 PEM。留空则检查失败。"
+        control-id="settings-update-pubkey"
+      >
+        <template #control>
           <UiTextarea
+            id="settings-update-pubkey"
             v-model="form.pubkey"
             :auto-size="{ minRows: 3, maxRows: 8 }"
             placeholder="base64 Ed25519 public key"
           />
-        </UiFormItem>
-
-        <div class="actions">
-          <UiButton :disabled="checking" :loading="checking" @click="check">立即检查</UiButton>
-          <UiButton type="primary" :loading="saving" @click="save">保存设置</UiButton>
-        </div>
-      </UiForm>
+        </template>
+      </SettingsRow>
     </template>
-  </UiCard>
+  </SettingsSection>
 </template>
 
 <style scoped src="./UpdateCard.css"></style>

@@ -3,34 +3,30 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type Health, type NodeView } from '../../api'
 import {
+  EmptyState,
   PageHeader,
   PageShell,
   UiAlert,
   UiButton,
   UiCard,
   UiEmpty,
-  UiIcon,
   UiPageTabs,
   UiSkeleton,
+  type StatusTone,
 } from '../../components/ui'
-import { menu } from '../../state'
+import { session } from '../../state'
 import { nodeState, primaryNode, selectNode } from '../../composables/useNodeContext'
 import AssetOverview from './AssetOverview.vue'
+import DashboardInsight from './DashboardInsight.vue'
 import DashboardNodes from './DashboardNodes.vue'
 import DashboardResourceCards from './DashboardResourceCards.vue'
 import DashboardStatus from './DashboardStatus.vue'
 
-type TabTone = 'neutral' | 'success' | 'warning' | 'danger'
 interface TabItem {
   key: string
   title: string
   badge?: string
-  tone?: TabTone
-}
-interface DashboardQuickLink {
-  path: string
-  title: string
-  icon: string
+  tone?: StatusTone
 }
 
 const route = useRoute()
@@ -41,12 +37,11 @@ const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
 const refreshedAt = ref('')
-const assetRefresh = ref(0)
+const dataRefresh = ref(0)
 let timer: number | undefined
 let refreshSeq = 0
 
-// The selected node is the page context even when it is offline: showing a
-// different host's numbers would be a silent switch.
+const isAdmin = computed(() => session.user?.role === 'admin')
 const primary = computed(() => {
   const selected = nodes.value.find((node) => node.id === nodeState.nodeId)
   return (
@@ -58,11 +53,6 @@ const primary = computed(() => {
 })
 const onlineCount = computed(() => nodes.value.filter((node) => node.status === 'online').length)
 const hasData = computed(() => nodes.value.length > 0 || !!health.value)
-const quickLinks = computed<DashboardQuickLink[]>(() =>
-  menu.modules
-    .filter((module) => ['/site', '/database', '/security', '/logs'].includes(module.path))
-    .map((module) => ({ path: module.path, title: module.title, icon: module.icon })),
-)
 
 const tabs = computed<TabItem[]>(() => [
   {
@@ -119,7 +109,7 @@ async function refresh() {
 }
 
 function manualRefresh() {
-  assetRefresh.value += 1
+  dataRefresh.value += 1
   void refresh()
 }
 
@@ -142,23 +132,23 @@ watch(tab, () => {
   void nextTick(scrollToTop)
 })
 
-// A node switch re-pulls the page; a late response from the previous node is
-// discarded by refreshSeq.
-watch(() => nodeState.epoch, () => void refresh())
+watch(() => nodeState.epoch, () => {
+  dataRefresh.value += 1
+  void refresh()
+})
 </script>
 
 <template>
   <PageShell>
     <PageHeader
       title="概览"
-      description="主机状态每 10 秒自动刷新，资产概览只在打开页面或手动刷新时读取。"
+      description="主机状态每 10 秒刷新；资源趋势来自监控历史，资产在手动刷新时读取。"
+      compact
+      description-collapsible
     >
       <template #extra>
         <span v-if="refreshedAt" class="hint">更新于 {{ refreshedAt }}</span>
         <UiButton :loading="refreshing" @click="manualRefresh">
-          <template #icon>
-            <UiIcon name="refresh" :size="16" />
-          </template>
           刷新
         </UiButton>
       </template>
@@ -187,11 +177,25 @@ watch(() => nodeState.epoch, () => void refresh())
           :online-count="onlineCount"
           :node-count="nodes.length"
           :refreshed-at="refreshedAt"
-          :quick-links="quickLinks"
           @open-nodes="tab = 'nodes'"
         />
-        <DashboardResourceCards :snapshot="primary?.snapshot" :loading="loading" />
-        <AssetOverview :refresh-key="assetRefresh" />
+
+        <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
+        <UiCard v-else-if="nodes.length" :bordered="false">
+          <EmptyState
+            title="等待主机指标"
+            reason="节点已连接，但首份快照尚未到达。"
+            next="快照通常在一个上报周期内到达；也可以先查看节点与接入。"
+          />
+        </UiCard>
+
+        <AssetOverview :refresh-key="dataRefresh" />
+        <DashboardInsight
+          v-if="primary"
+          :node-id="primary.id"
+          :is-admin="isAdmin"
+          :refresh-key="dataRefresh"
+        />
       </template>
 
       <template #tab-nodes>

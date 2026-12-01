@@ -9,10 +9,13 @@ import {
   type DockerImage,
 } from '../../../api/docker'
 import {
+  EmptyState,
+  RowActions,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
   UiInput,
   UiTable,
   UiTag,
@@ -69,11 +72,21 @@ const columns = [
 const removeReference = computed(() =>
   removeTarget.value ? imageReference(removeTarget.value) : '',
 )
+const rowActions = [{ key: 'remove', label: '删除', danger: true }]
 
 function openRemove(image: DockerImage) {
   removeTarget.value = image
   removeError.value = ''
   removeVisible.value = true
+}
+
+function onRowAction(key: string, image: DockerImage) {
+  if (key === 'remove') openRemove(image)
+}
+
+function clearSearch() {
+  search.value = ''
+  void reload()
 }
 
 async function submitPull(reference: string) {
@@ -143,19 +156,21 @@ async function submitPrune(_force: boolean, confirm: string) {
 
 <template>
   <UiCard :bordered="false">
-    <div class="toolbar">
-      <UiInput
-        v-model="search"
-        allow-clear
-        placeholder="搜索仓库、标签或镜像 ID（服务端）"
-        class="search"
-      />
-      <div class="actions">
-        <UiButton :loading="loading" @click="reload">刷新</UiButton>
-        <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
+    <Toolbar aria-label="镜像工具栏">
+      <template #start>
         <UiButton type="primary" @click="pullError = ''; pullVisible = true">拉取镜像</UiButton>
-      </div>
-    </div>
+        <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
+      </template>
+      <template #end>
+        <UiInput
+          v-model="search"
+          allow-clear
+          placeholder="搜索仓库、标签或镜像 ID（服务端）"
+          class="search"
+        />
+        <UiButton :loading="loading" @click="reload">刷新</UiButton>
+      </template>
+    </Toolbar>
 
     <UiAlert type="info" title="宿主机级镜像管理">
       拉取、删除和清理都作用于本机 Docker daemon；不会按容器白名单过滤。
@@ -180,9 +195,14 @@ async function submitPrune(_force: boolean, confirm: string) {
       stripe
     >
       <template #empty>
-        <UiEmpty description="没有符合条件的镜像">
-          <UiButton type="primary" @click="pullVisible = true">拉取第一个镜像</UiButton>
-        </UiEmpty>
+        <EmptyState
+          :kind="search.trim() ? 'filtered' : 'empty'"
+          :title="search.trim() ? '没有匹配的镜像' : '还没有镜像'"
+          :reason="search.trim() ? '当前搜索下没有镜像。' : '本机 Docker daemon 还没有镜像。'"
+          :next="search.trim() ? '清除搜索后重新加载。' : '拉取一个镜像后即可创建容器。'"
+          :cta="search.trim() ? '清除搜索' : '拉取第一个镜像'"
+          @action="search.trim() ? clearSearch() : (pullVisible = true)"
+        />
       </template>
 
       <template #reference="{ record }">
@@ -212,14 +232,18 @@ async function submitPrune(_force: boolean, confirm: string) {
         </UiTag>
       </template>
       <template #actions="{ record }">
-        <UiButton size="small" status="danger" @click="openRemove(record)">删除</UiButton>
+        <RowActions :actions="rowActions" :max-visible="1" @action="onRowAction($event, record)" />
       </template>
     </UiTable>
 
-    <div class="footer">
-      <span class="hint">已加载 {{ images.length }} / {{ total }} 个镜像</span>
-      <UiButton v-if="hasMore" :loading="loadingMore" @click="loadMore">加载更多</UiButton>
-    </div>
+    <TableFooter :total="total" :shown="images.length" displayed-only>
+      <template #summary>
+        <span class="hint">共 {{ total }} 个镜像 · 已加载 {{ images.length }}</span>
+        <UiButton v-if="hasMore" size="small" :loading="loadingMore" @click="loadMore">
+          加载更多
+        </UiButton>
+      </template>
+    </TableFooter>
   </UiCard>
 
   <ImagePullModal
@@ -255,8 +279,6 @@ async function submitPrune(_force: boolean, confirm: string) {
 </template>
 
 <style scoped>
-.toolbar,
-.actions,
 .references {
   display: flex;
   flex-wrap: wrap;
@@ -264,30 +286,13 @@ async function submitPrune(_force: boolean, confirm: string) {
   gap: var(--sp-8);
 }
 
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  margin-top: var(--sp-12);
-}
-
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
-.toolbar {
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
-}
-
 .search {
   width: 300px;
-}
-
-.actions {
-  justify-content: flex-end;
 }
 
 .references {

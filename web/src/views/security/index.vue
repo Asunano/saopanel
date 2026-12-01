@@ -165,6 +165,8 @@ watch(tab, () => {
     <PageHeader
       title="安全"
       description="按分类检查基线、SSH 加固、防火墙、白名单、登录会话与审计；写操作先预演再确认。"
+      compact
+      description-collapsible
     >
       <template #extra>
         <span v-if="refreshedAt" class="hint">{{ refreshedAt }}</span>
@@ -177,7 +179,7 @@ watch(tab, () => {
     </UiAlert>
 
     <template v-else>
-      <UiAlert v-if="error" type="error" title="安全基线读取失败">
+      <UiAlert v-if="error && data" type="error" title="安全基线刷新失败">
         {{ error }}
         <template #action>
           <UiButton size="small" @click="load">重试</UiButton>
@@ -187,7 +189,7 @@ watch(tab, () => {
       <UiSkeleton v-if="loading && !data" :animation="true" />
 
       <UiAlert v-else-if="!data" type="warning" title="安全基线尚未加载">
-        基线请求没有返回数据。
+        {{ error || '基线请求没有返回数据。' }}
         <template #action>
           <UiButton size="small" @click="load">重新读取</UiButton>
         </template>
@@ -200,7 +202,12 @@ watch(tab, () => {
         aria-label="安全分类"
       >
         <template #tab-overview>
-          <SecurityOverview :baseline="data" @open-tab="openTab" />
+          <SecurityOverview
+            :baseline="data"
+            :refreshing="refreshing"
+            @refresh="load"
+            @open-tab="openTab"
+          />
         </template>
 
         <template #tab-ssh>

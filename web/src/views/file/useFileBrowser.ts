@@ -312,6 +312,7 @@ export function useFileBrowser() {
   function clearSearch(): void {
     searchResult.value = null
     searchError.value = ''
+    searchQuery.value = ''
   }
 
   function clearSelection(): void {

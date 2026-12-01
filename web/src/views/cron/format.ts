@@ -3,6 +3,7 @@
 // status words appear in the table, in the history dialog and in the toast.
 
 import type { CronTask, TaskType } from '../../api/cron'
+import type { StatusTone } from '../../components/ui'
 
 export interface CronColumn {
   title: string
@@ -56,26 +57,26 @@ export const typeText: Record<TaskType, string> = {
   log: '日志清理',
 }
 
-export const typeColor: Record<TaskType, string> = {
-  shell: 'gray',
-  backup: 'blue',
-  url: 'green',
-  log: 'orange',
+export const typeToneMap: Record<TaskType, StatusTone> = {
+  shell: 'neutral',
+  backup: 'info',
+  url: 'success',
+  log: 'warning',
 }
 
 export function typeLabel(type: string): string {
   return typeText[type as TaskType] ?? type
 }
 
-export function typeTone(type: string): string {
-  return typeColor[type as TaskType] ?? 'gray'
+export function typeTone(type: string): StatusTone {
+  return typeToneMap[type as TaskType] ?? 'neutral'
 }
 
-export function statusColor(status: string): string {
-  if (status === 'succeeded') return 'green'
-  if (status === 'failed' || status === 'timeout') return 'red'
-  if (status === 'running' || status === 'queued' || status === 'starting') return 'blue'
-  return 'orange'
+export function statusTone(status: string): StatusTone {
+  if (status === 'succeeded') return 'success'
+  if (status === 'failed' || status === 'timeout') return 'danger'
+  if (status === 'running' || status === 'queued' || status === 'starting') return 'info'
+  return 'warning'
 }
 
 export function durationText(ms?: number): string {

@@ -9,7 +9,7 @@ import {
   type LogQuery,
   type LogSource,
 } from '../../../api/logs'
-import { UiAlert, UiButton, UiCard, UiEmpty, UiInput, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiButton, UiCard, UiEmpty, UiInput } from '../../../components/ui'
 
 const props = defineProps<{ source: LogSource | null }>()
 
@@ -46,8 +46,6 @@ async function run() {
     result.value = query
     buckets.value = [...errors.buckets].sort((a, b) => b.count - a.count)
   } catch (e) {
-    result.value = null
-    buckets.value = []
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
@@ -97,7 +95,7 @@ watch(
       <h4>错误聚合 <span class="hint">{{ buckets.length }} 组</span></h4>
       <div class="buckets">
         <div v-for="bucket in buckets" :key="bucket.fingerprint" class="bucket">
-          <UiTag size="small" color="red">{{ bucket.count }} 次</UiTag>
+          <StatusTag tone="danger" :text="`${bucket.count} 次`" />
           <div class="bucket-body">
             <code class="sample">{{ bucket.sample }}</code>
             <span class="hint fingerprint">{{ bucket.fingerprint }}</span>
@@ -198,5 +196,16 @@ watch(
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (max-width: 720px) {
+  .since-input,
+  .lines-input {
+    width: 100%;
+  }
+
+  .field {
+    flex: 1 1 100%;
+  }
 }
 </style>

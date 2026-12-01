@@ -1,32 +1,36 @@
 <script setup lang="ts">
 import type { DockerContainer } from '../../../api/docker'
-import { UiButton, UiEmpty, UiTable, UiTag } from '../../../components/ui'
+import { EmptyState, StatusTag, UiButton, UiTable } from '../../../components/ui'
 import {
   composeName,
   containerState,
   healthLabel,
+  healthTone,
   portsText,
   shortID,
+  stateTone,
 } from '../format'
 
 defineProps<{
   containers: DockerContainer[]
   loading: boolean
   busyId: string
+  filtered?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'inspect', container: DockerContainer): void
   (e: 'logs', container: DockerContainer): void
   (e: 'more', container: DockerContainer): void
   (e: 'lifecycle', container: DockerContainer, action: 'start' | 'stop'): void
+  (e: 'reset'): void
 }>()
 
 const columns = [
   { title: '容器', slotName: 'name', width: 260 },
   { title: '镜像', slotName: 'image', width: 210 },
   { title: '状态', slotName: 'state', width: 160 },
-  { title: '端口', slotName: 'ports', width: 230 },
-  { title: 'Compose', slotName: 'compose', width: 180 },
+  { title: '端口', slotName: 'ports', width: 220 },
+  { title: 'Compose', slotName: 'compose', width: 160 },
   { title: '操作', slotName: 'actions', width: 200, fixed: 'right' as const },
 ]
 
@@ -46,16 +50,19 @@ function isRunning(container: DockerContainer): boolean {
     :loading="loading"
     :pagination="false"
     :bordered="false"
-    :scroll="{ x: '100%', minWidth: 1240 }"
+    :scroll="{ x: '100%', minWidth: 1220 }"
     row-key="id"
     stripe
   >
     <template #empty>
-      <UiEmpty description="没有符合条件的容器">
-        <p class="hint">
-          清空搜索或状态筛选后再试；也可以在宿主机启动容器后点击刷新。
-        </p>
-      </UiEmpty>
+      <EmptyState
+        :kind="filtered ? 'filtered' : 'empty'"
+        :title="filtered ? '没有匹配的容器' : '还没有容器'"
+        :reason="filtered ? '当前搜索或状态筛选下没有容器。' : 'Docker daemon 可用，但本机还没有容器。'"
+        :next="filtered ? '清除筛选后重新加载。' : '启动容器后刷新列表。'"
+        :cta="filtered ? '清除筛选' : '刷新'"
+        @action="emit('reset')"
+      />
     </template>
 
     <template #name="{ record }">
@@ -63,9 +70,12 @@ function isRunning(container: DockerContainer): boolean {
         <span class="mono">{{ record.name || shortID(record.id) }}</span>
         <span class="id mono">{{ shortID(record.id) }}</span>
       </button>
-      <UiTag v-if="record.managed" color="arcoblue" size="small" class="origin">
-        应用 {{ record.app_id || '托管' }}
-      </UiTag>
+      <StatusTag
+        v-if="record.managed"
+        tone="info"
+        :text="`应用 ${record.app_id || '托管'}`"
+        class="origin"
+      />
     </template>
 
     <template #image="{ record }">
@@ -74,10 +84,16 @@ function isRunning(container: DockerContainer): boolean {
 
     <template #state="{ record }">
       <div class="state">
-        <UiTag :color="containerState(record.state).color" size="small">
-          {{ containerState(record.state).label }}
-        </UiTag>
-        <span v-if="record.health" class="hint">{{ healthLabel(record.health) }}</span>
+        <StatusTag
+          :tone="stateTone(record.state)"
+          :text="containerState(record.state).label"
+          dot
+        />
+        <StatusTag
+          v-if="record.health"
+          :tone="healthTone(record.health)"
+          :text="healthLabel(record.health)"
+        />
         <span v-if="record.restart_count" class="hint">重启 {{ record.restart_count }} 次</span>
       </div>
     </template>

@@ -7,6 +7,9 @@ import {
   type DockerContainer,
 } from '../../../api/docker'
 import {
+  StatusTag,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
@@ -99,6 +102,15 @@ function openMore(container: DockerContainer) {
   moreVisible.value = true
 }
 
+function resetFilters() {
+  if (!search.value && stateFilter.value === 'all') {
+    void reload()
+    return
+  }
+  search.value = ''
+  stateFilter.value = 'all'
+}
+
 function openInspect(container: DockerContainer) {
   moreVisible.value = false
   inspectTarget.value = container
@@ -152,8 +164,12 @@ async function submitRemove(force: boolean, typedValue: string) {
 
 <template>
   <UiCard :bordered="false">
-    <div class="toolbar">
-      <div class="filters">
+    <Toolbar aria-label="容器工具栏">
+      <template #start>
+        <StatusTag tone="success" :text="`运行中 ${runningCount}`" dot />
+        <span class="hint">已加载 {{ containers.length }} / {{ total }} 个容器</span>
+      </template>
+      <template #end>
         <UiInput
           v-model="search"
           allow-clear
@@ -163,14 +179,9 @@ async function submitRemove(force: boolean, typedValue: string) {
         <div class="filter-field">
           <UiSelect v-model="stateFilter" :options="filterOptions" />
         </div>
-      </div>
-      <div class="actions">
-        <span class="hint">
-          已加载 {{ containers.length }} / {{ total }} 个容器 · 本页 {{ runningCount }} 个运行中
-        </span>
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
-      </div>
-    </div>
+      </template>
+    </Toolbar>
 
     <UiAlert v-if="error" type="error" title="读取容器列表失败">
       {{ error }}
@@ -190,17 +201,22 @@ async function submitRemove(force: boolean, typedValue: string) {
       :containers="containers"
       :loading="loading"
       :busy-id="busyId"
+      :filtered="Boolean(search.trim() || stateFilter !== 'all')"
       @inspect="openInspect"
       @logs="openLogs"
       @more="openMore"
       @lifecycle="lifecycle"
+      @reset="resetFilters"
     />
 
-    <div v-if="hasMore" class="more">
-      <UiButton :loading="loadingMore" long @click="loadMore">
-        加载更多（已显示 {{ containers.length }} / {{ total }}）
-      </UiButton>
-    </div>
+    <TableFooter :total="total" :shown="containers.length" displayed-only>
+      <template #summary>
+        <span class="hint">共 {{ total }} 个容器</span>
+        <UiButton v-if="hasMore" size="small" :loading="loadingMore" @click="loadMore">
+          加载更多
+        </UiButton>
+      </template>
+    </TableFooter>
   </UiCard>
 
   <ContainerMoreModal
@@ -232,21 +248,11 @@ async function submitRemove(force: boolean, typedValue: string) {
 
 <style scoped>
 .toolbar,
-.filters,
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-}
-
-.toolbar {
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
-}
-
-.filters {
-  flex: 1 1 360px;
 }
 
 .search {
@@ -259,19 +265,9 @@ async function submitRemove(force: boolean, typedValue: string) {
   max-width: 100%;
 }
 
-.actions {
-  justify-content: flex-end;
-}
-
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.more {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--sp-12);
 }
 
 @media (max-width: 720px) {

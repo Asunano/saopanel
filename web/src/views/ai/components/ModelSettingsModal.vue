@@ -126,7 +126,6 @@ async function submit() {
     :visible="visible"
     title="模型参数"
     :width="width"
-    :footer="false"
     :mask-closable="false"
     @cancel="close"
   >
@@ -162,10 +161,12 @@ async function submit() {
       </UiFormItem>
     </UiForm>
     <p class="hint">保存后下一轮对话生效；正在回答的这一轮不会被中断。</p>
-    <div class="actions">
-      <UiButton @click="close">取消</UiButton>
-      <UiButton type="primary" :loading="busy" @click="submit">保存参数</UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton @click="close">取消</UiButton>
+        <UiButton type="primary" :loading="busy" @click="submit">保存参数</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 
@@ -193,8 +194,8 @@ async function submit() {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-8);
 }
 </style>

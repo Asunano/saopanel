@@ -2,11 +2,14 @@
 // Filename hits. A directory opens in the listing; a file opens in the
 // preview. The hit count is capped by the tool (200) and the banner says so.
 import type { FileEntry, FileSearch } from '../../../api/file'
-import { UiButton, UiEmpty, UiTag } from '../../../components/ui'
+import { EmptyState, UiButton, UiTag } from '../../../components/ui'
 import { formatSize } from './format'
 
 defineProps<{ result: FileSearch | null }>()
-const emit = defineEmits<{ (e: 'open', entry: FileEntry): void }>()
+const emit = defineEmits<{
+  (e: 'open', entry: FileEntry): void
+  (e: 'clear'): void
+}>()
 </script>
 
 <template>
@@ -17,9 +20,15 @@ const emit = defineEmits<{ (e: 'open', entry: FileEntry): void }>()
         <template v-if="result.truncated">（已达上限，请缩小范围）</template>
       </span>
     </div>
-    <UiEmpty v-if="!result.hits.length" description="没有匹配的文件名">
-      <p class="hint">换一个关键词，或把搜索起始目录改到更靠上的目录再试。</p>
-    </UiEmpty>
+    <EmptyState
+      v-if="!result.hits.length"
+      kind="filtered"
+      title="没有匹配的文件名"
+      reason="当前搜索起始目录和关键词没有命中文件。"
+      next="换一个关键词，或清除搜索后回到目录列表。"
+      cta="清除搜索"
+      @action="emit('clear')"
+    />
     <ul v-else class="hits">
       <li v-for="hit in result.hits" :key="hit.path" class="hit">
         <UiTag size="small" :color="hit.dir ? 'arcoblue' : 'gray'">
@@ -37,6 +46,8 @@ const emit = defineEmits<{ (e: 'open', entry: FileEntry): void }>()
 
 <style scoped>
 .results {
+  height: 100%;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);

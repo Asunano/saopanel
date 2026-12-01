@@ -1,12 +1,16 @@
 <script setup lang="ts">
-// The listing. Directories sort first; the name is the open/preview control
-// and the row actions open the write tools, each one approved by the page.
-// A row never grows more than three visible controls; the rest live in the
-// "more" sheet so a phone does not turn every row into a button wall.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { downloadUrl, type FileEntry } from '../../../api/file'
-import { UiButton, UiEmpty, UiIcon, UiTable, UiTag } from '../../../components/ui'
+import {
+  EmptyState,
+  TableFooter,
+  UiButton,
+  UiIcon,
+  UiSkeleton,
+  UiTable,
+} from '../../../components/ui'
 import FileActionsModal from './FileActionsModal.vue'
+import FileGrid from './FileGrid.vue'
 import { formatSize, formatTime } from './format'
 
 const props = defineProps<{
@@ -15,6 +19,7 @@ const props = defineProps<{
   writable: boolean
   busy: boolean
   selected: (string | number)[]
+  view: 'list' | 'grid'
 }>()
 const emit = defineEmits<{
   (e: 'open', entry: FileEntry): void
@@ -26,6 +31,8 @@ const emit = defineEmits<{
   (e: 'delete', entry: FileEntry): void
   (e: 'permission', entry: FileEntry): void
   (e: 'extract', entry: FileEntry): void
+  (e: 'upload-request'): void
+  (e: 'mkdir-request'): void
   (e: 'update:selected', keys: (string | number)[]): void
 }>()
 
@@ -75,13 +82,18 @@ function onDrop(event: DragEvent) {
   if (files.length) emit('drop', files)
 }
 
+const directoryCount = computed(() => props.entries.filter((entry) => entry.dir).length)
+const fileCount = computed(() => props.entries.length - directoryCount.value)
+const totalSize = computed(() =>
+  props.entries.reduce((sum, entry) => sum + (entry.dir ? 0 : Math.max(0, entry.size)), 0),
+)
+
 const columns = [
   { title: '名称', dataIndex: 'name', slotName: 'name', width: 360 },
-  { title: '类型', dataIndex: 'dir', slotName: 'kind', width: 90 },
-  { title: '大小', dataIndex: 'size', slotName: 'size', width: 110 },
-  { title: '权限', dataIndex: 'mode', slotName: 'mode', width: 100 },
-  { title: '修改时间', dataIndex: 'mod_time', slotName: 'modTime', width: 180 },
-  { title: '操作', dataIndex: 'path', slotName: 'actions', width: 220 },
+  { title: '大小', dataIndex: 'size', slotName: 'size', width: 100 },
+  { title: '权限', dataIndex: 'mode', slotName: 'mode', width: 130 },
+  { title: '修改时间', dataIndex: 'mod_time', slotName: 'modTime', width: 170 },
+  { title: '操作', dataIndex: 'path', slotName: 'actions', width: 160 },
 ]
 </script>
 
@@ -93,74 +105,108 @@ const columns = [
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <div class="file-table-scroll">
-      <UiTable
-        :columns="columns"
-        :data="entries"
-        :loading="loading"
-        :pagination="false"
-        :scroll="{ x: '100%', minWidth: 1060 }"
-        :bordered="false"
-        :row-selection="rowSelection"
-        :selected-keys="selected"
-        row-key="path"
-        stripe
-        @update:selected-keys="selectKeys"
-      >
-        <template #empty>
-          <UiEmpty description="这个目录还是空的">
-            <p class="empty-hint">
-              {{
-                writable
-                  ? '拖拽文件到此区域，或使用上方的“上传文件”按钮。'
-                  : '当前目录只读，没有可显示的条目。'
-              }}
-            </p>
-          </UiEmpty>
-        </template>
-
-        <template #name="{ record }">
-          <button type="button" class="name" @click="emit('open', record)">
-            <UiIcon :name="record.dir ? 'folder' : 'file-text'" />
-            <span class="mono">{{ record.name }}</span>
-          </button>
-        </template>
-
-        <template #kind="{ record }">
-          <UiTag size="small" :color="record.dir ? 'arcoblue' : 'gray'">
-            {{ record.dir ? '目录' : '文件' }}
-          </UiTag>
-        </template>
-
-        <template #size="{ record }">{{ formatSize(record.size, record.dir) }}</template>
-
-        <template #mode="{ record }">
-          <code class="mono">{{ record.mode ?? '—' }}</code>
-        </template>
-
-        <template #modTime="{ record }">{{ formatTime(record.mod_time) }}</template>
-
-        <template #actions="{ record }">
-          <div class="actions">
-            <UiButton v-if="record.dir" size="small" type="primary" @click="emit('open', record)">
-              进入
+    <div class="file-view">
+      <div v-if="view === 'grid' && loading && !entries.length" class="loading-pane">
+        <UiSkeleton :animation="true" />
+      </div>
+      <div v-else-if="view === 'grid' && !entries.length" class="empty-pane">
+        <EmptyState
+          title="这个目录还是空的"
+          reason="当前目录没有可显示的文件或子目录。"
+          next="拖拽文件到此区域，或新建文件夹后继续。"
+        >
+          <template #actions>
+            <UiButton v-if="writable" type="primary" @click="emit('upload-request')">
+              上传文件
             </UiButton>
-            <template v-else>
-              <UiButton size="small" type="primary" @click="emit('open', record)">预览</UiButton>
-              <UiButton size="small" :href="downloadUrl(record.path)">下载</UiButton>
-            </template>
-            <UiButton
-              v-if="writable"
-              size="small"
-              :disabled="busy"
-              @click="openMore(record)"
+            <UiButton v-if="writable" @click="emit('mkdir-request')">新建文件夹</UiButton>
+          </template>
+        </EmptyState>
+      </div>
+      <div v-else-if="view === 'grid'" class="file-grid-scroll">
+        <FileGrid
+          :entries="entries"
+          :selected="selected"
+          :writable="writable"
+          :busy="busy"
+          @open="emit('open', $event)"
+          @more="openMore"
+          @update:selected="selectKeys"
+        />
+      </div>
+      <div v-else class="file-table-scroll">
+        <UiTable
+          :columns="columns"
+          :data="entries"
+          :loading="loading"
+          :pagination="false"
+          :scroll="{ x: '100%', minWidth: 1060 }"
+          :bordered="false"
+          :row-selection="rowSelection"
+          :selected-keys="selected"
+          row-key="path"
+          stripe
+          @update:selected-keys="selectKeys"
+        >
+          <template #empty>
+            <EmptyState
+              title="这个目录还是空的"
+              reason="当前目录没有可显示的文件或子目录。"
+              next="拖拽文件到此区域，或使用上方的上传与新建按钮。"
             >
-              更多
-            </UiButton>
-          </div>
-        </template>
-      </UiTable>
+              <template #actions>
+                <UiButton v-if="writable" type="primary" @click="emit('upload-request')">
+                  上传文件
+                </UiButton>
+                <UiButton v-if="writable" @click="emit('mkdir-request')">新建文件夹</UiButton>
+                <span v-if="!writable" class="hint">当前目录只读。</span>
+              </template>
+            </EmptyState>
+          </template>
+
+          <template #name="{ record }">
+            <button type="button" class="name" @click="emit('open', record)">
+              <UiIcon :name="record.dir ? 'folder' : 'file-text'" />
+              <span class="mono">{{ record.name }}</span>
+            </button>
+          </template>
+
+          <template #size="{ record }">{{ formatSize(record.size, record.dir) }}</template>
+
+          <template #mode="{ record }">
+            <code class="mono">{{ record.mode ?? record.perm ?? '—' }}</code>
+          </template>
+
+          <template #modTime="{ record }">{{ formatTime(record.mod_time) }}</template>
+
+          <template #actions="{ record }">
+            <div class="actions">
+              <UiButton v-if="record.dir" size="small" type="primary" @click="emit('open', record)">
+                进入
+              </UiButton>
+              <UiButton v-else size="small" type="primary" :href="downloadUrl(record.path)">
+                下载
+              </UiButton>
+              <UiButton v-if="writable" size="small" :disabled="busy" @click="openMore(record)">
+                更多
+              </UiButton>
+            </div>
+          </template>
+        </UiTable>
+      </div>
     </div>
+
+    <TableFooter
+      :total="entries.length"
+      :shown="entries.length"
+      :selection-count="selected.length"
+      selection-label="项"
+      displayed-only
+    >
+      <template #summary>
+        <span>{{ directoryCount }} 个目录 · {{ fileCount }} 个文件 · {{ formatSize(totalSize) }}</span>
+      </template>
+    </TableFooter>
 
     <div v-if="dragging" class="drop-overlay" role="status">
       <UiIcon name="folder" :size="24" />
@@ -182,28 +228,51 @@ const columns = [
 </template>
 
 <style scoped>
-/* Arco keeps the table fluid; on a phone that squeezes every column into a few characters, so the table gets a readable floor and the wrapper, not the document, scrolls sideways. */
 .file-drop {
   position: relative;
+  display: flex;
   min-width: 0;
   max-width: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.file-view {
+  min-height: 0;
+  flex: 1;
+}
+
+.file-grid-scroll,
+.file-table-scroll {
+  height: 100%;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .file-table-scroll {
-  max-width: 100%;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
 }
 
 .file-table-scroll :deep(table) {
   min-width: 960px;
 }
 
+.loading-pane,
+.empty-pane {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-16);
+}
+
 .name {
   display: inline-flex;
+  max-width: 360px;
   align-items: center;
   gap: var(--sp-8);
-  max-width: 360px;
   padding: 0;
   border: 0;
   background: none;
@@ -223,14 +292,8 @@ const columns = [
   white-space: nowrap;
 }
 
-.empty-hint {
-  margin: 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-family-code);
   font-size: var(--fs-hint);
 }
 
@@ -238,6 +301,11 @@ const columns = [
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4);
+}
+
+.hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 
 .drop-overlay {
@@ -257,8 +325,8 @@ const columns = [
 
 @media (max-width: 720px) {
   .name {
-    align-items: flex-start;
     max-width: none;
+    align-items: flex-start;
   }
 
   .name .mono {

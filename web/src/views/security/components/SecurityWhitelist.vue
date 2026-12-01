@@ -107,9 +107,9 @@ onMounted(load)
       </template>
     </UiAlert>
 
-    <UiSkeleton v-else-if="loading" :animation="true" />
+    <UiSkeleton v-if="loading && !response" :animation="true" />
 
-    <template v-else>
+    <template v-else-if="response">
       <p class="hint">
         配置来自 <span class="mono">{{ configPath || 'panel.yaml' }}</span>。
         修改后需要重启面板；本页只改两张列表，其他设置保持原值。

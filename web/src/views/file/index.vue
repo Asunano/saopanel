@@ -1,11 +1,8 @@
 <script setup lang="ts">
-// 文件: browse, preview, edit, upload and the path-shaped writes, all inside
-// what policy allows. A non-administrator sees an explanation and the page
-// makes no request; every write goes through the api layer's approval flow.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FileEntry } from '../../api/file'
-import { PageHeader, PageShell, UiAlert, UiCard, toast } from '../../components/ui'
+import { PageHeader, PageShell, UiAlert, toast } from '../../components/ui'
 import { session } from '../../state'
 import FileCompressModal from './components/FileCompressModal.vue'
 import FileDeleteModal from './components/FileDeleteModal.vue'
@@ -57,7 +54,6 @@ const {
   selected,
 } = browser
 const trash = useFileTrash(() => browser.refresh())
-
 const dialogOpen = ref(false)
 const editorOpen = ref(false)
 const deleteOpen = ref(false)
@@ -67,8 +63,9 @@ const compressOpen = ref(false)
 const extractOpen = ref(false)
 const extractTarget = ref<FileEntry | null>(null)
 const trashOpen = ref(false)
+const fileView = ref<'list' | 'grid'>('list')
+const emptyUpload = ref<HTMLInputElement | null>(null)
 const editingWritable = computed(() => !!editing.value && browser.writableAt(editing.value.path))
-
 onMounted(() => {
   if (!isAdmin.value) return
   void browser.start(initialPath).finally(() => {
@@ -78,7 +75,7 @@ onMounted(() => {
 
 watch(currentDir, (dir) => {
   if (!dir) return
-  if (!searchRoot.value) searchRoot.value = dir
+  searchRoot.value = dir
   if (route.query.path === dir) return
   const update = { query: { ...route.query, path: dir } }
   void (initialSync ? router.replace(update) : router.push(update))
@@ -110,6 +107,16 @@ function dropFiles(files: File[]) {
 
 function uploadFiles(files: File[]) {
   if (writable.value) void browser.uploadMany(files)
+}
+
+function requestUpload() {
+  if (writable.value) emptyUpload.value?.click()
+}
+
+function onEmptyUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  uploadFiles(Array.from(input.files ?? []))
+  input.value = ''
 }
 
 function navigate() {
@@ -197,6 +204,7 @@ function onSaved() {
 <template>
   <PageShell fill>
     <PageHeader
+      compact
       title="文件"
       description="浏览、预览、编辑面板允许范围内的文件；写操作经审批与快照，可审计、可回溯。"
     />
@@ -212,7 +220,7 @@ function onSaved() {
         </aside>
 
         <div class="file-main">
-          <UiCard :bordered="false">
+          <section class="file-toolbar-panel" aria-label="文件工具栏">
             <FileToolbar
               v-model:path="pathInput"
               :roots="roots"
@@ -227,6 +235,7 @@ function onSaved() {
               :upload-index="uploadIndex"
               :upload-count="uploadCount"
               :selected-count="selected.length"
+              :view="fileView"
               @navigate="navigate"
               @up="browser.goUp()"
               @refresh="browser.refresh()"
@@ -236,16 +245,20 @@ function onSaved() {
               @crumb="navigateTo($event)"
               @compress="compressOpen = true"
               @trash="trashOpen = true"
-            />
-            <FileSearchBar
-              v-model:root="searchRoot"
-              v-model:query="searchQuery"
-              :loading="searchLoading"
-              @search="browser.search()"
-              @clear="browser.clearSearch()"
-              @use-current="searchRoot = currentDir"
-            />
-          </UiCard>
+              @view="fileView = $event"
+            >
+              <template #search>
+                <FileSearchBar
+                  v-model:root="searchRoot"
+                  v-model:query="searchQuery"
+                  :loading="searchLoading"
+                  @search="browser.search()"
+                  @clear="browser.clearSearch()"
+                  @use-current="searchRoot = currentDir"
+                />
+              </template>
+            </FileToolbar>
+          </section>
 
           <UiAlert v-if="rootsError" type="error" title="无法读取允许访问的目录">
             {{ rootsError }}
@@ -267,6 +280,7 @@ function onSaved() {
                 v-else-if="searchResult"
                 :result="searchResult"
                 @open="openEntry"
+                @clear="browser.clearSearch()"
               />
               <template v-else>
                 <UiAlert v-if="error" type="error" title="读取目录失败">{{ error }}</UiAlert>
@@ -275,6 +289,7 @@ function onSaved() {
                   :loading="loading"
                   :writable="writable"
                   :busy="busy"
+                  :view="fileView"
                   v-model:selected="selected"
                   @open="openEntry"
                   @drop="dropFiles"
@@ -285,12 +300,22 @@ function onSaved() {
                   @delete="startDelete"
                   @permission="openPermission"
                   @extract="openExtract"
+                  @upload-request="requestUpload"
+                  @mkdir-request="openDialog('mkdir', null)"
                 />
               </template>
             </div>
           </section>
         </div>
       </div>
+
+      <input
+        ref="emptyUpload"
+        type="file"
+        class="hidden-input"
+        multiple
+        @change="onEmptyUpload"
+      />
 
       <PathDialog
         v-model:visible="dialogOpen"

@@ -7,16 +7,22 @@ import {
   type SystemProcess,
 } from '../../../api/system'
 import {
+  EmptyState,
+  RowActions,
+  StatusTag,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
   UiInput,
   UiSelect,
+  UiSkeleton,
   UiTable,
-  UiTag,
   UiTypedConfirm,
   toast,
+  type RowActionItem,
+  type StatusTone,
 } from '../../../components/ui'
 import { bytesKB, percent } from '../../monitor/format'
 
@@ -27,6 +33,7 @@ const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
 const query = ref('')
+const appliedQuery = ref('')
 const sort = ref<'rss' | 'cpu' | 'pid'>('rss')
 const total = ref(0)
 const truncated = ref(false)
@@ -42,25 +49,17 @@ const sortOptions = [
   { label: '按 PID 排序', value: 'pid' },
 ]
 const columns = [
-  { title: 'PID', dataIndex: 'pid', width: 80 },
-  { title: '用户', dataIndex: 'user', slotName: 'user', width: 110 },
-  { title: '状态', dataIndex: 'state', width: 80 },
-  { title: 'CPU', dataIndex: 'cpu_pct', slotName: 'cpu_pct', width: 90 },
-  { title: '内存', dataIndex: 'rss_kb', slotName: 'rss_kb', width: 110 },
-  { title: '命令行', dataIndex: 'cmdline', slotName: 'cmdline' },
-  { title: '操作', slotName: 'actions', width: 100 },
+  { title: 'PID', dataIndex: 'pid', width: 96, align: 'right' },
+  { title: '用户', dataIndex: 'user', slotName: 'user', width: 120 },
+  { title: '状态', dataIndex: 'state', slotName: 'state', width: 128 },
+  { title: 'CPU', dataIndex: 'cpu_pct', slotName: 'cpu_pct', width: 96, align: 'right' },
+  { title: '内存', dataIndex: 'rss_kb', slotName: 'rss_kb', width: 120, align: 'right' },
+  { title: '命令行', dataIndex: 'cmdline', slotName: 'cmdline', width: 500 },
+  { title: '操作', slotName: 'actions', width: 110, fixed: 'right' },
 ]
 
-const filtered = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  if (!q) return processes.value
-  return processes.value.filter(
-    (proc) =>
-      proc.cmdline.toLowerCase().includes(q) ||
-      proc.user.toLowerCase().includes(q) ||
-      String(proc.pid).includes(q),
-  )
-})
+const hasFilter = computed(() => appliedQuery.value.trim() !== '')
+const showInitialError = computed(() => !!error.value && processes.value.length === 0)
 
 function protectedProcess(proc: SystemProcess): boolean {
   return (
@@ -70,17 +69,25 @@ function protectedProcess(proc: SystemProcess): boolean {
   )
 }
 
-function stateColour(state: string): string {
-  if (state === 'R') return 'green'
-  if (state === 'D' || state === 'Z') return 'red'
-  return 'gray'
+function stateTone(state: string): StatusTone {
+  if (state === 'R') return 'success'
+  if (state === 'D') return 'warning'
+  if (state === 'Z') return 'danger'
+  return 'neutral'
+}
+
+function rowActions(proc: SystemProcess): RowActionItem[] {
+  const reason = protectedProcess(proc)
+    ? 'PID 1、内核线程、面板与 agent 进程受保护，不能结束'
+    : `结束 PID ${proc.pid}`
+  return [{ key: 'kill', label: '结束', danger: true, disabled: protectedProcess(proc), title: reason }]
 }
 
 async function load() {
   const seq = ++loadSeq
   refreshing.value = true
   try {
-    const result = await listProcesses(sort.value, '', 500)
+    const result = await listProcesses(sort.value, appliedQuery.value, 500)
     if (seq !== loadSeq) return
     processes.value = result.processes
     total.value = result.total
@@ -89,7 +96,6 @@ async function load() {
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = describeSystemError(e)
-    processes.value = []
   } finally {
     if (seq === loadSeq) {
       loading.value = false
@@ -98,10 +104,27 @@ async function load() {
   }
 }
 
+function submitSearch() {
+  if (refreshing.value) return
+  appliedQuery.value = query.value.trim()
+  void load()
+}
+
+function clearSearch() {
+  query.value = ''
+  appliedQuery.value = ''
+  void load()
+}
+
 function openKill(proc: SystemProcess) {
+  if (protectedProcess(proc)) return
   target.value = proc
   killError.value = ''
   killOpen.value = true
+}
+
+function onRowAction(proc: SystemProcess, key: string) {
+  if (key === 'kill') openKill(proc)
 }
 
 async function submitKill(typed: string) {
@@ -129,66 +152,115 @@ watch(sort, load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="宿主机进程">
-    <div class="toolbar">
-      <div class="search">
-        <UiInput v-model="query" placeholder="按 PID、用户或命令行过滤" />
-      </div>
-      <div class="filter">
-        <UiSelect v-model="sort" :options="sortOptions" />
-      </div>
-      <UiButton :loading="refreshing" @click="load">刷新</UiButton>
-      <span class="hint">
-        显示 {{ filtered.length }} / {{ total }} 个进程
-        <template v-if="truncated">· 超过 500，已截断</template>
-      </span>
-    </div>
+  <UiCard :bordered="false">
+    <Toolbar aria-label="进程工具栏">
+      <template #start>
+        <span class="hint">PID 1、内核线程、面板与 agent 进程受保护，行内按钮不可用并标记“受保护”。</span>
+      </template>
+      <template #end>
+        <div class="toolbar-filters">
+          <UiInput
+            v-model="query"
+            class="process-search"
+            allow-clear
+            placeholder="按 PID、用户或命令行搜索"
+            aria-label="搜索进程"
+            @keyup.enter="submitSearch"
+            @clear="clearSearch"
+          />
+          <div class="process-sort">
+            <UiSelect v-model="sort" :options="sortOptions" aria-label="进程排序" />
+          </div>
+          <UiButton :loading="refreshing" @click="submitSearch">查询</UiButton>
+        </div>
+      </template>
+    </Toolbar>
 
-    <UiAlert v-if="error" type="error" title="进程列表读取失败">
+    <UiAlert v-if="error && processes.length" type="error" title="进程列表刷新失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重试</UiButton>
       </template>
     </UiAlert>
+    <UiAlert v-else-if="truncated" type="info">
+      结果超过 500 条，只展示前 {{ processes.length }} 个进程。请缩小搜索范围。
+    </UiAlert>
 
-    <div class="table-wrap">
-      <UiTable
-        :data="filtered"
-        :columns="columns"
-        :pagination="false"
-        :scroll="{ x: '100%', minWidth: 980 }"
-        row-key="pid"
-        :loading="loading"
-      >
-        <template #state="{ record }">
-          <UiTag :color="stateColour(record.state)" size="small">{{ record.state }}</UiTag>
+    <UiSkeleton v-if="loading && !processes.length && !error" :animation="true" />
+    <EmptyState
+      v-else-if="showInitialError"
+      kind="error"
+      title="进程列表读取失败"
+      :reason="error"
+      next="确认节点 agent 在线后重试；已有数据不会被清空。"
+      cta="重试"
+      @action="load"
+    />
+    <template v-else>
+      <div class="table-wrap">
+        <UiTable
+          :data="processes"
+          :columns="columns"
+          :pagination="false"
+          :scroll="{ x: '100%', minWidth: 980 }"
+          :loading="loading"
+          row-key="pid"
+          table-layout-fixed
+          stripe
+        >
+          <template #state="{ record }">
+            <div class="state-cell">
+              <StatusTag :tone="stateTone(record.state)" :text="record.state || '?'" />
+              <StatusTag
+                v-if="protectedProcess(record)"
+                tone="warning"
+                text="受保护"
+                title="PID 1、内核线程、面板与 agent 进程不允许结束"
+              />
+            </div>
+          </template>
+          <template #user="{ record }">
+            <span class="user mono">{{ record.user }}</span>
+          </template>
+          <template #cpu_pct="{ record }">
+            <span class="mono">{{ record.sampled ? percent(record.cpu_pct) : '—' }}</span>
+          </template>
+          <template #rss_kb="{ record }">
+            <span class="mono">{{ bytesKB(record.rss_kb) }}</span>
+          </template>
+          <template #cmdline="{ record }">
+            <code class="cmdline" :title="record.cmdline">{{ record.cmdline }}</code>
+          </template>
+          <template #actions="{ record }">
+            <RowActions
+              :actions="rowActions(record)"
+              :max-visible="1"
+              @action="onRowAction(record, $event)"
+            />
+          </template>
+          <template #empty>
+            <EmptyState
+              :kind="hasFilter ? 'filtered' : 'empty'"
+              :title="hasFilter ? '没有匹配的进程' : '没有读取到进程'"
+              :reason="
+                hasFilter
+                  ? `搜索“${appliedQuery}”没有匹配 PID、用户或命令行。`
+                  : '节点 agent 没有返回 /proc 中的进程。'
+              "
+              :next="hasFilter ? '调整搜索词或排序后重新查询。' : '确认 agent 有权限读取 /proc，然后重试。'"
+              :cta="hasFilter ? '清除搜索' : '重新加载'"
+              @action="hasFilter ? clearSearch() : load()"
+            />
+          </template>
+        </UiTable>
+      </div>
+      <TableFooter :total="total" :shown="processes.length" displayed-only>
+        <template #summary>
+          <span>共 {{ total }} 个进程</span>
+          <span v-if="truncated">· 已截断，请缩小搜索</span>
         </template>
-        <template #user="{ record }">
-          <span class="user mono">{{ record.user }}</span>
-        </template>
-        <template #cpu_pct="{ record }">
-          <span class="mono">{{ record.sampled ? percent(record.cpu_pct) : '—' }}</span>
-        </template>
-        <template #rss_kb="{ record }">
-          <span class="mono">{{ bytesKB(record.rss_kb) }}</span>
-        </template>
-        <template #cmdline="{ record }">
-          <code class="cmdline">{{ record.cmdline }}</code>
-        </template>
-        <template #actions="{ record }">
-          <UiButton
-            size="small"
-            status="danger"
-            :disabled="protectedProcess(record)"
-            @click="openKill(record)"
-          >
-            结束
-          </UiButton>
-        </template>
-      </UiTable>
-    </div>
-
-    <UiEmpty v-if="!loading && filtered.length === 0 && !error" description="没有匹配的进程" />
+      </TableFooter>
+    </template>
   </UiCard>
 
   <UiTypedConfirm
@@ -205,32 +277,43 @@ watch(sort, load)
 </template>
 
 <style scoped>
-.toolbar {
+.process-search {
+  width: 260px;
+  flex: 0 0 260px;
+}
+
+.process-sort {
   display: flex;
+  min-width: 0;
+  width: 150px;
+  flex: 0 0 150px;
+}
+
+.toolbar-filters {
+  display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--sp-8);
-  margin-bottom: var(--sp-12);
-}
-
-.search {
-  flex: 1 1 300px;
-  min-width: 0;
-}
-
-.filter {
-  width: 150px;
-  max-width: 100%;
 }
 
 .table-wrap {
   min-width: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.state-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
 }
 
 .cmdline {
   display: block;
-  max-width: 520px;
+  max-width: 100%;
   overflow: hidden;
   color: var(--color-text-2);
   font-family: var(--font-family-code);
@@ -253,10 +336,15 @@ watch(sort, load)
 }
 
 @media (max-width: 720px) {
-  .search,
-  .filter {
-    flex: 1 1 100%;
+  .toolbar-filters {
     width: 100%;
+    justify-content: flex-start;
+  }
+
+  .process-search,
+  .process-sort {
+    width: 100%;
+    flex: 1 1 100%;
   }
 }
 </style>

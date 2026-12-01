@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { FirewallStatus } from '../../../api/security'
-import { UiAlert, UiCard, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiCard, type StatusTone } from '../../../components/ui'
 
 defineProps<{ firewall: FirewallStatus }>()
 
-function colour(value: string): string {
-  if (value === 'active') return 'green'
-  if (value === 'inactive') return 'gray'
-  return 'orange'
+function tone(value: boolean | string): StatusTone {
+  if (value === true || value === 'active') return 'success'
+  if (value === false || value === 'inactive') return 'neutral'
+  return 'warning'
 }
 
 function text(value: string): string {
@@ -29,15 +29,9 @@ function text(value: string): string {
       <article v-for="backend in firewall.backends" :key="backend.name" class="backend">
         <div class="backend-head">
           <strong>{{ backend.name }}</strong>
-          <UiTag size="small" :color="backend.installed ? 'blue' : 'gray'">
-            {{ backend.installed ? '已安装' : '未安装' }}
-          </UiTag>
-          <UiTag size="small" :color="backend.enabled ? 'green' : 'gray'">
-            开机启用 {{ backend.enabled ? '是' : '否' }}
-          </UiTag>
-          <UiTag size="small" :color="colour(backend.active)">
-            {{ text(backend.active) }}
-          </UiTag>
+          <StatusTag :tone="tone(backend.installed)" :text="backend.installed ? '已安装' : '未安装'" />
+          <StatusTag :tone="tone(backend.enabled)" :text="`开机启用 ${backend.enabled ? '是' : '否'}`" />
+          <StatusTag :tone="tone(backend.active)" :text="text(backend.active)" dot />
         </div>
         <div v-if="backend.binary" class="hint mono">{{ backend.binary }}</div>
         <p class="hint">{{ backend.detail }}</p>

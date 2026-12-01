@@ -56,6 +56,31 @@ export function containerState(state: string): { label: string; color: string } 
   }
 }
 
+export function stateTone(state: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
+  switch (state) {
+    case 'running':
+      return 'success'
+    case 'paused':
+    case 'restarting':
+      return 'warning'
+    case 'dead':
+      return 'danger'
+    case 'created':
+      return 'info'
+    default:
+      return 'neutral'
+  }
+}
+
+export function healthTone(
+  health: string | undefined,
+): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (health === 'healthy') return 'success'
+  if (health === 'unhealthy') return 'danger'
+  if (health === 'starting') return 'warning'
+  return 'neutral'
+}
+
 export function healthLabel(health: string | undefined): string {
   if (health === 'healthy') return '健康检查通过'
   if (health === 'unhealthy') return '健康检查失败'

@@ -7,10 +7,13 @@ import {
   type RedisBackup,
 } from '../../../api/redis'
 import {
+  EmptyState,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
+  UiTable,
   reportError,
   toast,
 } from '../../../components/ui'
@@ -19,6 +22,14 @@ const backups = ref<RedisBackup[]>([])
 const loading = ref(false)
 const creating = ref(false)
 const error = ref('')
+
+const columns = [
+  { title: '备份文件', dataIndex: 'name', slotName: 'name', width: 300 },
+  { title: '大小', dataIndex: 'size', slotName: 'size', width: 120 },
+  { title: '创建时间', dataIndex: 'created_at', slotName: 'created', width: 190 },
+  { title: 'SHA-256', dataIndex: 'sha256', slotName: 'sha', width: 220 },
+  { title: '操作', dataIndex: 'name', slotName: 'actions', width: 96, fixed: 'right' as const },
+]
 
 function describe(e: unknown): string {
   const coded = e as { code?: unknown; message?: unknown }
@@ -31,8 +42,8 @@ function describe(e: unknown): string {
 async function load() {
   loading.value = true
   try {
-    const res = await listRedisBackups()
-    backups.value = res.backups
+    const result = await listRedisBackups()
+    backups.value = result.backups
     error.value = ''
   } catch (e) {
     error.value = describe(e)
@@ -77,72 +88,89 @@ function when(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
+function shortSHA(value?: string): string {
+  if (!value) return '未报告'
+  return value.length > 16 ? `${value.slice(0, 16)}…` : value
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="RDB 备份">
+  <UiCard :bordered="false">
+    <Toolbar aria-label="Redis 备份工具栏">
+      <template #start>
+        <UiButton type="primary" :loading="creating" @click="create">创建一致性备份</UiButton>
+      </template>
+      <template #end>
+        <span class="hint">同一时间只允许一个备份任务</span>
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
+      </template>
+    </Toolbar>
+
     <UiAlert type="info" title="V1 只做备份与下载">
       备份文件可以下载保存；恢复需要在维护窗口由后续版本或人工完成，本页面不会替换正在运行的 RDB。
     </UiAlert>
-    <div class="tools">
-      <UiButton type="primary" :loading="creating" @click="create">创建一致性备份</UiButton>
-      <UiButton :loading="loading" @click="load">刷新列表</UiButton>
-      <span class="hint">同一时间只允许一个备份任务。</span>
+    <UiAlert v-if="error" type="error" title="读取备份列表失败">
+      {{ error }}
+      <template #action>
+        <UiButton size="small" @click="load">重试</UiButton>
+      </template>
+    </UiAlert>
+
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="backups"
+        :loading="loading"
+        :pagination="false"
+        :bordered="false"
+        :scroll="{ x: '100%', minWidth: 900 }"
+        row-key="name"
+        stripe
+      >
+        <template #name="{ record }">
+          <span class="mono">{{ record.name }}</span>
+        </template>
+        <template #size="{ record }">{{ size(record.size) }}</template>
+        <template #created="{ record }">{{ when(record.created_at) }}</template>
+        <template #sha="{ record }">
+          <span class="mono" :title="record.sha256">{{ shortSHA(record.sha256) }}</span>
+        </template>
+        <template #actions="{ record }">
+          <UiButton size="small" @click="download(record)">下载</UiButton>
+        </template>
+        <template #empty>
+          <EmptyState
+            kind="empty"
+            title="还没有 Redis 备份"
+            reason="当前没有可下载的 RDB 备份文件。"
+            next="创建一致性备份后，文件名、大小、时间与 SHA-256 会显示在这里。"
+            cta="创建一致性备份"
+            :busy="creating"
+            @action="create"
+          />
+        </template>
+      </UiTable>
     </div>
-    <UiAlert v-if="error" type="error" title="读取备份列表失败">{{ error }}</UiAlert>
-    <div v-if="loading" class="hint">正在读取备份列表…</div>
-    <UiEmpty v-else-if="!backups.length" description="还没有 Redis 备份" />
-    <div v-else class="list">
-      <div v-for="backup in backups" :key="backup.name" class="item">
-        <div class="main">
-          <strong class="mono">{{ backup.name }}</strong>
-          <span class="hint">{{ when(backup.created_at) }} · {{ size(backup.size) }}</span>
-        </div>
-        <UiButton size="small" @click="download(backup)">下载</UiButton>
-      </div>
-    </div>
+
+    <TableFooter
+      :total="backups.length"
+      :shown="backups.length"
+      displayed-only
+    />
   </UiCard>
 </template>
 
 <style scoped>
-.tools,
-.item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.tools {
-  margin: var(--sp-12) 0;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.item {
-  padding: var(--sp-8);
-  border-bottom: 1px solid var(--color-border-1);
-}
-
-.item:last-child {
-  border-bottom: none;
-}
-
-.main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 
 .mono {
   font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
   overflow-wrap: anywhere;
 }
 

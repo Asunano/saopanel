@@ -5,7 +5,7 @@
 import { computed, onMounted, ref } from 'vue'
 import {
   UiAlert, UiButton, UiEmpty, UiForm, UiFormItem, UiInput,
-  UiModal, UiSelect, UiSkeleton, UiTag, UiTextarea, reportError, toast,
+  UiModal, UiSelect, UiSkeleton, UiTextarea, reportError, toast, StatusTag,
 } from '../../../components/ui'
 import {
   createAiDoc, listAiDocs, patchAiDoc,
@@ -130,9 +130,10 @@ onMounted(load)
     <section v-for="column in grouped" :key="column.key" class="board-column">
       <div class="column-head">
         <span class="column-title">{{ column.title }}</span>
-        <UiTag size="small" :color="column.key === 'blocked' ? 'red' : column.key === 'done' ? 'green' : 'blue'">
-          {{ column.items.length }}
-        </UiTag>
+        <StatusTag
+          :tone="column.key === 'blocked' ? 'danger' : column.key === 'done' ? 'success' : 'info'"
+          :text="String(column.items.length)"
+        />
       </div>
       <p class="hint column-hint">{{ column.hint }}</p>
 
@@ -168,9 +169,10 @@ onMounted(load)
   >
     <div v-if="selected" class="detail">
       <div class="detail-row">
-        <UiTag :color="selected.status === 'blocked' ? 'red' : selected.status === 'done' ? 'green' : 'blue'">
-          {{ statusTitle(selected.status) }}
-        </UiTag>
+        <StatusTag
+          :tone="selected.status === 'blocked' ? 'danger' : selected.status === 'done' ? 'success' : 'info'"
+          :text="statusTitle(selected.status)"
+        />
         <span class="hint">更新于 {{ fmt(selected.updated_at) }}</span>
       </div>
       <section class="detail-section">

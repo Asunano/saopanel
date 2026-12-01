@@ -10,11 +10,13 @@ import {
   type AuditRow,
 } from '../../../api/logs'
 import {
+  EmptyState,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
-  UiPagination,
   UiSelect,
   UiSkeleton,
   UiTable,
@@ -102,6 +104,12 @@ function search() {
   void load(1)
 }
 
+function changeSize(sizeNext: number) {
+  size.value = sizeNext
+  page.value = 1
+  void load(1)
+}
+
 function openDetail(row: AuditRow) {
   selected.value = row
   detailVisible.value = true
@@ -119,70 +127,75 @@ onMounted(() => load(1))
 </script>
 
 <template>
-  <section class="toolbar">
-    <div class="range-wrap">
-      <UiSelect v-model="range" :options="rangeOptions" />
-    </div>
-    <UiInput v-model="event" class="filter-input" placeholder="事件，如 security.ssh_harden" allow-clear @press-enter="search" />
-    <UiInput v-model="actor" class="filter-input" placeholder="操作者（admin）" allow-clear @press-enter="search" />
-    <UiButton type="primary" :loading="loading" @click="search">查询</UiButton>
-    <span class="hint">库内保留 {{ retention }} 天 · {{ archiveSummary }}</span>
-  </section>
+  <Toolbar aria-label="审计筛选">
+    <template #start>
+      <div class="range-wrap">
+        <UiSelect v-model="range" :options="rangeOptions" />
+      </div>
+    </template>
+    <template #context>
+      <UiInput v-model="event" class="filter-input" placeholder="事件，如 security.ssh_harden" allow-clear @press-enter="search" />
+      <UiInput v-model="actor" class="filter-input" placeholder="操作者（admin）" allow-clear @press-enter="search" />
+    </template>
+    <template #end>
+      <span class="hint">库内保留 {{ retention }} 天 · {{ archiveSummary }}</span>
+      <UiButton type="primary" :loading="loading" @click="search">查询</UiButton>
+    </template>
+  </Toolbar>
 
   <UiAlert v-if="error" type="error" title="审计查询失败">
     {{ error }}
     <template #action><UiButton size="small" @click="load()">重试</UiButton></template>
   </UiAlert>
 
-  <UiSkeleton v-else-if="loading && !items.length" :animation="true" />
+  <UiSkeleton v-if="loading && !items.length" :animation="true" />
 
-  <UiTable
-    v-else
-    :columns="columns"
-    :data="items"
-    :loading="loading"
-    :pagination="false"
-    row-key="id"
-    :scroll="{ x: '100%', minWidth: 900 }"
-  >
-    <template #ts="{ record }">
-      <span class="mono">{{ formatTime(record.ts) }}</span>
-    </template>
-    <template #actor="{ record }">
-      <span>{{ record.actor || '—' }}</span>
-    </template>
-    <template #event="{ record }">
-      <UiTag size="small" color="arcoblue">{{ record.event }}</UiTag>
-    </template>
-    <template #target="{ record }">
-      <span class="target">{{ record.target || '—' }}</span>
-    </template>
-    <template #hash="{ record }">
-      <span class="mono hint">{{ shortHash(record.hash) }}</span>
-    </template>
-    <template #actions="{ record }">
-      <UiButton size="mini" type="text" @click="openDetail(record)">详情</UiButton>
-    </template>
-    <template #empty>
-      <div class="empty">
-        <p>这段时间没有审计记录。</p>
-        <p class="hint">登录、审批、安全写操作和 AI 工具调用都会写入哈希链。</p>
-      </div>
-    </template>
-  </UiTable>
+  <template v-else>
+    <UiTable
+      :columns="columns"
+      :data="items"
+      :loading="loading"
+      :pagination="false"
+      row-key="id"
+      :scroll="{ x: '100%', minWidth: 900 }"
+    >
+      <template #ts="{ record }">
+        <span class="mono">{{ formatTime(record.ts) }}</span>
+      </template>
+      <template #actor="{ record }">
+        <span>{{ record.actor || '—' }}</span>
+      </template>
+      <template #event="{ record }">
+        <UiTag size="small" color="arcoblue">{{ record.event }}</UiTag>
+      </template>
+      <template #target="{ record }">
+        <span class="target">{{ record.target || '—' }}</span>
+      </template>
+      <template #hash="{ record }">
+        <span class="mono hint">{{ shortHash(record.hash) }}</span>
+      </template>
+      <template #actions="{ record }">
+        <UiButton size="mini" type="text" @click="openDetail(record)">详情</UiButton>
+      </template>
+      <template #empty>
+        <EmptyState
+          title="这段时间没有审计记录"
+          reason="登录、审批、安全写操作和 AI 工具调用都会写入哈希链。"
+          next="调整时间范围或清除事件/操作者筛选后再试。"
+        />
+      </template>
+    </UiTable>
 
-  <div v-if="total > 0" class="pager">
-    <span class="hint">共 {{ total }} 条</span>
-    <UiPagination
+    <TableFooter
       :total="total"
-      :current="page"
+      :shown="items.length"
+      :page="page"
       :page-size="size"
-      :page-size-options="[20, 50, 100]"
-      show-total
+      :page-sizes="[20, 50, 100]"
       @page-change="(p) => load(p)"
-      @page-size-change="(s) => { size = s; page = 1; load(1) }"
+      @page-size-change="changeSize"
     />
-  </div>
+  </template>
 
   <UiModal
     v-model:visible="detailVisible"
@@ -208,13 +221,6 @@ onMounted(() => load(1))
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
 .range-wrap {
   width: 200px;
   max-width: 100%;
@@ -235,19 +241,6 @@ onMounted(() => load(1))
 
 .target {
   word-break: break-all;
-}
-
-.pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.empty {
-  padding: var(--sp-24);
-  text-align: center;
 }
 
 .detail {
@@ -301,5 +294,12 @@ onMounted(() => load(1))
 
 .hash-row code {
   word-break: break-all;
+}
+
+@media (max-width: 720px) {
+  .range-wrap,
+  .filter-input {
+    width: 100%;
+  }
 }
 </style>

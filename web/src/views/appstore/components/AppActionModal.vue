@@ -5,7 +5,7 @@ import type { AppView } from '../../../api/appstore'
 
 const props = defineProps<{
   app: AppView | null
-  mode: 'install' | 'upgrade'
+  mode: 'install' | 'upgrade' | 'uninstall'
   busy: boolean
   error: string
 }>()
@@ -14,10 +14,14 @@ const emit = defineEmits<{ (e: 'confirm'): void }>()
 
 const title = computed(() => {
   if (!props.app) return '应用操作'
+  if (props.mode === 'uninstall') return `卸载 ${props.app.name}`
   return props.mode === 'upgrade' ? `升级 ${props.app.name}` : `安装 ${props.app.name}`
 })
 const dockerApp = computed(() => props.app?.runtime === 'docker')
 const actionTitle = computed(() => {
+  if (props.mode === 'uninstall') {
+    return dockerApp.value ? '卸载会移除容器，持久数据保留' : '卸载会移除服务与托管程序'
+  }
   if (props.mode === 'upgrade') return '升级会重启应用服务'
   return dockerApp.value ? '安装会创建面板托管容器' : '安装会写入面板托管目录'
 })
@@ -43,7 +47,17 @@ const capabilityText: Record<string, string> = {
         :type="mode === 'upgrade' ? 'info' : 'warning'"
         :title="actionTitle"
       >
-        <template v-if="mode === 'upgrade'">
+        <template v-if="mode === 'uninstall'">
+          <template v-if="dockerApp">
+            面板会停止并移除托管容器与镜像引用；命名卷和 <code>{data}</code>
+            目录不会在此操作中删除。重新安装后可继续使用原有数据。
+          </template>
+          <template v-else>
+            面板会停止并移除应用服务或静态文件；持久数据目录不会在此操作中删除。
+            重新安装后可继续使用原有数据。
+          </template>
+        </template>
+        <template v-else-if="mode === 'upgrade'">
           <template v-if="dockerApp">
             将从 <strong>{{ app.installed_version }}</strong> 升级到
             <strong>{{ app.version }}-{{ app.build }}</strong>。安装器会拉取新镜像，
@@ -70,7 +84,7 @@ const capabilityText: Record<string, string> = {
 
       <UiAlert v-if="error" type="error" title="操作失败">{{ error }}</UiAlert>
 
-      <div class="section">
+      <div v-if="mode !== 'uninstall'" class="section">
         <span class="label">索引版本</span>
         <div class="tags">
           <UiTag size="small">{{ app.version }}-{{ app.build }}</UiTag>
@@ -80,7 +94,7 @@ const capabilityText: Record<string, string> = {
         </div>
       </div>
 
-      <div v-if="dockerApp" class="section">
+      <div v-if="dockerApp && mode !== 'uninstall'" class="section">
         <span class="label">容器</span>
         <div class="tags">
           <UiTag v-if="app.image" size="small">{{ app.image }}</UiTag>
@@ -91,7 +105,7 @@ const capabilityText: Record<string, string> = {
         <p class="hint">Docker daemon 不可用时安装会直接失败，不会留下半装容器。</p>
       </div>
 
-      <div class="section">
+      <div v-if="mode !== 'uninstall'" class="section">
         <span class="label">安装前检查</span>
         <ul v-if="app.requires.length" class="checks">
           <li v-for="need in app.requires" :key="need">{{ capabilityText[need] ?? need }}</li>
@@ -99,21 +113,21 @@ const capabilityText: Record<string, string> = {
         <p v-else class="hint">没有额外运行时依赖。</p>
       </div>
 
-      <div v-if="app.ports.length" class="section">
+      <div v-if="app.ports.length && mode !== 'uninstall'" class="section">
         <span class="label">监听端口</span>
         <p class="hint">
           {{ app.ports.join(' / ') }}。公开访问前请确认防火墙与域名配置。
         </p>
       </div>
 
-      <p v-if="app.capabilities.includes('phpmyadmin')" class="hint">
+      <p v-if="app.capabilities.includes('phpmyadmin') && mode !== 'uninstall'" class="hint">
         安装后从「数据库」页或 <code>/phpmyadmin/</code> 打开；登录仍需数据库账号密码。
       </p>
 
       <div class="actions">
         <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
         <UiButton type="primary" :loading="busy" @click="emit('confirm')">
-          {{ mode === 'upgrade' ? '确认升级' : '确认安装' }}
+          {{ mode === 'upgrade' ? '确认升级' : mode === 'uninstall' ? '确认卸载' : '确认安装' }}
         </UiButton>
       </div>
     </template>

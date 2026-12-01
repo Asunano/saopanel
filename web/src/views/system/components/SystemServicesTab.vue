@@ -9,18 +9,30 @@ import {
   type SystemService,
 } from '../../../api/system'
 import {
+  EmptyState,
+  StatusTag,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
   UiInput,
   UiModal,
   UiSelect,
+  UiSkeleton,
   UiTable,
-  UiTag,
   UiTypedConfirm,
   toast,
 } from '../../../components/ui'
+import {
+  actionText,
+  activeLabel,
+  activeTone,
+  enabledLabel,
+  enabledTone,
+  serviceColumns as columns,
+  stateOptions,
+} from './serviceFormat'
 
 const props = defineProps<{ refreshKey: number }>()
 
@@ -30,6 +42,7 @@ const refreshing = ref(false)
 const error = ref('')
 const query = ref('')
 const state = ref<ServiceState>('all')
+const systemd = ref(true)
 const total = ref(0)
 const truncated = ref(false)
 const busy = ref('')
@@ -40,74 +53,35 @@ const confirmOpen = ref(false)
 const confirmError = ref('')
 let loadSeq = 0
 
-const stateOptions = [
-  { label: '全部状态', value: 'all' },
-  { label: '运行中', value: 'active' },
-  { label: '未运行', value: 'inactive' },
-  { label: '失败', value: 'failed' },
-  { label: '已启用', value: 'enabled' },
-  { label: '已禁用', value: 'disabled' },
-]
-const columns = [
-  { title: '服务', dataIndex: 'name', slotName: 'service' },
-  { title: '状态', dataIndex: 'active', slotName: 'state', width: 150 },
-  { title: '开机启动', dataIndex: 'enabled', slotName: 'enabled', width: 120 },
-  { title: '操作', slotName: 'actions', width: 260 },
-]
-const actionText: Record<ServiceAction, string> = {
-  start: '启动',
-  stop: '停止',
-  restart: '重启',
-  reload: '重载',
-  enable: '启用',
-  disable: '禁用',
-}
-const activeText: Record<string, string> = {
-  active: '运行中',
-  inactive: '未运行',
-  failed: '失败',
-  activating: '启动中',
-  deactivating: '停止中',
-  reloading: '重载中',
-}
-const enabledText: Record<string, string> = {
-  enabled: '已启用',
-  disabled: '已禁用',
-  static: '静态',
-  masked: '已屏蔽',
-  indirect: '间接启用',
-  generated: '自动生成',
-  alias: '别名',
-}
-
+const hasFilter = computed(() => query.value.trim() !== '' || state.value !== 'all')
+const showInitialError = computed(() => !!error.value && services.value.length === 0)
 const pendingTitle = computed(() =>
-  pending.value ? `${actionText[pending.value.action]}面板服务` : '确认服务操作',
+  pending.value ? `确认${actionText[pending.value.action]}服务` : '确认服务操作',
 )
 const pendingDescription = computed(() => {
-  if (!pending.value) return ''
-  return `即将对 ${pending.value.unit} 执行 ${actionText[pending.value.action]}。面板自身服务中断会影响当前页面。`
+  const item = pending.value
+  if (!item) return ''
+  if (needsConfirm(item.unit)) {
+    return `即将对 ${item.unit} 执行${actionText[item.action]}。这是面板自身服务，中断会影响当前页面；请输入完整 unit 名称确认。`
+  }
+  return `即将对 ${item.unit} 执行${actionText[item.action]}。该服务属于系统关键单元，操作可能导致 SSH 或网络短暂中断；请输入完整 unit 名称确认。`
 })
 
+function isCriticalUnit(unit: string): boolean {
+  return /^(ssh|sshd|dbus|network|NetworkManager|systemd-|dbus-)/.test(unit)
+}
+
 function protectedStop(service: SystemService): boolean {
-  return /^(ssh|sshd|dbus|network|NetworkManager|systemd-|dbus-)/.test(service.name)
+  return isCriticalUnit(service.name)
 }
 
 function needsConfirm(unit: string): boolean {
   return unit.startsWith('saopanel') || unit.endsWith('-saopanel.service')
 }
 
-function colour(active: string): string {
-  if (active === 'active') return 'green'
-  if (active === 'failed') return 'red'
-  return 'gray'
-}
-
-function activeLabel(value: string): string {
-  return activeText[value] ?? value
-}
-
-function enabledLabel(value: string): string {
-  return enabledText[value] ?? value
+function requiresTypedConfirm(unit: string, action: ServiceAction): boolean {
+  if (needsConfirm(unit)) return true
+  return isCriticalUnit(unit) && (action === 'restart' || action === 'reload')
 }
 
 async function load() {
@@ -117,13 +91,13 @@ async function load() {
     const result = await listServices(state.value, query.value)
     if (seq !== loadSeq) return
     services.value = result.services
+    systemd.value = result.systemd
     total.value = result.total
     truncated.value = result.truncated
     error.value = ''
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = describeSystemError(e)
-    services.value = []
   } finally {
     if (seq === loadSeq) {
       loading.value = false
@@ -152,7 +126,7 @@ async function run(unit: string, action: ServiceAction, confirm = '') {
 
 function requestAction(service: SystemService, action: ServiceAction) {
   moreOpen.value = false
-  if (needsConfirm(service.name)) {
+  if (requiresTypedConfirm(service.name, action)) {
     pending.value = { unit: service.name, action }
     confirmOpen.value = true
     confirmError.value = ''
@@ -170,112 +144,188 @@ function submitConfirm(typed: string) {
   if (pending.value) void run(pending.value.unit, pending.value.action, typed)
 }
 
+function clearFilters() {
+  const hadState = state.value !== 'all'
+  query.value = ''
+  state.value = 'all'
+  if (!hadState) void load()
+}
+
+function stopTitle(service: SystemService): string {
+  return protectedStop(service)
+    ? 'SSH、网络与系统总线属于关键服务，后端拒绝停止；如确需调整请先在宿主维护窗口处理'
+    : `停止 ${service.name}`
+}
+
 onMounted(load)
 watch(() => props.refreshKey, load)
 watch(state, load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="systemd 服务">
-    <div class="toolbar">
-      <div class="search">
-        <UiInput v-model="query" placeholder="按服务名或描述搜索" @keyup.enter="load" />
-      </div>
-      <div class="filter">
-        <UiSelect v-model="state" :options="stateOptions" />
-      </div>
-      <UiButton :loading="refreshing" @click="load">查询</UiButton>
-      <span class="hint">
-        显示 {{ services.length }} / {{ total }} 个单位
-        <template v-if="truncated">· 已截断，请缩小筛选</template>
-      </span>
-    </div>
+  <UiCard :bordered="false">
+    <Toolbar aria-label="服务工具栏">
+      <template #start>
+        <StatusTag
+          :tone="systemd ? 'success' : 'warning'"
+          :text="systemd ? 'systemd 可用' : 'systemd 不可用'"
+          dot
+        />
+        <span v-if="refreshing && services.length" class="hint">正在刷新…</span>
+      </template>
+      <template #end>
+        <div class="toolbar-filters">
+          <UiInput
+            v-model="query"
+            class="service-search"
+            allow-clear
+            placeholder="按服务名或描述搜索"
+            aria-label="搜索服务"
+            @keyup.enter="load"
+            @clear="load"
+          />
+          <div class="service-filter">
+            <UiSelect
+              v-model="state"
+              :options="stateOptions"
+              aria-label="服务状态筛选"
+            />
+          </div>
+          <UiButton :loading="refreshing" @click="load">查询</UiButton>
+        </div>
+      </template>
+    </Toolbar>
 
-    <UiAlert v-if="error" type="error" title="服务列表读取失败">
+    <UiAlert v-if="error && services.length" type="error" title="服务列表刷新失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重试</UiButton>
       </template>
     </UiAlert>
     <UiAlert v-else-if="truncated" type="info">
-      结果超过上限，只展示前 200 个服务。请使用搜索或状态筛选。
+      结果超过上限，只展示前 {{ services.length }} 个服务。请使用搜索或状态筛选缩小范围。
     </UiAlert>
 
-    <div class="table-wrap">
-      <UiTable
-        :data="services"
-        :columns="columns"
-        :pagination="false"
-        :scroll="{ x: 860 }"
-        row-key="name"
-        :loading="loading"
-      >
-        <template #service="{ record }">
-          <div class="service-cell">
-            <strong class="mono">{{ record.name }}</strong>
-            <span class="hint">{{ record.description || '无描述' }}</span>
-          </div>
+    <UiSkeleton v-if="loading && !services.length && !error" :animation="true" />
+    <EmptyState
+      v-else-if="showInitialError"
+      kind="error"
+      title="服务列表读取失败"
+      :reason="error"
+      next="确认节点 agent 在线且宿主 systemd 可用后重试；已有数据不会被清空。"
+      cta="重试"
+      @action="load"
+    />
+    <template v-else>
+      <div class="table-wrap">
+        <UiTable
+          :data="services"
+          :columns="columns"
+          :pagination="false"
+          :scroll="{ x: 860 }"
+          :loading="loading"
+          row-key="name"
+          table-layout-fixed
+          stripe
+        >
+          <template #service="{ record }">
+            <div class="service-cell">
+              <div class="service-name">
+                <strong class="mono" :title="record.name">{{ record.name }}</strong>
+                <StatusTag
+                  v-if="protectedStop(record)"
+                  tone="warning"
+                  text="关键服务"
+                  title="停止或禁用会被后端拒绝；重启需要输入 unit 名称确认。"
+                />
+              </div>
+              <span class="hint">
+                {{ record.description && record.description !== record.name ? record.description : '无描述' }}
+              </span>
+            </div>
+          </template>
+          <template #state="{ record }">
+            <StatusTag :tone="activeTone(record.active)" :text="activeLabel(record.active) || '—'" dot />
+            <span class="hint block">{{ record.sub || '—' }}</span>
+          </template>
+          <template #enabled="{ record }">
+            <StatusTag :tone="enabledTone(record.enabled)" :text="enabledLabel(record.enabled)" />
+          </template>
+          <template #actions="{ record }">
+            <div class="row-actions">
+              <UiButton
+                v-if="record.active !== 'active'"
+                size="small"
+                :loading="busy === `start:${record.name}`"
+                @click="requestAction(record, 'start')"
+              >
+                启动
+              </UiButton>
+              <UiButton
+                v-else
+                size="small"
+                status="danger"
+                :disabled="protectedStop(record)"
+                :title="stopTitle(record)"
+                :loading="busy === `stop:${record.name}`"
+                @click="requestAction(record, 'stop')"
+              >
+                停止
+              </UiButton>
+              <UiButton size="small" @click="openMore(record)">更多</UiButton>
+            </div>
+          </template>
+          <template #empty>
+            <EmptyState
+              :kind="hasFilter ? 'filtered' : 'empty'"
+              :title="hasFilter ? '没有匹配的服务' : '没有可管理的服务'"
+              :reason="
+                hasFilter
+                  ? '当前搜索词或状态筛选下没有服务。'
+                  : '宿主 systemd 没有返回服务单元；容器环境通常无法管理宿主服务。'
+              "
+              :next="
+                hasFilter
+                  ? '调整搜索词或状态筛选后再试。'
+                  : '确认宿主机正在运行 systemd，然后重新探测。'
+              "
+              :cta="hasFilter ? '清除筛选' : '重新加载'"
+              @action="hasFilter ? clearFilters() : load()"
+            />
+          </template>
+        </UiTable>
+      </div>
+      <TableFooter :total="total" :shown="services.length" displayed-only>
+        <template #summary>
+          <span>共 {{ total }} 个单位</span>
+          <span v-if="truncated">· 已截断，请缩小筛选</span>
         </template>
-        <template #state="{ record }">
-          <UiTag :color="colour(record.active)" size="small" :title="record.active">
-            {{ activeLabel(record.active) || '—' }}
-          </UiTag>
-          <span class="hint block">{{ record.sub || '—' }}</span>
-        </template>
-        <template #enabled="{ record }">
-          <span class="mono" :title="record.enabled">{{ enabledLabel(record.enabled) }}</span>
-        </template>
-        <template #actions="{ record }">
-          <div class="row-actions">
-            <UiButton
-              v-if="record.active !== 'active'"
-              size="small"
-              type="primary"
-              :loading="busy === `start:${record.name}`"
-              @click="requestAction(record, 'start')"
-            >
-              启动
-            </UiButton>
-            <UiButton
-              v-else
-              size="small"
-              status="danger"
-              :disabled="protectedStop(record)"
-              :loading="busy === `stop:${record.name}`"
-              @click="requestAction(record, 'stop')"
-            >
-              停止
-            </UiButton>
-            <UiButton
-              size="small"
-              :disabled="record.active !== 'active'"
-              :loading="busy === `restart:${record.name}`"
-              @click="requestAction(record, 'restart')"
-            >
-              重启
-            </UiButton>
-            <UiButton size="small" @click="openMore(record)">更多</UiButton>
-          </div>
-        </template>
-      </UiTable>
-    </div>
-
-    <UiEmpty v-if="!loading && services.length === 0 && !error" description="没有匹配的服务">
-      如果宿主机没有运行 systemd，服务管理不可用；容器中请直接管理容器。
-    </UiEmpty>
+      </TableFooter>
+    </template>
   </UiCard>
 
-  <UiModal v-model:visible="moreOpen" :title="moreTarget?.name" :footer="false" :width="480">
-    <p class="hint">选择操作。停止或禁用系统关键服务会被后端拒绝。</p>
+  <UiModal v-model:visible="moreOpen" :title="moreTarget?.name" :footer="false" :width="520">
+    <p class="hint">
+      更多操作。停止或禁用系统关键服务会被后端拒绝；重启关键服务需要输入 unit 名称确认。
+    </p>
     <div v-if="moreTarget" class="more-grid">
       <UiButton
         :disabled="moreTarget.active !== 'active'"
+        :loading="busy === `restart:${moreTarget.name}`"
+        @click="requestAction(moreTarget, 'restart')"
+      >
+        重启服务
+      </UiButton>
+      <UiButton
+        :disabled="moreTarget.active !== 'active'"
+        :loading="busy === `reload:${moreTarget.name}`"
         @click="requestAction(moreTarget, 'reload')"
       >
         重载配置
       </UiButton>
       <UiButton
         :disabled="moreTarget.enabled === 'enabled'"
+        :loading="busy === `enable:${moreTarget.name}`"
         @click="requestAction(moreTarget, 'enable')"
       >
         开机启用
@@ -283,6 +333,7 @@ watch(state, load)
       <UiButton
         status="danger"
         :disabled="protectedStop(moreTarget) || moreTarget.enabled !== 'enabled'"
+        :loading="busy === `disable:${moreTarget.name}`"
         @click="requestAction(moreTarget, 'disable')"
       >
         禁用开机启动
@@ -304,69 +355,9 @@ watch(state, load)
 </template>
 
 <style scoped>
-.toolbar,
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.toolbar {
-  margin-bottom: var(--sp-12);
-}
-
-.search {
-  flex: 1 1 260px;
-  min-width: 0;
-}
-
-.filter {
-  width: 140px;
-  max-width: 100%;
-}
-
 .table-wrap {
-  min-width: 0;
   overflow-x: auto;
 }
-
-.service-cell {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-
-.row-actions {
-  flex-wrap: nowrap;
-}
-
-.more-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--sp-8);
-  margin-top: var(--sp-12);
-}
-
-.mono {
-  font-family: var(--font-family-code);
-}
-
-.block {
-  display: block;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-@media (max-width: 720px) {
-  .search,
-  .filter {
-    flex: 1 1 100%;
-    width: 100%;
-  }
-}
 </style>
+
+<style scoped src="./SystemServicesTab.css"></style>

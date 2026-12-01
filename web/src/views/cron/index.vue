@@ -1,200 +1,100 @@
 <script setup lang="ts">
-// 计划任务: one row per task, a type-aware form, run-now, and the history of
-// what ran. The list uses ListPage so the page keeps the panel's header/table
-// rhythm; the dialog is split into common fields and per-type params.
-
-import { onMounted, ref } from 'vue'
 import {
+  EmptyState,
   ListPage,
+  StatusTag,
   UiButton,
-  UiModal,
   UiSwitch,
-  UiTag,
   UiTypedConfirm,
-  toast,
 } from '../../components/ui'
-import {
-  deleteTask,
-  describeCronError,
-  listTasks,
-  runTask,
-  toggleTask,
-  type CronBackends,
-  type CronJob,
-  type CronPresets,
-  type CronTask,
-} from '../../api/cron'
 import {
   columns,
   durationText,
   nextWhen,
-  statusColor,
   statusText,
+  statusTone,
   taskSummary,
   typeLabel,
   typeTone,
   when,
 } from './format'
-import CronTaskModal from './CronTaskModal.vue'
+import { useCronPage } from './useCronPage'
+import CronFilters from './CronFilters.vue'
 import CronHistoryModal from './CronHistoryModal.vue'
+import CronMoreModal from './CronMoreModal.vue'
+import CronTaskModal from './CronTaskModal.vue'
 import RootGateModal from './RootGateModal.vue'
 
-const tasks = ref<CronTask[]>([])
-const backends = ref<CronBackends>({ internal: true, system: false })
-const presets = ref<CronPresets>({ web_root: '', logs: '', backups: '', database_backups: '' })
-const error = ref('')
-const loading = ref(true)
-const busy = ref('')
+const {
+  tasks,
+  backends,
+  presets,
+  error,
+  loading,
+  refreshing,
+  busy,
+  typeFilter,
+  search,
+  page,
+  pageSize,
+  editing,
+  editingTask,
+  historyTask,
+  moreTask,
+  removeTarget,
+  removeOpen,
+  removeError,
+  removeBusy,
+  rootGate,
+  filteredTasks,
+  pagedTasks,
+  refresh,
+  startCreate,
+  onSaved,
+  toggle,
+  openMore,
+  historyFromMore,
+  editFromMore,
+  askRemove,
+  remove,
+  runNow,
+  onRootConfirmed,
+  closeRootGate,
+  emptyAction,
+} = useCronPage()
 
-const editing = ref(false)
-const editingTask = ref<Partial<CronTask> | null>(null)
-const historyTask = ref<CronTask | null>(null)
-const moreTask = ref<CronTask | null>(null)
-const removeTarget = ref<CronTask | null>(null)
-const removeOpen = ref(false)
-const removeError = ref('')
-const removeBusy = ref(false)
-
-// A root run, and re-enabling a disabled root task, are separate destructive
-// acts: each needs its own approval and its own typed name, even though the
-// schedule was approved when the task was saved.
-const rootGate = ref<{ task: CronTask; action: 'save' | 'run' } | null>(null)
-
-async function refresh() {
-  try {
-    const res = await listTasks()
-    tasks.value = res.tasks
-    backends.value = res.backends
-    presets.value = res.presets ?? presets.value
-    error.value = ''
-  } catch (e) {
-    error.value = describeCronError(e)
-  } finally {
-    loading.value = false
-  }
+function removeFromMore() {
+  if (moreTask.value) askRemove(moreTask.value)
 }
-
-function startCreate() {
-  editingTask.value = null
-  editing.value = true
-}
-
-function startEdit(task: CronTask) {
-  editingTask.value = task
-  editing.value = true
-}
-
-async function onSaved() {
-  await refresh()
-}
-
-async function toggle(task: CronTask, enabled: boolean) {
-  if (enabled && task.run_as === 'root') {
-    rootGate.value = { task, action: 'save' }
-    return
-  }
-  await doToggle(task, enabled)
-}
-
-async function doToggle(
-  task: CronTask,
-  enabled: boolean,
-  gate?: { confirm: string; approval: string },
-) {
-  busy.value = task.id
-  try {
-    await toggleTask(task.id, enabled, gate)
-    await refresh()
-  } catch (e) {
-    error.value = describeCronError(e)
-  } finally {
-    busy.value = ''
-  }
-}
-
-function openMore(task: CronTask) {
-  moreTask.value = task
-}
-
-function editFromMore() {
-  const task = moreTask.value
-  moreTask.value = null
-  if (task) startEdit(task)
-}
-
-function askRemove(task: CronTask) {
-  moreTask.value = null
-  removeTarget.value = task
-  removeError.value = ''
-  removeOpen.value = true
-}
-
-async function remove(typed: string) {
-  const task = removeTarget.value
-  if (!task || typed !== (task.name || task.id)) return
-  removeBusy.value = true
-  removeError.value = ''
-  try {
-    await deleteTask(task.id)
-    removeOpen.value = false
-    removeTarget.value = null
-    await refresh()
-    toast.success('已删除')
-  } catch (e) {
-    removeError.value = describeCronError(e)
-  } finally {
-    removeBusy.value = false
-  }
-}
-
-async function runNow(task: CronTask) {
-  if (task.run_as === 'root') {
-    rootGate.value = { task, action: 'run' }
-    return
-  }
-  await doRun(task)
-}
-
-async function doRun(task: CronTask, gate?: { confirm: string; approval: string }) {
-  busy.value = task.id
-  try {
-    const job: CronJob = await runTask(task.id, gate)
-    toast.success(`已提交 ${job.id}`)
-    await refresh()
-  } catch (e) {
-    error.value = describeCronError(e)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function onRootConfirmed(gate: { confirm: string; approval: string }, task: CronTask) {
-  const action = rootGate.value?.action
-  rootGate.value = null
-  if (action === 'run') await doRun(task, gate)
-  else await doToggle(task, true, gate)
-}
-
-function closeRootGate(visible: boolean) {
-  if (!visible) rootGate.value = null
-}
-
-onMounted(refresh)
 </script>
 
 <template>
   <ListPage
     title="计划任务"
-    description="Shell、目录备份、URL 检查与日志清理；内置调度不依赖 crond。表达式为五段标准 cron。"
+    description="Shell、目录备份、URL 检查与日志清理；内置调度不依赖 crond。"
     :columns="columns"
-    :data="tasks"
+    :data="pagedTasks"
     :loading="loading"
     :error="error"
     row-key="id"
     :scroll-x="1116"
+    :total="filteredTasks.length"
+    :page="page"
+    :page-size="pageSize"
+    @page-change="page = $event"
+    @page-size-change="pageSize = $event; page = 1"
   >
-    <template #toolbar>
+    <template #toolbar-start>
       <UiButton type="primary" @click="startCreate">新建任务</UiButton>
+    </template>
+
+    <template #toolbar-end>
+      <CronFilters
+        v-model:type-filter="typeFilter"
+        v-model:search="search"
+        :refreshing="refreshing"
+        @refresh="refresh"
+      />
     </template>
 
     <template #name="{ record }">
@@ -205,10 +105,10 @@ onMounted(refresh)
     </template>
 
     <template #type="{ record }">
-      <UiTag size="small" :color="typeTone(record.type)">
-        {{ typeLabel(record.type) }}
-      </UiTag>
-      <UiTag v-if="record.run_as === 'root'" size="small" color="red">root</UiTag>
+      <div class="type-cell">
+        <StatusTag :tone="typeTone(record.type)" :text="typeLabel(record.type)" />
+        <StatusTag v-if="record.run_as === 'root'" tone="danger" text="root" />
+      </div>
     </template>
 
     <template #expr="{ record }">
@@ -217,12 +117,19 @@ onMounted(refresh)
 
     <template #last="{ record }">
       <div class="result">
-        <UiTag v-if="record.last_status" size="small" :color="statusColor(record.last_status)">
-          {{ statusText[record.last_status] ?? record.last_status }}
-        </UiTag>
+        <StatusTag
+          v-if="record.last_status"
+          :tone="statusTone(record.last_status)"
+          :text="statusText[record.last_status] ?? record.last_status"
+          dot
+        />
         <span v-else>—</span>
-        <span v-if="record.last_duration_ms" class="duration">{{ durationText(record.last_duration_ms) }}</span>
-        <span v-if="record.last_error" class="error-text" :title="record.last_error">{{ record.last_error }}</span>
+        <span v-if="record.last_duration_ms" class="duration">
+          {{ durationText(record.last_duration_ms) }}
+        </span>
+        <span v-if="record.last_error" class="error-text" :title="record.last_error">
+          {{ record.last_error }}
+        </span>
       </div>
     </template>
 
@@ -243,10 +150,22 @@ onMounted(refresh)
 
     <template #actions="{ record }">
       <div class="actions">
-        <UiButton size="mini" :loading="busy === record.id" @click="runNow(record)">运行一次</UiButton>
-        <UiButton size="mini" @click="historyTask = record">历史</UiButton>
+        <UiButton size="mini" :loading="busy === record.id" @click="runNow(record)">
+          运行
+        </UiButton>
         <UiButton size="mini" @click="openMore(record)">更多</UiButton>
       </div>
+    </template>
+
+    <template #empty>
+      <EmptyState
+        :kind="tasks.length ? 'filtered' : 'empty'"
+        :title="tasks.length ? '没有匹配的任务' : '还没有计划任务'"
+        :reason="tasks.length ? '当前类型或搜索词没有匹配记录。' : '创建第一条任务后，调度状态会显示在这里。'"
+        :next="tasks.length ? '清除筛选后查看全部任务。' : '任务可以运行 Shell、备份、URL 检查或日志清理。'"
+        :cta="tasks.length ? '清除筛选' : '新建任务'"
+        @action="emptyAction"
+      />
     </template>
   </ListPage>
 
@@ -260,21 +179,13 @@ onMounted(refresh)
 
   <CronHistoryModal :task="historyTask" @close="historyTask = null" />
 
-  <UiModal
-    :visible="!!moreTask"
-    :title="moreTask ? `任务操作 · ${moreTask.name || moreTask.id}` : '任务操作'"
-    :width="520"
-    :footer="false"
-    @cancel="moreTask = null"
-  >
-    <div v-if="moreTask" class="task-sheet">
-      <p class="hint">
-        编辑会修改当前调度和任务参数；删除后计划不再触发，已有运行历史会保留。
-      </p>
-      <UiButton long @click="editFromMore">编辑任务</UiButton>
-      <UiButton long status="danger" @click="askRemove(moreTask)">删除任务</UiButton>
-    </div>
-  </UiModal>
+  <CronMoreModal
+    :task="moreTask"
+    @close="moreTask = null"
+    @history="historyFromMore"
+    @edit="editFromMore"
+    @remove="removeFromMore"
+  />
 
   <UiTypedConfirm
     v-model:visible="removeOpen"
@@ -300,22 +211,29 @@ onMounted(refresh)
 <style scoped>
 .task {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  min-width: 0;
 }
 
 .cmd {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
   max-width: 320px;
   overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.type-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
 .result {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
 }
@@ -326,10 +244,10 @@ onMounted(refresh)
 }
 
 .error-text {
-  color: rgb(var(--danger-6));
-  font-size: var(--fs-hint);
   max-width: 100%;
   overflow: hidden;
+  color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -338,21 +256,6 @@ onMounted(refresh)
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4);
-}
-
-.root-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-}
-
-.root-form p {
-  margin: 0;
-}
-
-.task-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
+  padding-left: var(--sp-8);
 }
 </style>

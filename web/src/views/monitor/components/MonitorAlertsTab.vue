@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AlertKpiStrip from './AlertKpiStrip.vue'
 import AlertEventsPanel from './AlertEventsPanel.vue'
 import AlertRulesPanel from './AlertRulesPanel.vue'
 import NotificationChannelsPanel from './NotificationChannelsPanel.vue'
@@ -32,6 +33,8 @@ const subtab = computed({
 </script>
 
 <template>
+  <AlertKpiStrip :refresh-key="refreshKey" />
+
   <div class="subtabs" role="tablist" aria-label="告警分类">
     <button
       v-for="item in items"

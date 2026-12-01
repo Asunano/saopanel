@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { NodeView } from '../../api'
 import {
+  EmptyState,
+  TableFooter,
+  Toolbar,
   UiButton,
   UiCard,
-  UiEmpty,
   UiInput,
   UiSelect,
   UiSkeleton,
   UiTable,
-  UiTag,
+  StatusTag,
 } from '../../components/ui'
 import { ago, pct, uptime } from './format'
 
@@ -21,6 +23,8 @@ const emit = defineEmits<{ (e: 'select', id: string): void }>()
 
 const query = ref('')
 const status = ref<string>('all')
+const page = ref(1)
+const pageSize = ref(10)
 const statusOptions = [
   { label: '全部状态', value: 'all' },
   { label: '在线', value: 'online' },
@@ -46,6 +50,15 @@ const filtered = computed(() => {
       .some((value) => String(value).toLowerCase().includes(needle))
   })
 })
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
+})
+
+function changeSize(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
 
 function onRowClick(record: NodeView) {
   emit('select', record.id)
@@ -54,39 +67,41 @@ function onRowClick(record: NodeView) {
 function rowClass(record: NodeView) {
   return record.id === props.selectedId ? 'node-row-active' : ''
 }
+
+watch(query, () => {
+  page.value = 1
+})
+watch(status, () => {
+  page.value = 1
+})
 </script>
 
 <template>
   <UiCard :bordered="false">
-    <div class="node-toolbar">
-      <div class="node-search">
-        <UiInput
-          v-model="query"
-          placeholder="按节点名、系统或主机名筛选"
-          allow-clear
-        />
-      </div>
-      <div class="node-status">
-        <UiSelect v-model="status" :options="statusOptions" />
-      </div>
-      <UiButton
-        disabled
-        title="v1.x 开放：v1 不提供跨节点批量扇出"
-      >
-        批量操作
-      </UiButton>
-      <span class="hint">
-        {{ loading ? '正在刷新…' : `${filtered.length} / ${nodes.length} 个节点` }}
-      </span>
-    </div>
+    <Toolbar aria-label="节点工具栏">
+      <template #start>
+        <UiButton disabled title="v1.x 开放：v1 不提供跨节点批量扇出">
+          批量操作
+        </UiButton>
+      </template>
+      <template #context>
+        <span class="hint">
+          {{ loading ? '正在刷新…' : `${filtered.length} / ${nodes.length} 个节点` }}
+        </span>
+      </template>
+      <template #end>
+        <UiInput v-model="query" class="node-search" placeholder="按节点名、系统或主机名筛选" allow-clear />
+        <UiSelect v-model="status" class="node-status" :options="statusOptions" />
+      </template>
+    </Toolbar>
 
     <UiSkeleton v-if="loading && nodes.length === 0" :animation="true" />
     <div v-else class="node-table-scroll">
       <UiTable
         :columns="columns"
-        :data="filtered"
+        :data="paged"
         :loading="loading"
-        :pagination="filtered.length > 10 ? { pageSize: 10 } : false"
+        :pagination="false"
         :bordered="false"
         :scroll="{ x: 760 }"
         :row-class="rowClass"
@@ -95,38 +110,30 @@ function rowClass(record: NodeView) {
         @row-click="onRowClick"
       >
         <template #empty>
-          <UiEmpty
-            v-if="nodes.length === 0"
-            description="还没有节点接入"
-          >
-            在受管机器上启动 agent，它会主动连到面板并出现在这里：
-            <code class="mono">saopanel-agent --server wss://&lt;面板地址&gt;/agent</code>
-          </UiEmpty>
-          <UiEmpty v-else description="没有匹配的节点">
-            调整搜索词或状态筛选后再试。
-          </UiEmpty>
+          <EmptyState
+            :kind="nodes.length ? 'filtered' : 'empty'"
+            :title="nodes.length ? '没有匹配的节点' : '还没有节点接入'"
+            :reason="nodes.length ? '当前搜索或状态筛选下没有节点。' : '在受管机器上启动 agent，它会主动连到面板并出现在这里。'"
+            :next="nodes.length ? '调整搜索词或状态筛选后再试。' : 'saopanel-agent --server wss://<面板地址>/agent'"
+          />
         </template>
         <template #name="{ record }">
           <button type="button" class="node-select" @click.stop="emit('select', record.id)">
             <span class="node-name">
               {{ record.name || record.snapshot?.hostname || '未命名节点' }}
             </span>
-            <UiTag
-              v-if="record.id === selectedId"
-              color="arcoblue"
-              size="small"
-            >
-              当前
-            </UiTag>
+            <StatusTag v-if="record.id === selectedId" tone="info" text="当前" />
           </button>
           <div class="hint">
             {{ record.os }}/{{ record.arch }} · agent {{ record.agent_version || '—' }}
           </div>
         </template>
         <template #status="{ record }">
-          <UiTag :color="record.status === 'online' ? 'green' : 'gray'" size="small">
-            {{ record.status === 'online' ? '在线' : '离线' }}
-          </UiTag>
+          <StatusTag
+            :tone="record.status === 'online' ? 'success' : 'neutral'"
+            :text="record.status === 'online' ? '在线' : '离线'"
+            dot
+          />
         </template>
         <template #cpu="{ record }">
           {{ record.snapshot?.cpu.warming_up ? '—' : pct(record.snapshot?.cpu.usage_pct) }}
@@ -138,20 +145,21 @@ function rowClass(record: NodeView) {
         </template>
       </UiTable>
     </div>
+    <TableFooter
+      :total="filtered.length"
+      :shown="paged.length"
+      :page="page"
+      :page-size="pageSize"
+      :page-sizes="[10, 20, 50]"
+      @page-change="page = $event"
+      @page-size-change="changeSize"
+    />
   </UiCard>
 </template>
 
 <style scoped>
-.node-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-16);
-}
-
 .node-search {
-  width: 320px;
+  width: 280px;
 }
 
 .node-status {
@@ -159,6 +167,7 @@ function rowClass(record: NodeView) {
 }
 
 .node-table-scroll {
+  margin-top: var(--sp-12);
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -195,10 +204,6 @@ function rowClass(record: NodeView) {
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.mono {
-  font-family: var(--font-family-code);
 }
 
 @media (max-width: 720px) {

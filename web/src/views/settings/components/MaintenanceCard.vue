@@ -10,7 +10,15 @@ import {
   type PanelBackup,
   type PanelBackupStatus,
 } from '../../../api/logs'
-import { UiAlert, UiButton, UiSkeleton, UiTag, toast } from '../../../components/ui'
+import {
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
+  UiAlert,
+  UiButton,
+  UiSkeleton,
+  toast,
+} from '../../../components/ui'
 import { formatBytes } from '../../logs/format'
 
 const status = ref<PanelBackupStatus | null>(null)
@@ -74,90 +82,80 @@ onMounted(load)
   <UiSkeleton v-else-if="loading && !status" :animation="true" />
 
   <template v-else-if="status">
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2 class="section-title">面板自备份</h2>
+    <div class="maintenance-stack">
+      <SettingsSection
+        title="面板自备份"
+        description="对 SQLite 执行 VACUUM INTO；每份带 sha256 与 manifest。"
+        :show-footer="false"
+      >
+        <template #header>
+          <UiButton type="primary" :loading="running" :disabled="!status.enabled" @click="runNow">
+            立即备份
+          </UiButton>
+        </template>
+        <SettingsRow label="自动备份">
+          <template #status>
+            <StatusTag
+              :tone="status.enabled ? 'success' : 'neutral'"
+              :text="status.enabled ? '已启用' : '已停用'"
+              dot
+            />
+          </template>
+          <span>默认保留 {{ status.keep }} 份，每日 {{ status.at }} 运行。</span>
+        </SettingsRow>
+        <SettingsRow label="下次运行"><span>{{ nextRun }}</span></SettingsRow>
+        <SettingsRow label="上次运行"><span>{{ formatTime(status.last_run) }}</span></SettingsRow>
+        <SettingsRow label="目录"><code class="mono">{{ status.dir }}</code></SettingsRow>
+        <UiAlert v-if="status.last_error" type="warning" title="上次备份失败">
+          {{ status.last_error }}
+        </UiAlert>
+      </SettingsSection>
+
+      <SettingsSection title="备份列表" :show-footer="false">
+        <p v-if="!status.backups.length" class="hint">还没有备份。点击“立即备份”生成第一份。</p>
+        <div v-else class="backups">
+          <div v-for="backup in status.backups" :key="backup.name" class="backup">
+            <div class="backup-main">
+              <strong class="mono">{{ backup.name }}</strong>
+              <span class="hint">
+                {{ formatTime(backup.created_at) }} · {{ formatBytes(backup.size) }}
+                · schema {{ backup.schema || '未知' }}
+              </span>
+            </div>
+            <div class="backup-side">
+              <StatusTag tone="success" :text="backup.integrity || '未校验'" />
+              <span class="hint mono">{{ shortHash(backup.sha256) }}</span>
+              <a class="download" :href="panelBackupDownloadUrl(backup.name)">下载</a>
+            </div>
+          </div>
+        </div>
+      </SettingsSection>
+
+      <div class="danger-zone">
+        <SettingsSection
+          title="恢复（危险）"
+          description="恢复会替换当前数据库；面板不会在运行中执行这一步。"
+          :show-footer="false"
+        >
+          <UiAlert type="warning" title="恢复前先停服务">
+            确认源文件 sha256、完整性检查和 schema 兼容后才会写入，并把当前库移到
+            <code>.pre-restore-*</code> 作为回滚点。
+          </UiAlert>
+          <pre class="command">{{ status.backups[0] ? restoreCommand(status.backups[0]) : 'sudo saopanel restore --recover --yes' }}</pre>
           <p class="hint">
-            对 SQLite 执行 VACUUM INTO；每份带 sha256 与 manifest，默认保留 {{ status.keep }} 份。
+            <code>--recover</code> 不带 <code>--from</code> 时会选择最新一份通过校验的备份；它不会静默创建空库。
           </p>
-        </div>
-        <UiButton type="primary" :loading="running" :disabled="!status.enabled" @click="runNow">
-          立即备份
-        </UiButton>
+        </SettingsSection>
       </div>
-
-      <div class="facts">
-        <div class="fact"><span class="fact-label">自动备份</span><span class="fact-value">{{ status.enabled ? '已启用' : '已停用' }}</span></div>
-        <div class="fact"><span class="fact-label">每日时间</span><span class="fact-value">{{ status.at }}</span></div>
-        <div class="fact"><span class="fact-label">下次运行</span><span class="fact-value">{{ nextRun }}</span></div>
-        <div class="fact"><span class="fact-label">上次运行</span><span class="fact-value">{{ formatTime(status.last_run) }}</span></div>
-      </div>
-
-      <UiAlert v-if="status.last_error" type="warning" title="上次备份失败">
-        {{ status.last_error }}
-      </UiAlert>
-      <p class="hint mono">目录：{{ status.dir }}</p>
-    </section>
-
-    <section class="card">
-      <h2 class="section-title">备份列表</h2>
-      <p v-if="!status.backups.length" class="hint">还没有备份。点击“立即备份”生成第一份。</p>
-      <div v-else class="backups">
-        <div v-for="backup in status.backups" :key="backup.name" class="backup">
-          <div class="backup-main">
-            <strong class="mono">{{ backup.name }}</strong>
-            <span class="hint">
-              {{ formatTime(backup.created_at) }} · {{ formatBytes(backup.size) }}
-              · schema {{ backup.schema || '未知' }}
-            </span>
-          </div>
-          <div class="backup-side">
-            <UiTag size="small" color="green">{{ backup.integrity || '未校验' }}</UiTag>
-            <span class="hint mono">{{ shortHash(backup.sha256) }}</span>
-            <a class="download" :href="panelBackupDownloadUrl(backup.name)">下载</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2 class="section-title">恢复</h2>
-      <p class="hint">
-        恢复会替换当前数据库。面板运行中会拒绝执行；确认源文件 sha256、完整性检查和 schema 兼容后才会写入，
-        并把当前库移到 <code>.pre-restore-*</code> 作为回滚点。
-      </p>
-      <pre class="command">{{ status.backups[0] ? restoreCommand(status.backups[0]) : 'sudo saopanel restore --recover --yes' }}</pre>
-      <p class="hint">
-        <code>--recover</code> 不带 <code>--from</code> 时会选择最新一份通过校验的备份；它不会静默创建空库。
-      </p>
-    </section>
+    </div>
   </template>
 </template>
 
 <style scoped>
-.card {
+.maintenance-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
-  background: var(--color-bg-2);
-}
-
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.section-title {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
+  gap: var(--sp-16);
 }
 
 .hint {
@@ -167,28 +165,9 @@ onMounted(load)
   line-height: 1.5;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: var(--sp-8);
-}
-
-.fact {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-12);
-  border-radius: 6px;
-  background: var(--color-fill-1);
-}
-
-.fact-label {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.fact-value {
-  font-weight: 600;
+.danger-zone {
+  padding-top: var(--sp-8);
+  border-top: 1px solid rgba(var(--danger-6), 0.24);
 }
 
 .backups {

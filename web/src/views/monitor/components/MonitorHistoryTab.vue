@@ -12,14 +12,15 @@ import {
   selectNode,
 } from '../../../composables/useNodeContext'
 import {
+  ChartCard,
+  EmptyState,
+  Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
-  UiEmpty,
   UiSelect,
   UiSkeleton,
 } from '../../../components/ui'
-import MetricChart from './MetricChart.vue'
+import MetricChart, { type MetricSeries } from './MetricChart.vue'
 
 const props = defineProps<{ refreshKey: number }>()
 const nodes = nodeList
@@ -42,15 +43,13 @@ const rangeOptions = [
   { label: '最近 24 小时', value: '24h' },
   { label: '最近 7 天', value: '7d' },
 ]
-const nodeOptions = computed(() =>
-  [
-    { label: '自动（最近活跃）', value: '' },
-    ...nodes.value.map((item) => ({
-      label: `${item.name}${item.status === 'online' ? '' : '（离线）'}`,
-      value: item.id,
-    })),
-  ],
-)
+const nodeOptions = computed(() => [
+  { label: '自动（最近活跃）', value: '' },
+  ...nodes.value.map((item) => ({
+    label: `${item.name}${item.status === 'online' ? '' : '（离线）'}`,
+    value: item.id,
+  })),
+])
 const span = computed(() => {
   if (!history.value) return '—'
   const from = new Date(history.value.from * 1000)
@@ -59,8 +58,26 @@ const span = computed(() => {
 })
 const step = computed(() => {
   const sec = history.value?.step_sec ?? 0
+  if (!sec) return '—'
   return sec >= 60 ? `${Math.round(sec / 60)} 分钟/点` : `${sec} 秒/点`
 })
+
+const loadSeries: MetricSeries[] = [
+  { key: 'load1', label: '1 分钟', tone: 'info', suffix: '' },
+  { key: 'load5', label: '5 分钟', tone: 'success', suffix: '' },
+  { key: 'load15', label: '15 分钟', tone: 'warning', suffix: '' },
+]
+const cpuSeries: MetricSeries[] = [{ key: 'cpu', label: 'CPU', tone: 'info', suffix: '%' }]
+const memSeries: MetricSeries[] = [{ key: 'mem_pct', label: '内存', tone: 'success', suffix: '%' }]
+const diskSeries: MetricSeries[] = [{ key: 'disk_pct', label: '根盘', tone: 'warning', suffix: '%' }]
+const networkSeries: MetricSeries[] = [
+  { key: 'net_rx', label: '下行', tone: 'info', factor: 1 / 1024, suffix: ' KiB/s' },
+  { key: 'net_tx', label: '上行', tone: 'success', factor: 1 / 1024, suffix: ' KiB/s' },
+]
+
+function setRange(key: string) {
+  range.value = key === '24h' ? '24h' : key === '7d' ? '7d' : '1h'
+}
 
 async function loadHistory() {
   const seq = ++historySeq
@@ -96,113 +113,207 @@ function startTimer() {
   if (!document.hidden) timer = window.setInterval(() => void loadHistory(), 60_000)
 }
 
+function visibility() {
+  if (document.hidden) stopTimer()
+  else {
+    void loadHistory()
+    startTimer()
+  }
+}
+
 onMounted(() => {
   void load()
   startTimer()
+  document.addEventListener('visibilitychange', visibility)
 })
-onUnmounted(stopTimer)
+onUnmounted(() => {
+  stopTimer()
+  document.removeEventListener('visibilitychange', visibility)
+})
 watch(range, loadHistory)
 watch(node, loadHistory)
 watch(() => props.refreshKey, load)
 </script>
 
 <template>
+  <Toolbar aria-label="历史指标范围">
+    <template #start>
+      <div class="field">
+        <UiSelect
+          v-model="node"
+          class="node-select"
+          :options="nodeOptions"
+          placeholder="选择节点"
+          aria-label="节点"
+        />
+      </div>
+    </template>
+    <template #context>
+      <div class="range-group" role="group" aria-label="时间范围">
+        <button
+          v-for="item in rangeOptions"
+          :key="item.value"
+          type="button"
+          class="range-button"
+          :class="{ active: range === item.value }"
+          :aria-pressed="range === item.value"
+          @click="setRange(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+      <span class="hint">{{ history?.count ?? 0 }} 点 · {{ step }}</span>
+    </template>
+    <template #end>
+      <span class="hint span">{{ span }}</span>
+      <UiButton :loading="refreshing" @click="loadHistory">刷新</UiButton>
+    </template>
+  </Toolbar>
+
   <UiAlert v-if="nodeState.error" type="warning" title="节点上下文">
     {{ nodeState.error }}
   </UiAlert>
-
-  <UiAlert v-if="error" type="error" title="历史指标读取失败">
+  <UiAlert v-if="error && history?.points.length" type="error" title="历史指标刷新失败">
     {{ error }}
     <template #action>
-      <UiButton size="small" @click="load">重试</UiButton>
+      <UiButton size="small" @click="loadHistory">重试</UiButton>
     </template>
   </UiAlert>
 
-  <UiCard :bordered="false" title="历史曲线">
-    <div class="toolbar">
-      <div class="field">
-        <UiSelect v-model="node" :options="nodeOptions" placeholder="选择节点" />
-      </div>
-      <div class="field">
-        <UiSelect v-model="range" :options="rangeOptions" />
-      </div>
-      <UiButton :loading="refreshing" @click="loadHistory">刷新</UiButton>
-      <span class="hint">
-        {{ history?.count ?? 0 }} 个点 · {{ step }} · {{ span }}
-      </span>
-    </div>
-
-    <UiSkeleton v-if="loading && !history" :animation="true" />
-    <UiEmpty v-else-if="nodes.length === 0" description="还没有可选节点">
-      agent 接入并上报快照后，这里会生成持久化历史。
-    </UiEmpty>
-    <UiEmpty
-      v-else-if="!history?.points.length"
-      description="所选范围还没有采样点"
+  <UiSkeleton v-if="loading && !history" :animation="true" />
+  <EmptyState
+    v-else-if="nodes.length === 0"
+    title="还没有可选节点"
+    reason="agent 接入并上报快照后，这里会生成持久化历史。"
+    next="先完成节点接入，再回到此页查看时间序列。"
+  />
+  <EmptyState
+    v-else-if="!history?.points.length"
+    :kind="error ? 'error' : 'empty'"
+    :title="error ? '历史指标读取失败' : '所选范围还没有采样点'"
+    :reason="error || '监控采样每 60 秒写入一次；刚启动的面板需要等待一个采样周期。'"
+    :next="error ? '检查监控存储或稍后重试。' : '切换时间范围或稍后刷新。'"
+    :cta="error ? '重试' : ''"
+    @action="loadHistory"
+  />
+  <div v-else class="history-grid">
+    <ChartCard
+      class="full"
+      title="平均负载"
+      description="1 / 5 / 15 分钟系统负载共用同一时间范围"
+      :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
+      :refreshable="false"
     >
-      监控采样每 60 秒写入一次；刚启动的面板需要等待一个采样周期。
-    </UiEmpty>
-    <div v-else class="chart-grid card-grid">
-      <MetricChart
-        :points="history.points"
-        metric="cpu"
-        title="CPU 使用率"
-        unit="%"
-        tone="blue"
-      />
-      <MetricChart
-        :points="history.points"
-        metric="mem_pct"
-        title="内存使用率"
-        unit="%"
-        tone="green"
-      />
-      <MetricChart
-        :points="history.points"
-        metric="disk_pct"
-        title="根盘使用率"
-        unit="%"
-        tone="orange"
-      />
-      <MetricChart
-        :points="history.points"
-        metric="load1"
-        title="1 分钟负载"
-        unit=""
-        tone="violet"
-      />
-    </div>
-  </UiCard>
+      <MetricChart :points="history.points" :series="loadSeries" aria-label="平均负载历史曲线" />
+    </ChartCard>
+    <ChartCard
+      title="CPU 使用率"
+      :legend="[{ label: 'CPU', tone: 'info' }]"
+      :refreshable="false"
+    >
+      <MetricChart :points="history.points" :series="cpuSeries" aria-label="CPU 使用率历史曲线" />
+    </ChartCard>
+    <ChartCard
+      title="内存使用率"
+      :legend="[{ label: '内存', tone: 'success' }]"
+      :refreshable="false"
+    >
+      <MetricChart :points="history.points" :series="memSeries" aria-label="内存使用率历史曲线" />
+    </ChartCard>
+    <ChartCard
+      title="根盘使用率"
+      :legend="[{ label: '根盘', tone: 'warning' }]"
+      :refreshable="false"
+    >
+      <MetricChart :points="history.points" :series="diskSeries" aria-label="根盘使用率历史曲线" />
+    </ChartCard>
+    <ChartCard
+      title="网络吞吐"
+      :legend="[
+        { label: '下行', tone: 'info' },
+        { label: '上行', tone: 'success' },
+      ]"
+      :refreshable="false"
+    >
+      <MetricChart :points="history.points" :series="networkSeries" aria-label="网络吞吐历史曲线" />
+    </ChartCard>
+  </div>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-12);
-}
-
 .field {
-  width: 190px;
+  width: 320px;
   max-width: 100%;
 }
 
-.chart-grid {
-  display: grid;
-  gap: var(--sp-12);
+.node-select {
+  width: 100%;
 }
 
-.hint {
+.range-group {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+}
+
+.range-button {
+  min-height: var(--control-height-sm);
+  padding: 0 var(--sp-8);
+  border: 0;
+  border-right: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
   color: var(--color-text-3);
+  font: inherit;
   font-size: var(--fs-hint);
+  cursor: pointer;
+}
+
+.range-button:last-child {
+  border-right: 0;
+}
+
+.range-button.active,
+.range-button:hover {
+  background: rgba(var(--primary-6), 0.1);
+  color: rgb(var(--primary-6));
+}
+
+.range-button.active {
+  font-weight: 600;
+}
+
+.span {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-16);
+  min-width: 0;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1439px) {
+  .history-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 720px) {
   .field {
-    flex: 1 1 100%;
     width: 100%;
+  }
+
+  .span {
+    max-width: 100%;
   }
 }
 </style>

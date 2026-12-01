@@ -14,6 +14,8 @@ const emit = defineEmits<{ (e: 'status', enabled: boolean): void }>()
     <PageHeader
       title="入口门禁"
       description="面板监听随机高位端口，入口路径只用于第一次访问：登录后所有页面与 API 都在根路径。"
+      compact
+      description-collapsible
     />
     <EntranceSettings />
   </PageShell>

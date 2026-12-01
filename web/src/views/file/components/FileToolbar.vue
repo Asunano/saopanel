@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Path bar, root picker and the write actions. Every action is emitted; the
-// page decides what each one does, so the toolbar holds no file logic.
 import { computed, ref } from 'vue'
 import type { FileRoot } from '../../../api/file'
 import { UiButton, UiInput, UiSelect } from '../../../components/ui'
@@ -18,6 +16,7 @@ const props = defineProps<{
   uploadIndex: number
   uploadCount: number
   selectedCount: number
+  view: 'list' | 'grid'
 }>()
 const path = defineModel<string>('path', { required: true })
 const emit = defineEmits<{
@@ -30,6 +29,7 @@ const emit = defineEmits<{
   (e: 'crumb', path: string): void
   (e: 'compress'): void
   (e: 'trash'): void
+  (e: 'view', view: 'list' | 'grid'): void
 }>()
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -49,7 +49,6 @@ function pick(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   if (files.length) emit('upload', files)
-  // Reset so picking the same file twice still fires change.
   input.value = ''
 }
 </script>
@@ -57,15 +56,7 @@ function pick(event: Event) {
 <template>
   <div class="toolbar">
     <div class="row">
-      <div class="roots-wrap">
-        <UiSelect
-          class="roots"
-          :model-value="rootPath"
-          :options="rootOptions"
-          placeholder="允许访问的目录"
-          @change="onRoot"
-        />
-      </div>
+      <UiButton size="small" :disabled="!canGoUp" @click="emit('up')">上一级</UiButton>
       <nav v-if="breadcrumbs.length > 1" class="crumbs" aria-label="当前路径">
         <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
           <span v-if="index > 0" class="sep">/</span>
@@ -74,26 +65,68 @@ function pick(event: Event) {
           </button>
         </template>
       </nav>
+      <details class="jump">
+        <summary class="jump-trigger">跳转</summary>
+        <div class="jump-pop">
+          <div class="roots-wrap">
+            <UiSelect
+              :model-value="rootPath"
+              :options="rootOptions"
+              placeholder="允许访问的目录"
+              @change="onRoot"
+            />
+          </div>
+          <div class="jump-path">
+            <UiInput
+              v-model="path"
+              class="path"
+              allow-clear
+              placeholder="输入绝对路径后回车跳转"
+              autocomplete="off"
+              @keyup.enter="emit('navigate')"
+            />
+            <UiButton size="small" type="primary" @click="emit('navigate')">跳转</UiButton>
+          </div>
+        </div>
+      </details>
+      <UiButton size="small" :loading="loading" @click="emit('refresh')">刷新</UiButton>
+      <span class="spacer" />
+      <div class="search-slot">
+        <slot name="search" />
+      </div>
+      <div class="view-toggle" role="group" aria-label="文件视图">
+        <button
+          type="button"
+          :class="{ active: view === 'list' }"
+          :aria-pressed="view === 'list'"
+          @click="emit('view', 'list')"
+        >
+          列表
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'grid' }"
+          :aria-pressed="view === 'grid'"
+          @click="emit('view', 'grid')"
+        >
+          卡片
+        </button>
+      </div>
+      <UiButton size="small" @click="emit('trash')">回收站</UiButton>
     </div>
+
     <div class="row">
-      <UiInput
-        v-model="path"
-        class="path"
-        allow-clear
-        placeholder="输入绝对路径后回车跳转"
-        autocomplete="off"
-        @keyup.enter="emit('navigate')"
-      />
-      <UiButton type="primary" @click="emit('navigate')">跳转</UiButton>
-      <UiButton :disabled="!canGoUp" @click="emit('up')">上一级</UiButton>
-      <UiButton :loading="loading" @click="emit('refresh')">刷新</UiButton>
+      <UiButton type="primary" :disabled="!writable || busy" @click="fileInput?.click()">
+        上传文件
+      </UiButton>
       <UiButton :disabled="!writable || busy" @click="emit('mkdir')">新建文件夹</UiButton>
-      <UiButton :disabled="!writable || busy" @click="fileInput?.click()">上传文件</UiButton>
       <UiButton :disabled="!selectedCount || busy" @click="emit('compress')">
         压缩所选<span v-if="selectedCount">（{{ selectedCount }}）</span>
       </UiButton>
-      <UiButton @click="emit('trash')">回收站</UiButton>
-      <span v-if="writable && uploadProgress < 0" class="hint">可拖拽文件到下方列表上传</span>
+      <span v-if="selectedCount" class="hint">已选 {{ selectedCount }} 项</span>
+      <span v-if="writable && uploadProgress < 0" class="hint">
+        可拖拽文件到列表上传，写操作经审批并保留快照
+      </span>
       <span v-if="uploadProgress >= 0" class="upload-state" role="status">
         <span>正在上传 {{ uploadIndex }}/{{ uploadCount }}</span>
         <span class="upload-name" :title="uploadName">{{ uploadName }}</span>
@@ -107,39 +140,30 @@ function pick(event: Event) {
 <style scoped>
 .toolbar {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: var(--sp-8);
 }
 
 .row {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-  min-width: 0;
 }
 
-.roots-wrap {
-  width: 280px;
-  max-width: 100%;
-}
-
-.roots {
-  width: 100%;
-}
-
-.path {
-  flex: 1 1 320px;
-  min-width: 0;
+.spacer {
+  flex: 1 1 var(--sp-16);
 }
 
 .crumbs {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
-  min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-family-code);
   font-size: var(--fs-hint);
 }
 
@@ -160,25 +184,109 @@ function pick(event: Event) {
   color: var(--color-text-4);
 }
 
+.jump {
+  position: relative;
+}
+
+.jump-trigger {
+  padding: 0 var(--sp-4);
+  color: rgb(var(--primary-6));
+  cursor: pointer;
+  font-size: var(--fs-hint);
+  list-style: none;
+  white-space: nowrap;
+}
+
+.jump-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.jump-pop {
+  position: absolute;
+  top: calc(100% + var(--sp-8));
+  left: 0;
+  z-index: 30;
+  display: flex;
+  width: min(560px, calc(100vw - var(--sp-32)));
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-popup);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+}
+
+.roots-wrap {
+  width: 280px;
+  max-width: 100%;
+}
+
+.roots-wrap > * {
+  width: 100%;
+}
+
+.jump-path {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.path {
+  min-width: 0;
+  flex: 1;
+}
+
+.search-slot {
+  min-width: 0;
+}
+
+.view-toggle {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-small);
+}
+
+.view-toggle button {
+  min-height: var(--control-height-sm);
+  padding: 0 var(--sp-8);
+  border: 0;
+  background: var(--color-bg-2);
+  color: var(--color-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-hint);
+}
+
+.view-toggle button + button {
+  border-left: 1px solid var(--color-border-2);
+}
+
+.view-toggle button.active {
+  background: rgba(var(--primary-6), 0.1);
+  color: rgb(var(--primary-6));
+}
+
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-  white-space: nowrap;
 }
 
 .upload-state {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-  min-width: 0;
-  max-width: 100%;
   color: var(--color-text-2);
   font-size: var(--fs-hint);
 }
 
 .upload-name {
-  flex: 0 1 240px;
+  flex: 0 1 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -186,5 +294,21 @@ function pick(event: Event) {
 
 .hidden-input {
   display: none;
+}
+
+@media (max-width: 900px) {
+  .spacer {
+    display: none;
+  }
+
+  .search-slot {
+    flex: 1 1 100%;
+    order: 5;
+  }
+
+  .jump-pop {
+    left: auto;
+    right: 0;
+  }
 }
 </style>

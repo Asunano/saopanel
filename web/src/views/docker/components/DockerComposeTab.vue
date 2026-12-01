@@ -8,6 +8,7 @@ import {
   type DockerComposeResult,
 } from '../../../api/docker'
 import {
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
@@ -114,15 +115,20 @@ onMounted(load)
 
 <template>
   <UiCard :bordered="false">
-    <div class="toolbar">
-      <UiInput
-        v-model="search"
-        allow-clear
-        placeholder="搜索项目、服务或容器"
-        class="search"
-      />
-      <UiButton :loading="loading" @click="load">刷新</UiButton>
-    </div>
+    <Toolbar aria-label="Compose 工具栏">
+      <template #start>
+        <span class="hint">{{ filtered.length }} 个项目已加载</span>
+      </template>
+      <template #end>
+        <UiInput
+          v-model="search"
+          allow-clear
+          placeholder="搜索项目、服务或容器"
+          class="search"
+        />
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
+      </template>
+    </Toolbar>
 
     <UiAlert type="info" title="只按项目启停现有成员">
       Compose 操作不删除、不重建容器，不改网络和卷，也不保证依赖顺序；
@@ -218,7 +224,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.toolbar,
 .project-head,
 .project-title,
 .name-row,
@@ -229,12 +234,6 @@ onMounted(load)
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-8);
-}
-
-.toolbar {
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
 }
 
 .search {

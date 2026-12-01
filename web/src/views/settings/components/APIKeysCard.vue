@@ -11,9 +11,11 @@ import {
   type UserRole,
 } from '../../../api/users'
 import {
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
   UiAlert,
   UiButton,
-  UiCard,
   UiEmpty,
   UiForm,
   UiFormItem,
@@ -23,14 +25,14 @@ import {
   UiSkeleton,
   UiSwitch,
   UiTable,
-  UiTag,
+  UiTypedConfirm,
   toast,
 } from '../../../components/ui'
 import {
   formatTime,
   KEY_COLUMNS,
-  roleColor,
   roleLabel,
+  roleTone,
   ROLE_OPTIONS,
 } from './usersModel'
 
@@ -146,15 +148,19 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="API 密钥">
-    <template #extra>
+  <SettingsSection
+    title="API 密钥"
+    description="脚本使用 Authorization: Bearer pk_… 调用 API。密钥只在创建时显示一次；管理员密钥默认也不能执行危险操作，必须显式勾选。"
+    :show-footer="false"
+  >
+    <template #header>
       <UiButton type="primary" @click="openCreate">新建密钥</UiButton>
     </template>
 
-    <p class="hint">
-      脚本使用 <code>Authorization: Bearer pk_…</code> 调用 API。密钥只在创建时显示一次；
-      管理员密钥默认也不能执行危险操作，必须显式勾选。
-    </p>
+    <SettingsRow label="权限边界" hint="撤销后使用该密钥的脚本会立即收到 401。">
+      <code>Authorization: Bearer pk_…</code>
+    </SettingsRow>
+
     <UiAlert v-if="error" type="error" title="密钥列表读取失败">
       {{ error }}
       <template #action>
@@ -176,12 +182,14 @@ onMounted(load)
           <span class="mono">{{ record.prefix }}…</span>
         </template>
         <template #role="{ record }">
-          <UiTag :color="roleColor(record.role)" size="small">{{ roleLabel(record.role) }}</UiTag>
+          <StatusTag :tone="roleTone(record.role)" :text="roleLabel(record.role)" />
         </template>
         <template #scopes="{ record }">
-          <UiTag v-if="record.scopes.includes('destructive')" color="orange" size="small">
-            可执行危险操作
-          </UiTag>
+          <StatusTag
+            v-if="record.scopes.includes('destructive')"
+            tone="warning"
+            text="可执行危险操作"
+          />
           <span v-else class="hint">无</span>
         </template>
         <template #used="{ record }">
@@ -195,9 +203,9 @@ onMounted(load)
         </template>
       </UiTable>
     </div>
-  </UiCard>
+  </SettingsSection>
 
-  <UiModal v-model:visible="createOpen" title="新建 API 密钥" :footer="false" :width="520">
+  <UiModal v-model:visible="createOpen" title="新建 API 密钥" :width="520">
     <UiForm layout="vertical">
       <UiFormItem label="名称" required>
         <UiInput v-model="form.name" placeholder="例如 ci-deploy" />
@@ -215,16 +223,17 @@ onMounted(load)
         </div>
       </UiFormItem>
     </UiForm>
-    <div class="modal-actions">
-      <UiButton @click="createOpen = false">取消</UiButton>
-      <UiButton type="primary" :loading="saving" @click="submitCreate">创建</UiButton>
-    </div>
+    <template #footer>
+      <div class="modal-actions">
+        <UiButton @click="createOpen = false">取消</UiButton>
+        <UiButton type="primary" :loading="saving" @click="submitCreate">创建</UiButton>
+      </div>
+    </template>
   </UiModal>
 
   <UiModal
     v-model:visible="tokenOpen"
     :title="`密钥已创建：${tokenName}`"
-    :footer="false"
     :width="560"
     :mask-closable="false"
   >
@@ -232,19 +241,24 @@ onMounted(load)
       关闭此窗口后无法再次查看。请立即复制并保存在安全位置。
     </UiAlert>
     <UiInput :model-value="tokenValue" readonly class="token-input" />
-    <div class="modal-actions">
-      <UiButton @click="copyToken">复制</UiButton>
-      <UiButton type="primary" @click="tokenOpen = false">我已保存</UiButton>
-    </div>
+    <template #footer>
+      <div class="modal-actions">
+        <UiButton @click="copyToken">复制</UiButton>
+        <UiButton type="primary" @click="tokenOpen = false">我已保存</UiButton>
+      </div>
+    </template>
   </UiModal>
 
-  <UiModal v-model:visible="revokeOpen" title="撤销 API 密钥" :footer="false" :width="460">
-    <p>确认撤销 <strong>{{ revokeTarget?.name }}</strong>？使用该密钥的脚本会立即收到 401。</p>
-    <div class="modal-actions">
-      <UiButton @click="revokeOpen = false">取消</UiButton>
-      <UiButton status="danger" :loading="saving" @click="confirmRevoke">撤销</UiButton>
-    </div>
-  </UiModal>
+  <UiTypedConfirm
+    v-model:visible="revokeOpen"
+    title="撤销 API 密钥"
+    :expected="revokeTarget?.name ?? ''"
+    :description="`确认撤销 ${revokeTarget?.name ?? ''}？使用该密钥的脚本会立即收到 401，且无法恢复。`"
+    confirm-label="撤销"
+    danger
+    :busy="saving"
+    @confirm="confirmRevoke"
+  />
 </template>
 
 <style scoped>
@@ -268,7 +282,6 @@ onMounted(load)
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
 }
 
 .table-wrap {

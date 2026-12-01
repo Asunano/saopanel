@@ -39,9 +39,14 @@ watch(tab, () => {
 
 <template>
   <PageShell>
-    <PageHeader title="监控" description="实时节点快照、7 天历史曲线与阈值告警。">
+    <PageHeader
+      title="监控"
+      description="实时节点快照、7 天历史曲线与阈值告警。"
+      compact
+      description-collapsible
+    >
       <template #extra>
-        <UiButton :disabled="!isAdmin" @click="refreshKey += 1">刷新</UiButton>
+        <UiButton v-if="tab !== 'history'" :disabled="!isAdmin" @click="refreshKey += 1">刷新</UiButton>
       </template>
     </PageHeader>
 

@@ -14,14 +14,20 @@ import {
   type NotificationChannel,
 } from '../../../api/monitor'
 import {
+  EmptyState,
+  RowActions,
+  StatusTag,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
+  UiInput,
   UiTable,
-  UiTag,
   UiTypedConfirm,
   toast,
+  type RowActionItem,
+  type StatusTone,
 } from '../../../components/ui'
 import AlertRuleModal from './AlertRuleModal.vue'
 
@@ -29,6 +35,9 @@ const props = defineProps<{ refreshKey: number }>()
 const rules = ref<AlertRule[]>([])
 const nodes = ref<NodeView[]>([])
 const channels = ref<NotificationChannel[]>([])
+const query = ref('')
+const page = ref(1)
+const pageSize = ref(20)
 const loading = ref(true)
 const error = ref('')
 const modalOpen = ref(false)
@@ -46,8 +55,8 @@ const columns = [
   { title: '持续', dataIndex: 'duration_sec', slotName: 'duration', width: 110 },
   { title: '级别', dataIndex: 'severity', slotName: 'severity', width: 100 },
   { title: '通知', dataIndex: 'channel_ids', slotName: 'channels', width: 150 },
-  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 80 },
-  { title: '操作', slotName: 'actions', width: 150 },
+  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 90 },
+  { title: '操作', slotName: 'actions', width: 100 },
 ]
 const metricLabels: Record<string, string> = {
   cpu: 'CPU',
@@ -57,27 +66,31 @@ const metricLabels: Record<string, string> = {
   load5: '负载 5m',
   load15: '负载 15m',
 }
-const operatorLabels: Record<string, string> = {
-  gt: '>',
-  gte: '>=',
-  lt: '<',
-  lte: '<=',
-}
-const severityLabels: Record<string, string> = {
-  info: '提示',
-  warning: '警告',
-  critical: '严重',
-}
+const operatorLabels: Record<string, string> = { gt: '>', gte: '>=', lt: '<', lte: '<=' }
+const severityLabels: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' }
 const channelNames = computed(() => {
   const map = new Map<string, string>()
   for (const channel of channels.value) map.set(channel.id, channel.name)
   return map
 })
+const filteredRules = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  if (!needle) return rules.value
+  return rules.value.filter((rule) =>
+    [rule.name, rule.node_id, condition(rule), severityLabels[rule.severity]]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(needle)),
+  )
+})
+const pagedRules = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredRules.value.slice(start, start + pageSize.value)
+})
 
-function severityColour(severity: string): string {
-  if (severity === 'critical') return 'red'
-  if (severity === 'warning') return 'orange'
-  return 'blue'
+function severityTone(value: string): StatusTone {
+  if (value === 'critical') return 'danger'
+  if (value === 'warning') return 'warning'
+  return 'info'
 }
 
 function condition(rule: AlertRule): string {
@@ -91,8 +104,20 @@ function duration(sec: number): string {
   return `${(sec / 3600).toFixed(1)} 小时`
 }
 
+function rowActions(rule: AlertRule): RowActionItem[] {
+  return [
+    { key: 'edit', label: '编辑' },
+    { key: 'delete', label: '删除', danger: true, dividerBefore: true, title: `删除 ${rule.name}` },
+  ]
+}
+
+function act(rule: AlertRule, key: string) {
+  if (key === 'edit') openEdit(rule)
+  else if (key === 'delete') askRemove(rule)
+}
+
 async function load() {
-  loading.value = true
+  loading.value = !rules.value.length
   try {
     const [ruleList, overview, channelList] = await Promise.all([
       listRules(),
@@ -159,28 +184,46 @@ async function remove(typed: string) {
   }
 }
 
+function changeSize(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
+watch(query, () => {
+  page.value = 1
+})
 onMounted(load)
 watch(() => props.refreshKey, load)
 </script>
 
 <template>
   <UiCard :bordered="false" title="阈值告警规则">
-    <div class="toolbar">
-      <span class="hint">条件持续满足 duration 才触发；每个规则/节点同一时间只有一条未关闭事件。</span>
-      <UiButton type="primary" size="small" @click="openCreate">新建规则</UiButton>
-    </div>
+    <Toolbar>
+      <template #start>
+        <UiButton type="primary" size="small" @click="openCreate">新建规则</UiButton>
+        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
+      </template>
+      <template #context>
+        <span class="hint">{{ filteredRules.length }} 条规则 · 条件持续满足后才触发</span>
+      </template>
+      <template #end>
+        <UiInput v-model="query" class="rule-search" placeholder="搜索规则、节点或条件" allow-clear />
+      </template>
+    </Toolbar>
+
     <UiAlert v-if="error" type="error" title="告警规则读取失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重试</UiButton>
       </template>
     </UiAlert>
+
     <div class="table-wrap">
       <UiTable
-        :data="rules"
+        :data="pagedRules"
         :columns="columns"
         :pagination="false"
-        :scroll="{ x: 900 }"
+        :scroll="{ x: '100%', minWidth: 900 }"
         row-key="id"
         :loading="loading"
       >
@@ -193,35 +236,41 @@ watch(() => props.refreshKey, load)
         <template #condition="{ record }">
           <span class="mono">{{ condition(record) }}</span>
         </template>
-        <template #duration="{ record }">
-          <span>{{ duration(record.duration_sec) }}</span>
-        </template>
+        <template #duration="{ record }">{{ duration(record.duration_sec) }}</template>
         <template #channels="{ record }">
           <span class="hint">
             {{ record.channel_ids.map((id: string) => channelNames.get(id) ?? id).join('、') || '站内事件' }}
           </span>
         </template>
         <template #severity="{ record }">
-          <UiTag :color="severityColour(record.severity)" size="small">
-            {{ severityLabels[record.severity] ?? record.severity }}
-          </UiTag>
+          <StatusTag :tone="severityTone(record.severity)" :text="severityLabels[record.severity] ?? record.severity" />
         </template>
         <template #enabled="{ record }">
-          <UiTag :color="record.enabled ? 'green' : 'gray'" size="small">
-            {{ record.enabled ? '启用' : '停用' }}
-          </UiTag>
+          <StatusTag :tone="record.enabled ? 'success' : 'neutral'" :text="record.enabled ? '启用' : '停用'" />
         </template>
         <template #actions="{ record }">
-          <div class="row-actions">
-            <UiButton size="small" @click="openEdit(record)">编辑</UiButton>
-            <UiButton size="small" status="danger" @click="askRemove(record)">删除</UiButton>
-          </div>
+          <RowActions :actions="rowActions(record)" :max-visible="1" @action="act(record, $event)" />
+        </template>
+        <template #empty>
+          <EmptyState
+            :kind="error ? 'error' : query ? 'filtered' : 'empty'"
+            :title="error ? '规则读取失败' : query ? '没有匹配的规则' : '还没有告警规则'"
+            :reason="error || (query ? '当前搜索条件下没有规则。' : '建议先为 CPU、内存和根盘各建一条持续 5 分钟的阈值规则。')"
+            :next="error ? '检查监控存储后重试。' : query ? '清除搜索后再试。' : '新建规则后，事件会显示在告警事件页。'"
+          />
         </template>
       </UiTable>
     </div>
-    <UiEmpty v-if="!loading && rules.length === 0 && !error" description="还没有告警规则">
-      建议先为 CPU、内存和根盘各建一条“持续 5 分钟”的阈值规则。
-    </UiEmpty>
+
+    <TableFooter
+      :total="filteredRules.length"
+      :shown="pagedRules.length"
+      :page="page"
+      :page-size="pageSize"
+      :page-sizes="[10, 20, 50]"
+      @page-change="page = $event"
+      @page-size-change="changeSize"
+    />
   </UiCard>
 
   <AlertRuleModal
@@ -248,21 +297,14 @@ watch(() => props.refreshKey, load)
 </template>
 
 <style scoped>
-.toolbar,
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.toolbar {
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
+.rule-search {
+  width: 260px;
+  max-width: 100%;
 }
 
 .table-wrap {
   min-width: 0;
+  margin-top: var(--sp-12);
   overflow-x: auto;
 }
 
@@ -272,20 +314,18 @@ watch(() => props.refreshKey, load)
   gap: var(--sp-4);
 }
 
-.row-actions {
-  flex-wrap: nowrap;
-}
-
 .mono {
   font-family: var(--font-family-code);
-}
-
-.block {
-  display: block;
 }
 
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (max-width: 720px) {
+  .rule-search {
+    width: 100%;
+  }
 }
 </style>

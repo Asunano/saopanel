@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ackEvent,
   closeEvent,
@@ -8,19 +8,29 @@ import {
   type AlertEvent,
 } from '../../../api/monitor'
 import {
+  EmptyState,
+  RowActions,
+  StatusTag,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
+  UiInput,
   UiSelect,
   UiTable,
-  UiTag,
   toast,
+  type RowActionItem,
+  type StatusTone,
 } from '../../../components/ui'
 
 const props = defineProps<{ refreshKey: number }>()
 const events = ref<AlertEvent[]>([])
 const status = ref('all')
+const severity = ref('all')
+const query = ref('')
+const page = ref(1)
+const pageSize = ref(20)
 const loading = ref(true)
 const error = ref('')
 const busy = ref('')
@@ -32,13 +42,19 @@ const statusOptions = [
   { label: '已恢复', value: 'resolved' },
   { label: '已关闭', value: 'closed' },
 ]
+const severityOptions = [
+  { label: '全部级别', value: 'all' },
+  { label: '严重', value: 'critical' },
+  { label: '警告', value: 'warning' },
+  { label: '提示', value: 'info' },
+]
 const columns = [
   { title: '时间', dataIndex: 'started_at', slotName: 'time', width: 170 },
   { title: '规则 / 节点', dataIndex: 'rule_name', slotName: 'rule' },
   { title: '值 / 条件', dataIndex: 'value', slotName: 'value', width: 180 },
   { title: '级别', dataIndex: 'severity', slotName: 'severity', width: 100 },
   { title: '状态', dataIndex: 'status', slotName: 'status', width: 110 },
-  { title: '操作', slotName: 'actions', width: 160 },
+  { title: '操作', slotName: 'actions', width: 100 },
 ]
 const metricLabels: Record<string, string> = {
   cpu: 'CPU',
@@ -49,39 +65,75 @@ const metricLabels: Record<string, string> = {
   load15: '负载 15m',
 }
 const operatorLabels: Record<string, string> = { gt: '>', gte: '>=', lt: '<', lte: '<=' }
-const severityLabels: Record<string, string> = {
-  info: '提示',
-  warning: '警告',
-  critical: '严重',
-}
+const severityLabels: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' }
 const statusLabels: Record<string, string> = {
   firing: '触发中',
   acknowledged: '已确认',
   resolved: '已恢复',
   closed: '已关闭',
 }
+const filtered = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  return events.value.filter((event) => {
+    if (severity.value !== 'all' && event.severity !== severity.value) return false
+    if (!needle) return true
+    return [event.rule_name, event.node_id, event.message, event.metric]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(needle))
+  })
+})
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
+})
 
-function severityColour(value: string): string {
-  if (value === 'critical') return 'red'
-  if (value === 'warning') return 'orange'
-  return 'blue'
+function severityTone(value: string): StatusTone {
+  if (value === 'critical') return 'danger'
+  if (value === 'warning') return 'warning'
+  return 'info'
 }
 
-function statusColour(value: string): string {
-  if (value === 'firing') return 'red'
-  if (value === 'acknowledged') return 'orange'
-  if (value === 'resolved') return 'green'
-  return 'gray'
+function statusTone(value: string): StatusTone {
+  if (value === 'firing') return 'danger'
+  if (value === 'acknowledged') return 'warning'
+  if (value === 'resolved') return 'success'
+  return 'neutral'
 }
 
 function time(ts: number): string {
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+function rowActions(event: AlertEvent): RowActionItem[] {
+  const actions: RowActionItem[] = []
+  if (event.status === 'firing') {
+    actions.push({
+      key: 'ack',
+      label: '确认',
+      disabled: busy.value === `ack:${event.id}`,
+    })
+  }
+  if (event.status === 'firing' || event.status === 'acknowledged') {
+    actions.push({
+      key: 'close',
+      label: '关闭',
+      danger: true,
+      dividerBefore: actions.length > 0,
+      disabled: busy.value === `close:${event.id}`,
+    })
+  }
+  return actions
+}
+
+function act(event: AlertEvent, action: string) {
+  if (action === 'ack') void change(event, 'ack')
+  else if (action === 'close') void change(event, 'close')
+}
+
 async function load() {
-  loading.value = true
+  loading.value = !events.value.length
   try {
-    events.value = await listEvents(status.value)
+    events.value = await listEvents(status.value, '', 500)
     error.value = ''
   } catch (e) {
     error.value = describeMonitorError(e)
@@ -90,7 +142,7 @@ async function load() {
   }
 }
 
-async function act(event: AlertEvent, action: 'ack' | 'close') {
+async function change(event: AlertEvent, action: 'ack' | 'close') {
   busy.value = `${action}:${event.id}`
   try {
     if (action === 'ack') await ackEvent(event.id)
@@ -98,39 +150,58 @@ async function act(event: AlertEvent, action: 'ack' | 'close') {
     toast.success(action === 'ack' ? '告警已确认' : '告警已关闭')
     await load()
   } catch (e) {
-    toast.error(describeMonitorError(e))
     error.value = describeMonitorError(e)
+    toast.error(error.value)
   } finally {
     busy.value = ''
   }
 }
 
+function changeSize(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
+watch(status, () => {
+  page.value = 1
+  void load()
+})
+watch([query, severity], () => {
+  page.value = 1
+})
 onMounted(load)
 watch(() => props.refreshKey, load)
-watch(status, load)
 </script>
 
 <template>
   <UiCard :bordered="false" title="告警事件">
-    <div class="toolbar">
-      <div class="filter">
-        <UiSelect v-model="status" :options="statusOptions" />
-      </div>
-      <UiButton :loading="loading" @click="load">刷新</UiButton>
-      <span class="hint">恢复后自动 resolved；确认只改变处理状态，不会抑制未恢复事件。</span>
-    </div>
+    <Toolbar>
+      <template #start>
+        <UiSelect v-model="status" class="status-filter" :options="statusOptions" />
+        <UiSelect v-model="severity" class="severity-filter" :options="severityOptions" />
+      </template>
+      <template #context>
+        <span class="hint">{{ filtered.length }} / {{ events.length }} 条 · 最多读取最近 500 条</span>
+      </template>
+      <template #end>
+        <UiInput v-model="query" class="event-search" placeholder="搜索规则、节点或消息" allow-clear />
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
+      </template>
+    </Toolbar>
+
     <UiAlert v-if="error" type="error" title="告警事件读取失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重试</UiButton>
       </template>
     </UiAlert>
+
     <div class="table-wrap">
       <UiTable
-        :data="events"
+        :data="paged"
         :columns="columns"
         :pagination="false"
-        :scroll="{ x: 900 }"
+        :scroll="{ x: '100%', minWidth: 900 }"
         row-key="id"
         :loading="loading"
       >
@@ -152,62 +223,60 @@ watch(status, load)
           </span>
         </template>
         <template #severity="{ record }">
-          <UiTag :color="severityColour(record.severity)" size="small">
-            {{ severityLabels[record.severity] ?? record.severity }}
-          </UiTag>
+          <StatusTag :tone="severityTone(record.severity)" :text="severityLabels[record.severity] ?? record.severity" />
         </template>
         <template #status="{ record }">
-          <UiTag :color="statusColour(record.status)" size="small">
-            {{ statusLabels[record.status] ?? record.status }}
-          </UiTag>
+          <StatusTag :tone="statusTone(record.status)" :text="statusLabels[record.status] ?? record.status" dot />
         </template>
         <template #actions="{ record }">
-          <div class="row-actions">
-            <UiButton
-              v-if="record.status === 'firing'"
-              size="small"
-              :loading="busy === `ack:${record.id}`"
-              @click="act(record, 'ack')"
-            >
-              确认
-            </UiButton>
-            <UiButton
-              v-if="record.status === 'firing' || record.status === 'acknowledged'"
-              size="small"
-              status="danger"
-              :loading="busy === `close:${record.id}`"
-              @click="act(record, 'close')"
-            >
-              关闭
-            </UiButton>
-          </div>
+          <RowActions
+            v-if="rowActions(record).length"
+            :actions="rowActions(record)"
+            :max-visible="1"
+            @action="act(record, $event)"
+          />
+          <span v-else class="hint">已结束</span>
+        </template>
+        <template #empty>
+          <EmptyState
+            :kind="error ? 'error' : query || severity !== 'all' ? 'filtered' : 'empty'"
+            :title="error ? '事件读取失败' : query || severity !== 'all' ? '没有匹配的事件' : '暂无告警事件'"
+            :reason="error || (query || severity !== 'all' ? '当前筛选条件下没有告警事件。' : '阈值触发后，事件会按时间显示在这里。')"
+            :next="error ? '检查监控存储后重试。' : query || severity !== 'all' ? '调整筛选或清除搜索后再试。' : '检查规则是否启用，或等待下一次采样。'"
+          />
         </template>
       </UiTable>
     </div>
-    <UiEmpty v-if="!loading && events.length === 0 && !error" description="暂无告警事件" />
+
+    <TableFooter
+      :total="filtered.length"
+      :shown="paged.length"
+      :page="page"
+      :page-size="pageSize"
+      :page-sizes="[10, 20, 50, 100]"
+      @page-change="page = $event"
+      @page-size-change="changeSize"
+    />
   </UiCard>
 </template>
 
 <style scoped>
-.toolbar,
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
+.status-filter {
+  width: 150px;
 }
 
-.toolbar {
-  margin-bottom: var(--sp-12);
+.severity-filter {
+  width: 130px;
 }
 
-.filter {
-  width: 160px;
+.event-search {
+  width: 240px;
   max-width: 100%;
 }
 
 .table-wrap {
   min-width: 0;
+  margin-top: var(--sp-12);
   overflow-x: auto;
 }
 
@@ -215,10 +284,6 @@ watch(status, load)
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-}
-
-.row-actions {
-  flex-wrap: nowrap;
 }
 
 .mono {
@@ -232,5 +297,13 @@ watch(status, load)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (max-width: 720px) {
+  .status-filter,
+  .severity-filter,
+  .event-search {
+    width: 100%;
+  }
 }
 </style>

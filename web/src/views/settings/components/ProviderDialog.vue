@@ -159,7 +159,6 @@ function close() {
     :visible="visible"
     :title="title"
     :width="520"
-    :footer="false"
     :mask-closable="false"
     @cancel="close"
   >
@@ -205,15 +204,17 @@ function close() {
 
     <UiAlert v-if="probe" :type="probe.ok ? 'success' : 'error'">{{ probe.text }}</UiAlert>
 
-    <div class="actions">
-      <UiButton :loading="testing" :disabled="!canTest || busy" @click="runTest">测试连接</UiButton>
-      <div class="actions-right">
-        <UiButton @click="close">取消</UiButton>
-        <UiButton type="primary" :loading="busy" :disabled="!canSubmit" @click="submit">
-          {{ mode === 'rekey' ? '更新 Key' : '保存' }}
-        </UiButton>
+    <template #footer>
+      <div class="actions">
+        <UiButton :loading="testing" :disabled="!canTest || busy" @click="runTest">测试连接</UiButton>
+        <div class="actions-right">
+          <UiButton @click="close">取消</UiButton>
+          <UiButton type="primary" :loading="busy" :disabled="!canSubmit" @click="submit">
+            {{ mode === 'rekey' ? '更新 Key' : '保存' }}
+          </UiButton>
+        </div>
       </div>
-    </div>
+    </template>
   </UiModal>
 </template>
 
@@ -229,7 +230,6 @@ function close() {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-  margin-top: var(--sp-8);
 }
 
 .actions-right {

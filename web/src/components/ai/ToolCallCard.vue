@@ -2,9 +2,8 @@
 // One tool call, from "the model asked" to "here is what came back". The risk
 // tag says how dangerous the call is; the status tag says what happened, and
 // a failure is red, not grey.
-
 import { computed, ref } from 'vue'
-import { UiButton, UiTag } from '../ui'
+import { StatusTag, UiButton } from '../ui'
 import { parseToolFailure } from './toolErrors'
 
 const props = defineProps<{
@@ -23,10 +22,10 @@ const RESULT_CHARS = 160
 
 // read is neutral, write asks for attention, destructive is the one that can
 // lose data. Colours are Arco's own tag palette, not a custom theme.
-const riskColour = computed(() => {
-  if (props.risk === 'destructive') return 'red'
-  if (props.risk === 'write') return 'orange'
-  return 'gray'
+const riskTone = computed(() => {
+  if (props.risk === 'destructive') return 'danger' as const
+  if (props.risk === 'write') return 'warning' as const
+  return 'neutral' as const
 })
 
 const riskLabel = computed(() => {
@@ -40,11 +39,12 @@ const riskLabel = computed(() => {
   }
 })
 
-const statusColour = computed(() => {
-  if (props.status === 'ok') return 'green'
-  if (props.status === 'failed') return 'red'
-  if (props.status === 'running') return 'arcoblue'
-  return 'gray'
+const statusTone = computed(() => {
+  if (props.status === 'ok') return 'success' as const
+  if (props.status === 'failed') return 'danger' as const
+  if (props.status === 'running') return 'info' as const
+  if (props.status === 'proposed') return 'warning' as const
+  return 'neutral' as const
 })
 
 const statusText = computed(() => {
@@ -205,15 +205,15 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
   <div class="tool" :class="{ expanded }">
     <div class="head">
       <code class="name">{{ name }}</code>
-      <UiTag :color="riskColour" size="small">{{ riskLabel }}</UiTag>
-      <UiTag :color="statusColour" size="small">{{ statusText }}</UiTag>
-      <UiTag v-if="argsTruncated" color="orange" size="small">参数预览已截断</UiTag>
+      <StatusTag :tone="riskTone" :text="riskLabel" />
+      <StatusTag :tone="statusTone" :text="statusText" />
+      <StatusTag v-if="argsTruncated" tone="warning" text="参数预览已截断" />
       <UiButton v-if="collapsed" class="toggle" type="text" size="mini" @click="expanded = !expanded">
         {{ expanded ? '收起' : '展开' }}
       </UiButton>
     </div>
     <div v-if="failure" class="failure">
-      <UiTag color="red" size="small">{{ failure.type }}</UiTag>
+      <StatusTag tone="danger" :text="failure.type" />
       <span class="failure-text">{{ failure.message }}</span>
       <code v-if="failure.code" class="failure-code">{{ failure.code }}</code>
     </div>

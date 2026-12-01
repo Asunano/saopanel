@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { NodeView } from '../../../api'
 import { describeMonitorError, getMonitorOverview, type MonitorOverview } from '../../../api/monitor'
-import { UiAlert, UiButton, UiCard, UiDescriptions, UiEmpty, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiButton, UiCard, UiDescriptions, UiEmpty } from '../../../components/ui'
 import SnapshotMetrics from './SnapshotMetrics.vue'
 import { ago, percent } from '../format'
 
@@ -114,9 +114,11 @@ watch(() => props.refreshKey, refresh)
       >
         <span class="node-head">
           <strong>{{ node.name }}</strong>
-          <UiTag :color="node.status === 'online' ? 'green' : 'gray'" size="small">
-            {{ node.status === 'online' ? '在线' : '离线' }}
-          </UiTag>
+          <StatusTag
+            :tone="node.status === 'online' ? 'success' : 'neutral'"
+            :text="node.status === 'online' ? '在线' : '离线'"
+            dot
+          />
         </span>
         <span class="hint">{{ node.os }}/{{ node.arch }} · agent {{ node.agent_version }}</span>
         <span class="node-line">CPU {{ nodeCPU(node) }}</span>

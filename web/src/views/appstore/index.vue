@@ -1,16 +1,11 @@
 <script setup lang="ts">
-// Card grid, not a wide table: an app has a version pair, state, requirements
-// and a primary action, and those do not fit into five narrow columns on the
-// same 1600px workspace. Index state sits above the grid so a signature or
-// download failure is never hidden behind a generic list error.
-
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  EmptyState,
   PageHeader,
   PageShell,
   UiAlert,
   UiButton,
-  UiEmpty,
   UiSkeleton,
   toast,
 } from '../../components/ui'
@@ -26,8 +21,13 @@ import {
 } from '../../api/appstore'
 import { session } from '../../state'
 import AppActionModal from './components/AppActionModal.vue'
+import AppStoreFilters from './components/AppStoreFilters.vue'
+import AppDetailModal from './components/AppDetailModal.vue'
 import AppStoreCard from './components/AppStoreCard.vue'
 import IndexStatusBar from './components/IndexStatusBar.vue'
+
+type CatalogFilter = 'all' | 'installed' | 'update'
+type ActionMode = 'install' | 'upgrade' | 'uninstall'
 
 const apps = ref<AppView[]>([])
 const index = ref<AppIndexStatus | null>(null)
@@ -37,6 +37,10 @@ const loading = ref(true)
 const indexLoading = ref(false)
 const refreshing = ref(false)
 const busy = ref('')
+const search = ref('')
+const filter = ref<CatalogFilter>('all')
+const detailApp = ref<AppView | null>(null)
+const detailOpen = ref(false)
 let timer: number | undefined
 
 const isAdmin = computed(() => session.user?.role === 'admin')
@@ -46,16 +50,36 @@ const anyBusy = computed(() =>
 
 const action = ref<{
   open: boolean
-  mode: 'install' | 'upgrade'
+  mode: ActionMode
   app: AppView | null
   error: string
 }>({ open: false, mode: 'install', app: null, error: '' })
+
+const counts = computed(() => ({
+  all: apps.value.length,
+  installed: apps.value.filter((app) => app.state !== 'not_installed').length,
+  update: apps.value.filter((app) => !!app.update_available).length,
+}))
+
+const filteredApps = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return apps.value.filter((app) => {
+    if (filter.value === 'installed' && app.state === 'not_installed') return false
+    if (filter.value === 'update' && !app.update_available) return false
+    if (!query) return true
+    const haystack = [app.name, app.id, app.summary, ...app.capabilities].join(' ').toLowerCase()
+    return haystack.includes(query)
+  })
+})
+
+const hasFilter = computed(() => filter.value !== 'all' || search.value.trim() !== '')
 
 function describe(e: unknown): string {
   return e instanceof AppError ? `${e.code}: ${e.message}` : String(e)
 }
 
 async function loadApps() {
+  if (apps.value.length === 0) loading.value = true
   try {
     apps.value = await listApps()
     error.value = ''
@@ -97,8 +121,13 @@ async function refreshSignedIndex() {
   }
 }
 
-function ask(mode: 'install' | 'upgrade', app: AppView) {
+function ask(mode: ActionMode, app: AppView) {
   action.value = { open: true, mode, app, error: '' }
+}
+
+function openDetails(app: AppView) {
+  detailApp.value = app
+  detailOpen.value = true
 }
 
 async function confirmAction() {
@@ -107,15 +136,22 @@ async function confirmAction() {
   busy.value = target.id
   action.value.error = ''
   try {
-    const result =
+    if (action.value.mode === 'upgrade') {
+      const result = await upgradeApp(target.id)
+      apps.value = result.apps ?? []
+    } else {
+      apps.value = await act(action.value.mode, target.id)
+    }
+    const label =
       action.value.mode === 'upgrade'
-        ? await upgradeApp(target.id)
-        : { apps: await act('install', target.id), job: undefined }
-    apps.value = result.apps ?? []
+        ? `已提交 ${target.name} 升级`
+        : action.value.mode === 'uninstall'
+          ? `已提交 ${target.name} 卸载`
+          : `已提交 ${target.name} 安装`
     action.value.open = false
     action.value.app = null
     error.value = ''
-    toast.success(action.value.mode === 'upgrade' ? `已提交 ${target.name} 升级` : `已提交 ${target.name} 安装`)
+    toast.success(label)
   } catch (e) {
     action.value.error = describe(e)
   } finally {
@@ -136,6 +172,11 @@ async function run(op: string, app: AppView) {
   }
 }
 
+function clearFilters() {
+  search.value = ''
+  filter.value = 'all'
+}
+
 onMounted(() => {
   void loadApps()
   void loadIndex()
@@ -152,8 +193,9 @@ onUnmounted(() => {
 <template>
   <PageShell>
     <PageHeader
+      compact
       title="应用商店"
-      description="静态包由面板托管；可选签名索引热更新，升级复用安装 job，失败保留或回滚旧版本。"
+      description="静态包由面板托管；签名索引可热更新，安装与升级复用后台 job。"
     >
       <template #extra>
         <UiButton :loading="loading" @click="loadApps">刷新应用</UiButton>
@@ -169,10 +211,6 @@ onUnmounted(() => {
       </template>
     </PageHeader>
 
-    <UiAlert v-if="!isAdmin" type="info" title="索引状态仅管理员可见">
-      当前账号可以查看和操作本地应用清单；签名索引配置与刷新不向非管理员开放。
-    </UiAlert>
-
     <UiSkeleton v-if="indexLoading && !index" :animation="true" />
     <IndexStatusBar v-else-if="index" :status="index" />
 
@@ -183,48 +221,91 @@ onUnmounted(() => {
       </template>
     </UiAlert>
 
-    <UiAlert v-if="index && !index.configured" type="warning" title="签名索引尚未配置">
-      <p>
-        当前使用本地清单。要启用热更新，请在面板环境设置
-        <code>SAOPANEL_APPSTORE_INDEX_URL</code> 与
-        <code>SAOPANEL_APPSTORE_INDEX_PUBKEY</code>，然后重启面板。
-      </p>
-      <p class="hint">
-        生产环境只接受 HTTPS；本地回环地址仅用于测试。索引和每个 manifest 都会校验大小、签名与 sha256。
-      </p>
-    </UiAlert>
-
-    <UiAlert v-if="error" type="error" title="应用操作失败">
+    <UiAlert v-else-if="error && apps.length" type="error" title="应用操作失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="loadApps">重新读取</UiButton>
       </template>
     </UiAlert>
 
+    <UiAlert v-else-if="!isAdmin" type="info" title="索引状态仅管理员可见">
+      当前账号可以查看和操作本地应用清单；签名索引配置与刷新不向非管理员开放。
+    </UiAlert>
+
+    <UiAlert v-else-if="index && !index.configured" type="warning" title="签名索引尚未配置">
+      <p>
+        当前使用本地清单。要启用热更新，请在面板环境设置
+        <code>SAOPANEL_APPSTORE_INDEX_URL</code> 与
+        <code>SAOPANEL_APPSTORE_INDEX_PUBKEY</code>，然后重启面板。
+      </p>
+      <p class="hint">
+        生产环境只接受 HTTPS；索引和每个 manifest 都会校验大小、签名与 sha256。
+      </p>
+    </UiAlert>
+
+    <AppStoreFilters
+      v-if="apps.length"
+      v-model:filter="filter"
+      v-model:search="search"
+      :counts="counts"
+      :shown="filteredApps.length"
+    />
+
     <UiSkeleton v-if="loading && apps.length === 0" :animation="true" />
-    <UiEmpty v-else-if="apps.length === 0 && !error" description="当前索引没有可用应用">
-      <UiButton
-        v-if="isAdmin && index?.configured"
-        type="primary"
-        :loading="refreshing"
-        @click="refreshSignedIndex"
-      >
-        刷新签名索引
-      </UiButton>
-    </UiEmpty>
+
+    <EmptyState
+      v-else-if="apps.length === 0 && error"
+      kind="error"
+      title="应用清单读取失败"
+      :reason="error"
+      next="检查面板与节点状态后重试；已有卡片不会被清空。"
+      cta="重新读取"
+      :busy="loading"
+      @action="loadApps"
+    />
+
+    <EmptyState
+      v-else-if="apps.length === 0"
+      title="当前索引没有可用应用"
+      reason="本地清单为空，或签名索引还没有生成可用的应用记录。"
+      next="管理员可以刷新签名索引，或检查面板内置清单。"
+    >
+      <template #actions>
+        <UiButton
+          v-if="isAdmin && index?.configured"
+          type="primary"
+          :loading="refreshing"
+          @click="refreshSignedIndex"
+        >
+          刷新签名索引
+        </UiButton>
+        <UiButton v-else :loading="loading" @click="loadApps">重新读取</UiButton>
+      </template>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="filteredApps.length === 0"
+      kind="filtered"
+      title="没有匹配的应用"
+      reason="当前搜索词或分类没有匹配记录。"
+      next="清除筛选后查看完整应用目录。"
+      cta="清除筛选"
+      @action="clearFilters"
+    />
 
     <div v-else class="app-grid">
       <AppStoreCard
-        v-for="app in apps"
+        v-for="app in filteredApps"
         :key="app.id"
         :app="app"
         :busy="busy === app.id"
         @install="ask('install', $event)"
         @upgrade="ask('upgrade', $event)"
+        @uninstall="ask('uninstall', $event)"
         @start="run('start', $event)"
         @stop="run('stop', $event)"
-        @uninstall="run('uninstall', $event)"
         @cancel="run('cancel', $event)"
+        @details="openDetails"
       />
     </div>
 
@@ -236,6 +317,8 @@ onUnmounted(() => {
       :error="action.error"
       @confirm="confirmAction"
     />
+
+    <AppDetailModal v-model:visible="detailOpen" :app="detailApp" />
   </PageShell>
 </template>
 

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { SSHAudit } from '../../../api/security'
-import { UiAlert, UiCard, UiDescriptions, UiEmpty, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiCard, UiDescriptions, UiEmpty, type StatusTone } from '../../../components/ui'
 import SecuritySSHHarden from './SecuritySSHHarden.vue'
 
 const props = defineProps<{ ssh: SSHAudit }>()
 const emit = defineEmits<{ (e: 'applied'): void }>()
 
-const colour: Record<string, string> = {
-  pass: 'green',
-  info: 'blue',
-  warning: 'orange',
-  fail: 'red',
+const tone: Record<string, StatusTone> = {
+  pass: 'success',
+  info: 'info',
+  warning: 'warning',
+  fail: 'danger',
 }
 
 const label: Record<string, string> = {
@@ -48,9 +48,7 @@ function settingsRows() {
       <div v-else class="check-list">
         <article v-for="check in ssh.checks" :key="check.key" class="check">
           <div class="check-head">
-            <UiTag :color="colour[check.status] ?? 'gray'" size="small">
-              {{ label[check.status] ?? check.status }}
-            </UiTag>
+            <StatusTag :tone="tone[check.status] ?? 'neutral'" :text="label[check.status] ?? check.status" />
             <strong class="mono">{{ check.key }}</strong>
             <span class="mono">{{ check.value }}</span>
           </div>

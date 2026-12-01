@@ -21,7 +21,16 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: var(--sp-16);
+  gap: var(--sp-12);
+}
+
+.file-toolbar-panel {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
 }
 
 .file-list-panel {
@@ -52,15 +61,21 @@
 }
 
 .file-list-body {
+  display: flex;
   min-height: 0;
   flex: 1;
-  overflow: auto;
-  padding: var(--sp-8) var(--sp-16) var(--sp-16);
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--sp-8) var(--sp-16) var(--sp-12);
 }
 
 .file-list-panel .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.hidden-input {
+  display: none;
 }
 
 @media (max-width: 900px) {
@@ -70,7 +85,11 @@
 
   .file-tree-pane {
     width: 100%;
-    max-height: 220px;
+    max-height: 200px;
     flex: 0 1 auto;
+  }
+
+  .file-main {
+    flex: 1 1 auto;
   }
 }

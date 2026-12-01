@@ -4,10 +4,12 @@ import {
   type DockerNetwork,
 } from '../../../api/docker'
 import {
+  EmptyState,
+  TableFooter,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
   UiInput,
   UiTable,
   UiTag,
@@ -41,19 +43,29 @@ const columns = [
   { title: '连接容器', slotName: 'containers', width: 360 },
 ]
 
+function clearSearch() {
+  search.value = ''
+  void reload()
+}
+
 </script>
 
 <template>
   <UiCard :bordered="false">
-    <div class="toolbar">
-      <UiInput
-        v-model="search"
-        allow-clear
-        placeholder="搜索网络、驱动或容器（服务端）"
-        class="search"
-      />
-      <UiButton :loading="loading" @click="reload">刷新</UiButton>
-    </div>
+    <Toolbar aria-label="网络工具栏">
+      <template #start>
+        <UiTag size="small">{{ networks.length }} / {{ total }} 个网络</UiTag>
+      </template>
+      <template #end>
+        <UiInput
+          v-model="search"
+          allow-clear
+          placeholder="搜索网络、驱动或容器（服务端）"
+          class="search"
+        />
+        <UiButton :loading="loading" @click="reload">刷新</UiButton>
+      </template>
+    </Toolbar>
 
     <UiAlert type="info" title="只读网络视图">
       展示 Docker 网络以及连接到它的容器；不提供创建、删除或网络编排，v1 只读。
@@ -77,7 +89,14 @@ const columns = [
       stripe
     >
       <template #empty>
-        <UiEmpty description="没有符合条件的 Docker 网络" />
+        <EmptyState
+          :kind="search.trim() ? 'filtered' : 'empty'"
+          :title="search.trim() ? '没有匹配的网络' : '还没有 Docker 网络'"
+          :reason="search.trim() ? '当前搜索下没有网络。' : '本机 Docker daemon 还没有网络。'"
+          :next="search.trim() ? '清除搜索后重新加载。' : '创建容器或网络后刷新列表。'"
+          :cta="search.trim() ? '清除搜索' : '刷新'"
+          @action="search.trim() ? clearSearch() : reload()"
+        />
       </template>
       <template #name="{ record }">
         <div class="name">
@@ -111,26 +130,23 @@ const columns = [
       </template>
     </UiTable>
 
-    <div class="footer">
-      <span class="hint">已加载 {{ networks.length }} / {{ total }} 个网络</span>
-      <UiButton v-if="hasMore" :loading="loadingMore" @click="loadMore">加载更多</UiButton>
-    </div>
+    <TableFooter :total="total" :shown="networks.length" displayed-only>
+      <template #summary>
+        <span class="hint">共 {{ total }} 个网络 · 已加载 {{ networks.length }}</span>
+        <UiButton v-if="hasMore" size="small" :loading="loadingMore" @click="loadMore">
+          加载更多
+        </UiButton>
+      </template>
+    </TableFooter>
   </UiCard>
 </template>
 
 <style scoped>
-.toolbar,
 .name,
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4) var(--sp-8);
-}
-
-.toolbar {
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
 }
 
 .search {
@@ -150,14 +166,6 @@ const columns = [
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  margin-top: var(--sp-12);
 }
 
 @media (max-width: 720px) {

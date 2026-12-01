@@ -84,7 +84,7 @@ function messageOf(e: unknown): string {
 </script>
 
 <template>
-  <UiModal :visible="visible" title="重新生成恢复码" :width="520" :footer="false" @cancel="close">
+  <UiModal :visible="visible" title="重新生成恢复码" :width="520" @cancel="close">
     <template v-if="!codes.length">
       <p class="hint">
         需要验证密码，以及当前验证器验证码或一枚未使用的恢复码。
@@ -102,10 +102,6 @@ function messageOf(e: unknown): string {
             placeholder="6 位验证码或一枚恢复码"
           />
         </UiFormItem>
-        <div class="actions">
-          <UiButton :disabled="busy" @click="close">取消</UiButton>
-          <UiButton type="primary" :loading="busy" @click="submit">生成新恢复码</UiButton>
-        </div>
       </UiForm>
     </template>
 
@@ -116,9 +112,17 @@ function messageOf(e: unknown): string {
           <code v-for="code in codes" :key="code">{{ code }}</code>
         </div>
       </UiAlert>
+    </template>
+    <template #footer>
       <div class="actions">
-        <UiButton @click="copyAll">复制全部</UiButton>
-        <UiButton type="primary" @click="close">我已保存</UiButton>
+        <template v-if="!codes.length">
+          <UiButton :disabled="busy" @click="close">取消</UiButton>
+          <UiButton type="primary" :loading="busy" @click="submit">生成新恢复码</UiButton>
+        </template>
+        <template v-else>
+          <UiButton @click="copyAll">复制全部</UiButton>
+          <UiButton type="primary" @click="close">我已保存</UiButton>
+        </template>
       </div>
     </template>
   </UiModal>
@@ -144,6 +148,5 @@ function messageOf(e: unknown): string {
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
 }
 </style>

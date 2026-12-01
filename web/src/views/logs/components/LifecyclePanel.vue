@@ -11,13 +11,24 @@ import {
   type LogLifecycleReport,
   type LogLifecycleStatus,
 } from '../../../api/logs'
-import { UiAlert, UiButton, UiInput, UiSelect, UiSkeleton, UiSwitch, UiTextarea, toast } from '../../../components/ui'
+import {
+  UiAlert,
+  UiButton,
+  UiInput,
+  UiSelect,
+  UiSkeleton,
+  UiSwitch,
+  UiTextarea,
+  UiTypedConfirm,
+  toast,
+} from '../../../components/ui'
 import { formatBytes } from '../format'
 
 const status = ref<LogLifecycleStatus | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const running = ref(false)
+const runConfirm = ref(false)
 const error = ref('')
 const report = ref<LogLifecycleReport | null>(null)
 const form = reactive({
@@ -95,6 +106,7 @@ async function runNow() {
   try {
     report.value = await runLogLifecycle()
     await load()
+    runConfirm.value = false
     toast.success(`已轮转 ${report.value.rotated} 个文件`)
   } catch (e) {
     toast.error(e instanceof Error ? e.message : String(e))
@@ -112,7 +124,7 @@ onMounted(load)
     <template #action><UiButton size="small" @click="load">重试</UiButton></template>
   </UiAlert>
 
-  <UiSkeleton v-else-if="loading && !status" :animation="true" />
+  <UiSkeleton v-if="loading && !status" :animation="true" />
 
   <template v-else-if="status">
     <section class="card">
@@ -124,7 +136,7 @@ onMounted(load)
             安装脚本另写 /etc/logrotate.d/saopanel 作为宿主机兜底。
           </p>
         </div>
-        <UiButton type="primary" :loading="running" @click="runNow">立即执行</UiButton>
+        <UiButton :loading="running" @click="runConfirm = true">立即执行</UiButton>
       </div>
 
       <div class="facts">
@@ -226,6 +238,17 @@ onMounted(load)
       </ul>
     </section>
   </template>
+
+  <UiTypedConfirm
+    v-model:visible="runConfirm"
+    title="立即执行日志轮转"
+    expected="立即执行"
+    description="立即运行会轮转、压缩并按照保留策略删除旧归档；未到条件的文件不受影响。"
+    confirm-label="执行轮转"
+    :busy="running"
+    danger
+    @confirm="runNow"
+  />
 </template>
 
 <style scoped>

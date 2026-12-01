@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PortListener, PortsResult } from '../../../api/security'
-import { UiAlert, UiCard, UiEmpty, UiTable, UiTag } from '../../../components/ui'
+import { StatusTag, UiAlert, UiCard, UiEmpty, UiTable } from '../../../components/ui'
 
 const props = defineProps<{ ports: PortsResult }>()
 
@@ -56,10 +56,12 @@ function stateText(state: string): string {
         <template #protocol="{ record }">{{ record.protocol }} / {{ record.family }}</template>
         <template #state="{ record }">{{ stateText(record.state) }}</template>
         <template #process="{ record }">
-          <UiTag v-if="record.process_known" size="small" color="green">
-            {{ record.process }} ({{ record.pid }})
-          </UiTag>
-          <UiTag v-else size="small" color="gray">未知</UiTag>
+          <StatusTag
+            v-if="record.process_known"
+            tone="success"
+            :text="`${record.process} (${record.pid})`"
+          />
+          <StatusTag v-else tone="neutral" text="未知" />
         </template>
       </UiTable>
     </template>

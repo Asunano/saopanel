@@ -11,13 +11,17 @@ import {
   type NotificationChannel,
 } from '../../../api/monitor'
 import {
+  EmptyState,
+  RowActions,
+  StatusTag,
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
-  UiEmpty,
-  UiTag,
+  UiSkeleton,
   UiTypedConfirm,
   toast,
+  type RowActionItem,
 } from '../../../components/ui'
 import ChannelModal from './ChannelModal.vue'
 
@@ -35,8 +39,26 @@ const removeOpen = ref(false)
 const removing = ref(false)
 const removeError = ref('')
 
+function rowActions(channel: NotificationChannel): RowActionItem[] {
+  return [
+    {
+      key: 'test',
+      label: testing.value === channel.id ? '测试中…' : '测试',
+      disabled: !channel.enabled || testing.value === channel.id,
+    },
+    { key: 'edit', label: '编辑' },
+    { key: 'delete', label: '删除', danger: true, dividerBefore: true },
+  ]
+}
+
+function act(channel: NotificationChannel, key: string) {
+  if (key === 'test') void test(channel)
+  else if (key === 'edit') openEdit(channel)
+  else if (key === 'delete') askRemove(channel)
+}
+
 async function load() {
-  loading.value = true
+  loading.value = !channels.value.length
   try {
     channels.value = await listChannels()
     error.value = ''
@@ -113,10 +135,18 @@ watch(() => props.refreshKey, load)
 
 <template>
   <UiCard :bordered="false" title="通知渠道">
-    <div class="toolbar">
-      <span class="hint">阈值触发时发送 webhook；站内事件始终保留。支持 HTTPS 和 loopback HTTP。</span>
-      <UiButton type="primary" size="small" @click="openCreate">新建渠道</UiButton>
-    </div>
+    <Toolbar>
+      <template #start>
+        <UiButton type="primary" size="small" @click="openCreate">新建渠道</UiButton>
+        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
+      </template>
+      <template #context>
+        <span class="hint">阈值触发时发送 webhook；站内事件始终保留。</span>
+      </template>
+      <template #end>
+        <span class="hint">支持 HTTPS 和 loopback HTTP</span>
+      </template>
+    </Toolbar>
     <UiAlert v-if="error" type="error" title="通知渠道读取失败">
       {{ error }}
       <template #action>
@@ -124,35 +154,28 @@ watch(() => props.refreshKey, load)
       </template>
     </UiAlert>
 
-    <div v-if="channels.length" class="channel-list">
+    <UiSkeleton v-if="loading && !channels.length" :animation="true" />
+    <div v-else-if="channels.length" class="channel-list">
       <article v-for="channel in channels" :key="channel.id" class="channel">
         <div class="channel-main">
           <div class="channel-head">
             <strong>{{ channel.name }}</strong>
-            <UiTag :color="channel.enabled ? 'green' : 'gray'" size="small">
-              {{ channel.enabled ? '启用' : '停用' }}
-            </UiTag>
-            <UiTag size="small">webhook</UiTag>
+            <StatusTag :tone="channel.enabled ? 'success' : 'neutral'" :text="channel.enabled ? '启用' : '停用'" />
+            <StatusTag tone="info" text="webhook" />
           </div>
           <code class="url">{{ channel.url }}</code>
         </div>
-        <div class="channel-actions">
-          <UiButton
-            size="small"
-            :loading="testing === channel.id"
-            :disabled="!channel.enabled"
-            @click="test(channel)"
-          >
-            测试
-          </UiButton>
-          <UiButton size="small" @click="openEdit(channel)">编辑</UiButton>
-          <UiButton size="small" status="danger" @click="askRemove(channel)">删除</UiButton>
-        </div>
+        <RowActions :actions="rowActions(channel)" :max-visible="2" @action="act(channel, $event)" />
       </article>
     </div>
-    <UiEmpty v-else-if="!loading && !error" description="还没有通知渠道">
-      不配置渠道也可以使用站内告警事件；需要外部提醒时再添加 webhook。
-    </UiEmpty>
+    <EmptyState
+      v-else-if="!loading && !error"
+      title="还没有通知渠道"
+      reason="不配置渠道也可以使用站内告警事件；需要外部提醒时再添加 webhook。"
+      next="新建渠道后，可以在规则里选择它。"
+      cta="新建渠道"
+      @action="openCreate"
+    />
   </UiCard>
 
   <ChannelModal
@@ -176,24 +199,11 @@ watch(() => props.refreshKey, load)
 </template>
 
 <style scoped>
-.toolbar,
-.channel-head,
-.channel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.toolbar {
-  justify-content: space-between;
-  margin-bottom: var(--sp-12);
-}
-
 .channel-list {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
+  margin-top: var(--sp-12);
 }
 
 .channel {
@@ -216,6 +226,13 @@ watch(() => props.refreshKey, load)
   min-width: 0;
 }
 
+.channel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
 .url {
   overflow: hidden;
   color: var(--color-text-3);
@@ -223,10 +240,6 @@ watch(() => props.refreshKey, load)
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.channel-actions {
-  justify-content: flex-end;
 }
 
 .hint {

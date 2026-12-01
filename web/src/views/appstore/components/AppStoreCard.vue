@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { UiButton, UiCard, UiProgress, UiTag } from '../../../components/ui'
+import { computed, ref } from 'vue'
+import {
+  StatusTag,
+  UiButton,
+  UiCard,
+  UiProgress,
+  UiTag,
+  type StatusTone,
+} from '../../../components/ui'
 import type { AppView } from '../../../api/appstore'
 
 const props = defineProps<{ app: AppView; busy: boolean }>()
@@ -11,6 +18,7 @@ const emit = defineEmits<{
   (e: 'stop', app: AppView): void
   (e: 'uninstall', app: AppView): void
   (e: 'cancel', app: AppView): void
+  (e: 'details', app: AppView): void
 }>()
 
 const stateText: Record<string, string> = {
@@ -19,6 +27,13 @@ const stateText: Record<string, string> = {
   running: '运行中',
   stopped: '已停止',
   removing: '卸载中',
+}
+const stateToneMap: Record<string, StatusTone> = {
+  running: 'success',
+  installing: 'warning',
+  removing: 'warning',
+  not_installed: 'neutral',
+  stopped: 'neutral',
 }
 const runtimeText: Record<string, string> = {
   systemd: '系统服务',
@@ -33,19 +48,6 @@ const containerText: Record<string, string> = {
   created: '容器已创建',
   dead: '容器异常',
 }
-
-const stateColour = computed(() => {
-  if (props.app.state === 'running') return 'green'
-  if (props.app.state === 'installing' || props.app.state === 'removing') return 'orange'
-  return 'gray'
-})
-
-const canUpgrade = computed(
-  () =>
-    !!props.app.update_available &&
-    (props.app.state === 'running' || props.app.state === 'stopped'),
-)
-
 const capabilityText: Record<string, string> = {
   'web-server': 'Web 服务器',
   php83_fpm: 'PHP-FPM 8.3',
@@ -54,15 +56,40 @@ const capabilityText: Record<string, string> = {
   phpmyadmin: 'phpMyAdmin',
 }
 
-function capabilityLabel(value: string): string {
-  return capabilityText[value] ?? value
-}
-
-const isService = computed(() => props.app.kind !== 'files')
+const moreEl = ref<HTMLDetailsElement | null>(null)
+const tone = computed(() => stateToneMap[props.app.state] ?? 'neutral')
+const installed = computed(() => props.app.state !== 'not_installed')
+const canUpgrade = computed(
+  () =>
+    !!props.app.update_available &&
+    (props.app.state === 'running' || props.app.state === 'stopped'),
+)
+const isService = computed(() => props.app.kind !== 'files' && props.app.runtime !== 'files')
 const dockerApp = computed(() => props.app.runtime === 'docker')
 const locked = computed(
   () => props.busy || props.app.state === 'installing' || props.app.state === 'removing',
 )
+const containerTone = computed<StatusTone>(() => {
+  if (props.app.container_state === 'running') return 'success'
+  if (props.app.container_state === 'dead') return 'danger'
+  return 'neutral'
+})
+
+function capabilityLabel(value: string): string {
+  return capabilityText[value] ?? value
+}
+
+function closeMore() {
+  if (moreEl.value) moreEl.value.open = false
+}
+
+function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
+  closeMore()
+  if (kind === 'start') emit('start', props.app)
+  else if (kind === 'stop') emit('stop', props.app)
+  else if (kind === 'uninstall') emit('uninstall', props.app)
+  else emit('details', props.app)
+}
 </script>
 
 <template>
@@ -70,31 +97,30 @@ const locked = computed(
     <div class="head">
       <div class="identity">
         <h2>{{ app.name }}</h2>
-        <p>{{ app.summary || '暂无说明' }}</p>
+        <p :title="app.summary">{{ app.summary || '暂无说明' }}</p>
       </div>
       <div class="tags">
-        <UiTag :color="stateColour" size="small">{{ stateText[app.state] ?? app.state }}</UiTag>
-        <UiTag size="small" :color="dockerApp ? 'arcoblue' : 'gray'">
-          {{ runtimeText[app.runtime] ?? app.runtime }}
-        </UiTag>
-        <UiTag
-          v-if="dockerApp && app.container_state"
-          size="small"
-          :color="app.container_state === 'running' ? 'green' : 'orange'"
-        >
-          {{ containerText[app.container_state] ?? app.container_state }}
-        </UiTag>
-        <UiTag v-if="canUpgrade" color="arcoblue" size="small">可升级</UiTag>
+        <StatusTag :tone="tone" :text="stateText[app.state] ?? app.state" dot />
+        <StatusTag v-if="installed" tone="info" text="已安装" />
+        <StatusTag v-if="canUpgrade" tone="warning" text="可更新" />
       </div>
     </div>
 
     <div class="facts">
-      <span>索引版本 <strong>{{ app.version }}-{{ app.build }}</strong></span>
+      <span>{{ runtimeText[app.runtime] ?? app.runtime }}</span>
+      <span>索引 <strong>{{ app.version }}-{{ app.build }}</strong></span>
       <span v-if="app.installed_version">已安装 <strong>{{ app.installed_version }}</strong></span>
       <span v-if="app.ports.length">端口 {{ app.ports.join(' / ') }}</span>
       <span v-if="app.kind === 'files'">无独立服务</span>
-      <span v-if="app.image" class="mono">镜像 {{ app.image }}</span>
-      <span v-if="app.container_name" class="mono">容器 {{ app.container_name }}</span>
+      <span v-if="app.image" class="mono" :title="app.image">镜像 {{ app.image }}</span>
+      <span v-if="app.container_name" class="mono" :title="app.container_name">
+        容器 {{ app.container_name }}
+      </span>
+      <StatusTag
+        v-if="dockerApp && app.container_state"
+        :tone="containerTone"
+        :text="containerText[app.container_state] ?? app.container_state"
+      />
       <span v-if="app.container_health">健康 {{ app.container_health }}</span>
     </div>
 
@@ -107,9 +133,9 @@ const locked = computed(
       <span class="hint">升级复用安装 job；失败会保留或回滚旧版本。</span>
     </div>
 
-    <div v-if="app.capabilities.length || app.requires.length" class="tags">
+    <div v-if="app.capabilities.length || app.requires.length" class="capabilities">
       <UiTag v-for="cap in app.capabilities" :key="`cap-${cap}`" size="small">
-        提供 {{ capabilityLabel(cap) }}
+        {{ capabilityLabel(cap) }}
       </UiTag>
       <UiTag v-for="need in app.requires" :key="`need-${need}`" size="small" color="orange">
         需要 {{ capabilityLabel(need) }}
@@ -131,7 +157,16 @@ const locked = computed(
 
     <div class="actions">
       <UiButton
-        v-if="app.state === 'not_installed'"
+        v-if="canUpgrade"
+        type="primary"
+        size="small"
+        :disabled="locked"
+        @click="emit('upgrade', app)"
+      >
+        升级
+      </UiButton>
+      <UiButton
+        v-else-if="app.state === 'not_installed'"
         type="primary"
         size="small"
         :disabled="locked"
@@ -139,161 +174,66 @@ const locked = computed(
       >
         安装
       </UiButton>
+      <UiButton
+        v-else-if="app.state === 'installing'"
+        size="small"
+        status="danger"
+        :disabled="busy"
+        @click="emit('cancel', app)"
+      >
+        取消安装
+      </UiButton>
+      <UiButton v-else-if="app.state === 'removing'" size="small" disabled>卸载中</UiButton>
+      <UiButton
+        v-else-if="isService && app.state === 'stopped'"
+        size="small"
+        :disabled="locked"
+        @click="emit('start', app)"
+      >
+        启动
+      </UiButton>
+      <UiButton
+        v-else-if="isService && app.state === 'running'"
+        size="small"
+        :disabled="locked"
+        @click="emit('stop', app)"
+      >
+        停止
+      </UiButton>
 
-      <template v-else-if="app.state === 'installing'">
-        <UiButton size="small" status="danger" :disabled="busy" @click="emit('cancel', app)">
-          取消安装
-        </UiButton>
-      </template>
-
-      <template v-else-if="app.state === 'removing'">
-        <UiButton size="small" disabled>卸载中</UiButton>
-      </template>
-
-      <template v-else>
-        <UiButton
-          v-if="canUpgrade"
-          type="primary"
-          size="small"
-          :disabled="locked"
-          @click="emit('upgrade', app)"
-        >
-          升级
-        </UiButton>
-        <template v-if="isService">
-          <UiButton
-            v-if="app.state === 'stopped'"
-            size="small"
-            :disabled="locked"
-            @click="emit('start', app)"
+      <details ref="moreEl" class="more">
+        <summary class="more-trigger">更多</summary>
+        <div class="more-menu" role="menu">
+          <button
+            v-if="isService && app.state === 'stopped'"
+            type="button"
+            role="menuitem"
+            @click="pick('start')"
           >
             启动
-          </UiButton>
-          <UiButton
-            v-if="app.state === 'running'"
-            size="small"
-            :disabled="locked"
-            @click="emit('stop', app)"
+          </button>
+          <button
+            v-if="isService && app.state === 'running'"
+            type="button"
+            role="menuitem"
+            @click="pick('stop')"
           >
             停止
-          </UiButton>
-        </template>
-        <UiButton
-          size="small"
-          status="danger"
-          :disabled="locked"
-          @click="emit('uninstall', app)"
-        >
-          卸载
-        </UiButton>
-      </template>
+          </button>
+          <button type="button" role="menuitem" @click="pick('details')">详情</button>
+          <button
+            v-if="installed && app.state !== 'installing' && app.state !== 'removing'"
+            type="button"
+            class="danger"
+            role="menuitem"
+            @click="pick('uninstall')"
+          >
+            卸载
+          </button>
+        </div>
+      </details>
     </div>
   </UiCard>
 </template>
 
-<style scoped>
-.app-card {
-  height: 100%;
-}
-
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-12);
-}
-
-.identity {
-  min-width: 0;
-}
-
-.identity h2 {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
-.identity p {
-  margin: var(--sp-4) 0 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.tags,
-.facts,
-.progress-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-}
-
-.tags {
-  margin-top: var(--sp-12);
-}
-
-.facts {
-  margin-top: var(--sp-12);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.facts strong {
-  color: var(--color-text-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.mono {
-  font-family: var(--font-family-code);
-  overflow-wrap: anywhere;
-}
-
-.error {
-  color: rgb(var(--danger-6));
-}
-
-.update {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  margin-top: var(--sp-16);
-  padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--sp-4);
-  background: var(--color-primary-light-1);
-  color: var(--color-text-1);
-  font-size: var(--fs-hint);
-}
-
-.progress {
-  margin-top: var(--sp-16);
-}
-
-.progress-text {
-  justify-content: space-between;
-  margin-bottom: var(--sp-4);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.message {
-  margin: var(--sp-8) 0 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--sp-8);
-  margin-top: var(--sp-16);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-</style>
+<style scoped src="./app-store-card.css"></style>

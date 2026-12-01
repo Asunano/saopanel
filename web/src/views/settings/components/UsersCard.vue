@@ -13,9 +13,11 @@ import {
   type UserRole,
 } from '../../../api/users'
 import {
+  SettingsRow,
+  SettingsSection,
+  StatusTag,
   UiAlert,
   UiButton,
-  UiCard,
   UiEmpty,
   UiForm,
   UiFormItem,
@@ -25,13 +27,13 @@ import {
   UiSelect,
   UiSkeleton,
   UiTable,
-  UiTag,
+  UiTypedConfirm,
   toast,
 } from '../../../components/ui'
 import {
   formatTime,
-  roleColor,
   roleLabel,
+  roleTone,
   ROLE_OPTIONS,
   USER_COLUMNS,
 } from './usersModel'
@@ -191,15 +193,22 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="面板用户">
-    <template #extra>
+  <SettingsSection
+    title="面板用户"
+    description="管理员拥有全部权限；运维可读和普通写，但不能执行危险操作；只读不能修改任何内容。"
+    :show-footer="false"
+  >
+    <template #header>
       <UiButton type="primary" @click="openCreate">新建用户</UiButton>
     </template>
 
-    <p class="hint">
-      管理员拥有全部权限；运维可读和普通写，但不能执行危险操作；只读不能修改任何内容。
-      至少保留一个启用的管理员。
-    </p>
+    <SettingsRow
+      label="角色规则"
+      hint="至少保留一个启用的管理员；删除用户后其会话立即失效。"
+    >
+      <span>管理员全权，运维可写但禁危险操作，只读不能修改。</span>
+    </SettingsRow>
+
     <UiAlert v-if="error" type="error" title="用户列表读取失败">
       {{ error }}
       <template #action>
@@ -222,12 +231,14 @@ onMounted(load)
           <UiTag v-if="record.self" size="small" class="self-tag">当前</UiTag>
         </template>
         <template #role="{ record }">
-          <UiTag :color="roleColor(record.role)" size="small">{{ roleLabel(record.role) }}</UiTag>
+          <StatusTag :tone="roleTone(record.role)" :text="roleLabel(record.role)" />
         </template>
         <template #status="{ record }">
-          <UiTag :color="record.disabled ? 'gray' : 'green'" size="small">
-            {{ record.disabled ? '已禁用' : '正常' }}
-          </UiTag>
+          <StatusTag
+            :tone="record.disabled ? 'neutral' : 'success'"
+            :text="record.disabled ? '已禁用' : '正常'"
+            dot
+          />
         </template>
         <template #login="{ record }">
           <span class="hint">{{ record.last_login_at ? formatTime(record.last_login_at) : '从未登录' }}</span>
@@ -251,9 +262,9 @@ onMounted(load)
         </template>
       </UiTable>
     </div>
-  </UiCard>
+  </SettingsSection>
 
-  <UiModal v-model:visible="createOpen" title="新建用户" :footer="false" :width="520">
+  <UiModal v-model:visible="createOpen" title="新建用户" :width="520">
     <UiForm layout="vertical">
       <UiFormItem label="用户名" required>
         <UiInput v-model="createForm.username" placeholder="3-32 位，字母/数字/._-" />
@@ -265,13 +276,15 @@ onMounted(load)
         <UiSelect v-model="createForm.role" :options="ROLE_OPTIONS" />
       </UiFormItem>
     </UiForm>
-    <div class="modal-actions">
-      <UiButton @click="createOpen = false">取消</UiButton>
-      <UiButton type="primary" :loading="saving" @click="submitCreate">创建</UiButton>
-    </div>
+    <template #footer>
+      <div class="modal-actions">
+        <UiButton @click="createOpen = false">取消</UiButton>
+        <UiButton type="primary" :loading="saving" @click="submitCreate">创建</UiButton>
+      </div>
+    </template>
   </UiModal>
 
-  <UiModal v-model:visible="editOpen" :title="`修改角色：${editTarget?.username ?? ''}`" :footer="false" :width="480">
+  <UiModal v-model:visible="editOpen" :title="`修改角色：${editTarget?.username ?? ''}`" :width="480">
     <UiForm layout="vertical">
       <UiFormItem label="角色">
         <UiSelect v-model="editRole" :options="ROLE_OPTIONS" />
@@ -280,32 +293,39 @@ onMounted(load)
     <p v-if="editTarget && isLastAdmin(editTarget)" class="hint">
       这是最后一个启用的管理员，不能降级或禁用。
     </p>
-    <div class="modal-actions">
-      <UiButton @click="editOpen = false">取消</UiButton>
-      <UiButton type="primary" :loading="saving" @click="saveRole">保存</UiButton>
-    </div>
+    <template #footer>
+      <div class="modal-actions">
+        <UiButton @click="editOpen = false">取消</UiButton>
+        <UiButton type="primary" :loading="saving" @click="saveRole">保存</UiButton>
+      </div>
+    </template>
   </UiModal>
 
-  <UiModal v-model:visible="pwdOpen" :title="`重置密码：${pwdTarget?.username ?? ''}`" :footer="false" :width="480">
+  <UiModal v-model:visible="pwdOpen" :title="`重置密码：${pwdTarget?.username ?? ''}`" :width="480">
     <UiForm layout="vertical">
       <UiFormItem label="新密码" required>
         <UiInputPassword v-model="pwdValue" placeholder="至少 10 位，混合三类字符" />
       </UiFormItem>
     </UiForm>
     <p class="hint">重置后该用户的所有会话会立即下线。</p>
-    <div class="modal-actions">
-      <UiButton @click="pwdOpen = false">取消</UiButton>
-      <UiButton type="primary" :loading="saving" @click="savePassword">重置</UiButton>
-    </div>
+    <template #footer>
+      <div class="modal-actions">
+        <UiButton @click="pwdOpen = false">取消</UiButton>
+        <UiButton type="primary" :loading="saving" @click="savePassword">重置</UiButton>
+      </div>
+    </template>
   </UiModal>
 
-  <UiModal v-model:visible="deleteOpen" title="删除用户" :footer="false" :width="460">
-    <p>确认删除用户 <strong>{{ deleteTarget?.username }}</strong>？其会话会立即失效。</p>
-    <div class="modal-actions">
-      <UiButton @click="deleteOpen = false">取消</UiButton>
-      <UiButton status="danger" :loading="saving" @click="confirmDelete">删除</UiButton>
-    </div>
-  </UiModal>
+  <UiTypedConfirm
+    v-model:visible="deleteOpen"
+    title="删除用户"
+    :expected="deleteTarget?.username ?? ''"
+    :description="`确认删除用户 ${deleteTarget?.username ?? ''}？其会话会立即失效，此操作不可撤销。`"
+    confirm-label="删除"
+    danger
+    :busy="saving"
+    @confirm="confirmDelete"
+  />
 </template>
 
 <style scoped>
@@ -329,7 +349,6 @@ onMounted(load)
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
 }
 
 .table-wrap {

@@ -62,6 +62,8 @@
   flex-direction: column;
   gap: var(--sp-4);
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
@@ -81,6 +83,7 @@
 
 .doc-title {
   overflow: hidden;
+  max-width: 100%;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,6 +92,7 @@
 .doc-goal,
 .doc-meta,
 .doc-context {
+  max-width: 100%;
   overflow: hidden;
   color: var(--color-text-3);
   font-size: var(--fs-hint);

@@ -11,7 +11,7 @@ const isAdmin = computed(() => session.user?.role === 'admin')
   <PageShell>
     <PageHeader
       title="接管"
-      description="探测宿主 Nginx/PHP-FPM/MariaDB/PostgreSQL/Redis 并以受控方式接管 Nginx；所有写操作需预演 + 主机名确认"
+      description="按“检测 → 预演 → 应用/回滚”接管宿主 Nginx；检测只读，应用需有效 plan token 与主机名确认，失败自动回滚"
     />
     <HostTakeover :admin="isAdmin" />
   </PageShell>

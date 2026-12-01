@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Filename search: a start directory plus a keyword. The search is a read
-// tool (file.search), so it needs no approval; it walks names only.
 import { UiButton, UiInput } from '../../../components/ui'
 
 defineProps<{ loading: boolean }>()
@@ -14,45 +12,51 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="search">
-    <UiInput
-      v-model="root"
-      class="root"
-      allow-clear
-      placeholder="搜索起始目录（绝对路径）"
-      autocomplete="off"
-      @keyup.enter="emit('search')"
-    />
-    <UiButton size="small" title="把起始目录设为当前目录" @click="emit('use-current')">当前目录</UiButton>
+  <div class="file-search">
+    <span class="scope" :title="root ? `搜索起点：${root}` : '搜索起点：当前目录'">含子目录</span>
     <UiInput
       v-model="query"
       class="query"
       allow-clear
-      placeholder="文件名关键词"
+      placeholder="搜索文件名"
       autocomplete="off"
+      aria-label="搜索文件名"
       @keyup.enter="emit('search')"
+      @clear="emit('clear')"
     />
-    <UiButton type="primary" :loading="loading" @click="emit('search')">搜索</UiButton>
-    <UiButton @click="emit('clear')">清除</UiButton>
+    <UiButton size="small" :loading="loading" @click="emit('search')">搜索</UiButton>
+    <UiButton v-if="query" size="small" @click="emit('clear')">清除</UiButton>
   </div>
 </template>
 
 <style scoped>
-.search {
+.file-search {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
-  gap: var(--sp-8);
-  margin-top: var(--sp-8);
+  gap: var(--sp-4);
 }
 
-.root {
-  flex: 1 1 240px;
-  min-width: 0;
+.scope {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  white-space: nowrap;
 }
 
 .query {
-  flex: 1 1 160px;
-  min-width: 0;
+  width: 180px;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .file-search {
+    flex: 1 1 100%;
+  }
+
+  .query {
+    flex: 1;
+    width: auto;
+  }
 }
 </style>

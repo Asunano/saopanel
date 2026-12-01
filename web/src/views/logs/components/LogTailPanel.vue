@@ -3,45 +3,35 @@
 // the bottom only while the operator is already at the bottom.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { LogSource } from '../../../api/logs'
-import { UiAlert, UiButton, UiCard, UiTag } from '../../../components/ui'
+import { EmptyState, UiAlert, UiButton, UiCard } from '../../../components/ui'
 import { sourceLabel } from '../format'
-import { useLogTail } from '../useLogTail'
+import { useLogTail, type TailState } from '../useLogTail'
 
-const props = defineProps<{ source: LogSource | null }>()
+const props = withDefaults(
+  defineProps<{ source: LogSource | null; filter?: string }>(),
+  { filter: '' },
+)
+const emit = defineEmits<{
+  (e: 'state', value: { state: TailState; follow: boolean; lines: number }): void
+}>()
 
 const tail = useLogTail(500)
 const { lines, state, error } = tail
-
 const box = ref<HTMLElement | null>(null)
 const follow = ref(true)
 
-const statusText = computed(() => {
-  switch (state.value) {
-    case 'connecting':
-      return '连接中'
-    case 'live':
-      return '已连接'
-    case 'paused':
-      return '已暂停'
-    case 'error':
-      return '连接异常'
-    default:
-      return '未连接'
-  }
+const filteredLines = computed(() => {
+  const needle = props.filter.trim().toLowerCase()
+  if (!needle) return lines.value
+  return lines.value.filter((line) => line.toLowerCase().includes(needle))
 })
 
-const statusColor = computed(() => {
-  switch (state.value) {
-    case 'live':
-      return 'green'
-    case 'paused':
-      return 'gray'
-    case 'error':
-      return 'red'
-    default:
-      return 'blue'
-  }
-})
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = box.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
 
 function onScroll() {
   const el = box.value
@@ -49,16 +39,25 @@ function onScroll() {
   follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24
 }
 
+function toggleFollow() {
+  follow.value = !follow.value
+  if (follow.value) scrollToBottom()
+}
+
 watch(
-  () => lines.value.length,
-  async () => {
-    if (!follow.value) return
-    await nextTick()
-    const el = box.value
-    if (el) el.scrollTop = el.scrollHeight
+  () => filteredLines.value.length,
+  () => {
+    if (follow.value) scrollToBottom()
   },
 )
-
+watch(follow, (value) => {
+  if (value) scrollToBottom()
+})
+watch(
+  [state, follow, () => lines.value.length],
+  () => emit('state', { state: state.value, follow: follow.value, lines: lines.value.length }),
+  { immediate: true },
+)
 watch(
   () => props.source?.id,
   (id) => {
@@ -69,70 +68,93 @@ watch(
 )
 
 onBeforeUnmount(() => tail.dispose())
+
+defineExpose({
+  pause: () => tail.pause(),
+  resume: () => tail.resume(),
+  reconnect: () => tail.reconnect(),
+  toggleFollow,
+})
 </script>
 
 <template>
-  <UiCard :bordered="false" title="实时日志">
-    <div class="toolbar">
-      <UiTag size="small" :color="statusColor">{{ statusText }}</UiTag>
-      <span class="hint">{{ lines.length }} 行</span>
-      <UiButton v-if="state === 'paused'" size="small" type="primary" @click="tail.resume()">
-        继续
-      </UiButton>
-      <UiButton
-        v-else
-        size="small"
-        :disabled="state !== 'live' && state !== 'error'"
-        @click="tail.pause()"
-      >
-        暂停
-      </UiButton>
+  <UiCard class="tail-card" :bordered="false">
+    <div class="tail-head">
+      <div>
+        <h2>实时日志</h2>
+        <span class="hint">
+          {{ source ? sourceLabel(source) : '未选择日志源' }} ·
+          {{ filter ? `${filteredLines.length} / ${lines.length}` : lines.length }} 行
+        </span>
+      </div>
       <UiButton size="small" :disabled="!lines.length" @click="tail.clear()">清空</UiButton>
-      <UiButton size="small" :disabled="state === 'connecting'" @click="tail.reconnect()">
-        重连
-      </UiButton>
     </div>
 
-    <div class="source-line">
-      <span class="hint">{{ source ? sourceLabel(source) : '未选择日志源' }}</span>
-    </div>
-    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+    <UiAlert v-if="error && lines.length" type="warning">{{ error }}</UiAlert>
     <div ref="box" class="tail" @scroll="onScroll">
-      <code v-for="(line, index) in lines" :key="index">{{ line }}</code>
-      <span v-if="!lines.length" class="empty">
+      <EmptyState
+        v-if="error && !lines.length"
+        kind="error"
+        title="日志流已断开"
+        :reason="error"
+        next="可以点击重连，已接收的缓冲不会因等待而清空。"
+        cta="重连"
+        @action="tail.reconnect()"
+      />
+      <EmptyState
+        v-else-if="!filteredLines.length && filter"
+        kind="filtered"
+        title="没有匹配的日志行"
+        :reason="`当前过滤词为“${filter}”。`"
+        next="清除顶部过滤词，或等待新的日志行。"
+      />
+      <code v-for="(line, index) in filteredLines" :key="index">{{ line }}</code>
+      <span
+        v-if="!filteredLines.length && !filter && !error"
+        class="empty"
+      >
         {{ state === 'paused' ? '已暂停，继续后从断点接收新日志。' : '等待日志行…' }}
       </span>
     </div>
     <p class="hint">
-      只读尾部窗口，最多保留 500 行，不下载整份文件；文件源暂停后继续会从上次位置续传。
+      只读尾部窗口，最多保留 500 行；文件源暂停后继续会从上次文件位置续传。
     </p>
   </UiCard>
 </template>
 
 <style scoped>
-.toolbar {
+.tail-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.tail-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: var(--sp-8);
   margin-bottom: var(--sp-8);
 }
 
-.source-line {
-  margin-bottom: var(--sp-8);
+.tail-head h2 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-section);
+  font-weight: 600;
 }
 
 .tail {
   display: flex;
+  height: max(360px, 45vh);
+  max-height: 560px;
   flex-direction: column;
-  min-height: 260px;
-  max-height: 460px;
   overflow-x: auto;
   overflow-y: auto;
   padding: var(--sp-8);
-  background: var(--color-fill-1);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
   font-family: var(--font-family-code);
   font-size: var(--fs-hint);
 }

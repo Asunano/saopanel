@@ -2,10 +2,10 @@
 import { computed } from 'vue'
 import type { NodeView } from '../../../api'
 import {
+  StatusTag,
   UiAlert,
   UiEmpty,
   UiProgress,
-  UiTag,
 } from '../../../components/ui'
 import { ago, bytesKB, decimal, percent, ratio, unixTime, uptime } from '../format'
 
@@ -103,9 +103,7 @@ const metrics = computed<Metric[]>(() => {
         <span class="hint"> · {{ node.os }}/{{ node.arch }} · agent {{ node.agent_version }}</span>
       </div>
       <div class="row">
-        <UiTag :color="online ? 'green' : 'gray'" size="small">
-          {{ online ? '在线' : '离线' }}
-        </UiTag>
+        <StatusTag :tone="online ? 'success' : 'neutral'" :text="online ? '在线' : '离线'" dot />
         <span class="hint">{{ ago(node.last_seen_sec) }}</span>
       </div>
     </div>

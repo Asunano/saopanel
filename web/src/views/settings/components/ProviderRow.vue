@@ -1,10 +1,12 @@
 <script setup lang="ts">
-// One model row: what it is, where it points, whether it is the one the
-// assistant uses, and the three actions the page offers. The base URL is the
-// only long field, so it truncates instead of wrapping the layout.
-
-import { computed } from 'vue'
-import { UiButton, UiPopconfirm, UiSwitch, UiTag } from '../../../components/ui'
+import { computed, ref } from 'vue'
+import {
+  RowActions,
+  StatusTag,
+  UiSwitch,
+  UiTypedConfirm,
+  type RowActionItem,
+} from '../../../components/ui'
 import type { Provider } from '../../../api/ai'
 
 const props = defineProps<{
@@ -20,6 +22,7 @@ const emit = defineEmits<{
   (e: 'remove'): void
 }>()
 
+const removeConfirm = ref(false)
 const kindLabel = computed(() => {
   switch (props.provider.kind) {
     case 'openai':
@@ -33,17 +36,30 @@ const kindLabel = computed(() => {
   }
 })
 
-// The client only speaks the OpenAI-compatible API. An old anthropic row may
-// stay in the table, but it cannot be enabled or given a new key; only delete.
-// The same applies to a row whose stored URL fails the server's /v1 rule.
-const supported = computed(() => props.provider.kind === 'openai' || props.provider.kind === 'ollama')
+const supported = computed(
+  () => props.provider.kind === 'openai' || props.provider.kind === 'ollama',
+)
 const urlValid = computed(() => props.provider.base_url_valid !== false)
 const usable = computed(() => supported.value && urlValid.value)
-
+const expected = computed(() => props.provider.model || props.provider.id)
+const actions = computed<RowActionItem[]>(() => [
+  { key: 'params', label: '参数', disabled: props.busy || !usable.value },
+  { key: 'rekey', label: '改 Key', disabled: props.busy || !usable.value },
+  {
+    key: 'remove',
+    label: '删除',
+    danger: true,
+    disabled: props.busy,
+    dividerBefore: true,
+  },
+])
 const paramsLabel = computed(() => {
-  const thinking = props.provider.thinking === 'on'
-    ? '思考开'
-    : props.provider.thinking === 'off' ? '思考关' : '思考默认'
+  const thinking =
+    props.provider.thinking === 'on'
+      ? '思考开'
+      : props.provider.thinking === 'off'
+        ? '思考关'
+        : '思考默认'
   const effortLabels: Record<string, string> = {
     low: '低',
     medium: '中',
@@ -62,17 +78,28 @@ const paramsLabel = computed(() => {
 function onToggle(value: string | number | boolean) {
   emit('toggle', Boolean(value))
 }
+
+function onAction(key: string) {
+  if (key === 'params') emit('params')
+  else if (key === 'rekey') emit('rekey')
+  else if (key === 'remove') removeConfirm.value = true
+}
+
+function remove() {
+  removeConfirm.value = false
+  emit('remove')
+}
 </script>
 
 <template>
   <div class="provider-row">
     <div class="main">
       <div class="line">
-        <UiTag size="small">{{ kindLabel }}</UiTag>
+        <StatusTag tone="neutral" :text="kindLabel" />
         <span class="model">{{ provider.model }}</span>
-        <UiTag v-if="active" color="arcoblue" size="small">当前使用</UiTag>
-        <UiTag v-if="!supported" color="red" size="small">不支持，仅可删除</UiTag>
-        <UiTag v-if="!urlValid" color="red" size="small">地址不合规，仅可停用/删除</UiTag>
+        <StatusTag v-if="active" tone="info" text="当前使用" dot />
+        <StatusTag v-if="!supported" tone="danger" text="不支持，仅可删除" />
+        <StatusTag v-if="!urlValid" tone="danger" text="地址不合规，仅可停用/删除" />
       </div>
       <div class="base" :title="provider.base_url">{{ provider.base_url }}</div>
       <div v-if="!urlValid" class="bad">该地址不带合法的 /v1；不能启用，也不能改 Key。</div>
@@ -84,17 +111,22 @@ function onToggle(value: string | number | boolean) {
         :model-value="provider.enabled"
         :disabled="busy || !usable"
         size="small"
+        :aria-label="`启用 ${provider.model}`"
         @change="onToggle"
       />
-      <UiButton size="small" :disabled="busy || !usable" @click="emit('params')">参数</UiButton>
-      <UiButton size="small" :disabled="busy || !usable" @click="emit('rekey')">改 Key</UiButton>
-      <UiPopconfirm
-        content="删除后该模型立即不可用，已保存的 Key 也会删除。"
-        @ok="emit('remove')"
-      >
-        <UiButton size="small" status="danger" :disabled="busy">删除</UiButton>
-      </UiPopconfirm>
+      <RowActions :actions="actions" menu-label="模型更多操作" @action="onAction" />
     </div>
+
+    <UiTypedConfirm
+      v-model:visible="removeConfirm"
+      title="删除模型"
+      :expected="expected"
+      :description="`删除 ${provider.model} 后该模型立即不可用，已保存的 Key 也会删除。`"
+      confirm-label="删除模型"
+      danger
+      :busy="busy"
+      @confirm="remove"
+    />
   </div>
 </template>
 
@@ -112,9 +144,9 @@ function onToggle(value: string | number | boolean) {
 
 .main {
   display: flex;
-  flex-direction: column;
   flex: 1;
   min-width: 0;
+  flex-direction: column;
   gap: var(--sp-4);
 }
 
@@ -126,27 +158,27 @@ function onToggle(value: string | number | boolean) {
 }
 
 .model {
+  color: var(--color-text-1);
   font-size: var(--fs-body);
   font-weight: 600;
-  color: var(--color-text-1);
 }
 
 .base {
   overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-hint);
-  color: var(--color-text-3);
 }
 
 .key {
-  font-size: var(--fs-hint);
   color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 
 .bad {
-  font-size: var(--fs-hint);
   color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
 }
 
 .actions {

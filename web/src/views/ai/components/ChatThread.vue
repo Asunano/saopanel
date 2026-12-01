@@ -4,7 +4,7 @@
 // still following a stream.
 
 import { computed, nextTick, ref, watch } from 'vue'
-import { UiButton, UiSkeleton, UiTag } from '../../../components/ui'
+import { StatusTag, UiButton, UiSkeleton } from '../../../components/ui'
 import ChatMessage from '../../../components/ai/ChatMessage.vue'
 import ToolCallCard from '../../../components/ai/ToolCallCard.vue'
 import { parseToolFailure, type ToolFailure } from '../../../components/ai/toolErrors'
@@ -156,11 +156,13 @@ defineExpose({ scrollToEnd })
             >
               {{ isRunOpen(entry.run) ? '收起' : '展开' }}运行情况
             </UiButton>
-            <UiTag size="small">{{ entry.run.tools.length }} 个工具</UiTag>
-            <UiTag v-if="entry.run.failures.length" color="red" size="small">
-              {{ entry.run.failures.length }} 个失败
-            </UiTag>
-            <UiTag v-if="entry.run.running" color="arcoblue" size="small">执行中</UiTag>
+            <StatusTag tone="neutral" :text="`${entry.run.tools.length} 个工具`" />
+            <StatusTag
+              v-if="entry.run.failures.length"
+              tone="danger"
+              :text="`${entry.run.failures.length} 个失败`"
+            />
+            <StatusTag v-if="entry.run.running" tone="info" text="执行中" dot />
           </div>
           <p v-if="!isRunOpen(entry.run) && entry.run.failures.length" class="run-failure-summary">
             <span class="failure-type">失败原因</span>
@@ -224,6 +226,12 @@ defineExpose({ scrollToEnd })
   border: 1px solid var(--color-border-2);
   border-radius: var(--sp-8);
   background: var(--color-bg-1);
+}
+
+.thread > * {
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
 }
 
 .run-group {

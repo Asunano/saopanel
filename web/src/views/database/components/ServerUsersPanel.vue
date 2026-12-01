@@ -3,13 +3,16 @@
 // are hidden unless the server is writable and has a working admin credential.
 import { computed, ref, watch } from 'vue'
 import {
+  RowActions,
+  StatusTag,
+  Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
-  UiTag,
   reportError,
   toast,
+  type RowActionItem,
 } from '../../../components/ui'
 import {
   deleteServerUser,
@@ -109,20 +112,36 @@ function status(user: DatabaseUser): string {
   return '正常'
 }
 
+function rowActions(user: DatabaseUser): RowActionItem[] {
+  return [
+    { key: 'grant', label: '授权' },
+    { key: 'password', label: '改密码' },
+    { key: 'delete', label: '删除账号', danger: true, dividerBefore: true },
+  ]
+}
+
+function onRowAction(key: string, user: DatabaseUser) {
+  if (key === 'grant') openGrant(user)
+  else if (key === 'password') openPassword(user)
+  else if (key === 'delete') openDelete(user)
+}
+
 watch(() => props.server.id, load, { immediate: true })
 </script>
 
 <template>
   <div class="panel">
-    <div class="panel-tools">
-      <span class="hint">受保护的服务器与面板账号只能查看，不能授权、改密或删除。</span>
-      <div class="row">
+    <Toolbar aria-label="服务器账号工具栏">
+      <template #start>
         <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
         <UiButton type="primary" size="small" :disabled="!manageable" @click="createOpen = true">
           创建账号
         </UiButton>
-      </div>
-    </div>
+      </template>
+      <template #end>
+        <span class="hint">受保护的服务器与面板账号只能查看，不能授权、改密或删除。</span>
+      </template>
+    </Toolbar>
 
     <div v-if="loading" class="hint">正在读取服务器账号…</div>
     <UiAlert v-else-if="error" type="warning">{{ error }}</UiAlert>
@@ -141,25 +160,21 @@ watch(() => props.server.id, load, { immediate: true })
           <span>{{ user.host || '—' }}</span>
           <span>{{ user.plugin || '—' }}</span>
           <span class="status">
-            <UiTag size="small" :color="user.locked || user.can_login === false ? 'orange' : 'green'">
-              {{ status(user) }}
-            </UiTag>
-            <UiTag v-if="user.super" size="small" color="red">superuser</UiTag>
-            <UiTag v-if="user.protected" size="small" color="gray">受保护</UiTag>
+            <StatusTag
+              :tone="user.locked || user.can_login === false ? 'warning' : 'success'"
+              :text="status(user)"
+              dot
+            />
+            <StatusTag v-if="user.super" tone="danger" text="superuser" />
+            <StatusTag v-if="user.protected" tone="neutral" text="受保护" />
           </span>
           <span class="account-actions">
-            <template v-if="!user.protected && manageable">
-              <UiButton size="mini" type="text" @click="openGrant(user)">授权</UiButton>
-              <UiButton size="mini" type="text" @click="openPassword(user)">改密码</UiButton>
-              <UiButton
-                size="mini"
-                type="text"
-                status="danger"
-                @click="openDelete(user)"
-              >
-                删除
-              </UiButton>
-            </template>
+            <RowActions
+              v-if="!user.protected && manageable"
+              :actions="rowActions(user)"
+              :max-visible="2"
+              @action="onRowAction($event, user)"
+            />
             <span v-else class="hint">—</span>
           </span>
         </div>

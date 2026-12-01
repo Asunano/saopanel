@@ -4,12 +4,17 @@
 // the server in the props.
 import { computed, ref, watch } from 'vue'
 import {
+  EmptyState,
+  RowActions,
+  Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
+  UiTable,
   reportError,
   toast,
+  type RowActionItem,
 } from '../../../components/ui'
 import {
   createServerDatabase,
@@ -36,6 +41,13 @@ const deleteConfirm = ref('')
 const deleting = ref(false)
 const backupTarget = ref<ManagedDatabase | null>(null)
 
+const columns = [
+  { title: '数据库', dataIndex: 'name', slotName: 'name', width: 240 },
+  { title: '字符集', dataIndex: 'charset', slotName: 'charset', width: 120 },
+  { title: '大小', dataIndex: 'size_bytes', slotName: 'size', width: 120 },
+  { title: '操作', slotName: 'actions', width: 132, fixed: 'right' as const },
+]
+
 const manageable = computed(
   () =>
     props.server.management_mode !== 'readonly' &&
@@ -47,6 +59,7 @@ const createValid = computed(
 const deleteValid = computed(
   () => !!deleteTarget.value && deleteConfirm.value.trim() === deleteTarget.value.name,
 )
+const databases = computed(() => details.value?.databases ?? [])
 
 async function load() {
   loading.value = true
@@ -93,6 +106,24 @@ function openBackups(db: ManagedDatabase) {
   backupTarget.value = db
 }
 
+function rowActions(db: ManagedDatabase): RowActionItem[] {
+  return [
+    { key: 'backup', label: '备份/恢复' },
+    {
+      key: 'delete',
+      label: '删除数据库',
+      danger: true,
+      disabled: !manageable.value,
+      dividerBefore: true,
+    },
+  ]
+}
+
+function onRowAction(key: string, db: ManagedDatabase) {
+  if (key === 'backup') openBackups(db)
+  else if (key === 'delete') openDelete(db)
+}
+
 async function saveDelete() {
   const db = deleteTarget.value
   if (!db || !deleteValid.value) return
@@ -117,12 +148,8 @@ function size(bytes: number): string {
   if (!bytes) return '0 B'
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
-}
-
-function summary(databases: ManagedDatabase[]): string {
-  if (!databases.length) return '暂无数据库'
-  return `${databases.length} 个数据库 · ${databases.map((d) => d.name).join('、')}`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`
 }
 
 watch(() => props.server.id, load, { immediate: true })
@@ -131,42 +158,58 @@ watch(() => props.server.id, load, { immediate: true })
 <template>
   <div class="panel">
     <UiAlert v-if="!manageable" type="info">该服务器只读或缺少管理凭据，只能查看目录。</UiAlert>
-    <div class="panel-tools">
-      <span class="hint">字符集 {{ charsetFor(server) }} · 删除数据库必须输入名称确认，并先生成安全备份。</span>
-      <div class="row">
-        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
-        <UiButton type="primary" size="small" :disabled="!manageable" @click="openCreate">
-          创建数据库
-        </UiButton>
-      </div>
-    </div>
+    <Toolbar aria-label="数据库工具栏">
+      <template #start>
+        <UiButton type="primary" :disabled="!manageable" @click="openCreate">创建数据库</UiButton>
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
+      </template>
+      <template #end>
+        <span class="hint">
+          字符集 {{ charsetFor(server) }} · {{ databases.length }} 个数据库
+        </span>
+      </template>
+    </Toolbar>
 
-    <div v-if="loading" class="hint">正在读取服务器目录…</div>
-    <UiAlert v-else-if="error" type="warning">{{ error }}</UiAlert>
-    <template v-else-if="details">
-      <UiAlert v-if="details.stale" type="warning">
-        无法连接服务器，下面显示面板上次记录的目录：{{ details.warning }}
-      </UiAlert>
-      <div class="summary">{{ summary(details.databases) }}</div>
-      <div v-if="details.databases.length" class="list">
-        <div v-for="db in details.databases" :key="db.id" class="row-item">
-          <span class="name">{{ db.name }}</span>
-          <span class="hint">{{ db.charset || charsetFor(server) }}</span>
-          <span class="hint">{{ size(db.size_bytes) }}</span>
-          <UiButton size="mini" type="text" @click="openBackups(db)">备份/恢复</UiButton>
-          <UiButton
-            v-if="manageable"
-            size="mini"
-            type="text"
-            status="danger"
-            @click="openDelete(db)"
-          >
-            删除
-          </UiButton>
-        </div>
-      </div>
-      <div v-else class="empty">服务器上还没有业务数据库。</div>
-    </template>
+    <UiAlert v-if="details?.stale" type="warning">
+      无法连接服务器，下面显示面板上次记录的目录：{{ details.warning }}
+    </UiAlert>
+    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="databases"
+        :loading="loading"
+        :pagination="false"
+        :bordered="false"
+        :scroll="{ x: '100%', minWidth: 620 }"
+        row-key="id"
+        stripe
+      >
+        <template #name="{ record }">
+          <strong class="mono">{{ record.name }}</strong>
+        </template>
+        <template #charset="{ record }">{{ record.charset || charsetFor(server) }}</template>
+        <template #size="{ record }">{{ size(record.size_bytes) }}</template>
+        <template #actions="{ record }">
+          <RowActions
+            :actions="rowActions(record)"
+            :max-visible="1"
+            @action="onRowAction($event, record)"
+          />
+        </template>
+        <template #empty>
+          <EmptyState
+            kind="empty"
+            title="服务器上还没有业务数据库"
+            reason="当前实例可管理，但目录里没有数据库。"
+            next="创建数据库后，可在这里备份/恢复或删除。"
+            :cta="manageable ? '创建数据库' : ''"
+            @action="openCreate"
+          />
+        </template>
+      </UiTable>
+    </div>
   </div>
 
   <UiModal :visible="createOpen" title="创建数据库" :width="500" :footer="false" @cancel="createOpen = false">
@@ -230,54 +273,27 @@ watch(() => props.server.id, load, { immediate: true })
 </template>
 
 <style scoped>
-.panel-tools,
-.row,
-.actions,
-.row-item,
-.target {
+.panel {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.panel-tools {
-  justify-content: space-between;
-  margin-bottom: var(--sp-8);
-}
-
-.summary {
-  margin-bottom: var(--sp-8);
-}
-
-.list {
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.row-item {
-  padding: var(--sp-8);
-  border-bottom: 1px solid var(--color-border-1);
-}
-
-.row-item:last-child {
-  border-bottom: none;
-}
-
-.name {
-  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-12);
   min-width: 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.mono {
+  font-family: var(--font-family-code);
   overflow-wrap: anywhere;
 }
 
 .hint,
-.empty {
+.target {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.empty {
-  padding: var(--sp-12) 0;
 }
 
 .form {
@@ -287,7 +303,9 @@ watch(() => props.server.id, load, { immediate: true })
 }
 
 .actions {
+  display: flex;
   justify-content: flex-end;
+  gap: var(--sp-8);
   margin-top: var(--sp-16);
 }
 </style>

@@ -101,6 +101,8 @@ watch(tab, () => {
     <PageHeader
       title="容器"
       description="管理本机 Docker 容器、镜像、网络和 Compose 项目；v1 仅本机/同机 agent。默认关闭，写操作与日志/资源受白名单约束。"
+      compact
+      description-collapsible
     >
       <template #extra>
         <UiButton v-if="isAdmin" :loading="refreshing" @click="loadStatus">

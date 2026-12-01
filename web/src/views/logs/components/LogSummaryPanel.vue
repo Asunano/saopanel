@@ -4,13 +4,14 @@
 import { computed, ref, watch } from 'vue'
 import { getLogSummary, type LogSource, type LogSummary } from '../../../api/logs'
 import {
+  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiEmpty,
   UiProgress,
   UiSelect,
-  UiTag,
+  type StatusTone,
 } from '../../../components/ui'
 import { WINDOW_OPTIONS, formatBytes } from '../format'
 
@@ -31,12 +32,12 @@ const topIps = computed(() => summary.value?.top_ips.slice(0, 10) ?? [])
 const hours = computed(() => summary.value?.hours.slice(-24) ?? [])
 const maxRequests = computed(() => Math.max(0, ...hours.value.map((hour) => hour.requests)))
 
-function statusColor(code: string): string {
-  if (code.startsWith('2')) return 'green'
-  if (code.startsWith('3')) return 'blue'
-  if (code.startsWith('4')) return 'orange'
-  if (code.startsWith('5')) return 'red'
-  return 'gray'
+function statusTone(code: string): StatusTone {
+  if (code.startsWith('2')) return 'success'
+  if (code.startsWith('3')) return 'info'
+  if (code.startsWith('4')) return 'warning'
+  if (code.startsWith('5')) return 'danger'
+  return 'neutral'
 }
 
 function percent(requests: number): number {
@@ -54,7 +55,6 @@ async function load() {
     summary.value = await getLogSummary(props.source.id, windowSize.value)
     error.value = ''
   } catch (e) {
-    summary.value = null
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
@@ -95,7 +95,7 @@ watch(
     </div>
 
     <UiAlert v-if="error" type="error" title="摘要读取失败">{{ error }}</UiAlert>
-    <div v-else-if="loading" class="hint">正在读取访问摘要…</div>
+    <div v-if="loading && !summary" class="hint">正在读取访问摘要…</div>
     <UiEmpty v-else-if="!summary" description="暂无访问摘要" />
     <div v-else class="summary">
       <div class="stat-grid">
@@ -120,14 +120,12 @@ watch(
       <section class="section">
         <h4>状态码分布</h4>
         <div class="tags">
-          <UiTag
+          <StatusTag
             v-for="[code, count] in statuses"
             :key="code"
-            size="small"
-            :color="statusColor(code)"
-          >
-            {{ code }} × {{ count }}
-          </UiTag>
+            :tone="statusTone(code)"
+            :text="`${code} × ${count}`"
+          />
         </div>
       </section>
 

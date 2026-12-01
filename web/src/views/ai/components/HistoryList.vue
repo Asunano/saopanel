@@ -3,8 +3,8 @@
 // id and the three actions. A compact row is enough for an operator to
 // recognise a conversation; the full transcript lives in the thread.
 
-import { computed } from 'vue'
-import { UiButton, UiEmpty, UiPopconfirm } from '../../../components/ui'
+import { computed, ref } from 'vue'
+import { EmptyState, UiButton, UiInput, UiPopconfirm } from '../../../components/ui'
 import type { ConversationSummary } from '../../../api/ai'
 
 const props = defineProps<{
@@ -23,6 +23,14 @@ const emit = defineEmits<{
   'new-chat': []
 }>()
 
+const query = ref('')
+const filtered = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  if (!keyword) return props.conversations
+  return props.conversations.filter((item) =>
+    `${item.title} ${item.preview} ${item.model}`.toLowerCase().includes(keyword),
+  )
+})
 const countLabel = computed(() => (props.conversations.length ? `${props.conversations.length} 段` : ''))
 
 function relativeTime(ms: number): string {
@@ -47,14 +55,36 @@ function relativeTime(ms: number): string {
       </UiButton>
     </div>
     <p v-if="!compactHeader && countLabel" class="history-count">{{ countLabel }}</p>
+    <UiInput
+      v-if="conversations.length"
+      v-model="query"
+      class="history-search"
+      size="small"
+      placeholder="搜索历史对话"
+      aria-label="搜索历史对话"
+    />
 
     <p v-if="loading" class="history-note">正在读取…</p>
     <p v-else-if="error" class="history-note history-error">{{ error }}</p>
-    <UiEmpty v-else-if="!conversations.length" description="还没有历史对话" />
+    <EmptyState
+      v-else-if="!conversations.length"
+      title="还没有历史对话"
+      reason="完成一轮回答后，对话会保存在这里。"
+      next="也可以直接开始新对话。"
+      cta="新对话"
+      @action="emit('new-chat')"
+    />
+    <EmptyState
+      v-else-if="!filtered.length"
+      kind="filtered"
+      title="没有匹配的历史"
+      reason="当前搜索词没有命中标题、摘要或模型。"
+      next="清除搜索后再试。"
+    />
 
     <ul v-else class="history-items">
       <li
-        v-for="item in conversations"
+        v-for="item in filtered"
         :key="item.id"
         class="history-item"
         :class="{ active: item.id === activeId }"
@@ -122,6 +152,10 @@ function relativeTime(ms: number): string {
   padding: 0 var(--sp-4) var(--sp-8);
   font-size: var(--fs-hint);
   color: var(--color-text-3);
+}
+
+.history-search {
+  margin-bottom: var(--sp-8);
 }
 
 .history-error {

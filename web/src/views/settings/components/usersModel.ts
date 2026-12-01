@@ -15,6 +15,10 @@ export function roleColor(role: string): string {
   return role === 'admin' ? 'red' : role === 'operator' ? 'blue' : 'gray'
 }
 
+export function roleTone(role: string): 'danger' | 'info' | 'neutral' {
+  return role === 'admin' ? 'danger' : role === 'operator' ? 'info' : 'neutral'
+}
+
 export function formatTime(ts: number): string {
   return ts ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : '—'
 }
