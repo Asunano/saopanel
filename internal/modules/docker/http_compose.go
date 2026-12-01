@@ -8,6 +8,9 @@ import (
 )
 
 func (m *Module) handleNetworks(w http.ResponseWriter, r *http.Request) {
+	if !m.ready(w, r) {
+		return
+	}
 	query, _, limit, offset, err := parseListQuery(r, false)
 	if err != nil {
 		writeDockerError(w, err)

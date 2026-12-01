@@ -14,16 +14,22 @@ import {
 import { session } from '../../state'
 import EntrancePanel from '../EntrancePanel.vue'
 import SecurityAssets from './components/SecurityAssets.vue'
+import SecurityAudit from './components/SecurityAudit.vue'
 import SecurityFirewall from './components/SecurityFirewall.vue'
 import SecurityFirewallRules from './components/SecurityFirewallRules.vue'
 import SecurityOverview from './components/SecurityOverview.vue'
 import SecurityPorts from './components/SecurityPorts.vue'
+import SecuritySessions from './components/SecuritySessions.vue'
 import SecuritySSH from './components/SecuritySSH.vue'
+import SecurityWhitelist from './components/SecurityWhitelist.vue'
 
 const TABS = [
   { key: 'overview', title: '总览' },
-  { key: 'ssh', title: 'SSH' },
+  { key: 'ssh', title: 'SSH 加固' },
   { key: 'firewall', title: '防火墙' },
+  { key: 'whitelist', title: 'IP 白名单' },
+  { key: 'sessions', title: '登录与会话' },
+  { key: 'audit', title: '审计' },
   { key: 'ports', title: '端口' },
   { key: 'assets', title: '证书与资源' },
   { key: 'entrance', title: '入口门禁' },
@@ -65,20 +71,17 @@ const tabs = computed<TabItem[]>(() => {
         : 'neutral'
   const entranceTone: TabTone =
     entranceEnabled.value === null ? 'neutral' : entranceEnabled.value ? 'success' : 'warning'
-  return [
-    {
-      ...TABS[0],
+  const badges: Record<string, Partial<TabItem>> = {
+    overview: {
       badge: highRisks ? String(highRisks) : baseline.overall === 'unknown' ? '未知' : '正常',
       tone: highRisks ? 'danger' : baseline.overall === 'unknown' ? 'neutral' : 'success',
       hint: highRisks ? `${highRisks} 个高风险项` : '没有高风险项',
     },
-    {
-      ...TABS[1],
+    ssh: {
       badge: !baseline.ssh.available ? '未审计' : sshIssues ? String(sshIssues) : '通过',
       tone: !baseline.ssh.available ? 'neutral' : sshIssues ? 'danger' : 'success',
     },
-    {
-      ...TABS[2],
+    firewall: {
       badge:
         baseline.firewall.protection === 'active'
           ? '已启用'
@@ -87,19 +90,18 @@ const tabs = computed<TabItem[]>(() => {
             : '未知',
       tone: firewallTone,
     },
-    { ...TABS[3], badge: String(baseline.ports.count), tone: 'neutral' },
-    {
-      ...TABS[4],
+    ports: { badge: String(baseline.ports.count), tone: 'neutral' },
+    assets: {
       badge: certIssues ? String(certIssues) : '正常',
       tone: certIssues ? (baseline.certificates.expired ? 'danger' : 'warning') : 'success',
     },
-    {
-      ...TABS[5],
+    entrance: {
       badge:
         entranceEnabled.value === null ? '待查看' : entranceEnabled.value ? '已开启' : '已关闭',
       tone: entranceTone,
     },
-  ]
+  }
+  return TABS.map((item) => ({ ...item, ...(badges[item.key] ?? {}) }))
 })
 
 const tab = computed({
@@ -162,7 +164,7 @@ watch(tab, () => {
   <PageShell>
     <PageHeader
       title="安全"
-      description="按分类检查基线、SSH、防火墙、端口、证书和入口；写操作先预演再确认。"
+      description="按分类检查基线、SSH 加固、防火墙、白名单、登录会话与审计；写操作先预演再确认。"
     >
       <template #extra>
         <span v-if="refreshedAt" class="hint">{{ refreshedAt }}</span>
@@ -220,6 +222,18 @@ watch(tab, () => {
 
         <template #tab-entrance>
           <EntrancePanel embedded @status="entranceEnabled = $event" />
+        </template>
+
+        <template #tab-whitelist>
+          <SecurityWhitelist />
+        </template>
+
+        <template #tab-sessions>
+          <SecuritySessions />
+        </template>
+
+        <template #tab-audit>
+          <SecurityAudit />
         </template>
       </UiPageTabs>
     </template>

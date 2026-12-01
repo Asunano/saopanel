@@ -190,10 +190,7 @@ func (m *Module) searchTool() tool.Tool {
 					return nil
 				}
 				if strings.Contains(strings.ToLower(d.Name()), needle) {
-					info, _ := d.Info()
-					hits = append(hits, entry{Name: d.Name(), Path: p, Dir: d.IsDir(),
-						Size: info.Size(), Mode: info.Mode().String(),
-						Perm: fmt.Sprintf("%04o", info.Mode().Perm())})
+					hits = append(hits, searchHit(p, d))
 				}
 				return nil
 			})
@@ -203,6 +200,19 @@ func (m *Module) searchTool() tool.Tool {
 			return map[string]any{"root": real, "hits": hits, "truncated": len(hits) >= limit}, nil
 		},
 	}
+}
+
+// searchHit builds one result. The entry can disappear between WalkDir and
+// Info; returning the hit without stat data is better than panicking on a nil
+// FileInfo (and better than hiding a name the user can still see).
+func searchHit(path string, d os.DirEntry) entry {
+	info, err := d.Info()
+	if err != nil {
+		return entry{Name: d.Name(), Path: path, Dir: d.IsDir()}
+	}
+	return entry{Name: d.Name(), Path: path, Dir: d.IsDir(),
+		Size: info.Size(), Mode: info.Mode().String(),
+		Perm: fmt.Sprintf("%04o", info.Mode().Perm())}
 }
 
 // ---- writes ----

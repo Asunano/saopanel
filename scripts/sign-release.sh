@@ -25,6 +25,7 @@ Environment (used when the matching option is absent):
 
 For each FILE, writes FILE.sig (base64 of the raw Ed25519 signature).
 --public-key-out writes the raw 32-byte Ed25519 public key, base64 encoded.
+It may be used without FILE arguments to derive the key for an installer pin.
 EOF
 }
 
@@ -53,7 +54,8 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-[ ${#files[@]} -gt 0 ] || { usage >&2; die "no files to sign"; }
+[ ${#files[@]} -gt 0 ] || [ -n "$pub_out" ] ||
+	{ usage >&2; die "no files to sign (or pass --public-key-out to derive the key only)"; }
 command -v openssl >/dev/null 2>&1 || die "openssl is required to sign"
 
 # Reject ambiguous key sources instead of silently preferring one. A release

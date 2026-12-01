@@ -200,6 +200,16 @@ func (m *Module) enableTool() tool.Tool {
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return nil, err
 			}
+			t, err := m.deps.Store.Get(ctx, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			// The assistant may not change a root task, including toggling it
+			// back on: that would schedule a privileged command without the
+			// human typing its name.
+			if t.RunAs == cronstore.RunAsRoot {
+				return nil, ErrRootNeedsHuman
+			}
 			return m.Toggle(ctx, a.ID, a.Enabled)
 		},
 	}

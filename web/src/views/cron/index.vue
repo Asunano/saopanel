@@ -7,7 +7,6 @@ import { onMounted, ref } from 'vue'
 import {
   ListPage,
   UiButton,
-  UiInput,
   UiModal,
   UiSwitch,
   UiTag,
@@ -18,7 +17,6 @@ import {
   deleteTask,
   describeCronError,
   listTasks,
-  rootApproval,
   runTask,
   toggleTask,
   type CronBackends,
@@ -39,6 +37,7 @@ import {
 } from './format'
 import CronTaskModal from './CronTaskModal.vue'
 import CronHistoryModal from './CronHistoryModal.vue'
+import RootGateModal from './RootGateModal.vue'
 
 const tasks = ref<CronTask[]>([])
 const backends = ref<CronBackends>({ internal: true, system: false })
@@ -56,11 +55,10 @@ const removeOpen = ref(false)
 const removeError = ref('')
 const removeBusy = ref(false)
 
-// A root run is a separate destructive act: it needs its own approval and its
-// own typed name, even though the schedule was approved when the task was saved.
-const rootRunFor = ref<CronTask | null>(null)
-const rootRunConfirm = ref('')
-const rootRunError = ref('')
+// A root run, and re-enabling a disabled root task, are separate destructive
+// acts: each needs its own approval and its own typed name, even though the
+// schedule was approved when the task was saved.
+const rootGate = ref<{ task: CronTask; action: 'save' | 'run' } | null>(null)
 
 async function refresh() {
   try {
@@ -91,9 +89,21 @@ async function onSaved() {
 }
 
 async function toggle(task: CronTask, enabled: boolean) {
+  if (enabled && task.run_as === 'root') {
+    rootGate.value = { task, action: 'save' }
+    return
+  }
+  await doToggle(task, enabled)
+}
+
+async function doToggle(
+  task: CronTask,
+  enabled: boolean,
+  gate?: { confirm: string; approval: string },
+) {
   busy.value = task.id
   try {
-    await toggleTask(task.id, enabled)
+    await toggleTask(task.id, enabled, gate)
     await refresh()
   } catch (e) {
     error.value = describeCronError(e)
@@ -139,9 +149,7 @@ async function remove(typed: string) {
 
 async function runNow(task: CronTask) {
   if (task.run_as === 'root') {
-    rootRunFor.value = task
-    rootRunConfirm.value = ''
-    rootRunError.value = ''
+    rootGate.value = { task, action: 'run' }
     return
   }
   await doRun(task)
@@ -152,33 +160,23 @@ async function doRun(task: CronTask, gate?: { confirm: string; approval: string 
   try {
     const job: CronJob = await runTask(task.id, gate)
     toast.success(`已提交 ${job.id}`)
-    rootRunFor.value = null
     await refresh()
   } catch (e) {
-    const message = describeCronError(e)
-    if (gate) rootRunError.value = message
-    else error.value = message
+    error.value = describeCronError(e)
   } finally {
     busy.value = ''
   }
 }
 
-async function submitRootRun(): Promise<boolean> {
-  const task = rootRunFor.value
-  if (!task) return true
-  rootRunError.value = ''
-  if (rootRunConfirm.value.trim() !== (task.name || '').trim()) {
-    rootRunError.value = '请按提示输入任务名以确认'
-    return false
-  }
-  try {
-    const gate = await rootApproval('run', { id: task.id }, rootRunConfirm.value)
-    await doRun(task, { confirm: rootRunConfirm.value, approval: gate.nonce })
-    return true
-  } catch (e) {
-    rootRunError.value = describeCronError(e)
-    return false
-  }
+async function onRootConfirmed(gate: { confirm: string; approval: string }, task: CronTask) {
+  const action = rootGate.value?.action
+  rootGate.value = null
+  if (action === 'run') await doRun(task, gate)
+  else await doToggle(task, true, gate)
+}
+
+function closeRootGate(visible: boolean) {
+  if (!visible) rootGate.value = null
 }
 
 onMounted(refresh)
@@ -290,19 +288,13 @@ onMounted(refresh)
     @confirm="remove"
   />
 
-  <UiModal
-    :visible="!!rootRunFor"
-    title="以 root 立即运行"
-    :width="460"
-    @before-ok="submitRootRun"
-    @cancel="rootRunFor = null"
-  >
-    <div class="root-form">
-      <p>任务 <strong>{{ rootRunFor?.name || rootRunFor?.id }}</strong> 以 root 运行。请输入任务名确认：</p>
-      <UiInput v-model="rootRunConfirm" placeholder="输入任务名" />
-      <p v-if="rootRunError" class="error-text">{{ rootRunError }}</p>
-    </div>
-  </UiModal>
+  <RootGateModal
+    :visible="!!rootGate"
+    :task="rootGate?.task ?? null"
+    :action="rootGate?.action ?? 'run'"
+    @update:visible="closeRootGate"
+    @confirmed="onRootConfirmed"
+  />
 </template>
 
 <style scoped>

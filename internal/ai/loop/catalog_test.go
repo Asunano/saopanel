@@ -171,21 +171,12 @@ func TestSixtyToolsStayUnder12KB(t *testing.T) {
 	}
 }
 
-// TestCatalogueFitsHundredTwentyToolTier pads the real registry to 120 tools and
-// asserts the new tier fits with schemas intact. The real registry is above 100,
-// so this is the shipped shape, not a hypothetical one.
+// TestCatalogueFitsHundredTwentyToolTier builds a full 120-tool catalogue and
+// asserts the 40KB tier fits with schemas intact. It deliberately does not
+// truncate the real registry: a test that silently drops six shipped tools
+// proves nothing about the list the assistant actually receives.
 func TestCatalogueFitsHundredTwentyToolTier(t *testing.T) {
-	list := append([]aitools.Tool{}, realTools(t)...)
-	if len(list) > 120 {
-		list = list[:120]
-	}
-	for i := 0; len(list) < 120; i++ {
-		list = append(list, aitools.Tool{
-			Name: "extra.act" + itoa(i), Desc: "执行一次应用操作", Risk: "read",
-			Schema:    json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"opts":{"type":"object"}}}`),
-			Resources: aitools.Resources{Roots: []string{"/var/www"}},
-		})
-	}
+	list := syntheticTools(120)
 	block, specs := rawSize(t, list)
 	budget := loop.CatalogueBudget(len(list))
 	t.Logf("%d tools: block=%dB raw schemas=%dB total=%dB budget=%dB", len(list), block, specs, block+specs, budget)
@@ -197,6 +188,41 @@ func TestCatalogueFitsHundredTwentyToolTier(t *testing.T) {
 	}
 	if got := string(loop.ToolSpecs(list)[0].Parameters); got == `{"type":"object"}` {
 		t.Fatal("schemas were folded even though the list fits the 120-tool tier")
+	}
+}
+
+// TestRealRegistryFitsItsOwnBudgetTier checks the shipped registry against the
+// tier it actually lands in. The registry grew past 120 tools, so the 40KB tier
+// is no longer the right assertion for it; the virtual 120-tool case above keeps
+// that tier covered while this test pins the real count and budget together.
+func TestRealRegistryFitsItsOwnBudgetTier(t *testing.T) {
+	list := realTools(t)
+	budget := loop.CatalogueBudget(len(list))
+	want := 40 << 10
+	switch {
+	case len(list) <= 15:
+		want = 5 << 10
+	case len(list) <= 30:
+		want = 8 << 10
+	case len(list) <= 60:
+		want = 12 << 10
+	case len(list) <= 120:
+		want = 40 << 10
+	default:
+		want = 64 << 10
+	}
+	if budget != want {
+		t.Fatalf("%d real tools landed in the %d-byte tier, want %d", len(list), budget, want)
+	}
+	block, specs := rawSize(t, list)
+	t.Logf("%d real tools: block=%dB raw schemas=%dB total=%dB budget=%dB",
+		len(list), block, specs, block+specs, budget)
+	if total := block + specs; total > budget {
+		t.Fatalf("real catalogue is %d bytes, over the %d-byte budget for %d tools",
+			total, budget, len(list))
+	}
+	if got := string(loop.ToolSpecs(list)[0].Parameters); got == `{"type":"object"}` {
+		t.Fatal("the real registry folded schemas even though it fits its tier")
 	}
 }
 

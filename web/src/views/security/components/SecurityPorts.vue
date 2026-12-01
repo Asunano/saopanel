@@ -6,10 +6,10 @@ import { UiAlert, UiCard, UiEmpty, UiTable, UiTag } from '../../../components/ui
 const props = defineProps<{ ports: PortsResult }>()
 
 const columns = [
-  { title: '绑定', slotName: 'bind', width: 230 },
-  { title: '协议', slotName: 'protocol', width: 120 },
-  { title: '状态', slotName: 'state', width: 110 },
-  { title: '进程', slotName: 'process', width: 220 },
+  { title: '绑定', slotName: 'bind', width: '32%' },
+  { title: '协议', slotName: 'protocol', width: '16%' },
+  { title: '状态', slotName: 'state', width: '12%' },
+  { title: '进程', slotName: 'process', width: '40%' },
 ]
 
 const rows = computed(() =>
@@ -46,7 +46,7 @@ function stateText(state: string): string {
         :data="rows"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: 720 }"
+        :scroll="{ x: '100%', minWidth: 720 }"
         row-key="key"
         stripe
       >

@@ -37,6 +37,26 @@ func policy(keep, age int, compress bool) config.LogLifecycleSettings {
 	}
 }
 
+// The daily schedule is 03:20, not "any time in hour 3". A tick at 03:00
+// must wait for the configured minute; a panel that was down can still catch
+// up later in the day.
+func TestDailyDueHonoursTheScheduledMinute(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 3, 20, 0, 0, time.UTC)
+	m := testManager(t, dir, policy(3, 7, false), now)
+	m.lastRun = time.Date(2026, 11, 30, 3, 20, 0, 0, time.UTC)
+
+	if m.due(time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)) {
+		t.Fatal("daily run fired before 03:20")
+	}
+	if !m.due(now) {
+		t.Fatal("daily run did not fire at 03:20")
+	}
+	if !m.due(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Fatal("daily run did not catch up after a missed window")
+	}
+}
+
 func writeGzip(t *testing.T, path, body string) {
 	t.Helper()
 	f, err := os.Create(path)

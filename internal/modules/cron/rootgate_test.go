@@ -17,11 +17,13 @@ import (
 
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/store"
+	"saopanel/internal/cron"
 	cronstore "saopanel/internal/cron/store"
 	"saopanel/internal/store/writer"
 )
 
 type gateFixture struct {
+	m    *Module
 	mux  http.Handler
 	st   *cronstore.Store
 	appr *approval.Service
@@ -54,7 +56,7 @@ func newGateFixture(t *testing.T) *gateFixture {
 		Store: st, Jobs: q, Approvals: appr,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	return &gateFixture{mux: m.HTTP(), st: st, appr: appr, q: q}
+	return &gateFixture{m: m, mux: m.HTTP(), st: st, appr: appr, q: q}
 }
 
 func (f *gateFixture) do(t *testing.T, method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {
@@ -187,4 +189,73 @@ func TestARootRunNeedsItsOwnApproval(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("run: %d %v", rr.Code, out)
 	}
+}
+
+// TestRootToggleNeedsTheSameGate: enabling a disabled root task schedules a
+// privileged command, so it is a root save and needs the typed name plus a
+// nonce. A plain toggle used to bypass both gates.
+func TestRootToggleNeedsTheSameGate(t *testing.T) {
+	f := newGateFixture(t)
+	body := map[string]any{
+		"id": "cleanup", "name": "night cleanup", "expr": "0 3 * * *",
+		"command": "/bin/true", "run_as": "root", "confirm": "night cleanup",
+		"enabled": false,
+	}
+	_, out := f.do(t, http.MethodPost, "/tasks/root-approval", body)
+	body["approval"] = out["nonce"]
+	if rr, out := f.do(t, http.MethodPost, "/tasks", body); rr.Code != http.StatusOK {
+		t.Fatalf("save disabled root task: %d %v", rr.Code, out)
+	}
+
+	rr, out := f.do(t, http.MethodPost, "/tasks/cleanup/enable", map[string]any{"enabled": true})
+	if rr.Code != http.StatusUnprocessableEntity || errorCode(out) != "root_task_confirm_mismatch" {
+		t.Fatalf("enable without name: %d %q %v", rr.Code, errorCode(out), out)
+	}
+	rr, out = f.do(t, http.MethodPost, "/tasks/cleanup/enable", map[string]any{
+		"enabled": true, "confirm": "night cleanup",
+	})
+	if rr.Code != http.StatusUnprocessableEntity || errorCode(out) != "root_task_needs_approval" {
+		t.Fatalf("enable without approval: %d %q %v", rr.Code, errorCode(out), out)
+	}
+
+	mintBody := map[string]any{
+		"action": "save", "id": "cleanup", "name": "night cleanup",
+		"expr": "0 3 * * *", "command": "/bin/true", "run_as": "root",
+		"enabled": false, "confirm": "night cleanup",
+	}
+	rr, minted := f.do(t, http.MethodPost, "/tasks/root-approval", mintBody)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("mint toggle approval: %d %v", rr.Code, minted)
+	}
+	rr, out = f.do(t, http.MethodPost, "/tasks/cleanup/enable", map[string]any{
+		"enabled": true, "confirm": "night cleanup", "approval": minted["nonce"],
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("enable with approval: %d %v", rr.Code, out)
+	}
+}
+
+// TestRootEnableToolRefusesAssistant: the AI path has no way to type a name,
+// so even a write approval cannot re-enable a root task.
+func TestRootEnableToolRefusesAssistant(t *testing.T) {
+	f := newGateFixture(t)
+	task := cronstore.Task{
+		ID: "root-task", Name: "root task", Expr: "0 3 * * *",
+		Command: "/bin/true", Type: cron.TypeShell, RunAs: cronstore.RunAsRoot,
+		Enabled: false,
+	}
+	if _, err := f.st.Save(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range f.m.Tools() {
+		if tool.Name != "cron.enable" {
+			continue
+		}
+		_, err := tool.Call(context.Background(), json.RawMessage(`{"id":"root-task","enabled":true}`))
+		if err != ErrRootNeedsHuman {
+			t.Fatalf("cron.enable root error = %v, want ErrRootNeedsHuman", err)
+		}
+		return
+	}
+	t.Fatal("cron.enable tool not found")
 }

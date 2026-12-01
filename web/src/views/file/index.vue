@@ -15,11 +15,13 @@ import FilePermissionModal from './components/FilePermissionModal.vue'
 import FileSearchBar from './components/FileSearchBar.vue'
 import FileSearchResults from './components/FileSearchResults.vue'
 import FileTable from './components/FileTable.vue'
+import FileTree from './components/FileTree.vue'
 import FileToolbar from './components/FileToolbar.vue'
 import FileTrashModal from './components/FileTrashModal.vue'
 import PathDialog from './components/PathDialog.vue'
 import { useFileBrowser, type PathDialogKind } from './useFileBrowser'
 import { useFileTrash } from './useFileTrash'
+import './index.css'
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 const browser = useFileBrowser()
@@ -193,7 +195,7 @@ function onSaved() {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell fill>
     <PageHeader
       title="文件"
       description="浏览、预览、编辑面板允许范围内的文件；写操作经审批与快照，可审计、可回溯。"
@@ -204,73 +206,91 @@ function onSaved() {
     </UiAlert>
 
     <template v-else>
-      <UiCard :bordered="false">
-        <FileToolbar
-          v-model:path="pathInput"
-          :roots="roots"
-          :current-dir="currentDir"
-          :root-path="currentRoot?.path ?? ''"
-          :breadcrumbs="breadcrumbs"
-          :writable="writable"
-          :loading="loading"
-          :busy="busy"
-          :upload-progress="uploadProgress"
-          :upload-name="uploadName"
-          :upload-index="uploadIndex"
-          :upload-count="uploadCount"
-          :selected-count="selected.length"
-          @navigate="navigate"
-          @up="browser.goUp()"
-          @refresh="browser.refresh()"
-          @mkdir="openDialog('mkdir', null)"
-          @upload="uploadFiles"
-          @root="navigateTo($event)"
-          @crumb="navigateTo($event)"
-          @compress="compressOpen = true"
-          @trash="trashOpen = true"
-        />
-        <FileSearchBar
-          v-model:root="searchRoot"
-          v-model:query="searchQuery"
-          :loading="searchLoading"
-          @search="browser.search()"
-          @clear="browser.clearSearch()"
-          @use-current="searchRoot = currentDir"
-        />
-      </UiCard>
+      <div class="file-workspace">
+        <aside class="file-tree-pane" aria-label="目录树">
+          <FileTree :roots="roots" :current-dir="currentDir" @select="navigateTo" />
+        </aside>
 
-      <UiAlert v-if="rootsError" type="error" title="无法读取允许访问的目录">
-        {{ rootsError }}
-      </UiAlert>
-      <UiAlert v-else-if="rootsLoaded && roots.length === 0 && !rootsError" type="warning">
-        安全策略没有配置可浏览的目录；请在 panel.yaml 的 policy 段落添加 managed/workspace 根目录。
-      </UiAlert>
+        <div class="file-main">
+          <UiCard :bordered="false">
+            <FileToolbar
+              v-model:path="pathInput"
+              :roots="roots"
+              :current-dir="currentDir"
+              :root-path="currentRoot?.path ?? ''"
+              :breadcrumbs="breadcrumbs"
+              :writable="writable"
+              :loading="loading"
+              :busy="busy"
+              :upload-progress="uploadProgress"
+              :upload-name="uploadName"
+              :upload-index="uploadIndex"
+              :upload-count="uploadCount"
+              :selected-count="selected.length"
+              @navigate="navigate"
+              @up="browser.goUp()"
+              @refresh="browser.refresh()"
+              @mkdir="openDialog('mkdir', null)"
+              @upload="uploadFiles"
+              @root="navigateTo($event)"
+              @crumb="navigateTo($event)"
+              @compress="compressOpen = true"
+              @trash="trashOpen = true"
+            />
+            <FileSearchBar
+              v-model:root="searchRoot"
+              v-model:query="searchQuery"
+              :loading="searchLoading"
+              @search="browser.search()"
+              @clear="browser.clearSearch()"
+              @use-current="searchRoot = currentDir"
+            />
+          </UiCard>
 
-      <UiAlert v-if="error" type="error" title="读取目录失败">{{ error }}</UiAlert>
+          <UiAlert v-if="rootsError" type="error" title="无法读取允许访问的目录">
+            {{ rootsError }}
+          </UiAlert>
+          <UiAlert v-else-if="rootsLoaded && roots.length === 0 && !rootsError" type="warning">
+            安全策略没有配置可浏览的目录；请在 panel.yaml 的 policy 段落添加 managed/workspace 根目录。
+          </UiAlert>
 
-      <UiCard v-if="searchResult || searchError" :bordered="false" title="搜索结果">
-        <UiAlert v-if="searchError" type="error">{{ searchError }}</UiAlert>
-        <FileSearchResults v-else :result="searchResult" @open="openEntry" />
-      </UiCard>
-
-      <UiCard v-else :bordered="false" :title="currentDir || '目录'">
-        <FileTable
-          :entries="entries"
-          :loading="loading"
-          :writable="writable"
-          :busy="busy"
-          v-model:selected="selected"
-          @open="openEntry"
-          @drop="dropFiles"
-          @edit="openEntry"
-          @rename="openDialog('rename', $event)"
-          @copy="openDialog('copy', $event)"
-          @move="openDialog('move', $event)"
-          @delete="startDelete"
-          @permission="openPermission"
-          @extract="openExtract"
-        />
-      </UiCard>
+          <section class="file-list-panel" :aria-label="searchResult || searchError ? '搜索结果' : '文件列表'">
+            <header class="file-list-head">
+              <h2 class="file-list-title">
+                {{ searchResult || searchError ? '搜索结果' : currentDir || '目录' }}
+              </h2>
+              <span v-if="!searchResult && !searchError" class="hint">{{ entries.length }} 项</span>
+            </header>
+            <div class="file-list-body">
+              <UiAlert v-if="searchError" type="error">{{ searchError }}</UiAlert>
+              <FileSearchResults
+                v-else-if="searchResult"
+                :result="searchResult"
+                @open="openEntry"
+              />
+              <template v-else>
+                <UiAlert v-if="error" type="error" title="读取目录失败">{{ error }}</UiAlert>
+                <FileTable
+                  :entries="entries"
+                  :loading="loading"
+                  :writable="writable"
+                  :busy="busy"
+                  v-model:selected="selected"
+                  @open="openEntry"
+                  @drop="dropFiles"
+                  @edit="openEntry"
+                  @rename="openDialog('rename', $event)"
+                  @copy="openDialog('copy', $event)"
+                  @move="openDialog('move', $event)"
+                  @delete="startDelete"
+                  @permission="openPermission"
+                  @extract="openExtract"
+                />
+              </template>
+            </div>
+          </section>
+        </div>
+      </div>
 
       <PathDialog
         v-model:visible="dialogOpen"
@@ -330,3 +350,4 @@ function onSaved() {
     </template>
   </PageShell>
 </template>
+

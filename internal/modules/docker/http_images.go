@@ -9,6 +9,11 @@ import (
 )
 
 func (m *Module) handleImages(w http.ResponseWriter, r *http.Request) {
+	// Disabled wins over query validation: the spec says every non-status route
+	// answers docker_disabled, even when the client also sent a bad parameter.
+	if !m.ready(w, r) {
+		return
+	}
 	query, _, limit, offset, err := parseListQuery(r, false)
 	if err != nil {
 		writeDockerError(w, err)

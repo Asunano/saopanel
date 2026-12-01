@@ -27,6 +27,7 @@ type RestoreOptions struct {
 	StateDir    string
 	BackupDir   string
 	AuthKeyPath string
+	ConfigPath  string
 	Prompt      io.Writer
 	Input       io.Reader
 	Now         func() time.Time
@@ -40,8 +41,10 @@ type RestoreResult struct {
 	Bytes      int64     `json:"bytes"`
 	Safety     string    `json:"safety,omitempty"`
 	SafetyKey  string    `json:"safety_key,omitempty"`
+	SafetyCfg  string    `json:"safety_config,omitempty"`
 	RestoredAt time.Time `json:"restored_at"`
 	AuthKey    bool      `json:"auth_key_restored"`
+	Config     bool      `json:"config_restored"`
 }
 
 // Restore validates a backup and replaces the live database. It never creates
@@ -81,6 +84,9 @@ func Restore(ctx context.Context, o RestoreOptions) (RestoreResult, error) {
 		return RestoreResult{}, err
 	}
 	if err := restoreAuthKey(o, src, &result); err != nil {
+		return result, err
+	}
+	if err := restorePanelConfig(o, src, &result); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -135,6 +141,9 @@ func validateBackup(path string) (Manifest, int64, error) {
 	if err := verifyAuthKey(path, m); err != nil {
 		return Manifest{}, 0, err
 	}
+	if err := verifyConfig(path, m); err != nil {
+		return Manifest{}, 0, err
+	}
 	if err := integrityCheck(path); err != nil {
 		return Manifest{}, 0, err
 	}
@@ -159,6 +168,21 @@ func verifyAuthKey(path string, m Manifest) error {
 	}
 	if !strings.EqualFold(sum, m.AuthKeySHA256) {
 		return fmt.Errorf("auth key sha256 mismatch")
+	}
+	return nil
+}
+
+func verifyConfig(path string, m Manifest) error {
+	if m.ConfigSHA256 == "" {
+		return nil
+	}
+	cfgPath := path + ".panel.yaml"
+	sum, _, err := sha256File(cfgPath)
+	if err != nil {
+		return fmt.Errorf("backup manifest names a panel config that is missing: %w", err)
+	}
+	if !strings.EqualFold(sum, m.ConfigSHA256) {
+		return fmt.Errorf("panel config sha256 mismatch")
 	}
 	return nil
 }

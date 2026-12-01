@@ -115,6 +115,65 @@ func restoreAuthKey(o RestoreOptions, src string, result *RestoreResult) error {
 	return nil
 }
 
+// restorePanelConfig puts the backed-up panel.yaml back after the database.
+// The current file is copied aside first, so a restore that turns out to be
+// the wrong revision can be reversed without a second backup.
+func restorePanelConfig(o RestoreOptions, src string, result *RestoreResult) error {
+	dst := strings.TrimSpace(o.ConfigPath)
+	if dst == "" {
+		dst = configPathForDB(o.DBPath)
+	}
+	if dst == "" {
+		return nil
+	}
+	cfgSrc := src + ".panel.yaml"
+	if !fileExists(cfgSrc) {
+		return nil
+	}
+	raw, err := os.ReadFile(cfgSrc)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	want, err := manifestConfigHash(src)
+	if err != nil {
+		return err
+	}
+	if want == "" {
+		return nil
+	}
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), want) {
+		return fmt.Errorf("panel config sha256 mismatch")
+	}
+	if fileExists(dst) {
+		backup := dst + ".pre-restore-" + o.Now().Format("20060102-150405")
+		if err := copyFile(dst, backup, 0o600); err == nil {
+			result.SafetyCfg = backup
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return err
+	}
+	if err := writeBytes(dst, raw, 0o600); err != nil {
+		return err
+	}
+	_ = chownPanel(dst)
+	result.Config = true
+	return nil
+}
+
+func manifestConfigHash(src string) (string, error) {
+	raw, err := os.ReadFile(src + ".json")
+	if err != nil {
+		return "", nil
+	}
+	var m Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return "", err
+	}
+	return m.ConfigSHA256, nil
+}
+
 func validateKeyManifest(src, got string) (string, string, error) {
 	raw, err := os.ReadFile(src + ".json")
 	if err != nil {

@@ -146,12 +146,16 @@ export async function deleteTask(id: string): Promise<void> {
   await read<unknown>(await fetch(`/api/cron/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }))
 }
 
-export async function toggleTask(id: string, enabled: boolean): Promise<CronTask> {
+export async function toggleTask(
+  id: string,
+  enabled: boolean,
+  gate?: { confirm: string; approval: string },
+): Promise<CronTask> {
   const body = await read<{ task: CronTask }>(
     await fetch(`/api/cron/tasks/${encodeURIComponent(id)}/enable`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify({ enabled, ...(gate ?? {}) }),
     }),
   )
   return body.task

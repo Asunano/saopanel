@@ -344,7 +344,15 @@ func filterSince(lines []string, since string) []string {
 			out = append(out, line)
 			continue
 		}
-		if t, err := time.Parse("2006-01-02T15:04:05", strings.TrimSpace(ts)[:19]); err == nil && t.Before(cut) {
+		// The regexp only requires a date prefix. A truncated or malformed
+		// timestamp must not turn one log line into a panic (and a 500 on the
+		// whole query), so keep the line unless it parses as a full timestamp.
+		stamp := strings.TrimSpace(ts)
+		if len(stamp) < 19 {
+			out = append(out, line)
+			continue
+		}
+		if t, err := time.Parse("2006-01-02T15:04:05", stamp[:19]); err == nil && t.Before(cut) {
 			continue
 		}
 		out = append(out, line)

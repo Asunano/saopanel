@@ -56,6 +56,11 @@ bash scripts/sign-release.sh --key "$TMP/key1.pem" --public-key-out "$TMP/pub.b6
 [ "$(wc -c <"$TMP/latest.txt.sig")" -eq 88 ] || fail "latest signature is not one base64 line"
 pass "sign-release wrote 64-byte Ed25519 signatures using a PKCS#8 PEM key"
 
+bash scripts/sign-release.sh --key "$TMP/key1.pem" --public-key-out "$TMP/pub-only.b64" >/dev/null
+[ "$(cat "$TMP/pub-only.b64")" = "$pub1" ] ||
+	fail "sign-release --public-key-out without files did not derive the key"
+pass "sign-release derives a public key without signing a file"
+
 bash scripts/verify-release.sh --pubkey "$pub1" "$TMP/latest.txt" "$TMP/SHA256SUMS" "$TMP/versions.json" >/dev/null
 pass "verify-release accepted raw 32-byte base64 public key"
 
@@ -150,6 +155,9 @@ pass "install.sh parsed the pinned key and verified latest.txt + SHA256SUMS"
 SAOPANEL_RELEASE_PUBKEY=$pub1_der installer_verify >/dev/null
 pass "install.sh accepted a SubjectPublicKeyInfo DER base64 key"
 
+SAOPANEL_BUILTIN_RELEASE_PUBKEY=$pub1 installer_verify >/dev/null
+pass "install.sh used the built-in public key when no explicit key was passed"
+
 flag_value=$(bash -c '
 	installer=$1
 	shift
@@ -159,6 +167,18 @@ flag_value=$(bash -c '
 ' _ "$ROOT/deploy/install.sh" --pubkey "$pub1")
 [ "$flag_value" = "$pub1" ] || fail "install.sh did not parse --pubkey"
 pass "install.sh parses --pubkey"
+
+file_value=$(bash -c '
+	installer=$1
+	key_file=$2
+	export SAOPANEL_INSTALL_LIB_ONLY=1
+	shift 2
+	set -- --pubkey-file "$key_file"
+	. "$installer"
+	printf "%s" "$RELEASE_PUBKEY"
+' _ "$ROOT/deploy/install.sh" "$TMP/pub.b64")
+[ "$file_value" = "$pub1" ] || fail "install.sh did not read --pubkey-file"
+pass "install.sh parses --pubkey-file"
 
 if SAOPANEL_RELEASE_PUBKEY=$pub2 installer_verify >/dev/null 2>&1; then
 	fail "install.sh accepted signatures with the wrong public key"

@@ -75,20 +75,22 @@ watch(() => props.refreshKey, refresh)
     {{ nodesError }}
   </UiAlert>
 
-  <UiCard :bordered="false" title="面板信息">
-    <div class="panel-head">
-      <UiTag :color="healthColour" size="small">{{ healthStatus }}</UiTag>
-      <span class="hint">数据来自 /api/health · 最后刷新 {{ refreshedAt || '—' }}</span>
-      <span class="spacer" />
-      <UiButton size="small" :loading="refreshing" @click="refresh">刷新</UiButton>
-    </div>
-    <UiDescriptions
-      :data="panelFacts"
-      :column="{ xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }"
-    />
-  </UiCard>
+  <div class="overview-top">
+    <UiCard :bordered="false" title="面板信息">
+      <div class="panel-head">
+        <UiTag :color="healthColour" size="small">{{ healthStatus }}</UiTag>
+        <span class="hint">数据来自 /api/health · 最后刷新 {{ refreshedAt || '—' }}</span>
+        <span class="spacer" />
+        <UiButton size="small" :loading="refreshing" @click="refresh">刷新</UiButton>
+      </div>
+      <UiDescriptions
+        :data="panelFacts"
+        :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }"
+      />
+    </UiCard>
 
-  <PanelTlsCard :health="health" :loading="loading" />
+    <PanelTlsCard :health="health" :loading="loading" />
+  </div>
 
   <UiCard :bordered="false" title="节点快照">
     <div v-if="nodes.length > 1" class="node-tabs">
@@ -109,6 +111,13 @@ watch(() => props.refreshKey, refresh)
 </template>
 
 <style scoped>
+.overview-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-16);
+  align-items: start;
+}
+
 .panel-head,
 .node-tabs {
   display: flex;
@@ -132,5 +141,11 @@ watch(() => props.refreshKey, refresh)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (min-width: 1024px) {
+  .overview-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

@@ -142,7 +142,7 @@ watch(() => props.refreshKey, load)
     >
       监控采样每 60 秒写入一次；刚启动的面板需要等待一个采样周期。
     </UiEmpty>
-    <div v-else class="chart-grid">
+    <div v-else class="chart-grid card-grid">
       <MetricChart
         :points="history.points"
         metric="cpu"
@@ -191,7 +191,6 @@ watch(() => props.refreshKey, load)
 
 .chart-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: var(--sp-12);
 }
 

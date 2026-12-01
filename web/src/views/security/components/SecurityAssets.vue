@@ -54,7 +54,7 @@ function formatDate(value?: string): string {
 
 <template>
   <UiCard :bordered="false" title="证书与资源">
-    <div class="asset-grid">
+    <div class="asset-grid card-grid">
       <section>
         <h3>证书</h3>
         <UiAlert v-if="!baseline.certificates.available" type="warning">
@@ -106,7 +106,6 @@ function formatDate(value?: string): string {
 <style scoped>
 .asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--sp-16);
 }
 

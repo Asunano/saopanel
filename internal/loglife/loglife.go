@@ -222,10 +222,10 @@ func (m *Manager) due(now time.Time) bool {
 	case "hourly":
 		return now.Sub(last) >= time.Hour
 	default:
+		at := time.Date(now.Year(), now.Month(), now.Day(), dailyHour, dailyMinute, 0, 0, now.Location())
 		y, mo, d := last.Date()
 		ny, nmo, nd := now.Date()
-		return last.Before(now) && (y != ny || mo != nmo || d != nd) &&
-			now.Hour() >= dailyHour
+		return last.Before(now) && (y != ny || mo != nmo || d != nd) && !now.Before(at)
 	}
 }
 

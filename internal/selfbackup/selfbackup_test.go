@@ -282,3 +282,62 @@ func TestRestoreCreatesFreshSecretsDirectory(t *testing.T) {
 		t.Fatalf("auth key = %q err=%v", got, err)
 	}
 }
+
+// The panel backup contract includes panel.yaml, not only the database and the
+// auth key. The standard <root>/state + <root>/etc layout is derived from the
+// database path, so the CLI does not need another flag.
+func TestBackupAndRestoreIncludePanelConfig(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state")
+	etcDir := filepath.Join(root, "etc")
+	for _, dir := range []string{stateDir, etcDir} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dbPath := filepath.Join(stateDir, "saopanel.db")
+	cfgPath := filepath.Join(etcDir, "panel.yaml")
+	if err := os.WriteFile(cfgPath, []byte("http:\n  port: 8080\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db := openTestDB(t, dbPath, "old")
+	dir := filepath.Join(root, "backups")
+	now := time.Date(2026, 12, 1, 3, 10, 0, 0, time.UTC)
+	svc, err := New(Options{
+		DB: db, DBPath: dbPath, Dir: dir, Keep: 2, At: "03:10",
+		Enabled: true, Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(b.Path + ".panel.yaml")
+	if err != nil || string(raw) != "http:\n  port: 8080\n" {
+		t.Fatalf("backup config = %q err=%v", raw, err)
+	}
+	db.Close()
+
+	if err := os.WriteFile(cfgPath, []byte("http:\n  port: 9999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Restore(context.Background(), RestoreOptions{
+		From: b.Path, Yes: true, DBPath: dbPath, StateDir: stateDir,
+		BackupDir: dir, Now: func() time.Time { return now.Add(time.Hour) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Config || result.SafetyCfg == "" {
+		t.Fatalf("config restore = %+v", result)
+	}
+	got, err := os.ReadFile(cfgPath)
+	if err != nil || string(got) != "http:\n  port: 8080\n" {
+		t.Fatalf("restored config = %q err=%v", got, err)
+	}
+	if _, err := os.Stat(result.SafetyCfg); err != nil {
+		t.Fatalf("config safety copy missing: %v", err)
+	}
+}

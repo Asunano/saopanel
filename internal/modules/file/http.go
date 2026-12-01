@@ -118,6 +118,10 @@ func (m *Module) upload(w http.ResponseWriter, r *http.Request) {
 		writeFileError(w, err)
 		return
 	}
+	if m.deps.Approvals == nil {
+		writeFileError(w, &toolError{code: "file_not_wired", msg: "approvals are not wired"})
+		return
+	}
 	path := r.URL.Query().Get("path")
 	if path == "" {
 		writeFileError(w, &toolError{code: "args_invalid", msg: "path is required"})

@@ -40,6 +40,8 @@ type Manifest struct {
 	Integrity     string    `json:"integrity"`
 	AuthKeyFile   string    `json:"auth_key_file,omitempty"`
 	AuthKeySHA256 string    `json:"auth_key_sha256,omitempty"`
+	ConfigFile    string    `json:"config_file,omitempty"`
+	ConfigSHA256  string    `json:"config_sha256,omitempty"`
 }
 
 // Backup is the list/status view of one snapshot.
@@ -75,6 +77,7 @@ type Options struct {
 	DBPath      string
 	Dir         string
 	AuthKeyPath string
+	ConfigPath  string
 	Version     string
 	Commit      string
 	Enabled     bool
@@ -91,6 +94,7 @@ type Service struct {
 	dbPath      string
 	dir         string
 	authKeyPath string
+	configPath  string
 	version     string
 	commit      string
 	enabled     bool
@@ -130,9 +134,14 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	configPath := strings.TrimSpace(o.ConfigPath)
+	if configPath == "" {
+		configPath = configPathForDB(o.DBPath)
+	}
 	return &Service{
 		db: o.DB, dbPath: filepath.Clean(o.DBPath), dir: filepath.Clean(o.Dir),
-		authKeyPath: o.AuthKeyPath, version: o.Version, commit: o.Commit,
+		authKeyPath: o.AuthKeyPath, configPath: configPath,
+		version: o.Version, commit: o.Commit,
 		enabled: o.Enabled, keep: o.Keep, at: o.At, hour: hour, minute: minute,
 		log: o.Logger, now: o.Now,
 	}, nil

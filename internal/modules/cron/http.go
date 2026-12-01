@@ -138,9 +138,31 @@ func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (m *Module) handleToggle(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Enabled bool `json:"enabled"`
+		Enabled  bool   `json:"enabled"`
+		Confirm  string `json:"confirm,omitempty"`
+		Approval string `json:"approval,omitempty"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body)
+	if body.Enabled {
+		// Re-enabling a root task is a change to its schedule, so it needs the
+		// same name + approval gate as saving it. Turning one off is allowed:
+		// stopping a root task cannot make it run unexpectedly.
+		t, err := m.deps.Store.Get(r.Context(), taskID(r))
+		if err != nil {
+			writeCronError(w, err)
+			return
+		}
+		if t.RunAs == cronstore.RunAsRoot {
+			if err := checkRootConfirm(t, body.Confirm); err != nil {
+				writeCronError(w, err)
+				return
+			}
+			if err := m.consumeRootApproval(r.Context(), body.Approval, t, "save"); err != nil {
+				writeCronError(w, err)
+				return
+			}
+		}
+	}
 	view, err := m.Toggle(r.Context(), taskID(r), body.Enabled)
 	if err != nil {
 		writeCronError(w, err)

@@ -1,1 +1,0 @@
-import{k as s}from"./index-CxWMBgHS.js";import{a as n,X as r,H as c,B as v}from"./index-CH-AINsr.js";function f(u){const a=n(u);return[a,t=>{a.value=t}]}function d(u,a){const{value:e}=r(a),[t,l]=f(s(e.value)?u:e.value);return c(e,o=>{s(o)&&l(void 0)}),[v(()=>s(e.value)?t.value:e.value),l,t]}export{d as u};

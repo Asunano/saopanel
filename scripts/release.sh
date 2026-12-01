@@ -6,9 +6,14 @@
 #   dist/SHA256SUMS
 #   dist/SHA256SUMS.sig                     (Ed25519, base64)
 #   dist/latest.txt + latest.txt.sig
+#   dist/versions.json + versions.json.sig
 #   dist/release-manifest.json
 #   dist/release-pubkey.txt                 (base64 raw public key, when signed)
-#   dist/install.sh + dist/install.sh.sha256 (what get.saopanel.com serves)
+#   dist/install.sh + install.sh.sha256 + install.sh.sig
+#
+# A signed build rewrites deploy/install.sh's BUILTIN_RELEASE_PUBKEY assignment
+# with this release's public key, so the published installer verifies release
+# metadata even when the operator does not pass --pubkey.
 #
 # Each tarball is flat: saopanel, saopanel-agent, install.sh, config.example.yaml,
 # systemd/ — so `tar xzf` followed by `sudo bash install.sh --offline ./<pkg>`
@@ -27,8 +32,22 @@ BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 DIST=${DIST:-dist}
 ARCHES=${ARCHES:-"amd64 arm64 armv7"}
 GO=${GO:-go}
+# PREBUILT_DIR points at a tree produced by a local cross-compile:
+#
+#   $PREBUILT_DIR/amd64/saopanel
+#   $PREBUILT_DIR/amd64/saopanel-agent
+#   $PREBUILT_DIR/arm64/...  $PREBUILT_DIR/armv7/...
+#
+# It is how "build on the dev machine, package/sign on the release host" works
+# without rebuilding from source there. The binaries must already carry the
+# -ldflags this release expects; verify_arch_binary still checks the ELF
+# class/machine, GOOS/GOARCH and CGO_ENABLED=0.
+PREBUILT_DIR=${PREBUILT_DIR:-}
 ALLOW_UNSIGNED=${ALLOW_UNSIGNED:-0}
 CHANNEL=${CHANNEL:-stable}
+# channel: <base>/<channel>/<asset> (scripts/mirror.sh, get.saopanel.com)
+# flat:    <base>/<asset>          (GitHub Releases upload assets)
+RELEASE_LAYOUT=${RELEASE_LAYOUT:-channel}
 RELEASE_BASE_URL=${RELEASE_BASE_URL:-https://get.saopanel.com}
 RELEASE_BASE_URL=${RELEASE_BASE_URL%/}
 RELEASED_AT=${RELEASED_AT:-$BUILD_TIME}
@@ -70,6 +89,13 @@ stable | beta) ;;
 	exit 1
 	;;
 esac
+case "$RELEASE_LAYOUT" in
+channel | flat) ;;
+*)
+	echo "release: RELEASE_LAYOUT must be channel or flat" >&2
+	exit 1
+	;;
+esac
 case "$RELEASE_BASE_URL" in
 https://*) ;;
 http://127.0.0.1* | http://localhost*) ;;
@@ -105,6 +131,17 @@ if $signing_key_set; then
 		}
 fi
 
+if [ -n "$PREBUILT_DIR" ]; then
+	[ -d "$PREBUILT_DIR" ] ||
+		{ echo "release: PREBUILT_DIR is not a directory: $PREBUILT_DIR" >&2; exit 1; }
+	for arch in $ARCHES; do
+		for bin in saopanel saopanel-agent; do
+			[ -x "$PREBUILT_DIR/$arch/$bin" ] ||
+				{ echo "release: missing prebuilt binary: $PREBUILT_DIR/$arch/$bin" >&2; exit 1; }
+		done
+	done
+fi
+
 [ -f web/dist/index.html ] || {
 	echo "release: web/dist/index.html is missing; run 'make web' first (it is committed)" >&2
 	exit 1
@@ -126,6 +163,49 @@ rm -rf "$DIST"
 mkdir -p "$DIST"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+
+# A published install.sh carries the public key that matches the signing key.
+# That makes signatures mandatory for a user who trusts this bootstrap, without
+# asking them to paste a key. sign-release.sh derives the same raw 32-byte key
+# later; doing it once here keeps both copies identical.
+BUILTIN_PUBKEY=""
+if $signing_key_set; then
+	bash "$ROOT/scripts/sign-release.sh" --public-key-out "$WORK/release-pubkey.txt"
+	BUILTIN_PUBKEY=$(tr -d '[:space:]' <"$WORK/release-pubkey.txt")
+	[ -n "$BUILTIN_PUBKEY" ] || {
+		echo "release: sign-release.sh did not produce a public key" >&2
+		exit 1
+	}
+fi
+
+# pin_installer rewrites the one BUILTIN_RELEASE_PUBKEY assignment. It fails
+# loudly if the injection point is missing, because silently shipping an
+# installer without the intended trust anchor is worse than failing a release.
+pin_installer() {
+	local src=$1 dest=$2 mode=$3
+	if [ -z "$BUILTIN_PUBKEY" ]; then
+		install -m "$mode" "$src" "$dest"
+		return 0
+	fi
+	awk -v key="$BUILTIN_PUBKEY" '
+		/^BUILTIN_RELEASE_PUBKEY=/ {
+			print "BUILTIN_RELEASE_PUBKEY=\"" key "\""
+			replaced = 1
+			next
+		}
+		{ print }
+		END { if (replaced != 1) exit 3 }
+	' "$src" >"$dest" || {
+		rm -f "$dest"
+		echo "release: install.sh has no BUILTIN_RELEASE_PUBKEY injection point" >&2
+		exit 1
+	}
+	chmod "$mode" "$dest"
+	grep -qxF "BUILTIN_RELEASE_PUBKEY=\"$BUILTIN_PUBKEY\"" "$dest" || {
+		echo "release: failed to pin the release public key in $dest" >&2
+		exit 1
+	}
+}
 
 goarch_of() {
 	case "$1" in
@@ -219,15 +299,21 @@ for arch in $ARCHES; do
 	mkdir -p "$stage/systemd" "$stage/share/apps"
 
 	echo ">> [$arch] build"
-	# CGO off + trimpath: static, reproducible-ish, runs on any glibc/musl box.
-	CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM=7 \
-		"$GO" build -trimpath -buildvcs=false \
-		-ldflags "-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.BuildTime=$BUILD_TIME" \
-		-o "$stage/saopanel" ./cmd/saopanel
-	CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM=7 \
-		"$GO" build -trimpath -buildvcs=false \
-		-ldflags "-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.BuildTime=$BUILD_TIME" \
-		-o "$stage/saopanel-agent" ./cmd/agent
+	if [ -n "$PREBUILT_DIR" ]; then
+		echo "   prebuilt: $PREBUILT_DIR/$arch"
+		install -m 0755 "$PREBUILT_DIR/$arch/saopanel" "$stage/saopanel"
+		install -m 0755 "$PREBUILT_DIR/$arch/saopanel-agent" "$stage/saopanel-agent"
+	else
+		# CGO off + trimpath: static, reproducible-ish, runs on any glibc/musl box.
+		CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM=7 \
+			"$GO" build -trimpath -buildvcs=false \
+			-ldflags "-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.BuildTime=$BUILD_TIME" \
+			-o "$stage/saopanel" ./cmd/saopanel
+		CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM=7 \
+			"$GO" build -trimpath -buildvcs=false \
+			-ldflags "-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.BuildTime=$BUILD_TIME" \
+			-o "$stage/saopanel-agent" ./cmd/agent
+	fi
 
 	verify_arch_binary "$stage/saopanel" "$arch"
 	verify_arch_binary "$stage/saopanel-agent" "$arch"
@@ -246,7 +332,7 @@ for arch in $ARCHES; do
 		echo "   manifest: none (set APPS_MANIFEST_DIR; the store will be empty)"
 	fi
 
-	install -m 0755 deploy/install.sh "$stage/install.sh"
+	pin_installer deploy/install.sh "$stage/install.sh" 0755
 	install -m 0644 deploy/config.example.yaml "$stage/config.example.yaml"
 	install -m 0644 deploy/systemd/*.service "$stage/systemd/"
 	printf '%s\n' "$VERSION" >"$stage/VERSION"
@@ -259,8 +345,7 @@ for arch in $ARCHES; do
 	echo "   $DIST/$name"
 done
 
-cp deploy/install.sh "$DIST/install.sh"
-chmod 0644 "$DIST/install.sh"
+pin_installer deploy/install.sh "$DIST/install.sh" 0644
 
 # SHA256SUMS lists the packages; the standalone installer gets its own sidecar
 # because it is fetched on its own (06 §3.1).
@@ -274,7 +359,11 @@ version_arch_json=""
 for arch in $ARCHES; do
 	name="saopanel_${VERSION}_linux_${arch}.tar.gz"
 	sha=$(sha256sum "$DIST/$name" | awk '{print $1}')
-	url="$RELEASE_BASE_URL/$CHANNEL/$name"
+	if [ "$RELEASE_LAYOUT" = flat ]; then
+		url="$RELEASE_BASE_URL/$name"
+	else
+		url="$RELEASE_BASE_URL/$CHANNEL/$name"
+	fi
 	[ "$version_arch_json" ] && version_arch_json="$version_arch_json,"
 	version_arch_json="$version_arch_json
         \"$(json_escape "$arch")\": {\"sha256\": \"$sha\", \"url\": \"$(json_escape "$url")\"}"
@@ -303,7 +392,7 @@ if $signing_key_set; then
 	echo ">> sign (Ed25519)"
 	bash "$ROOT/scripts/sign-release.sh" \
 		--public-key-out "$DIST/release-pubkey.txt" \
-		"$DIST/SHA256SUMS" "$DIST/latest.txt" "$DIST/versions.json"
+		"$DIST/SHA256SUMS" "$DIST/latest.txt" "$DIST/versions.json" "$DIST/install.sh"
 	SIGNED=true
 else
 	warn_unsigned="warning: ALLOW_UNSIGNED=1: this release has no SHA256SUMS.sig or latest.txt.sig; do not publish it as a trusted release"
@@ -329,6 +418,7 @@ for arch in $ARCHES; do
 done
 if $SIGNED; then
 	signatures_json='{
+    "installer": "install.sh.sig",
     "latest": "latest.txt.sig",
     "sha256sums": "SHA256SUMS.sig",
     "versions": "versions.json.sig"
@@ -344,6 +434,8 @@ cat >"$DIST/release-manifest.json" <<EOF
   "version": "$(json_escape "$VERSION")",
   "commit": "$(json_escape "$COMMIT")",
   "build_time": "$(json_escape "$BUILD_TIME")",
+  "layout": "$RELEASE_LAYOUT",
+  "base_url": "$(json_escape "$RELEASE_BASE_URL")",
   "architectures": [$arch_json],
   "signed": $SIGNED,
   "public_key_file": $public_key_json,

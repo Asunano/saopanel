@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { PageHeader, PageShell, UiAlert, UiButton, UiEmpty, UiPageTabs, UiSkeleton, toast } from '../../components/ui'
+import {
+  PageHeader,
+  PageShell,
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiEmpty,
+  UiPageTabs,
+  UiSkeleton,
+  toast,
+} from '../../components/ui'
 import { AiRequestError, deleteProvider, listProviders, saveProvider, type Provider } from '../../api/ai'
 import { session } from '../../state'
 import PanelTlsCard from '../../components/PanelTlsCard.vue'
@@ -231,14 +241,12 @@ watch(() => route.hash, applyHashTab)
       </template>
 
       <template #tab-ai>
-        <section id="ai" class="section">
-          <div class="section-head">
-            <div>
-              <h2 class="section-title">AI 模型</h2>
-              <p class="hint">Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。</p>
-            </div>
+        <UiCard id="ai" :bordered="false" title="AI 模型">
+          <template #extra>
             <UiButton v-if="providers.length" type="primary" @click="openAdd">添加模型</UiButton>
-          </div>
+          </template>
+
+          <p class="hint">Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。</p>
 
           <UiAlert v-if="error" type="error" :title="unavailable ? 'AI 模块不可用' : '读取失败'">
             {{ error }}
@@ -267,7 +275,7 @@ watch(() => route.hash, applyHashTab)
               @remove="remove(provider)"
             />
           </div>
-        </section>
+        </UiCard>
       </template>
     </UiPageTabs>
 
@@ -293,30 +301,6 @@ watch(() => route.hash, applyHashTab)
   grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
   gap: var(--sp-16);
   align-items: start;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
-  background: var(--color-bg-2);
-}
-
-.section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.section-title {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
 }
 
 .list {

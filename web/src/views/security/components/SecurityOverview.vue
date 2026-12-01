@@ -120,6 +120,9 @@ function generatedAt(value: string): string {
     <div class="quick-actions">
       <UiButton size="small" @click="emit('open-tab', 'ssh')">查看 SSH 审计</UiButton>
       <UiButton size="small" @click="emit('open-tab', 'firewall')">管理防火墙规则</UiButton>
+      <UiButton size="small" @click="emit('open-tab', 'whitelist')">编辑 IP 白名单</UiButton>
+      <UiButton size="small" @click="emit('open-tab', 'sessions')">检查登录会话</UiButton>
+      <UiButton size="small" @click="emit('open-tab', 'audit')">查看安全审计</UiButton>
       <UiButton size="small" @click="emit('open-tab', 'assets')">检查证书与资源</UiButton>
     </div>
   </UiCard>

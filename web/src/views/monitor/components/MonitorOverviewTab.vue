@@ -103,7 +103,7 @@ watch(() => props.refreshKey, refresh)
     <UiEmpty v-else-if="nodes.length === 0 && !error" description="还没有节点接入">
       agent 启动后主动连接面板，节点出现后这里会显示实时指标。
     </UiEmpty>
-    <div v-else class="node-grid">
+    <div v-else class="node-grid card-grid">
       <button
         v-for="node in nodes"
         :key="node.id"
@@ -136,7 +136,6 @@ watch(() => props.refreshKey, refresh)
 <style scoped>
 .node-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--sp-12);
 }
 

@@ -119,14 +119,14 @@ const metrics = computed<Metric[]>(() => {
     </UiAlert>
 
     <template v-if="snapshot">
-      <div class="fact-grid">
+      <div class="fact-grid stat-grid">
         <div v-for="fact in facts" :key="fact.label" class="fact">
           <span class="hint">{{ fact.label }}</span>
           <span>{{ fact.value }}</span>
         </div>
       </div>
 
-      <div class="metric-grid">
+      <div class="metric-grid stat-grid">
         <article v-for="metric in metrics" :key="metric.key" class="metric">
           <div class="metric-label">{{ metric.label }}</div>
           <div class="metric-value">{{ metric.value }}</div>
@@ -165,15 +165,6 @@ const metrics = computed<Metric[]>(() => {
 .fact-grid,
 .metric-grid {
   display: grid;
-  gap: var(--sp-12);
-}
-
-.fact-grid {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-
-.metric-grid {
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 .fact {

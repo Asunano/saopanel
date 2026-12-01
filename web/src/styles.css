@@ -259,7 +259,28 @@ body[arco-theme='dark'] {
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-16);
+}
+
+/*
+ * One responsive rhythm for every card/list surface:
+ *   <768   1 column (phone)
+ *   768+   2 columns (tablet / 1366 laptop)
+ *   1440+  3 columns (full desktop)
+ * Pages add this class next to their own grid class; no page chooses a
+ * different breakpoint set.
+ */
+.card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-16);
+}
+
+.section-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   gap: var(--sp-16);
 }
 
@@ -390,9 +411,23 @@ button.ui-button.ui-button:focus-visible {
   }
 }
 
-@media (max-width: 1200px) {
+@media (min-width: 768px) {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1440px) {
+  .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -402,6 +437,10 @@ button.ui-button.ui-button:focus-visible {
   }
 
   .stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

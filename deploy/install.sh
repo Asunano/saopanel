@@ -28,15 +28,32 @@ umask 022
 PROG=${0##*/}
 INSTALLER_VERSION="0.3.0"
 
-# Release base. `latest` is resolved through <base>/<channel>/latest.txt, which
-# is the one-line version pointer the release job signs (M7).
+# Release base. The network path accepts both layouts:
+#
+#   <base>/<channel>/latest.txt   a generic static mirror (scripts/mirror.sh)
+#   <base>/latest.txt             flat GitHub Release assets
+#
+# The two layouts are tried as a set (latest + signature, package + SHA256SUMS
+# + signature), never mixed, so a file from one origin cannot be paired with a
+# signature from another.
 BASE_URL="${SAOPANEL_BASE_URL:-https://get.saopanel.com}"
+BASE_URL=${BASE_URL%/}
 
 # A pinned Ed25519 public key makes release metadata verification mandatory.
 # Accepted forms are base64 of the raw 32-byte key, SubjectPublicKeyInfo DER, or
 # PEM. The value itself is never printed. Without it the installer continues
 # with SHA256 only, but prints an explicit UNSIGNED warning.
-RELEASE_PUBKEY="${SAOPANEL_RELEASE_PUBKEY:-}"
+#
+# BUILTIN_RELEASE_PUBKEY is a trust anchor baked into a published install.sh by
+# scripts/release.sh. That line is the injection point; keep the assignment on
+# one line with no leading whitespace. An explicit SAOPANEL_RELEASE_PUBKEY or
+# --pubkey overrides it, and --pubkey-file is an alternative to a shell
+# argument. The release-pubkey.txt asset is never trusted implicitly: fetching
+# a key from the same origin as the signatures would only prove self-consistency.
+BUILTIN_RELEASE_PUBKEY="${SAOPANEL_BUILTIN_RELEASE_PUBKEY:-}"
+RELEASE_PUBKEY_EXPLICIT="${SAOPANEL_RELEASE_PUBKEY:-}"
+RELEASE_PUBKEY_FILE="${SAOPANEL_RELEASE_PUBKEY_FILE:-}"
+RELEASE_PUBKEY=""
 PUBKEY_PEM=""
 
 # One root holds everything the panel owns: binaries, config, state, site
@@ -177,8 +194,11 @@ usage: sudo bash install.sh [options]
                         (nothing is migrated and the old tree is not deleted)
   --channel <c>         stable | beta (default stable)
   --version <v>         release version, default latest
+  --base-url <url>      release root (or set SAOPANEL_BASE_URL); accepts
+                        <base>/<channel>/ and flat <base>/ asset layouts
   --pubkey <base64>     Ed25519 release public key; verifies latest.txt and
                         SHA256SUMS signatures (or set SAOPANEL_RELEASE_PUBKEY)
+  --pubkey-file <file>  read the same key from a file (SAOPANEL_RELEASE_PUBKEY_FILE)
   --proxy <url>         proxy for downloads, e.g. http://127.0.0.1:7890
   --offline <dir|tar.gz>
                         install from a local package or a release directory
@@ -197,11 +217,13 @@ usage: sudo bash install.sh [options]
   -h, --help            this text
 
 release trust:
-  With --pubkey / SAOPANEL_RELEASE_PUBKEY, latest.txt.sig and SHA256SUMS.sig are
-  mandatory for both network and --offline installs, and verified with OpenSSL
-  before the package hash is trusted. An offline directory with a pinned key
-  must contain SHA256SUMS and SHA256SUMS.sig. Without a key, an explicit
-  "未验签（UNSIGNED）" warning is printed and only TLS/SHA256 is checked.
+  With --pubkey / --pubkey-file / SAOPANEL_RELEASE_PUBKEY, latest.txt.sig and
+  SHA256SUMS.sig are mandatory for both network and --offline installs, and
+  verified with OpenSSL before the package hash is trusted. A published
+  install.sh can also carry a built-in key from scripts/release.sh. An offline
+  directory with a pinned key must contain SHA256SUMS and SHA256SUMS.sig.
+  Without a key, an explicit "未验签（UNSIGNED）" warning is printed and only
+  TLS/SHA256 is checked.
 
 upgrade policy:
   A lower target version is refused with downgrade_blocked. Same-major
@@ -471,12 +493,16 @@ while [ $# -gt 0 ]; do
 	--data) need_value "$@"; ROOT=$2; shift ;;
 	--data=*) ROOT=${1#*=} ;;
 	--force-clean) FORCE_CLEAN=true ;;
+	--base-url) need_value "$@"; BASE_URL=$2; shift ;;
+	--base-url=*) BASE_URL=${1#*=} ;;
 	--channel) need_value "$@"; CHANNEL=$2; shift ;;
 	--channel=*) CHANNEL=${1#*=} ;;
 	--version) need_value "$@"; WANT_VERSION=$2; shift ;;
 	--version=*) WANT_VERSION=${1#*=} ;;
-	--pubkey) need_value "$@"; RELEASE_PUBKEY=$2; shift ;;
-	--pubkey=*) RELEASE_PUBKEY=${1#*=} ;;
+	--pubkey) need_value "$@"; RELEASE_PUBKEY_EXPLICIT=$2; shift ;;
+	--pubkey=*) RELEASE_PUBKEY_EXPLICIT=${1#*=} ;;
+	--pubkey-file) need_value "$@"; RELEASE_PUBKEY_FILE=$2; shift ;;
+	--pubkey-file=*) RELEASE_PUBKEY_FILE=${1#*=} ;;
 	--proxy) need_value "$@"; PROXY=$2; shift ;;
 	--proxy=*) PROXY=${1#*=} ;;
 	--offline) need_value "$@"; OFFLINE_PKG=$2; shift ;;
@@ -523,6 +549,32 @@ case "$ROOT" in *" "*) die "--root must not contain spaces: $ROOT" ;; esac
 case "$ROOT" in / | /opt | /var | /var/lib | /usr | /etc) die "--root is too broad: $ROOT" ;; esac
 case "$CHANNEL" in stable | beta) ;; *) die "--channel must be stable or beta, got: $CHANNEL" ;; esac
 [ "$WANT_VERSION" = latest ] || validate_release_version "$WANT_VERSION"
+
+BASE_URL=${BASE_URL%/}
+case "$BASE_URL" in
+https://*) ;;
+http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
+	http://'[::1]' | http://'[::1]'[:/]*) ;;
+*)
+	die "--base-url/SAOPANEL_BASE_URL must use https (plain http is allowed only on loopback for tests): $BASE_URL"
+	;;
+esac
+case "$BASE_URL" in
+*[[:space:]]*) die "--base-url/SAOPANEL_BASE_URL must not contain whitespace" ;;
+esac
+
+if [ -n "$RELEASE_PUBKEY_FILE" ]; then
+	[ -z "$RELEASE_PUBKEY_EXPLICIT" ] ||
+		die "set only one of --pubkey, --pubkey-file and SAOPANEL_RELEASE_PUBKEY"
+	[ -f "$RELEASE_PUBKEY_FILE" ] ||
+		die "release public key file not found: $RELEASE_PUBKEY_FILE"
+	RELEASE_PUBKEY=$(tr -d '[:space:]' <"$RELEASE_PUBKEY_FILE")
+	[ -n "$RELEASE_PUBKEY" ] || die "release public key file is empty: $RELEASE_PUBKEY_FILE"
+else
+	RELEASE_PUBKEY=$RELEASE_PUBKEY_EXPLICIT
+fi
+[ -n "$RELEASE_PUBKEY" ] || RELEASE_PUBKEY=$BUILTIN_RELEASE_PUBKEY
+
 $PURGE && ! $DO_UNINSTALL && die "--purge only makes sense with --uninstall"
 $AGENT_ONLY && $NO_AGENT && die "--no-agent and --agent-only contradict each other"
 if [ -n "$AGENT_SERVER" ] && ! $AGENT_ONLY; then
@@ -1025,7 +1077,7 @@ fetch_package() {
 	WORK=$(mktemp -d)
 	mkdir -p "$WORK/pkg"
 
-	local name sums latest latest_sig
+	local name sums latest latest_sig base pkg_ok latest_ok
 	if [ -n "$OFFLINE_PKG" ]; then
 		if [ -n "$RELEASE_PUBKEY" ]; then
 			prepare_release_pubkey
@@ -1039,8 +1091,15 @@ fetch_package() {
 		else
 			warn_unverified "latest.txt and SHA256SUMS are not signature-verified"
 		fi
-		local curl_args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
+		local curl_args=(-fsSL --tlsv1.2
 			--connect-timeout 10 --retry 2 --retry-delay 2 -o)
+		# Production release roots are HTTPS-only. A loopback HTTP root exists
+		# for the repeatable flat-asset tests and is opt-in by literal address.
+		case "$BASE_URL" in
+		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
+			http://'[::1]' | http://'[::1]'[:/]*) ;;
+		*) curl_args+=(--proto '=https' --proto-redir '=https') ;;
+		esac
 		if [ -n "$PROXY" ]; then
 			curl_args+=(--proxy "$PROXY")
 		fi
@@ -1048,34 +1107,64 @@ fetch_package() {
 		if [ "$WANT_VERSION" = "latest" ]; then
 			latest="$WORK/latest.txt"
 			latest_sig="${latest}.sig"
-			note "resolving $CHANNEL/latest.txt"
-			curl "${curl_args[@]}" "$latest" "$BASE_URL/$CHANNEL/latest.txt" ||
-				die "cannot resolve the $CHANNEL channel at $BASE_URL"
-			if [ -n "$RELEASE_PUBKEY" ]; then
-				curl "${curl_args[@]}" "$latest_sig" "$BASE_URL/$CHANNEL/latest.txt.sig" ||
-					die "download failed: $BASE_URL/$CHANNEL/latest.txt.sig (signature is mandatory)"
-				# Signature first: never parse a version pointer before its
-				# detached signature has been accepted.
-				verify_release_signature "$latest" "$latest_sig" "latest.txt"
-			fi
+			latest_ok=false
+			# Try the generic channel directory first, then the flat GitHub
+			# Release layout. latest.txt and its signature come from the same
+			# base; a bad signature is fatal and never retried against another
+			# base (only a missing file triggers the next layout).
+			for base in "$BASE_URL/$CHANNEL" "$BASE_URL"; do
+				rm -f "$latest" "$latest_sig"
+				if ! curl "${curl_args[@]}" "$latest" "$base/latest.txt" 2>/dev/null; then
+					continue
+				fi
+				if [ -n "$RELEASE_PUBKEY" ]; then
+					if ! curl "${curl_args[@]}" "$latest_sig" "$base/latest.txt.sig" 2>/dev/null; then
+						rm -f "$latest" "$latest_sig"
+						continue
+					fi
+					# Signature first: never parse a version pointer before
+					# its detached signature has been accepted.
+					verify_release_signature "$latest" "$latest_sig" "latest.txt"
+				fi
+				note "resolved: $base/latest.txt"
+				latest_ok=true
+				break
+			done
+			$latest_ok ||
+				die "cannot resolve latest.txt under $BASE_URL/$CHANNEL/ or $BASE_URL/ (a pinned key also requires latest.txt.sig)"
 			WANT_VERSION=$(tr -d '[:space:]' <"$latest")
-			[ -n "$WANT_VERSION" ] || die "empty version from $BASE_URL/$CHANNEL/latest.txt"
+			[ -n "$WANT_VERSION" ] || die "empty version from latest.txt under $BASE_URL"
 			validate_release_version "$WANT_VERSION"
 		fi
 
 		name="saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz"
 		TGZ="$WORK/$name"
 		sums="$WORK/SHA256SUMS"
-		note "download: $BASE_URL/$CHANNEL/$name"
-		curl "${curl_args[@]}" "$TGZ" "$BASE_URL/$CHANNEL/$name" ||
-			die "download failed: $BASE_URL/$CHANNEL/$name (use --proxy or --offline)"
-		curl "${curl_args[@]}" "$sums" "$BASE_URL/$CHANNEL/SHA256SUMS" ||
-			die "download failed: $BASE_URL/$CHANNEL/SHA256SUMS"
-		if [ -n "$RELEASE_PUBKEY" ]; then
-			curl "${curl_args[@]}" "${sums}.sig" "$BASE_URL/$CHANNEL/SHA256SUMS.sig" ||
-				die "download failed: $BASE_URL/$CHANNEL/SHA256SUMS.sig (signature is mandatory)"
-			verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
-		fi
+		pkg_ok=false
+		# Package and SHA256SUMS are a pair: both come from one base. The
+		# signature is checked before the package hash is trusted. A missing
+		# signature moves on to the next layout; a bad signature or a hash
+		# mismatch is fatal.
+		for base in "$BASE_URL/$CHANNEL" "$BASE_URL"; do
+			rm -f "$TGZ" "$sums" "${sums}.sig"
+			if ! curl "${curl_args[@]}" "$TGZ" "$base/$name" 2>/dev/null; then
+				continue
+			fi
+			if ! curl "${curl_args[@]}" "$sums" "$base/SHA256SUMS" 2>/dev/null; then
+				continue
+			fi
+			if [ -n "$RELEASE_PUBKEY" ]; then
+				if ! curl "${curl_args[@]}" "${sums}.sig" "$base/SHA256SUMS.sig" 2>/dev/null; then
+					continue
+				fi
+				verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
+			fi
+			note "download: $base/$name"
+			pkg_ok=true
+			break
+		done
+		$pkg_ok ||
+			die "download failed: $name under $BASE_URL/$CHANNEL/ or $BASE_URL/ (use --proxy or --offline; a pinned key also requires SHA256SUMS.sig)"
 		verify_sha256 "$TGZ"
 	fi
 

@@ -54,6 +54,22 @@ func (s *Service) create(ctx context.Context) (Backup, error) {
 		removeBackup(final)
 		return Backup{}, err
 	}
+	m, err := s.publishArtifacts(ctx, final, sum, size, now)
+	if err != nil {
+		removeBackup(final)
+		return Backup{}, err
+	}
+	return Backup{
+		Name: filepath.Base(final), Path: final, Size: size, SHA256: sum,
+		CreatedAt: now, Schema: m.Schema, Version: s.version, Commit: s.commit,
+		Integrity: "ok", AuthKeySHA256: m.AuthKeySHA256,
+	}, nil
+}
+
+// publishArtifacts writes the sidecars only after the database file itself is
+// verified and renamed. Any failure here removes the whole snapshot: a .db
+// without a manifest must never appear in the list.
+func (s *Service) publishArtifacts(ctx context.Context, final, sum string, size int64, now time.Time) (Manifest, error) {
 	m := Manifest{
 		File: filepath.Base(final), Version: s.version, Commit: s.commit,
 		Schema: s.schema(ctx), CreatedAt: now, Size: size, SHA256: sum,
@@ -62,28 +78,36 @@ func (s *Service) create(ctx context.Context) (Backup, error) {
 	if err := s.copyAuthKey(final, &m); err != nil {
 		s.log.Warn("panel backup: auth key not copied", "err", err)
 	}
+	if err := s.copyPanelConfig(final, &m); err != nil {
+		return Manifest{}, err
+	}
 	if err := writeText(final+".sha256", sum+"  "+filepath.Base(final)+"\n"); err != nil {
-		removeBackup(final)
-		return Backup{}, err
+		return Manifest{}, err
 	}
 	if err := writeJSON(final+".json", m); err != nil {
-		removeBackup(final)
-		return Backup{}, err
+		return Manifest{}, err
 	}
 	s.prune()
-	return Backup{
-		Name: filepath.Base(final), Path: final, Size: size, SHA256: sum,
-		CreatedAt: now, Schema: m.Schema, Version: s.version, Commit: s.commit,
-		Integrity: "ok", AuthKeySHA256: m.AuthKeySHA256,
-	}, nil
+	return m, nil
 }
 
 // removeBackup drops every artifact of a snapshot that failed before the
 // manifest was published. A .db without a sidecar must not appear in the list.
 func removeBackup(final string) {
-	for _, suffix := range []string{"", ".sha256", ".json", ".auth.key"} {
+	for _, suffix := range []string{"", ".sha256", ".json", ".auth.key", ".panel.yaml"} {
 		_ = os.Remove(final + suffix)
 	}
+}
+
+// configPathForDB derives <root>/etc/panel.yaml from the documented
+// <root>/state/saopanel.db layout. An explicit ConfigPath wins; a non-standard
+// database location simply yields no config copy.
+func configPathForDB(dbPath string) string {
+	state := filepath.Dir(filepath.Clean(dbPath))
+	if filepath.Base(state) != "state" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(state), "etc", "panel.yaml")
 }
 
 func (s *Service) schema(ctx context.Context) string {
@@ -120,6 +144,30 @@ func (s *Service) copyAuthKey(dbPath string, m *Manifest) error {
 	return nil
 }
 
+// copyPanelConfig puts panel.yaml beside the database. The config is part of
+// the recovery contract: a database restored under a different port, entrance
+// path or allowlist is not the panel the operator backed up.
+func (s *Service) copyPanelConfig(dbPath string, m *Manifest) error {
+	if s.configPath == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(s.configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dst := dbPath + ".panel.yaml"
+	if err := writeBytes(dst, raw, 0o600); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	m.ConfigFile = filepath.Base(dst)
+	m.ConfigSHA256 = hex.EncodeToString(sum[:])
+	return nil
+}
+
 func (s *Service) prune() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -137,7 +185,7 @@ func (s *Service) prune() {
 			continue
 		}
 		base := filepath.Join(s.dir, name)
-		for _, suffix := range []string{"", ".sha256", ".json", ".auth.key"} {
+		for _, suffix := range []string{"", ".sha256", ".json", ".auth.key", ".panel.yaml"} {
 			_ = os.Remove(base + suffix)
 		}
 	}

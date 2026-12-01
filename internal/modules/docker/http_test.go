@@ -113,7 +113,7 @@ func TestDockerDisabledStatusAndRoutes(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/containers", "/containers?all=bad", "/containers/web",
-		"/images", "/compose", "/networks",
+		"/images", "/images?limit=-1", "/compose", "/networks", "/networks?state=running",
 	} {
 		rec = serveDocker(t, m, dockerRequest(http.MethodGet, path, "", true))
 		if rec.Code != http.StatusServiceUnavailable ||
