@@ -41,6 +41,9 @@ const confirm = ref('')
 const onlineNodes = computed(() => nodes.value.filter((node) => node.status === 'online'))
 const currentPorts = computed(() => (props.ssh.available ? props.ssh.settings.ports : []))
 const gateReason = computed(() => {
+  if (!props.ssh.available) {
+    return props.ssh.reason || '当前主机没有可审计的 sshd 配置（容器模式不可用）。'
+  }
   if (nodesLoading.value) return '正在读取 agent 状态…'
   if (nodesError.value) return '无法读取 agent 状态，暂不能执行 SSH 加固。'
   if (onlineNodes.value.length === 0) return '没有在线的 agent；SSH 加固只能由 root agent 执行。'

@@ -54,6 +54,13 @@ const capabilityText: Record<string, string> = {
   mysql: 'MySQL / MariaDB',
   redis: 'Redis',
   phpmyadmin: 'phpMyAdmin',
+  http_ssl: 'HTTPS',
+  http_v2: 'HTTP/2',
+  realip: 'Real IP',
+  stub_status: '状态页',
+  gzip_static: '静态 gzip',
+  stream: 'Stream',
+  net_bind_service: '绑定低端口',
 }
 
 const moreEl = ref<HTMLDetailsElement | null>(null)

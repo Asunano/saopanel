@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   describeSystemError,
+  isSystemdUnavailable,
   listServices,
   serviceAction,
   type ServiceAction,
@@ -42,7 +43,7 @@ const refreshing = ref(false)
 const error = ref('')
 const query = ref('')
 const state = ref<ServiceState>('all')
-const systemd = ref(true)
+const systemd = ref<boolean | null>(null)
 const total = ref(0)
 const truncated = ref(false)
 const busy = ref('')
@@ -98,6 +99,7 @@ async function load() {
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = describeSystemError(e)
+    if (isSystemdUnavailable(e)) systemd.value = false
   } finally {
     if (seq === loadSeq) {
       loading.value = false
@@ -167,8 +169,8 @@ watch(state, load)
     <Toolbar aria-label="服务工具栏">
       <template #start>
         <StatusTag
-          :tone="systemd ? 'success' : 'warning'"
-          :text="systemd ? 'systemd 可用' : 'systemd 不可用'"
+          :tone="systemd === null ? 'neutral' : systemd ? 'success' : 'warning'"
+          :text="systemd === null ? 'systemd 状态未知' : systemd ? 'systemd 可用' : 'systemd 不可用'"
           dot
         />
         <span v-if="refreshing && services.length" class="hint">正在刷新…</span>
