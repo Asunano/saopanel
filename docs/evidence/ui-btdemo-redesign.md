@@ -98,3 +98,16 @@
 - WebKit 2388：同样 10 页 × 2 视口，0 pageerror、0 横向溢出。
 - 终端真实 PTY：主面板点击“连接终端”后状态为“已连接”，输入
   `echo saop-pty-ok` 能在终端回显，0 pageerror。
+
+## 真实 UI 操作闭环
+
+在主面板用真实数据完成，均从界面操作：
+
+- 站点：新建（三步向导）→ Nginx 已加载 → 详情 → 输入 ID 删除 → 列表中消失。
+- 计划任务：新建 Shell 任务 → 列表可见 → 更多 → 输入名称删除。
+- 数据库：创建 MariaDB 库（两次名称确认）→ 列表可见 → 安全备份 → DROP。
+  过程中发现并修复：unix socket DSN 的备份 job 以 root 运行，导致
+  `Access denied for user 'saopanel'@'localhost'`；现在按 DSN 用户推导
+  `run_as`（root → root，saopanel/空 → saopanel），备份成功后才 DROP。
+- 文件：在站点目录新建文件夹 → 输入完整路径移入回收站 → 回收站恢复；
+  回收站显示“恢复 / 彻底删除”。

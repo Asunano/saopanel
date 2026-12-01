@@ -42,6 +42,7 @@ func TestServerBackupMigrationAndStore(t *testing.T) {
 
 func TestServerBackupRunAsPolicy(t *testing.T) {
 	socketRun := &protocol.DatabaseRun{Socket: "/run/saopanel/mariadb/mysqld.sock"}
+	rootSocketRun := &protocol.DatabaseRun{Socket: "/run/saopanel/mariadb/mysqld.sock", User: "root"}
 	tcpRun := &protocol.DatabaseRun{Host: "127.0.0.1", Port: "3306"}
 	cases := []struct {
 		name string
@@ -51,8 +52,9 @@ func TestServerBackupRunAsPolicy(t *testing.T) {
 	}{
 		{"managed mysql socket", Server{ManagementMode: managementManaged}, socketRun, jobs.RunAsService},
 		{"managed postgres socket", Server{ManagementMode: managementManaged, Engine: enginePostgres}, socketRun, jobs.RunAsService},
-		{"adopted secret socket", Server{ManagementMode: managementAdopted, AuthMode: authModeSecret}, socketRun, ""},
-		{"readonly secret socket", Server{ManagementMode: managementReadonly, AuthMode: authModeSecret}, socketRun, ""},
+		{"adopted secret socket", Server{ManagementMode: managementAdopted, AuthMode: authModeSecret}, socketRun, jobs.RunAsService},
+		{"readonly secret socket", Server{ManagementMode: managementReadonly, AuthMode: authModeSecret}, socketRun, jobs.RunAsService},
+		{"root socket", Server{ManagementMode: managementAdopted}, rootSocketRun, jobs.RunAsRoot},
 		{"adopted tcp", Server{ManagementMode: managementAdopted, AuthMode: authModeSecret}, tcpRun, ""},
 		{"auth socket with app id", Server{ManagementMode: managementAdopted, AuthMode: authModeSocket, AppID: "mariadb"}, socketRun, jobs.RunAsService},
 	}

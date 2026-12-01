@@ -70,6 +70,17 @@ func serverBackupRunAs(srv Server, run *protocol.DatabaseRun) string {
 	if run == nil || strings.TrimSpace(run.Socket) == "" {
 		return ""
 	}
+	// A socket DSN authenticates by OS user, not by a stored password. The
+	// owning user decides which OS identity the dump must run as: root's
+	// unix_socket account only accepts root, and the panel's account only
+	// accepts saopanel. Getting this wrong makes every backup fail with
+	// "Access denied for user 'saopanel'@'localhost'".
+	if strings.TrimSpace(run.User) == "root" {
+		return jobs.RunAsRoot
+	}
+	if strings.TrimSpace(run.User) == "saopanel" || run.User == "" {
+		return jobs.RunAsService
+	}
 	if srv.ManagementMode == managementManaged {
 		return jobs.RunAsService
 	}
