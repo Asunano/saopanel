@@ -187,10 +187,11 @@ func journalArgs(unit, since string, n int) ([]string, error) {
 	}
 	args := []string{"--no-pager", "--output=short-iso", "-n", strconv.Itoa(n)}
 	if since != "" {
-		if err := validSince(since); err != nil {
+		normalized, err := journalSince(since)
+		if err != nil {
 			return nil, err
 		}
-		args = append(args, "--since="+since)
+		args = append(args, "--since="+normalized)
 	}
 	if unit != "" {
 		args = append(args, "-u", unit)
@@ -199,6 +200,20 @@ func journalArgs(unit, since string, n int) ([]string, error) {
 }
 
 var sincePattern = regexp.MustCompile(`^[0-9A-Za-z:+. \-]{1,40}$`)
+
+// journalSince converts RFC3339 (what the panel and the query form use) into
+// the "YYYY-MM-DD HH:MM:SS" form journalctl --since accepts. journalctl 252
+// rejects a trailing Z outright, so a raw RFC3339 string used to end the SSE
+// stream on its first read.
+func journalSince(s string) (string, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.Local().Format("2006-01-02 15:04:05"), nil
+	}
+	if err := validSince(s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
 
 // validSince accepts the shapes journalctl accepts for --since and nothing that
 // could be mistaken for an option.

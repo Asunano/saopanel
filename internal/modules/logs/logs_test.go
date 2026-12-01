@@ -224,6 +224,19 @@ func TestJournalArgsAreFixed(t *testing.T) {
 	}
 }
 
+func TestJournalSinceAcceptsRFC3339(t *testing.T) {
+	got, err := journalSince("2026-11-19T09:00:00Z")
+	if err != nil {
+		t.Fatalf("journalSince: %v", err)
+	}
+	if !strings.HasPrefix(got, "2026-11-19 ") || strings.ContainsAny(got, "TZ") {
+		t.Fatalf("journalSince = %q, want local 'YYYY-MM-DD HH:MM:SS'", got)
+	}
+	if _, err := journalSince("2026-11-19T09:00:00Z --output=json"); err == nil {
+		t.Fatal("journalSince accepted an option-shaped string")
+	}
+}
+
 // TestTailStreamsIncrementally is acceptance item 5 at the transport level:
 // first screen is the tail, appends arrive as new events, no full re-read.
 func TestTailStreamsIncrementally(t *testing.T) {

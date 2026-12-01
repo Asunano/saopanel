@@ -206,9 +206,10 @@ func (m *Module) tailFile(ctx context.Context, src Source, offset int64, st *str
 // tailJournal polls with a moving --since. No -f, no shell: the argv is built
 // by journalArgs and the binary is the literal journalctl.
 func (m *Module) tailJournal(ctx context.Context, src Source, st *streamer) {
-	since := time.Now().Add(-2 * time.Second).UTC().Format(time.RFC3339)
+	since := time.Now().Add(-2 * time.Second).Format("2006-01-02 15:04:05")
 	lines, err := journalQuery(ctx, src.Unit, since, tailLines)
 	if err != nil {
+		m.log.Warn("journal tail failed", "unit", src.Unit, "err", err)
 		return
 	}
 	if !st.send(lines, 0) {
@@ -228,8 +229,9 @@ func (m *Module) tailJournal(ctx context.Context, src Source, st *streamer) {
 			}
 		case <-tick.C:
 			lines, err := journalQuery(ctx, src.Unit, since, tailLines)
-			since = time.Now().Add(-1 * time.Second).UTC().Format(time.RFC3339)
+			since = time.Now().Add(-1 * time.Second).Format("2006-01-02 15:04:05")
 			if err != nil {
+				m.log.Warn("journal tail poll failed", "unit", src.Unit, "err", err)
 				continue
 			}
 			if !st.send(lines, 0) {
