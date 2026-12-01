@@ -77,11 +77,13 @@
 
 ### 部署
 
-- 公开发布：`v0.1.1` <https://github.com/Asunano/saopanel/releases/tag/v0.1.1>，
+- 公开发布：`v0.1.2` <https://github.com/Asunano/saopanel/releases/tag/v0.1.2>，
   三架构包 + 签名元数据；`install.sh` 仍内置同一 Ed25519 公钥。
-- 主容器：`saopanel:0.1.1`，commit `d1c05ff`，healthy；
-  回滚容器 `saopanel-before-0.1.1-20261201T205705Z`。
-- systemd 实例：通过公网 `v0.1.1` 安装器在线升级 `0.1.0 → 0.1.1`，
+- 主容器：`saopanel:0.1.2`，commit `8e6fe95`，healthy；
+  回滚容器 `saopanel-before-0.1.2-20261201T213536Z`。
+- systemd 实例：通过公网 `v0.1.2` 安装器在线升级 `0.1.1 → 0.1.2`，
   签名强制校验通过，agent 自动重连。
-- soak：`/root/saopanel-soak-0.1.1/soak.tsv`，起始 `2026-12-01T20:57:48Z`，
+- 容器模式修正：服务页不再显示“systemd 可用”的矛盾状态；主机无 sshd
+  配置时 SSH 加固按钮禁用；应用能力标签中文化。
+- soak：`/root/saopanel-soak-0.1.2/soak.tsv`，起始 `2026-12-01T21:36:40Z`，
   未满 24h。
