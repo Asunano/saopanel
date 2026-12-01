@@ -1091,8 +1091,11 @@ fetch_package() {
 		else
 			warn_unverified "latest.txt and SHA256SUMS are not signature-verified"
 		fi
+		# Keep -o last: it takes the next argument as its filename, so appending
+		# another option after it would make curl write the body to stdout and
+		# treat that option as the output path.
 		local curl_args=(-fsSL --tlsv1.2
-			--connect-timeout 10 --retry 2 --retry-delay 2 -o)
+			--connect-timeout 10 --retry 2 --retry-delay 2)
 		# Production release roots are HTTPS-only. A loopback HTTP root exists
 		# for the repeatable flat-asset tests and is opt-in by literal address.
 		case "$BASE_URL" in
@@ -1103,6 +1106,7 @@ fetch_package() {
 		if [ -n "$PROXY" ]; then
 			curl_args+=(--proxy "$PROXY")
 		fi
+		curl_args+=(-o)
 
 		if [ "$WANT_VERSION" = "latest" ]; then
 			latest="$WORK/latest.txt"

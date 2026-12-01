@@ -234,4 +234,33 @@ if (
 fi
 pass "install.sh rejected a missing latest.txt.sig"
 
+# A flat HTTPS base appends --proto/--proto-redir. They must come before -o:
+# curl treats the argument after -o as the output filename, so an option there
+# silently redirects the body to stdout and never creates latest.txt.sig.
+mkdir -p "$TMP/bin"
+cat >"$TMP/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >>"$CURL_LOG"
+exit 22
+EOF
+chmod +x "$TMP/bin/curl"
+(
+	export PATH="$TMP/bin:$PATH"
+	export CURL_LOG="$TMP/curl.args"
+	export TMPDIR="$TMP"
+	export SAOPANEL_INSTALL_LIB_ONLY=1
+	set --
+	. "$ROOT/deploy/install.sh"
+	BASE_URL="https://release.example/v0.1.0"
+	CHANNEL="stable"
+	WANT_VERSION="latest"
+	RELEASE_PUBKEY=""
+	PROXY=""
+	ARCH="amd64"
+	fetch_package
+) >/dev/null 2>&1 || true
+awk '/^-o$/{getline n; if (n !~ /^\//) exit 1}' "$TMP/curl.args" ||
+	fail "install.sh put an option after curl -o"
+pass "install.sh keeps curl -o next to its output file on HTTPS bases"
+
 echo "release-signature-test: all checks passed"
