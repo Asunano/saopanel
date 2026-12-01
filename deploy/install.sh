@@ -1538,6 +1538,11 @@ write_config() {
 	if [ -f "$path" ]; then
 		before=$(sha256sum "$path" | awk '{print $1}')
 		note "config  : $path exists, keeping it (upgrades never rewrite it)"
+		# The panel writes its non-sensitive settings back through the API.
+		# Older installs left this file root-owned and read-only, which made
+		# every Settings save return save_failed. Repair it on upgrade.
+		chown "$SVC_USER:$SVC_USER" "$path" 2>/dev/null || true
+		chmod 0600 "$path" 2>/dev/null || true
 		entrance_ensure "$path"
 		after=$(sha256sum "$path" | awk '{print $1}')
 		if [ "$before" != "$after" ]; then

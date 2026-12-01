@@ -56,8 +56,8 @@ fi
 # older all-root container without deleting anything.
 chown -R saopanel:saopanel "$ROOT/state" 2>/dev/null || true
 if [ -f "$PANEL_CONF" ]; then
-	chown root:saopanel "$PANEL_CONF" 2>/dev/null || true
-	chmod 0640 "$PANEL_CONF" 2>/dev/null || true
+	chown saopanel:saopanel "$PANEL_CONF" 2>/dev/null || true
+	chmod 0600 "$PANEL_CONF" 2>/dev/null || true
 fi
 
 # systemd creates RuntimeDirectory= per unit; a direct-run app has no systemd, so
