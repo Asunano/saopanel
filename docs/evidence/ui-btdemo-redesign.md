@@ -77,8 +77,11 @@
 
 ### 部署
 
-- 主容器：`saopanel:0.1.0-ui3`，commit `ui-polish-3`，healthy；
-  回滚容器 `saopanel-before-ui3-20261201T203717Z`。
-- systemd 实例：同一二进制，18088。
-- soak：`/root/saopanel-soak-ui3/soak.tsv`，起始 `2026-12-01T20:39:48Z`，
+- 公开发布：`v0.1.1` <https://github.com/Asunano/saopanel/releases/tag/v0.1.1>，
+  三架构包 + 签名元数据；`install.sh` 仍内置同一 Ed25519 公钥。
+- 主容器：`saopanel:0.1.1`，commit `d1c05ff`，healthy；
+  回滚容器 `saopanel-before-0.1.1-20261201T205705Z`。
+- systemd 实例：通过公网 `v0.1.1` 安装器在线升级 `0.1.0 → 0.1.1`，
+  签名强制校验通过，agent 自动重连。
+- soak：`/root/saopanel-soak-0.1.1/soak.tsv`，起始 `2026-12-01T20:57:48Z`，
   未满 24h。
