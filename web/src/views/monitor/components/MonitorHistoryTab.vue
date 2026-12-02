@@ -15,6 +15,7 @@ import {
 import {
   ChartCard,
   EmptyState,
+  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
@@ -54,9 +55,9 @@ let timer: number | undefined
 let historySeq = 0
 
 const rangeOptions = [
-  { label: '最近 1 小时', value: '1h' },
-  { label: '最近 24 小时', value: '24h' },
-  { label: '最近 7 天', value: '7d' },
+  { label: '1 小时', value: '1h' },
+  { label: '24 小时', value: '24h' },
+  { label: '7 天', value: '7d' },
 ]
 const nodeOptions = computed(() => [
   { label: '自动（最近活跃）', value: '' },
@@ -65,16 +66,14 @@ const nodeOptions = computed(() => [
     value: item.id,
   })),
 ])
-const span = computed(() => {
-  if (!history.value) return '—'
-  const from = new Date(history.value.from * 1000)
-  const to = new Date(history.value.to * 1000)
-  return `${from.toLocaleString('zh-CN', { hour12: false })} → ${to.toLocaleTimeString('zh-CN', { hour12: false })}`
-})
 const step = computed(() => {
   const sec = history.value?.step_sec ?? 0
   if (!sec) return '—'
   return sec >= 60 ? `${Math.round(sec / 60)} 分钟/点` : `${sec} 秒/点`
+})
+const selectedOnline = computed(() => {
+  if (!node.value) return true
+  return nodes.value.find((item) => item.id === node.value)?.status === 'online'
 })
 
 const loadSeries: MetricSeries[] = [
@@ -155,7 +154,8 @@ watch(() => props.refreshKey, load)
   <div class="history-workspace">
     <Toolbar class="history-toolbar" aria-label="历史指标范围">
       <template #start>
-        <div class="field">
+        <div class="node-field">
+          <span class="field-label">节点</span>
           <UiSelect
             v-model="node"
             class="node-select"
@@ -179,10 +179,15 @@ watch(() => props.refreshKey, load)
         </div>
       </template>
       <template #context>
+        <StatusTag
+          v-if="nodes.length"
+          :tone="selectedOnline ? 'success' : 'neutral'"
+          :text="selectedOnline ? '在线' : '离线'"
+          dot
+        />
         <span class="hint">{{ history?.count ?? 0 }} 点 · {{ step }}</span>
       </template>
       <template #end>
-        <span class="hint span">{{ span }}</span>
         <span v-if="refreshedAt" class="hint">更新于 {{ refreshedAt }}</span>
         <UiButton :loading="refreshing" @click="loadHistory">刷新</UiButton>
       </template>
@@ -278,12 +283,23 @@ watch(() => props.refreshKey, load)
   flex: 0 0 auto;
 }
 
-.field {
-  width: 320px;
+.node-field {
+  display: flex;
+  width: 300px;
   max-width: 100%;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.field-label {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 
 .node-select {
+  min-width: 0;
+  flex: 1;
   width: 100%;
 }
 
@@ -320,18 +336,12 @@ watch(() => props.refreshKey, load)
   font-weight: 600;
 }
 
-.span {
-  max-width: 360px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .history-grid {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(260px, 1fr);
+  grid-template-rows: minmax(300px, 1.35fr) minmax(220px, 1fr) minmax(220px, 1fr);
+  grid-auto-rows: minmax(220px, 1fr);
   gap: var(--sp-16);
   min-width: 0;
   min-height: 0;
@@ -353,16 +363,13 @@ watch(() => props.refreshKey, load)
 }
 
 @media (max-width: 720px) {
-  .field {
+  .node-field {
     width: 100%;
-  }
-
-  .span {
-    max-width: 100%;
   }
 
   .history-grid {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
     grid-auto-rows: minmax(240px, auto);
     overflow-y: visible;
     padding-right: 0;

@@ -143,6 +143,11 @@ function openLogs(container: DockerContainer) {
   logsVisible.value = true
 }
 
+function moreLogs(container: DockerContainer) {
+  moreVisible.value = false
+  openLogs(container)
+}
+
 function openStats(container: DockerContainer) {
   moreVisible.value = false
   statsTarget.value = container
@@ -159,6 +164,11 @@ function openRemove(container: DockerContainer) {
 function askRestart(container: DockerContainer) {
   moreVisible.value = false
   void lifecycle(container, 'restart')
+}
+
+function moreLifecycle(container: DockerContainer, action: 'start' | 'stop') {
+  moreVisible.value = false
+  void lifecycle(container, action)
 }
 
 async function submitRemove(force: boolean, typedValue: string) {
@@ -194,7 +204,7 @@ async function submitRemove(force: boolean, typedValue: string) {
         <UiInput
           v-model="search"
           allow-clear
-          placeholder="搜索名称、ID、镜像或 Compose（服务端）"
+          placeholder="搜索名称、镜像或 Compose"
           class="search"
         />
         <div class="filter-field">
@@ -281,7 +291,9 @@ async function submitRemove(force: boolean, typedValue: string) {
     v-model:visible="moreVisible"
     :container="moreTarget"
     @inspect="openInspect"
+    @logs="moreLogs"
     @stats="openStats"
+    @lifecycle="moreLifecycle"
     @restart="askRestart"
     @remove="openRemove"
   />
@@ -330,7 +342,7 @@ async function submitRemove(force: boolean, typedValue: string) {
 
 .container-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: var(--sp-12);
 }
 

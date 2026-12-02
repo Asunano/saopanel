@@ -89,6 +89,22 @@ withDefaults(
   margin: 0;
 }
 
+/*
+ * A settings card can be half the page width on a 1366 laptop. At that size
+ * the hint column steals the space the value needs and long paths wrap into
+ * one or two characters per line. Move the hint under the control while
+ * keeping the label column aligned with the rest of the card.
+ */
+@media (max-width: 1440px) {
+  .ui-settings-row {
+    grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  }
+
+  .ui-settings-meta {
+    grid-column: 2;
+  }
+}
+
 @media (max-width: 900px) {
   .ui-settings-row {
     grid-template-columns: minmax(0, 1fr);
@@ -101,6 +117,10 @@ withDefaults(
 
   .ui-settings-control {
     max-width: none;
+  }
+
+  .ui-settings-meta {
+    grid-column: 1;
   }
 }
 </style>

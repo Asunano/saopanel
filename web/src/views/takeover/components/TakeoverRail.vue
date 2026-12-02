@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { NginxAdoptResult, RuntimeDetectResult } from '../../../api/takeover'
-import { StatusTag, UiAlert, UiCard, type StatusTone } from '../../../components/ui'
+import { StatusTag, UiCard, type StatusTone } from '../../../components/ui'
 import TakeoverRollbackNote from './TakeoverRollbackNote.vue'
 
 const props = defineProps<{
@@ -42,67 +42,74 @@ const risks = computed(() => {
 
 <template>
   <aside class="rail" aria-label="接管状态、风险与回滚">
-    <UiCard :bordered="false" title="当前状态">
-      <div class="status-line">
-        <StatusTag :tone="stateTone" :text="stateText" dot />
-        <span class="hint">第 {{ Math.min(3, Math.max(1, step)) }} 步</span>
-      </div>
-      <p class="hint">{{ stepText }}</p>
-      <dl class="facts">
-        <div>
-          <dt>探测时间</dt>
-          <dd>{{ probedAt || '—' }}</dd>
+    <UiCard :bordered="false" title="接管摘要">
+      <section class="rail-section">
+        <div class="section-head">
+          <h3>当前状态</h3>
+          <span class="hint">第 {{ Math.min(3, Math.max(1, step)) }} 步</span>
         </div>
-        <div>
-          <dt>可用组件</dt>
-          <dd>{{ availableCount }} 个</dd>
+        <div class="status-line">
+          <StatusTag :tone="stateTone" :text="stateText" dot />
         </div>
-        <div>
-          <dt>systemd</dt>
-          <dd>{{ data ? (data.systemd ? '可用' : '不可用') : '待探测' }}</dd>
-        </div>
-        <div>
-          <dt>Nginx</dt>
-          <dd>{{ nginxText }}</dd>
-        </div>
-      </dl>
-    </UiCard>
+        <p class="hint">{{ stepText }}</p>
+        <dl class="facts">
+          <div>
+            <dt>探测时间</dt>
+            <dd>{{ probedAt || '—' }}</dd>
+          </div>
+          <div>
+            <dt>可用组件</dt>
+            <dd>{{ availableCount }} 个</dd>
+          </div>
+          <div>
+            <dt>systemd</dt>
+            <dd>{{ data ? (data.systemd ? '可用' : '不可用') : '待探测' }}</dd>
+          </div>
+          <div>
+            <dt>Nginx</dt>
+            <dd>{{ nginxText }}</dd>
+          </div>
+        </dl>
+      </section>
 
-    <UiCard :bordered="false" title="计划摘要">
-      <dl v-if="plan" class="facts">
-        <div>
-          <dt>主机</dt>
-          <dd class="mono">{{ plan.hostname || '—' }}</dd>
+      <section class="rail-section">
+        <div class="section-head">
+          <h3>计划摘要</h3>
+          <StatusTag v-if="plan" tone="neutral" :text="plan.changed ? '需写入' : '无变更'" />
         </div>
-        <div>
-          <dt>变更</dt>
-          <dd>{{ plan.changed ? '需要写入' : '无变更' }}</dd>
-        </div>
-        <div>
-          <dt>主配置</dt>
-          <dd class="mono">{{ plan.conf_path || '—' }}</dd>
-        </div>
-        <div>
-          <dt>plan token</dt>
-          <dd>{{ plan.plan_token ? '有效' : '已消费 / 缺失' }}</dd>
-        </div>
-      </dl>
-      <p v-else class="hint">尚未生成预演计划。预演只读取配置，不会写入文件。</p>
-    </UiCard>
+        <dl v-if="plan" class="facts">
+          <div>
+            <dt>主机</dt>
+            <dd class="mono">{{ plan.hostname || '—' }}</dd>
+          </div>
+          <div>
+            <dt>主配置</dt>
+            <dd class="mono">{{ plan.conf_path || '—' }}</dd>
+          </div>
+          <div>
+            <dt>plan token</dt>
+            <dd>{{ plan.plan_token ? '有效' : '已消费 / 缺失' }}</dd>
+          </div>
+        </dl>
+        <p v-else class="hint">尚未生成预演计划。预演只读取配置，不会写入文件。</p>
+      </section>
 
-    <UiAlert type="warning" title="风险">
-      <ul class="risk-list">
-        <li v-for="(risk, index) in risks" :key="`${index}-${risk}`">{{ risk }}</li>
-      </ul>
-    </UiAlert>
+      <section class="rail-section rail-risk">
+        <h3>风险</h3>
+        <ul class="risk-list">
+          <li v-for="(risk, index) in risks" :key="`${index}-${risk}`">{{ risk }}</li>
+        </ul>
+      </section>
 
-    <UiCard :bordered="false" title="回滚入口">
-      <TakeoverRollbackNote
-        :backup-target="plan?.backup_target"
-        :rolled-back="plan?.rolled_back"
-        :failed="plan?.state === 'failed'"
-        :applied="plan?.applied"
-      />
+      <section class="rail-section">
+        <h3>回滚入口</h3>
+        <TakeoverRollbackNote
+          :backup-target="plan?.backup_target"
+          :rolled-back="plan?.rolled_back"
+          :failed="plan?.state === 'failed'"
+          :applied="plan?.applied"
+        />
+      </section>
     </UiCard>
   </aside>
 </template>
@@ -112,9 +119,29 @@ const risks = computed(() => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--sp-16);
 }
 
+.rail-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.rail-section + .rail-section {
+  margin-top: var(--sp-16);
+  padding-top: var(--sp-16);
+  border-top: 1px solid var(--color-border-2);
+}
+
+.rail-section h3 {
+  margin: 0;
+  color: var(--color-text-1);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.section-head,
 .status-line,
 .facts > div {
   display: flex;
@@ -123,7 +150,7 @@ const risks = computed(() => {
   gap: var(--sp-8);
 }
 
-.status-line {
+.section-head {
   justify-content: space-between;
 }
 
@@ -131,7 +158,7 @@ const risks = computed(() => {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
-  margin: var(--sp-12) 0 0;
+  margin: 0;
 }
 
 .facts > div {
@@ -166,6 +193,14 @@ const risks = computed(() => {
   gap: var(--sp-4);
   margin: 0;
   padding-left: var(--sp-16);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+}
+
+.rail-risk {
+  padding-left: var(--sp-12);
+  border-left: 2px solid rgb(var(--warning-6));
 }
 
 .mono {
@@ -173,7 +208,7 @@ const risks = computed(() => {
 }
 
 .hint {
-  margin: var(--sp-8) 0 0;
+  margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

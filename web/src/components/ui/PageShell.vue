@@ -24,6 +24,8 @@ withDefaults(defineProps<{ form?: boolean; fill?: boolean }>(), {
 
 <style scoped>
 .page-shell {
+  --page-inline-padding: var(--page-padding);
+
   display: flex;
   flex-direction: column;
   gap: var(--page-gap);
@@ -31,7 +33,7 @@ withDefaults(defineProps<{ form?: boolean; fill?: boolean }>(), {
   min-height: 100%;
   max-width: var(--page-max);
   margin: 0;
-  padding: var(--page-padding) var(--page-padding) var(--sp-32);
+  padding: var(--page-padding) var(--page-inline-padding) var(--sp-32);
 }
 
 .page-shell-form {
@@ -52,6 +54,7 @@ withDefaults(defineProps<{ form?: boolean; fill?: boolean }>(), {
 
 @media (max-width: 720px) {
   .page-shell {
+    --page-inline-padding: var(--sp-16);
     gap: var(--page-gap);
     padding: var(--sp-16);
   }

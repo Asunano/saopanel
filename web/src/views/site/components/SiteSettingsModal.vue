@@ -3,7 +3,7 @@
 // dialog, and the URL keeps both the site id and the active section. The dialog
 // only owns presentation and the destructive actions; section components keep
 // their existing business logic.
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
@@ -38,11 +38,11 @@ const emit = defineEmits<{
 }>()
 
 const sections = [
-  { key: 'overview', title: '概览', hint: '站点身份、nginx 状态与最近一次探测结果。' },
-  { key: 'config', title: '配置', hint: '比较配置版本，必要时回滚到旧版本。' },
+  { key: 'overview', title: '基础信息', hint: '域名、分类、根目录与运行环境；需要修改时点击右上角“编辑”。' },
+  { key: 'config', title: '配置', hint: '查看当前 nginx 配置并比较版本。' },
   { key: 'runtime', title: '运行时', hint: 'PHP-FPM、FastCGI socket 和运行时状态。' },
-  { key: 'databases', title: '数据库', hint: '查看站点绑定的数据库，不解绑时不会改动数据。' },
-  { key: 'logs', title: '日志', hint: '查看这个站点的访问与错误日志。' },
+  { key: 'databases', title: '数据库', hint: '查看站点绑定的数据库；不解绑不会改动数据。' },
+  { key: 'logs', title: '日志', hint: '查看这个站点的访问日志与错误日志。' },
   { key: 'cert', title: '证书', hint: '签发、续期证书并设置 HTTPS 跳转。' },
   { key: 'backup', title: '备份', hint: '备份站点文件、配置和可选的数据库。' },
   { key: 'versions', title: '版本', hint: '查看配置版本记录并恢复历史配置。' },
@@ -71,6 +71,45 @@ const deleteConfirm = ref('')
 const deleteError = ref('')
 const deleting = ref(false)
 const serviceOpen = ref(false)
+const navEl = ref<HTMLElement | null>(null)
+
+function revealActiveNav() {
+  const nav = navEl.value
+  const item = nav?.querySelector<HTMLElement>('.settings-nav-button.is-active')
+  if (!nav || !item) return
+  if (nav.scrollWidth > nav.clientWidth) {
+    const left = item.offsetLeft
+    const right = left + item.offsetWidth
+    if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left - 8)
+    else if (right > nav.scrollLeft + nav.clientWidth) {
+      nav.scrollLeft = Math.min(
+        nav.scrollWidth - nav.clientWidth,
+        right - nav.clientWidth + 8,
+      )
+    }
+  }
+  if (nav.scrollHeight > nav.clientHeight) {
+    const top = item.offsetTop
+    const bottom = top + item.offsetHeight
+    if (top < nav.scrollTop) nav.scrollTop = Math.max(0, top - 8)
+    else if (bottom > nav.scrollTop + nav.clientHeight) {
+      nav.scrollTop = Math.min(
+        nav.scrollHeight - nav.clientHeight,
+        bottom - nav.clientHeight + 8,
+      )
+    }
+  }
+}
+
+watch(
+  active,
+  async () => {
+    await nextTick()
+    revealActiveNav()
+    requestAnimationFrame(() => requestAnimationFrame(revealActiveNav))
+  },
+  { immediate: true },
+)
 
 function close() {
   if (deleting.value) return
@@ -121,38 +160,17 @@ async function remove() {
     @cancel="close"
   >
     <template #title>
-      <div class="dialog-title">
+      <div class="dialog-title" :title="`${site.id} · ${domains}`">
         <span class="dialog-kicker">站点设置</span>
         <strong class="dialog-name">{{ site.name || site.id }}</strong>
+        <UiTag size="small" color="gray">{{ runtimeText[site.runtime] }}</UiTag>
       </div>
     </template>
 
     <div class="settings-shell">
-      <div class="settings-toolbar">
-        <div class="settings-identity">
-          <code>{{ site.id }}</code>
-          <span class="identity-separator">·</span>
-          <span class="identity-domains">{{ domains }}</span>
-          <UiTag size="small" color="gray">{{ runtimeText[site.runtime] }}</UiTag>
-        </div>
-        <div class="settings-actions">
-          <UiButton size="small" @click="emit('edit', site)">编辑</UiButton>
-          <UiButton
-            size="small"
-            :loading="probeBusy"
-            @click="emit('probe', site)"
-          >
-            探测
-          </UiButton>
-          <UiButton size="small" @click="serviceOpen = true">服务</UiButton>
-          <UiButton size="small" status="danger" @click="openDelete">删除</UiButton>
-        </div>
-      </div>
-
       <div class="settings-main">
-        <nav class="settings-nav" aria-label="站点设置分区">
+        <nav ref="navEl" class="settings-nav" aria-label="站点设置分区">
           <div v-for="group in navGroups" :key="group.title" class="settings-nav-group">
-            <span class="settings-nav-caption">{{ group.title }}</span>
             <button
               v-for="item in group.items"
               :key="item.key"
@@ -173,7 +191,17 @@ async function remove() {
               <h2>{{ section.title }}</h2>
               <p>{{ section.hint }}</p>
             </div>
-            <span class="settings-updated">更新于 {{ formatDate(site.updated_at) }}</span>
+            <div class="settings-content-actions">
+              <span class="settings-updated">更新于 {{ formatDate(site.updated_at) }}</span>
+              <div class="settings-actions">
+                <UiButton size="small" @click="emit('edit', site)">编辑</UiButton>
+                <UiButton size="small" :loading="probeBusy" @click="emit('probe', site)">
+                  探测
+                </UiButton>
+                <UiButton size="small" @click="serviceOpen = true">服务</UiButton>
+                <UiButton size="small" status="danger" @click="openDelete">删除</UiButton>
+              </div>
+            </div>
           </header>
           <SiteSettingsContent
             :site="site"

@@ -85,7 +85,7 @@ onMounted(load)
     <div class="maintenance-stack">
       <SettingsSection
         title="面板自备份"
-        description="对 SQLite 执行 VACUUM INTO；每份带 sha256 与 manifest。"
+        description="SQLite 自备份；每份带 SHA256 与 manifest。"
         :show-footer="false"
       >
         <template #header>

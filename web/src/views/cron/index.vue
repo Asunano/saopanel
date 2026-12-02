@@ -15,6 +15,7 @@ import {
   columns as desktopColumns,
   mobileColumns,
   durationText,
+  lastRunWhen,
   nextWhen,
   statusText,
   statusShort,
@@ -69,7 +70,7 @@ const compact = ref(false)
 let media: MediaQueryList | null = null
 
 const tableColumns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 256 : 1060))
+const scrollX = computed(() => (compact.value ? 256 : 1120))
 const typeCounts = computed(() => ({
   all: tasks.value.length,
   shell: tasks.value.filter((task) => task.type === 'shell').length,
@@ -124,30 +125,28 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
     @page-size-change="pageSize = $event; page = 1"
   >
     <template #toolbar>
-      <div class="cron-toolbar">
-        <CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" />
-        <Toolbar aria-label="计划任务工具栏">
-          <template #start>
-            <UiButton type="primary" @click="startCreate">新建任务</UiButton>
-          </template>
-          <template #context>
-            <span class="hint">
-              {{ filteredTasks.length }} / {{ tasks.length }} 条任务
-              <template v-if="typeFilter !== 'all'"> · {{ typeLabel(typeFilter) }}</template>
-            </span>
-          </template>
-          <template #end>
-            <UiInput
-              v-model="search"
-              class="search"
-              allow-clear
-              placeholder="搜索任务名或命令"
-              aria-label="搜索计划任务"
-            />
-            <UiButton :loading="refreshing" @click="refresh">刷新</UiButton>
-          </template>
-        </Toolbar>
-      </div>
+      <Toolbar aria-label="计划任务工具栏">
+        <template #start>
+          <UiButton type="primary" @click="startCreate">新建任务</UiButton>
+          <CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" />
+        </template>
+        <template #context>
+          <span class="hint cron-count">
+            {{ filteredTasks.length }} / {{ tasks.length }} 条任务
+            <template v-if="typeFilter !== 'all'"> · {{ typeLabel(typeFilter) }}</template>
+          </span>
+        </template>
+        <template #end>
+          <UiInput
+            v-model="search"
+            class="search"
+            allow-clear
+            placeholder="搜索任务名或命令"
+            aria-label="搜索计划任务"
+          />
+          <UiButton :loading="refreshing" @click="refresh">刷新</UiButton>
+        </template>
+      </Toolbar>
     </template>
 
     <template #name="{ record }">
@@ -184,15 +183,27 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
         <span v-if="record.last_duration_ms && !compact" class="duration">
           {{ durationText(record.last_duration_ms) }}
         </span>
-        <span v-if="record.last_error" class="error-text" :title="record.last_error">
-          {{ record.last_error }}
-        </span>
+        <button
+          v-if="record.last_error"
+          type="button"
+          class="error-text"
+          :title="record.last_error"
+          @click="historyTask = record"
+        >
+          错误详情
+        </button>
       </div>
     </template>
 
     <template #next="{ record }">
       <span :title="record.next_run ? when(record.next_run) : undefined">
         {{ record.enabled ? nextWhen(record.next_run) : '已停用' }}
+      </span>
+    </template>
+
+    <template #lastRun="{ record }">
+      <span :title="record.last_run_at ? lastRunWhen(record.last_run_at) : undefined">
+        {{ lastRunWhen(record.last_run_at) }}
       </span>
     </template>
 
@@ -259,14 +270,6 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 </template>
 
 <style scoped>
-.cron-toolbar {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
 .task {
   display: flex;
   min-width: 0;
@@ -275,12 +278,15 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 }
 
 .cmd {
-  max-width: 320px;
+  display: -webkit-box;
+  max-width: 100%;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
 }
 
 .type-cell {
@@ -302,12 +308,18 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 }
 
 .error-text {
-  max-width: 100%;
-  overflow: hidden;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
   color: rgb(var(--danger-6));
+  cursor: pointer;
+  font: inherit;
   font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.error-text:hover {
+  text-decoration: underline;
 }
 
 .actions {
@@ -328,8 +340,14 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 }
 
 @media (max-width: 720px) {
+  .cron-count {
+    display: none;
+  }
+
   .search {
-    width: 100%;
+    min-width: 0;
+    width: auto;
+    flex: 1 1 160px;
   }
 }
 </style>

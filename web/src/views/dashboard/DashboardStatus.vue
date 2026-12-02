@@ -26,111 +26,72 @@ const headline = computed(
 )
 const copy = computed(() => {
   const node = props.primary
-  if (!node) return '受管机器启动 agent 后会自动连到面板；这里随即显示节点和资源状态。'
+  if (!node) return '受管机器启动 agent 后会自动连到面板'
   return `${node.os}/${node.arch} · agent ${node.agent_version || '—'} · 已运行 ${uptime(node.snapshot?.uptime_sec)}`
 })
 </script>
 
 <template>
-  <section class="host-bar" :class="{ 'is-empty': !primary }">
-    <div class="host-main">
-      <span
-        class="host-dot"
-        :class="{ live: online, offline: primary && !online }"
-        aria-hidden="true"
-      />
-      <div class="host-text">
-        <div class="host-line">
-          <strong>{{ headline }}</strong>
-          <StatusTag
-            v-if="primary"
-            :tone="online ? 'success' : 'warning'"
-            :text="online ? '在线' : '离线'"
-            dot
-          />
-          <StatusTag v-else tone="neutral" text="未接入" />
-        </div>
-        <p class="host-copy">{{ copy }}</p>
-      </div>
-    </div>
-
-    <dl class="host-facts">
-      <div>
-        <dt>在线节点</dt>
-        <dd>{{ onlineCount }} / {{ nodeCount }}</dd>
-      </div>
-      <div>
-        <dt>面板</dt>
-        <dd>{{ health?.ok ? '正常' : health ? '异常' : '—' }}</dd>
-      </div>
-      <div>
-        <dt>版本</dt>
-        <dd class="mono">{{ version }}</dd>
-      </div>
-      <div>
-        <dt>更新</dt>
-        <dd>{{ refreshedAt || '—' }}</dd>
-      </div>
-      <UiButton size="small" @click="emit('open-nodes')">
-        {{ primary ? '节点与接入' : '查看接入方式' }}
-      </UiButton>
-    </dl>
+  <section class="host-inline" :class="{ 'is-empty': !primary }" :title="copy">
+    <span
+      class="host-dot"
+      :class="{ live: online, offline: primary && !online }"
+      aria-hidden="true"
+    />
+    <strong class="host-name">{{ headline }}</strong>
+    <StatusTag
+      v-if="primary"
+      :tone="online ? 'success' : 'warning'"
+      :text="online ? '在线' : '离线'"
+      dot
+    />
+    <StatusTag v-else tone="neutral" text="未接入" />
+    <span class="host-meta">{{ onlineCount }} / {{ nodeCount }} 节点</span>
+    <span class="host-panel">
+      面板{{ health?.ok ? '正常' : health ? '异常' : '状态未知' }}
+      <span class="host-version mono"> · {{ version }}</span>
+    </span>
+    <span v-if="refreshedAt" class="host-meta">更新于 {{ refreshedAt }}</span>
+    <UiButton size="small" type="text" @click="emit('open-nodes')">
+      {{ primary ? '节点详情' : '查看接入' }}
+    </UiButton>
   </section>
 </template>
 
 <style scoped>
-.host-bar {
+.host-inline {
   display: flex;
-  min-height: var(--row-height);
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12) var(--sp-24);
-  padding: var(--sp-12) var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-}
-
-.host-bar.is-empty {
-  border-style: dashed;
-}
-
-.host-main,
-.host-line,
-.host-facts {
-  display: flex;
-  align-items: center;
-}
-
-.host-main {
   min-width: 0;
-  flex: 1 1 420px;
-  gap: var(--sp-12);
-}
-
-.host-line {
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--sp-8);
+  justify-content: flex-end;
+  gap: var(--sp-4) var(--sp-8);
+  padding: 0 var(--sp-4);
 }
 
-.host-line strong {
+.host-name {
+  max-width: 220px;
   overflow: hidden;
-  font-size: var(--fs-section);
+  font-size: var(--fs-body);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.host-text {
-  min-width: 0;
-}
-
-.host-copy {
-  margin: var(--sp-4) 0 0;
-  overflow: hidden;
+.host-meta,
+.host-panel {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.host-panel + .host-meta {
+  padding-left: var(--sp-8);
+  border-left: 1px solid var(--color-border-2);
+}
+
+.host-version {
+  color: var(--color-text-3);
 }
 
 .host-dot {
@@ -150,54 +111,27 @@ const copy = computed(() => {
   background: rgb(var(--warning-6));
 }
 
-.host-facts {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--sp-8) var(--sp-16);
-  margin: 0;
-}
-
-.host-facts div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-
-.host-facts dt {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.host-facts dd {
-  margin: 0;
-  font-size: var(--fs-hint);
-  font-weight: 600;
-}
-
 .mono {
   font-family: var(--font-family-code);
 }
 
-@media (max-width: 1080px) {
-  .host-bar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .host-facts {
-    justify-content: flex-start;
+@media (max-width: 1280px) {
+  .host-panel {
+    display: none;
   }
 }
 
 @media (max-width: 720px) {
-  .host-main {
-    flex-basis: auto;
+  .host-inline {
+    justify-content: flex-start;
   }
 
-  .host-copy {
-    white-space: normal;
+  .host-name {
+    max-width: 150px;
+  }
+
+  .host-panel + .host-meta {
+    display: none;
   }
 }
 </style>

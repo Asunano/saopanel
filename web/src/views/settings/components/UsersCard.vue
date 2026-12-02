@@ -195,7 +195,7 @@ onMounted(load)
 <template>
   <SettingsSection
     title="面板用户"
-    description="管理员拥有全部权限；运维可读和普通写，但不能执行危险操作；只读不能修改任何内容。"
+    description="管理员全权；运维可写但禁危险操作；只读不能修改。"
     :show-footer="false"
   >
     <template #header>

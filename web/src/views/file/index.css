@@ -1,21 +1,9 @@
-.file-workspace {
+.file-workbench {
+  position: relative;
   display: flex;
+  min-width: 0;
   min-height: 0;
   flex: 1;
-  gap: var(--sp-16);
-}
-
-.roots-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.file-tree-pane {
-  width: 240px;
-  flex: 0 0 240px;
-  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
@@ -28,15 +16,13 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: var(--sp-12);
 }
 
 .file-toolbar-panel {
-  flex: 0 0 auto;
   min-width: 0;
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
+  flex: 0 0 auto;
+  padding: var(--sp-8) var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
 }
 
@@ -46,18 +32,19 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
 }
 
 .file-list-head {
   display: flex;
+  min-height: var(--table-header-height);
+  flex: 0 0 auto;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-12) var(--sp-16);
+  padding: 0 var(--sp-16);
   border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
 }
 
 .file-list-title {
@@ -73,7 +60,7 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  padding: var(--sp-8) var(--sp-16) var(--sp-12);
+  padding: var(--sp-8) var(--sp-12) var(--sp-12);
 }
 
 .file-list-panel .hint {
@@ -85,18 +72,10 @@
   display: none;
 }
 
-@media (max-width: 900px) {
-  .file-workspace {
-    flex-direction: column;
-  }
-
-  .file-tree-pane {
-    width: 100%;
-    max-height: 200px;
-    flex: 0 1 auto;
-  }
-
-  .file-main {
-    flex: 1 1 auto;
+@media (max-width: 720px) {
+  .file-toolbar-panel,
+  .file-list-body {
+    padding-right: var(--sp-8);
+    padding-left: var(--sp-8);
   }
 }

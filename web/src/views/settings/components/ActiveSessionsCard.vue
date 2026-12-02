@@ -88,7 +88,7 @@ onMounted(load)
   <div class="session-stack">
     <SettingsSection
       title="活跃会话"
-      description="这里列出已登录的浏览器。踢下线会让对应 cookie 立即失效。"
+      description="已登录的浏览器会话；踢下线后该设备需重新登录。"
       :show-footer="false"
     >
       <template #header>

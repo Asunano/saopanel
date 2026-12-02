@@ -56,3 +56,15 @@ test('terminal route is registered and the view uses a real WebSocket', () => {
   assert.match(session, /type: 'resize'/)
   assert.match(session, /type: 'close'/)
 })
+
+test('terminal stays a fixed full-height workspace with a reachable side panel', () => {
+  const view = read('src/views/terminal/index.vue')
+  assert.match(view, /<PageShell fill>/)
+  assert.match(view, /class="terminal-workspace"/)
+  assert.match(view, /class="risk-bar"[\s\S]*?flex: 0 0 auto/)
+  assert.match(view, /\.terminal-workspace \{[\s\S]*?flex: 1/)
+  assert.match(view, /class="side-jump-group"/)
+  assert.match(view, /class="terminal-drawer"/)
+  assert.match(view, /@media \(max-width: 1100px\)/)
+  assert.match(view, /@media \(max-width: 720px\)[\s\S]*?height: 80dvh/)
+})

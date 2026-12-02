@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   describeSystemError,
   isSystemdUnavailable,
@@ -52,7 +52,22 @@ const moreOpen = ref(false)
 const pending = ref<{ unit: string; action: ServiceAction } | null>(null)
 const confirmOpen = ref(false)
 const confirmError = ref('')
+const narrow = ref(false)
+let media: MediaQueryList | null = null
 let loadSeq = 0
+
+const visibleColumns = computed(() =>
+  narrow.value
+    ? [
+        { title: '服务', slotName: 'service' },
+        { title: '状态', slotName: 'state', width: 76 },
+        { title: '操作', slotName: 'actions', width: 124, fixed: 'right' },
+      ]
+    : columns,
+)
+const tableScroll = computed(() =>
+  narrow.value ? { x: '100%', minWidth: 0 } : { x: 860 },
+)
 
 const hasFilter = computed(() => query.value.trim() !== '' || state.value !== 'all')
 const showInitialError = computed(() => !!error.value && services.value.length === 0)
@@ -160,13 +175,25 @@ function stopTitle(service: SystemService): string {
 }
 
 onMounted(load)
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  narrow.value = media.matches
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => {
+  media?.removeEventListener('change', syncNarrow)
+})
 watch(() => props.refreshKey, load)
 watch(state, load)
+
+function syncNarrow() {
+  narrow.value = media?.matches ?? false
+}
 </script>
 
 <template>
-  <UiCard :bordered="false">
-    <div class="system-fill">
+  <UiCard :bordered="false" class="system-surface">
+    <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="服务工具栏">
       <template #start>
         <StatusTag
@@ -174,7 +201,7 @@ watch(state, load)
           :text="systemd === null ? 'systemd 状态未知' : systemd ? 'systemd 可用' : 'systemd 不可用'"
           dot
         />
-        <span v-if="refreshing && services.length" class="hint">正在刷新…</span>
+        <span v-if="refreshing && services.length" class="hint">正在刷新服务列表…</span>
       </template>
       <template #end>
         <div class="toolbar-filters">
@@ -209,9 +236,12 @@ watch(state, load)
       结果超过上限，只展示前 {{ services.length }} 个服务。请使用搜索或状态筛选缩小范围。
     </UiAlert>
 
-    <UiSkeleton v-if="loading && !services.length && !error" :animation="true" />
+    <div v-if="loading && !services.length && !error" class="system-state">
+      <UiSkeleton :animation="true" />
+    </div>
     <EmptyState
       v-else-if="showInitialError"
+      class="system-state"
       kind="error"
       title="服务列表读取失败"
       :reason="error"
@@ -220,12 +250,12 @@ watch(state, load)
       @action="load"
     />
     <template v-else>
-      <div class="table-wrap">
+      <div class="table-wrap system-table-wrap">
         <UiTable
           :data="services"
-          :columns="columns"
+          :columns="visibleColumns"
           :pagination="false"
-          :scroll="{ x: 860 }"
+          :scroll="tableScroll"
           :loading="loading"
           row-key="name"
           table-layout-fixed
@@ -258,7 +288,7 @@ watch(state, load)
             <div class="row-actions">
               <UiButton
                 v-if="record.active !== 'active'"
-                size="small"
+                :size="narrow ? 'mini' : 'small'"
                 :loading="busy === `start:${record.name}`"
                 @click="requestAction(record, 'start')"
               >
@@ -266,7 +296,7 @@ watch(state, load)
               </UiButton>
               <UiButton
                 v-else
-                size="small"
+                :size="narrow ? 'mini' : 'small'"
                 status="danger"
                 :disabled="protectedStop(record)"
                 :title="stopTitle(record)"
@@ -275,7 +305,7 @@ watch(state, load)
               >
                 停止
               </UiButton>
-              <UiButton size="small" @click="openMore(record)">更多</UiButton>
+              <UiButton :size="narrow ? 'mini' : 'small'" @click="openMore(record)">更多</UiButton>
             </div>
           </template>
           <template #empty>
@@ -364,4 +394,5 @@ watch(state, load)
 }
 </style>
 
+<style scoped src="./SystemWorkSurface.css"></style>
 <style scoped src="./SystemServicesTab.css"></style>

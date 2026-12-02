@@ -54,5 +54,15 @@ defineProps<{
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 720px) {
+  .ui-modal.ui-modal {
+    max-width: calc(100vw - var(--sp-24));
+    max-height: calc(100vh - var(--sp-24));
+    max-height: calc(100dvh - var(--sp-24));
+  }
 }
 </style>

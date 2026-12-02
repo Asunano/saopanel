@@ -46,7 +46,9 @@ test('service actions are row-scoped, protected units are refused and panel unit
   assert.match(tab, /:expected="pending\?\.unit \?\? ''"/)
   assert.match(tab, /serviceAction\(unit, action, confirm\)/)
   assert.match(tab, /<UiTable/)
-  assert.match(tab, /:scroll="\{ x: 860 \}"/)
+  assert.match(tab, /x: 860/)
+  assert.match(tab, /visibleColumns/)
+  assert.match(tab, /title: '状态', slotName: 'state'/)
   assert.match(tab, /overflow-x: auto/)
   // Three visible row actions, the rest behind "more".
   assert.match(tab, /@click="openMore\(record\)"/)
@@ -55,6 +57,7 @@ test('service actions are row-scoped, protected units are refused and panel unit
 
 test('process kill uses typed PID confirmation and warns about protected processes', () => {
   const tab = read('src/views/system/components/SystemProcessesTab.vue')
+  const format = read('src/views/system/components/processFormat.ts')
   assert.match(tab, /function protectedProcess\(proc: SystemProcess\)/)
   assert.match(tab, /proc\.kernel_thread === true/)
   assert.match(tab, /proc\.cmdline\.toLowerCase\(\)\.includes\('saopanel'\)/)
@@ -62,11 +65,13 @@ test('process kill uses typed PID confirmation and warns about protected process
   assert.match(tab, /:expected="String\(target\?\.pid \?\? ''\)"/)
   assert.match(tab, /killProcess\(target\.value\.pid, typed\)/)
   assert.match(tab, /发送 SIGTERM/)
-  assert.match(tab, /:scroll="\{ x: '100%', minWidth: 980 \}"/)
-  assert.match(tab, /slotName: 'user'/)
-  assert.match(tab, /slotName: 'cpu_pct'/)
-  assert.match(tab, /slotName: 'rss_kb'/)
-  assert.match(tab, /slotName: 'cmdline'/)
+  assert.match(tab, /minWidth: 980/)
+  assert.match(tab, /slotName: 'mobileProc'/)
+  assert.match(tab, /visibleColumns/)
+  assert.match(tab + format, /slotName: 'user'/)
+  assert.match(tab + format, /slotName: 'cpu_pct'/)
+  assert.match(tab + format, /slotName: 'rss_kb'/)
+  assert.match(tab + format, /slotName: 'cmdline'/)
 })
 
 test('monitor API covers overview, history, rules, events and channels', () => {
@@ -104,8 +109,19 @@ test('history uses an inline SVG chart with 1h/24h/7d ranges', () => {
   const chart = read('src/views/monitor/components/MetricChart.vue')
   assert.match(chart, /<svg/)
   assert.match(chart, /<polyline/)
+  assert.match(chart, /class="y-axis"/)
+  assert.match(chart, /const ticks = computed/)
   assert.match(chart, /vector-effect: non-scaling-stroke/)
   assert.doesNotMatch(chart, /chart\.js|echarts/i)
+})
+
+test('monitor overview adds a bounded one-hour trend from the history endpoint', () => {
+  const tab = read('src/views/monitor/components/MonitorOverviewTab.vue')
+  assert.match(tab, /getHistory\(id, '1h'\)/)
+  assert.match(tab, /<ChartCard/)
+  assert.match(tab, /<MetricChart/)
+  assert.match(tab, /最近 1 小时负载/)
+  assert.match(tab, /:refreshable="false"/)
 })
 
 test('alert rules, events and channels are separated into sub-tabs', () => {

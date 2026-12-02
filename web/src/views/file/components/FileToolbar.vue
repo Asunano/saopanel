@@ -17,6 +17,7 @@ const props = defineProps<{
   uploadCount: number
   selectedCount: number
   view: 'list' | 'grid'
+  treeOpen: boolean
 }>()
 const path = defineModel<string>('path', { required: true })
 const emit = defineEmits<{
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   (e: 'compress'): void
   (e: 'trash'): void
   (e: 'view', view: 'list' | 'grid'): void
+  (e: 'toggle-tree'): void
 }>()
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -56,6 +58,14 @@ function pick(event: Event) {
 <template>
   <div class="toolbar">
     <div class="row nav-row">
+      <UiButton
+        class="tree-toggle"
+        size="small"
+        :aria-expanded="treeOpen"
+        @click="emit('toggle-tree')"
+      >
+        目录
+      </UiButton>
       <UiButton size="small" :disabled="!canGoUp" @click="emit('up')">上一级</UiButton>
       <nav v-if="breadcrumbs.length > 1" class="crumbs" aria-label="当前路径">
         <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
@@ -156,6 +166,10 @@ function pick(event: Event) {
 
 .spacer {
   flex: 1 1 var(--sp-16);
+}
+
+.tree-toggle {
+  display: none;
 }
 
 .crumbs {
@@ -300,6 +314,10 @@ function pick(event: Event) {
 }
 
 @media (max-width: 900px) {
+  .tree-toggle {
+    display: inline-flex;
+  }
+
   .spacer {
     display: none;
   }

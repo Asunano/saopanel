@@ -87,7 +87,12 @@ defineExpose({
           {{ filter ? `${filteredLines.length} / ${lines.length}` : lines.length }} 行
         </span>
       </div>
-      <UiButton size="small" :disabled="!lines.length" @click="tail.clear()">清空</UiButton>
+      <div class="tail-actions">
+        <UiButton size="small" :aria-pressed="follow" @click="toggleFollow">
+          {{ follow ? '跟随中' : '已暂停跟随' }}
+        </UiButton>
+        <UiButton size="small" :disabled="!lines.length" @click="tail.clear()">清空</UiButton>
+      </div>
     </div>
 
     <UiAlert v-if="error && lines.length" type="warning">{{ error }}</UiAlert>
@@ -146,6 +151,12 @@ defineExpose({
   justify-content: space-between;
   gap: var(--sp-8);
   margin-bottom: var(--sp-8);
+}
+
+.tail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
 }
 
 .tail-head h2 {

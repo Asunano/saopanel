@@ -33,9 +33,12 @@ const current = computed(() => Math.min(3, Math.max(1, props.active || 1)))
 .stepper {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--sp-8);
+  gap: var(--sp-4);
   margin: 0;
-  padding: 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--sp-8);
+  background: var(--color-fill-1);
   list-style: none;
 }
 
@@ -45,19 +48,17 @@ const current = computed(() => Math.min(3, Math.max(1, props.active || 1)))
   align-items: flex-start;
   gap: var(--sp-8);
   padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
   border-radius: var(--sp-8);
-  background: var(--color-bg-2);
   color: var(--color-text-3);
 }
 
 .step.current {
-  border-color: rgb(var(--primary-6));
   background: rgba(var(--primary-6), 0.06);
   color: var(--color-text-1);
 }
 
 .step.done {
+  background: var(--color-bg-2);
   color: var(--color-text-2);
 }
 

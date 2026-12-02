@@ -88,6 +88,8 @@ test('tail is capped, follows the bottom only when the operator is there, and cl
   const panel = read('src/views/logs/components/LogTailPanel.vue')
   assert.match(panel, /onBeforeUnmount\(\(\) => tail\.dispose\(\)\)/)
   assert.match(panel, /follow\.value = el\.scrollHeight - el\.scrollTop - el\.clientHeight < 24/)
+  assert.match(panel, /@click="toggleFollow"/)
+  assert.match(panel, /跟随中/)
   for (const action of ['pause', 'resume', 'clear', 'reconnect']) {
     assert.match(panel, new RegExp(`tail\\.${action}\\(\\)`))
   }

@@ -156,6 +156,7 @@ async function toggleFullscreen() {
 <style scoped>
 .risk-bar {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sp-4) var(--sp-12);
@@ -280,6 +281,7 @@ async function toggleFullscreen() {
   min-height: 0;
   flex: 0 0 320px;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);

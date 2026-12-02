@@ -52,6 +52,7 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
 <style scoped>
 .page-header {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--sp-8) var(--sp-16);

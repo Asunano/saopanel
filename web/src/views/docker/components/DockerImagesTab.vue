@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   describeDockerError,
   listImagesPage,
@@ -60,7 +60,7 @@ const pruneVisible = ref(false)
 const pruneBusy = ref(false)
 const pruneError = ref('')
 
-const columns = [
+const desktopColumns = [
   { title: '镜像 / 标签', slotName: 'reference', width: 340 },
   { title: 'ID', slotName: 'id', width: 140 },
   { title: '大小', slotName: 'size', width: 120 },
@@ -68,6 +68,27 @@ const columns = [
   { title: '容器', slotName: 'containers', width: 100 },
   { title: '操作', slotName: 'actions', width: 100, fixed: 'right' as const },
 ]
+const mobileColumns = [
+  { title: '镜像 / 标签', slotName: 'reference', width: 152 },
+  { title: '大小', slotName: 'size', width: 90 },
+  { title: '操作', slotName: 'actions', width: 74, fixed: 'right' as const },
+]
+
+const compact = ref(false)
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 316 : 990))
+
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
+}
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
 const removeReference = computed(() =>
   removeTarget.value ? imageReference(removeTarget.value) : '',
@@ -165,7 +186,7 @@ async function submitPrune(_force: boolean, confirm: string) {
         <UiInput
           v-model="search"
           allow-clear
-          placeholder="搜索仓库、标签或镜像 ID（服务端）"
+          placeholder="搜索仓库、标签或镜像 ID"
           class="search"
         />
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
@@ -191,7 +212,7 @@ async function submitPrune(_force: boolean, confirm: string) {
         :loading="loading"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: 990 }"
+        :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
       >
@@ -225,7 +246,9 @@ async function submitPrune(_force: boolean, confirm: string) {
       <template #id="{ record }">
         <span class="mono" :title="record.id">{{ shortID(record.id) }}</span>
       </template>
-      <template #size="{ record }">{{ formatBytes(record.size) }}</template>
+      <template #size="{ record }">
+        <span class="size">{{ formatBytes(record.size) }}</span>
+      </template>
       <template #created="{ record }">{{ formatUnix(record.created) }}</template>
       <template #containers="{ record }">
         <UiTag :color="record.containers ? 'orange' : 'gray'" size="small">
@@ -310,6 +333,10 @@ async function submitPrune(_force: boolean, confirm: string) {
 .mono {
   font-family: var(--font-family-code);
   font-size: var(--fs-hint);
+}
+
+.size {
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

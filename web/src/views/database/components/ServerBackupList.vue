@@ -317,8 +317,14 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
 .backups,
 .form {
   display: flex;
+  min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: var(--sp-12);
+}
+
+.backups {
+  flex: 1 1 auto;
 }
 
 .tools,
@@ -337,7 +343,10 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
 
 .list {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
+  overflow: auto;
   border: 1px solid var(--color-border-1);
   border-radius: var(--sp-4);
 }

@@ -143,7 +143,7 @@ onMounted(async () => {
   <div id="2fa" class="two-factor-stack">
     <SettingsSection
       title="两步验证"
-      description="登录时先校验密码，再要求验证器生成的 6 位码；恢复码只用于验证器不可用时。"
+      description="登录时使用验证器 TOTP；恢复码只用于验证器不可用。"
       :show-footer="false"
     >
       <template #header>

@@ -122,7 +122,7 @@ onMounted(loadAuxiliary)
 <template>
   <SettingsSection
     title="面板信息"
-    description="版本、数据目录、数据库与模块入口；监听和模块开关的修改需要编辑 panel.yaml 后重启。"
+    description="版本、数据目录、数据库与模块入口。"
     :show-footer="false"
   >
     <template #header>

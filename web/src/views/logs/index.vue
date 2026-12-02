@@ -9,6 +9,7 @@ import {
   EmptyState,
   PageHeader,
   PageShell,
+  StatusTag,
   UiAlert,
   UiButton,
   UiPageTabs,
@@ -92,10 +93,6 @@ function togglePause() {
   else tailRef.value?.pause()
 }
 
-function toggleFollow() {
-  tailRef.value?.toggleFollow()
-}
-
 watch(
   isAdmin,
   (admin) => {
@@ -146,11 +143,9 @@ watch(
                 :loading="loading"
                 :filter="filter"
                 :tail-state="tailState.state"
-                :following="tailState.follow"
                 @update:filter="filter = $event"
                 @refresh="loadSources"
                 @toggle-pause="togglePause"
-                @toggle-follow="toggleFollow"
                 @reconnect="tailRef?.reconnect()"
               />
 
@@ -163,9 +158,10 @@ watch(
                 />
                 <div class="log-side" :class="{ 'is-query-only': !isAccess }">
                   <LogSummaryPanel v-if="isAccess" :source="current" />
-                  <UiAlert v-else-if="current" class="log-note" type="info">
-                    只有站点访问日志提供摘要；当前源仍可查看实时尾部与查询结果。
-                  </UiAlert>
+                  <div v-else-if="current" class="log-note">
+                    <StatusTag tone="neutral" text="查询模式" />
+                    <span class="hint">当前源没有访问摘要，右侧显示查询与错误聚合。</span>
+                  </div>
                   <LogQueryPanel :key="`query-${selected}`" :source="current" />
                 </div>
               </div>
@@ -243,7 +239,11 @@ watch(
 }
 
 .log-note {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: 0 var(--sp-4);
 }
 
 @media (max-width: 1100px) {

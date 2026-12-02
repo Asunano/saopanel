@@ -58,9 +58,12 @@ async function copyListen() {
 <style scoped>
 .connection {
   display: flex;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: var(--sp-12);
+  overflow: auto;
 }
 
 .actions {

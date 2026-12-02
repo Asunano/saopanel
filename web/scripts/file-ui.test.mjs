@@ -122,7 +122,10 @@ test('file page is admin-only and mounts the browser components', () => {
   assert.match(page, /if \(!isAdmin\.value\) return/)
   assert.match(page, /browser\.start\(initialPath\)/)
   // "No roots" may only be said after the roots answer, never while loading.
-  assert.match(page, /v-else-if="rootsLoaded && roots\.length === 0 && !rootsError"/)
+  assert.match(page, /<FileRootsNotice/)
+  const notice = read('src/views/file/components/FileRootsNotice.vue')
+  assert.match(notice, /v-if="error"/)
+  assert.match(notice, /error \|\| \(loaded && rootCount === 0\)/)
   for (const component of [
     'FileToolbar',
     'FileSearchBar',
@@ -343,6 +346,27 @@ test('file toolbar constrains the root picker and hides a redundant root crumb',
   assert.match(toolbar, /class="roots-wrap"/)
   assert.match(toolbar, /<nav v-if="breadcrumbs\.length > 1"/)
   assert.match(toolbar, /\.roots-wrap \{\s*width: 280px;/)
+})
+
+test('file workbench is one surface with a collapsible phone tree', () => {
+  const page = read('src/views/file/index.vue')
+  assert.match(page, /class="file-workbench"/)
+  assert.match(page, /<FileTreePane/)
+  assert.match(page, /:open="treeOpen"/)
+  assert.match(page, /<FileRootsNotice/)
+  assert.match(page, /<h2 class="file-list-title">搜索结果<\/h2>/)
+  assert.doesNotMatch(page, /currentDir \|\| '目录'/)
+
+  const tree = read('src/views/file/components/FileTreePane.vue')
+  assert.match(tree, /class="file-tree-pane"/)
+  assert.match(tree, /:class="\{ 'is-open': open \}"/)
+  assert.match(tree, /@media \(max-width: 900px\)/)
+  assert.match(tree, /\.file-tree-pane\.is-open/)
+
+  const toolbar = read('src/views/file/components/FileToolbar.vue')
+  assert.match(toolbar, /class="tree-toggle"/)
+  assert.match(toolbar, /treeOpen: boolean/)
+  assert.match(toolbar, /emit\('toggle-tree'\)/)
 })
 
 test('trash sheet scrolls on narrow screens and warns that purge is permanent', () => {

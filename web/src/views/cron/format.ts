@@ -13,13 +13,14 @@ export interface CronColumn {
 }
 
 export const columns: CronColumn[] = [
-  { title: '任务', dataIndex: 'name', slotName: 'name', width: 250 },
-  { title: '类型', dataIndex: 'type', slotName: 'type', width: 90 },
-  { title: '表达式', dataIndex: 'expr', slotName: 'expr', width: 100 },
-  { title: '上次结果', dataIndex: 'last_status', slotName: 'last', width: 200 },
-  { title: '下次运行', dataIndex: 'next_run', slotName: 'next', width: 110 },
+  { title: '任务', dataIndex: 'name', slotName: 'name', width: 230 },
+  { title: '类型', dataIndex: 'type', slotName: 'type', width: 80 },
+  { title: '表达式', dataIndex: 'expr', slotName: 'expr', width: 92 },
+  { title: '上次结果', dataIndex: 'last_status', slotName: 'last', width: 170 },
+  { title: '上次执行', dataIndex: 'last_run_at', slotName: 'lastRun', width: 120 },
+  { title: '下次运行', dataIndex: 'next_run', slotName: 'next', width: 100 },
   { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 60 },
-  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 120 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 100 },
 ]
 
 // A phone keeps the task identity, its latest result and the two row actions.
@@ -58,6 +59,19 @@ export const nextWhen = (iso?: string) => {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return iso
   return at.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+export function lastRunWhen(epoch?: number): string {
+  if (!epoch || epoch <= 0) return '—'
+  const value = new Date(epoch > 1e12 ? epoch : epoch * 1000)
+  if (Number.isNaN(value.getTime())) return '—'
+  return value.toLocaleString('zh-CN', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',

@@ -47,10 +47,11 @@ test('page refreshes the signed index explicitly and never hides an error', () =
   assert.match(page, /refreshSignedIndex/)
   assert.match(page, /await refreshIndex\(\)/)
   assert.match(page, /索引刷新失败，继续使用上一份可用缓存/)
-  assert.match(page, /<IndexStatusBar v-else-if="index" :status="index" \/>/)
-  assert.match(page, /SAOPANEL_APPSTORE_INDEX_URL/)
-  assert.match(page, /SAOPANEL_APPSTORE_INDEX_PUBKEY/)
-  assert.match(page, /当前账号可以查看和操作本地应用清单/)
+  assert.match(page, /<IndexStatusBar[^>]*:status="index"/)
+  const notices = read('src/views/appstore/components/StoreNotices.vue')
+  assert.match(notices, /SAOPANEL_APPSTORE_INDEX_URL/)
+  assert.match(notices, /SAOPANEL_APPSTORE_INDEX_PUBKEY/)
+  assert.match(notices, /当前账号可以查看和操作本地应用清单/)
 })
 
 test('card surfaces update availability and routes the upgrade action', () => {
@@ -79,6 +80,9 @@ test('install and upgrade dialogs state impact and requirements', () => {
 
 test('app store uses a responsive card grid instead of a squeezed table', () => {
   const page = read('src/views/appstore/index.vue')
+  assert.match(page, /class="store-workbench"/)
+  assert.match(page, /class="store-filter-row"/)
+  assert.match(page, /class="store-content"/)
   assert.match(page, /grid-template-columns: repeat\(auto-fit, minmax\(320px, 1fr\)\)/)
   assert.match(page, /@media \(max-width: 480px\)/)
   assert.match(page, /minmax\(0, 1fr\)/)

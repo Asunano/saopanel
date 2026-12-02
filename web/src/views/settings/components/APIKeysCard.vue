@@ -150,7 +150,7 @@ onMounted(load)
 <template>
   <SettingsSection
     title="API 密钥"
-    description="脚本使用 Authorization: Bearer pk_… 调用 API。密钥只在创建时显示一次；管理员密钥默认也不能执行危险操作，必须显式勾选。"
+    description="脚本使用 Bearer 密钥；明文只在创建时显示一次。"
     :show-footer="false"
   >
     <template #header>

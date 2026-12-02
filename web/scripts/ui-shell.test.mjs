@@ -129,14 +129,15 @@ test('security categories carry live counts and entrance status', () => {
   assert.match(entrance, /emit\('status', info\.value\.enabled\)/)
 })
 
-test('dashboard uses top categories, a complete status block and URL-backed node view', () => {
+test('dashboard uses top categories, compact node context and URL-backed node view', () => {
   const dashboard = read('src/views/dashboard/DashboardView.vue')
   const home = read('src/views/HomeView.vue')
   assert.match(home, /import DashboardView from '\.\/dashboard\/DashboardView\.vue'/)
-  assert.match(dashboard, /<PageShell>/)
+  assert.match(dashboard, /<PageShell class="dashboard-page" fill>/)
   assert.match(dashboard, /<UiPageTabs/)
   assert.match(dashboard, /route\.query\.tab/)
   assert.match(dashboard, /<DashboardStatus/)
+  assert.match(dashboard, /<template #extra>[\s\S]*<DashboardStatus/)
   assert.match(dashboard, /<DashboardNodes/)
   assert.match(dashboard, /<UiSkeleton v-if="loading && !hasData"/)
   assert.match(dashboard, /<UiEmpty description="暂时无法读取主机状态">/)

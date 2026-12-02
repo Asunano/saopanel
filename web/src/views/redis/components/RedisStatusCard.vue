@@ -88,6 +88,7 @@ const memoryTone = computed(() => {
 <style scoped>
 .status-strip {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8) var(--sp-16);

@@ -75,8 +75,10 @@ function settingsRows() {
 <style scoped>
 .ssh-stack {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--sp-16);
+  min-height: 100%;
   min-width: 0;
 }
 

@@ -27,10 +27,10 @@ import UpdateCard from './components/UpdateCard.vue'
 import UsersAndKeysCard from './components/UsersAndKeysCard.vue'
 
 const TABS: SettingsTab[] = [
-  { key: 'panel', title: '面板', description: '版本、健康与面板 HTTPS 摘要' },
-  { key: 'account', title: '账户安全', description: '两步验证与活跃会话' },
-  { key: 'access', title: '访问与网络', description: 'IP 白名单、端口、HTTPS 与 Docker' },
-  { key: 'users', title: '用户与密钥', description: '账号角色、API 密钥与权限边界' },
+  { key: 'panel', title: '面板', description: '版本、健康与 HTTPS 摘要' },
+  { key: 'account', title: '账户安全', description: '两步验证与登录设备' },
+  { key: 'access', title: '访问与网络', description: '来源、端口、HTTPS 与 Docker' },
+  { key: 'users', title: '用户与密钥', description: '角色、API 密钥与权限' },
   { key: 'backup', title: '云备份', description: '远端镜像与保留策略' },
   { key: 'update', title: '更新', description: '签名发布源与升级命令' },
   { key: 'maintenance', title: '维护', description: '面板自备份与恢复' },
@@ -115,7 +115,7 @@ watch(() => route.hash, applyHashTab)
   <PageShell class="settings-page">
     <PageHeader
       title="设置"
-      description="面板信息、账户安全、访问控制与更新通道；每个设置区独立保存。"
+      description="面板身份、账户安全、访问控制与更新通道。"
       compact
     >
       <template #extra>
@@ -233,6 +233,7 @@ watch(() => route.hash, applyHashTab)
 <style scoped>
 .settings-page {
   padding-top: var(--sp-16);
+  gap: var(--sp-12);
 }
 
 .settings-workspace {
@@ -249,6 +250,7 @@ watch(() => route.hash, applyHashTab)
 
 .settings-main :deep(.ui-page-tabs) {
   min-width: 0;
+  gap: var(--sp-12);
 }
 
 .settings-main :deep(.ui-page-tabs-head) {
@@ -349,7 +351,7 @@ watch(() => route.hash, applyHashTab)
   gap: var(--sp-8);
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1600px) {
   .settings-workspace {
     grid-template-columns: minmax(0, 1fr) 300px;
   }

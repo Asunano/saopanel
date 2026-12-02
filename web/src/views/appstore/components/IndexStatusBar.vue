@@ -59,10 +59,9 @@ function dateText(raw: string): string {
   grid-template-columns: minmax(0, auto) minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-8) var(--sp-24);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
+  padding: var(--sp-8) var(--sp-16);
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
 }
 
 .identity,

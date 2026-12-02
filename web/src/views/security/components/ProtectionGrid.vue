@@ -101,16 +101,18 @@ const items = computed<ProtectionItem[]>(() => {
     },
   ]
 })
+
+const healthy = computed(() => items.value.filter((item) => item.tone === 'success').length)
 </script>
 
 <template>
-  <UiCard class="protection-card" :bordered="false">
-    <div class="protection-head">
-      <div>
-        <h2>防护状态</h2>
-        <p class="hint">状态读取自当前安全基线；齿轮打开对应配置分区。</p>
-      </div>
-    </div>
+  <UiCard class="protection-card" :bordered="false" title="防护状态">
+    <template #extra>
+      <StatusTag
+        :tone="healthy === items.length ? 'success' : healthy ? 'warning' : 'neutral'"
+        :text="`${healthy}/${items.length} 项正常`"
+      />
+    </template>
     <div class="protection-grid">
       <article v-for="item in items" :key="item.key" class="protection-item">
         <div class="item-head">
@@ -124,8 +126,10 @@ const items = computed<ProtectionItem[]>(() => {
             <UiIcon name="settings" :size="14" />
           </UiButton>
         </div>
-        <StatusTag :tone="item.tone" :text="item.status" dot />
-        <span class="hint">{{ item.hint }}</span>
+        <div class="item-state">
+          <StatusTag :tone="item.tone" :text="item.status" dot />
+          <span class="hint" :title="item.hint">{{ item.hint }}</span>
+        </div>
       </article>
     </div>
   </UiCard>
@@ -136,23 +140,9 @@ const items = computed<ProtectionItem[]>(() => {
   min-width: 0;
 }
 
-.protection-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-12);
-}
-
-.protection-head h2 {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
 .protection-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-8);
 }
 
@@ -160,9 +150,8 @@ const items = computed<ProtectionItem[]>(() => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-4);
-  padding: var(--sp-8) var(--sp-12);
+  gap: var(--sp-8);
+  padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
@@ -180,16 +169,22 @@ const items = computed<ProtectionItem[]>(() => {
   flex: 0 0 auto;
 }
 
-.hint {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.item-state {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
 }
 
-@media (max-width: 1080px) {
-  .protection-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.hint {
+  min-width: 0;
+  flex: 1 1 120px;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

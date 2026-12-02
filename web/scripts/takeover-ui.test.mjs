@@ -54,6 +54,16 @@ test('runtime cards expose availability, systemd, config paths and management st
   assert.match(view, /仅管理员可查看和操作/)
 })
 
+test('takeover summary is one rail card with section separators', () => {
+  const rail = read('src/views/takeover/components/TakeoverRail.vue')
+
+  assert.equal((rail.match(/<UiCard/g) ?? []).length, 1)
+  assert.match(rail, /title="接管摘要"/)
+  assert.match(rail, /rail-section/)
+  assert.match(rail, /计划摘要/)
+  assert.match(rail, /回滚入口/)
+})
+
 test('nginx dialog requires a plan token and hostname confirmation before apply', () => {
   const dialog = read('src/views/system/components/NginxTakeoverDialog.vue')
   assert.match(dialog, /previewNginxTakeover/)

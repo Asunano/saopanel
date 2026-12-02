@@ -88,9 +88,4 @@ watch(tab, () => {
   overflow-y: auto;
 }
 
-@media (max-width: 720px) {
-  .monitor-page :deep(.ui-tab-panel) {
-    overflow-y: visible;
-  }
-}
 </style>

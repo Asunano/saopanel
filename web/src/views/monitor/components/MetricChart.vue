@@ -34,10 +34,22 @@ function raw(series: MetricSeries, point: HistoryPoint): number {
 const bounds = computed(() => {
   const values = props.points.flatMap((point) => props.series.map((item) => raw(item, point)))
   if (!values.length) return { min: 0, max: 1 }
-  const min = Math.min(...values)
+  const percent = props.series.length > 0 && props.series.every((item) => item.suffix?.trim() === '%')
+  if (percent) return { min: 0, max: 100 }
   const max = Math.max(...values)
-  const padding = Math.max(1, (max - min) * 0.12)
-  return { min: min - padding, max: max + padding }
+  const padding = Math.max(1, max * 0.08)
+  return { min: 0, max: max + padding }
+})
+
+function formatTick(value: number): string {
+  const abs = Math.abs(value)
+  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2
+  return value.toFixed(digits)
+}
+
+const ticks = computed(() => {
+  const { min, max } = bounds.value
+  return Array.from({ length: 5 }, (_, index) => formatTick(max - ((max - min) * index) / 4))
 })
 
 function coords(series: MetricSeries): string {
@@ -60,6 +72,16 @@ function formatTime(ts: number): string {
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+function formatAxisTime(ts: number): string {
+  return new Date(ts * 1000).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
 function formatValue(series: MetricSeries, point: HistoryPoint): string {
   const value = raw(series, point)
   const digits = Math.abs(value) >= 100 ? 0 : 1
@@ -67,10 +89,14 @@ function formatValue(series: MetricSeries, point: HistoryPoint): string {
 }
 
 const firstLabel = computed(() =>
-  props.points.length ? formatTime(props.points[0].ts) : '—',
+  props.points.length ? formatAxisTime(props.points[0].ts) : '—',
 )
+const middleLabel = computed(() => {
+  if (props.points.length < 3) return ''
+  return formatAxisTime(props.points[Math.floor((props.points.length - 1) / 2)].ts)
+})
 const lastLabel = computed(() =>
-  props.points.length ? formatTime(props.points[props.points.length - 1].ts) : '—',
+  props.points.length ? formatAxisTime(props.points[props.points.length - 1].ts) : '—',
 )
 const hoverPoint = computed(() =>
   hover.value === null ? null : props.points[hover.value] ?? null,
@@ -95,56 +121,66 @@ function tone(series: MetricSeries): StatusTone {
 
 <template>
   <div class="metric-chart">
-    <div ref="host" class="plot-wrap" @pointermove="onMove" @pointerleave="hover = null">
-      <svg
-        class="plot"
-        :viewBox="`0 0 ${width} ${height}`"
-        preserveAspectRatio="none"
-        role="img"
-        :aria-label="ariaLabel"
-      >
-        <line v-for="tick in [0.25, 0.5, 0.75]" :key="tick" class="grid" x1="0" :y1="height * tick" x2="640" :y2="height * tick" />
-        <polyline
-          v-for="item in series"
-          :key="item.key"
-          class="line"
-          :class="`is-${tone(item)}`"
-          :points="coords(item)"
-        />
-        <template v-if="points.length === 1">
-          <circle
-            v-for="item in series"
-            :key="`dot-${item.key}`"
-            :cx="width / 2"
-            :cy="height / 2"
-            r="3"
-            :class="`dot is-${tone(item)}`"
+    <div class="plot-row">
+      <div class="y-axis" aria-hidden="true">
+        <span v-for="(tick, index) in ticks" :key="index">{{ tick }}</span>
+      </div>
+      <div ref="host" class="plot-wrap" @pointermove="onMove" @pointerleave="hover = null">
+        <svg
+          class="plot"
+          :viewBox="`0 0 ${width} ${height}`"
+          preserveAspectRatio="none"
+          role="img"
+          :aria-label="ariaLabel"
+        >
+          <line
+            v-for="tick in [0.25, 0.5, 0.75]"
+            :key="tick"
+            class="grid"
+            x1="0"
+            :y1="height * tick"
+            x2="640"
+            :y2="height * tick"
           />
-        </template>
-        <line
-          v-if="hover !== null && points.length > 1"
-          class="cursor"
-          :x1="hoverPercent * 6.4"
-          y1="0"
-          :x2="hoverPercent * 6.4"
-          :y2="height"
-        />
-      </svg>
-      <div
-        v-if="hoverPoint"
-        class="tooltip"
-        :style="{ left: `${hoverPercent}%` }"
-      >
-        <div class="tooltip-time">{{ formatTime(hoverPoint.ts) }}</div>
-        <div v-for="item in series" :key="item.key" class="tooltip-row">
-          <span class="tooltip-dot" :class="`is-${tone(item)}`" />
-          <span>{{ item.label }}</span>
-          <strong>{{ formatValue(item, hoverPoint) }}</strong>
+          <polyline
+            v-for="item in series"
+            :key="item.key"
+            class="line"
+            :class="`is-${tone(item)}`"
+            :points="coords(item)"
+          />
+          <template v-if="points.length === 1">
+            <circle
+              v-for="item in series"
+              :key="`dot-${item.key}`"
+              :cx="width / 2"
+              :cy="height / 2"
+              r="3"
+              :class="`dot is-${tone(item)}`"
+            />
+          </template>
+          <line
+            v-if="hover !== null && points.length > 1"
+            class="cursor"
+            :x1="hoverPercent * 6.4"
+            y1="0"
+            :x2="hoverPercent * 6.4"
+            :y2="height"
+          />
+        </svg>
+        <div v-if="hoverPoint" class="tooltip" :style="{ left: `${hoverPercent}%` }">
+          <div class="tooltip-time">{{ formatTime(hoverPoint.ts) }}</div>
+          <div v-for="item in series" :key="item.key" class="tooltip-row">
+            <span class="tooltip-dot" :class="`is-${tone(item)}`" />
+            <span>{{ item.label }}</span>
+            <strong>{{ formatValue(item, hoverPoint) }}</strong>
+          </div>
         </div>
       </div>
     </div>
     <div class="axis">
       <span>{{ firstLabel }}</span>
+      <span v-if="middleLabel" class="axis-middle">{{ middleLabel }}</span>
       <span>{{ lastLabel }}</span>
     </div>
   </div>
@@ -158,6 +194,27 @@ function tone(series: MetricSeries): StatusTone {
   flex: 1;
   flex-direction: column;
   gap: var(--sp-4);
+}
+
+.plot-row {
+  display: flex;
+  flex: 1;
+  gap: var(--sp-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+.y-axis {
+  display: flex;
+  width: 38px;
+  flex: 0 0 38px;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--color-text-3);
+  font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
+  line-height: 1;
+  text-align: right;
 }
 
 .plot-wrap {
@@ -284,13 +341,28 @@ function tone(series: MetricSeries): StatusTone {
   display: flex;
   justify-content: space-between;
   gap: var(--sp-8);
+  padding-left: calc(var(--sp-32) + var(--sp-8));
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.axis-middle {
+  flex: 1;
+  text-align: center;
 }
 
 @media (max-width: 720px) {
   .plot {
     height: 160px;
+  }
+
+  .y-axis {
+    width: var(--sp-32);
+    flex-basis: var(--sp-32);
+  }
+
+  .axis-middle {
+    display: none;
   }
 
   .tooltip {

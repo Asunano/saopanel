@@ -94,7 +94,7 @@ test('typed confirmation is required and forwarded to every destructive API', ()
 
 test('docker page has four URL-backed tabs, status gates and disabled setup', () => {
   const page = read('src/views/docker/index.vue')
-  for (const key of ['containers', 'images', 'networks', 'compose']) {
+  for (const key of ['overview', 'containers', 'images', 'networks', 'compose']) {
     assert.match(page, new RegExp(`key: '${key}'`))
   }
   assert.match(page, /route\.query\.tab/)
@@ -114,6 +114,34 @@ test('docker page has four URL-backed tabs, status gates and disabled setup', ()
   assert.match(page, /status\.reason_code/)
   assert.match(page, /status\.reason/)
   assert.doesNotMatch(page, /listContainers|listImages|listNetworks|listComposeProjects/)
+})
+
+test('docker overview is a dense resource workbench', () => {
+  const overview = read('src/views/docker/components/DockerOverviewTab.vue')
+  const containers = read('src/views/docker/components/DockerContainersTab.vue')
+  const card = read('src/views/docker/components/ContainerCard.vue')
+
+  assert.match(overview, /<section class="resource-section"/)
+  assert.match(overview, /label: '运行中'/)
+  assert.match(overview, /label: '已停止'/)
+  assert.match(overview, /grid-template-columns: repeat\(auto-fit, minmax\(156px, 1fr\)\)/)
+  assert.match(overview, /overflow: hidden/)
+  assert.match(containers, /repeat\(auto-fill, minmax\(250px, 1fr\)\)/)
+  assert.match(card, /padding: var\(--sp-12\)/)
+})
+
+test('container table switches to priority columns on a phone', () => {
+  const table = read('src/views/docker/components/ContainerTable.vue')
+  const more = read('src/views/docker/components/ContainerMoreModal.vue')
+
+  assert.match(table, /mobileColumns/)
+  assert.match(table, /title: '容器'[\s\S]*?title: '状态'[\s\S]*?title: '操作'/)
+  assert.match(table, /scrollX/)
+  assert.match(table, /v-if="compact"[\s\S]*?管理/)
+  assert.match(more, /emit\('logs'/)
+  assert.match(more, /emit\('lifecycle'/)
+  assert.match(more, /停止容器/)
+  assert.match(more, /启动容器/)
 })
 
 test('all containers keep log and resource entries; 403 shows inside each modal', () => {
@@ -207,7 +235,7 @@ test('container, image and network lists are server-paged and searched', () => {
   const containers = read('src/views/docker/components/DockerContainersTab.vue')
   assert.match(containers, /useContainerList\(\)/)
   assert.match(containers, /loadMore/)
-  assert.match(containers, /服务端/)
+  assert.match(containers, /搜索名称、镜像或 Compose/)
   assert.match(containers, /state: stateFilter/)
   assert.doesNotMatch(containers, /const filtered = computed\(\(\) => \{\s*const needle/)
 
@@ -227,7 +255,7 @@ test('managed containers show their app origin on the Docker page', () => {
   assert.match(api, /app_version\?: string/)
 
   const table = read('src/views/docker/components/ContainerTable.vue')
-  assert.match(table, /v-if="record\.managed"/)
+  assert.match(table, /v-if="record\.managed && !compact"/)
   assert.match(table, /record\.app_id/)
 
   const inspect = read('src/views/docker/components/ContainerInspectModal.vue')

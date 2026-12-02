@@ -33,11 +33,11 @@ const counts = computed(() => {
   const findings = props.baseline.findings
   return (
     [
-      { severity: 'high', label: '高风险', tone: 'danger' },
-      { severity: 'medium', label: '中风险', tone: 'warning' },
-      { severity: 'low', label: '低风险', tone: 'info' },
-      { severity: 'info', label: '提示', tone: 'neutral' },
-    ] as { severity: Severity; label: string; tone: StatusTone }[]
+      { severity: 'high', label: '高风险' },
+      { severity: 'medium', label: '中风险' },
+      { severity: 'low', label: '低风险' },
+      { severity: 'info', label: '提示' },
+    ] as { severity: Severity; label: string }[]
   ).map((item) => ({
     ...item,
     value: findings.filter((finding) => finding.severity === item.severity).length,
@@ -75,58 +75,74 @@ function rowKey(finding: SecurityFinding): string {
 </script>
 
 <template>
-  <section class="overview-top">
-    <UiCard class="risk-card" :bordered="false">
-      <div class="card-head">
-        <div>
-          <h2>风险计数</h2>
-          <p class="hint">上次扫描 {{ generatedAt(baseline.generated_at) }}；不使用推断评分。</p>
+  <div class="overview-stack">
+    <section class="overview-top">
+      <UiCard class="risk-card" :bordered="false" title="风险发现">
+        <template #extra>
+          <StatusTag :tone="overallTone" :text="overallText[baseline.overall] ?? baseline.overall" dot />
+        </template>
+        <div class="risk-strip">
+          <div
+            v-for="item in counts"
+            :key="item.severity"
+            class="risk-item"
+            :class="`is-${item.severity}`"
+          >
+            <strong class="risk-value">{{ item.value }}</strong>
+            <span class="risk-label">{{ item.label }}</span>
+          </div>
         </div>
-        <StatusTag :tone="overallTone" :text="overallText[baseline.overall] ?? baseline.overall" dot />
-      </div>
-      <div class="risk-strip">
-        <div v-for="item in counts" :key="item.severity" class="risk-item">
-          <strong class="risk-value">{{ item.value }}</strong>
-          <StatusTag :tone="item.tone" :text="item.label" />
+        <div class="risk-foot">
+          <span class="hint">
+            共 {{ baseline.findings.length }} 项发现 · 扫描 {{ generatedAt(baseline.generated_at) }}
+          </span>
+          <UiButton size="small" @click="emit('open-tab', 'findings')">全部发现</UiButton>
         </div>
-      </div>
-      <div class="risk-foot">
-        <p class="hint risk-note">
-          共 {{ baseline.findings.length }} 项发现；不可读的采集源显示“未知”，不会被当作正常。
-        </p>
-        <UiButton type="primary" :loading="refreshing" @click="emit('refresh')">刷新基线</UiButton>
+      </UiCard>
+
+      <ProtectionGrid :baseline="baseline" @open-tab="emit('open-tab', $event)" />
+    </section>
+
+    <UiCard
+      class="recent-card"
+      :bordered="false"
+      title="最近安全事件"
+    >
+      <template #extra>
+        <UiButton size="small" @click="emit('open-tab', 'findings')">查看全部</UiButton>
+      </template>
+      <EmptyState
+        v-if="recent.length === 0"
+        title="没有需要列出的风险"
+        reason="当前采集源返回的发现项为空。"
+        next="刷新基线以确认最新状态。"
+        cta="刷新基线"
+        :busy="refreshing"
+        @action="emit('refresh')"
+      />
+      <div v-else class="event-list">
+        <article v-for="item in recent" :key="rowKey(item)" class="event-row">
+          <StatusTag :tone="tone(item.severity)" :text="labels[item.severity] ?? item.severity" />
+          <div class="event-main">
+            <strong>{{ item.title }}</strong>
+            <span class="hint">{{ item.detail }}</span>
+          </div>
+          <span class="event-source mono">{{ item.source }}</span>
+        </article>
       </div>
     </UiCard>
-
-    <ProtectionGrid :baseline="baseline" @open-tab="emit('open-tab', $event)" />
-  </section>
-
-  <UiCard :bordered="false" title="最近安全事件">
-    <template #extra>
-      <UiButton size="small" @click="emit('open-tab', 'findings')">查看全部发现</UiButton>
-    </template>
-    <EmptyState
-      v-if="recent.length === 0"
-      title="没有需要列出的风险"
-      reason="当前采集源返回的发现项为空。"
-      next="刷新基线以确认最新状态。"
-      cta="刷新基线"
-      @action="emit('refresh')"
-    />
-    <div v-else class="event-list">
-      <article v-for="item in recent" :key="rowKey(item)" class="event-row">
-        <StatusTag :tone="tone(item.severity)" :text="labels[item.severity] ?? item.severity" />
-        <div class="event-main">
-          <strong>{{ item.title }}</strong>
-          <span class="hint">{{ item.detail }}</span>
-        </div>
-        <span class="event-source mono">{{ item.source }}</span>
-      </article>
-    </div>
-  </UiCard>
+  </div>
 </template>
 
 <style scoped>
+.overview-stack {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 100%;
+  flex-direction: column;
+  gap: var(--sp-16);
+}
+
 .overview-top {
   display: grid;
   grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.15fr);
@@ -139,19 +155,12 @@ function rowKey(finding: SecurityFinding): string {
   min-width: 0;
 }
 
-.card-head,
 .risk-foot {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-}
-
-.card-head h2 {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-section);
-  font-weight: 600;
 }
 
 .risk-strip {
@@ -166,10 +175,29 @@ function rowKey(finding: SecurityFinding): string {
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-8);
+  padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
+  border-left-width: 3px;
   border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
+}
+
+.risk-item.is-high {
+  border-left-color: rgb(var(--danger-6));
+  background: rgba(var(--danger-6), 0.05);
+}
+
+.risk-item.is-medium {
+  border-left-color: rgb(var(--warning-6));
+  background: rgba(var(--warning-6), 0.05);
+}
+
+.risk-item.is-low {
+  border-left-color: rgb(var(--primary-6));
+}
+
+.risk-item.is-info {
+  border-left-color: var(--color-border-3);
 }
 
 .risk-value {
@@ -179,17 +207,26 @@ function rowKey(finding: SecurityFinding): string {
   line-height: 1.1;
 }
 
+.risk-label {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
 .risk-foot {
-  align-items: center;
   margin-top: var(--sp-12);
 }
 
-.risk-note {
-  margin: 0;
+.recent-card {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .event-list {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: var(--sp-8);
 }

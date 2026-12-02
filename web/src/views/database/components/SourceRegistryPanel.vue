@@ -10,10 +10,8 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
   UiInput,
   UiPopconfirm,
-  UiSelect,
   UiTable,
   reportError,
   toast,
@@ -51,13 +49,6 @@ const engineLabel: Record<string, string> = {
   sqlite: 'SQLite',
 }
 
-const engineOptions = [
-  { label: '全部引擎', value: 'all' },
-  { label: 'MySQL / MariaDB', value: 'mysql' },
-  { label: 'PostgreSQL', value: 'postgres' },
-  { label: 'SQLite', value: 'sqlite' },
-]
-
 const engineChips = computed(() => {
   const count = (engine: string) =>
     engine === 'all' ? sources.value.length : sources.value.filter((s) => s.engine === engine).length
@@ -93,15 +84,14 @@ const desktopColumns = [
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 108, fixed: 'right' as const },
 ]
 const mobileColumns = [
-  { title: '数据库', dataIndex: 'display_name', slotName: 'name', width: 130 },
-  { title: '引擎', dataIndex: 'engine', slotName: 'engine', width: 90 },
-  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 106, fixed: 'right' as const },
+  { title: '数据库', dataIndex: 'display_name', slotName: 'name', width: 210 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 100, fixed: 'right' as const },
 ]
 
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 326 : 980))
+const scrollX = computed(() => (compact.value ? 310 : 980))
 
 watch([search, engineFilter], () => {
   selectedKeys.value = []
@@ -202,7 +192,7 @@ defineExpose({ reload: refresh, apply })
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <section class="registry-surface">
     <div class="engine-chips" role="group" aria-label="按引擎筛选">
       <UiButton
         v-for="chip in engineChips"
@@ -232,9 +222,6 @@ defineExpose({ reload: refresh, apply })
         </template>
       </template>
       <template #end>
-        <div class="filter-field">
-          <UiSelect v-model="engineFilter" :options="engineOptions" />
-        </div>
         <UiInput v-model="search" placeholder="搜索名称或 ID" allow-clear class="search" />
         <UiButton :loading="loading" @click="refresh">刷新</UiButton>
       </template>
@@ -270,6 +257,11 @@ defineExpose({ reload: refresh, apply })
           <div class="name">
             <strong>{{ record.display_name || record.id }}</strong>
             <span class="hint mono">{{ record.id }}</span>
+            <StatusTag
+              v-if="compact"
+              tone="info"
+              :text="engineLabel[record.engine] ?? record.engine"
+            />
           </div>
         </template>
         <template #engine="{ record }">
@@ -320,7 +312,7 @@ defineExpose({ reload: refresh, apply })
       @page-change="(next) => (page = next)"
       @page-size-change="(size) => ((pageSize = size), (page = 1))"
     />
-  </UiCard>
+  </section>
 
   <RegisterDialog
     v-model:visible="registerOpen"
@@ -333,17 +325,25 @@ defineExpose({ reload: refresh, apply })
 </template>
 
 <style scoped>
+.registry-surface {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: var(--sp-16);
+  overflow: hidden;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
+}
+
 .engine-chips {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   gap: var(--sp-4);
   margin-bottom: var(--sp-12);
-}
-
-.filter-field {
-  flex: 0 0 170px;
-  width: 170px;
-  max-width: 100%;
 }
 
 .search {
@@ -353,12 +353,15 @@ defineExpose({ reload: refresh, apply })
 .name {
   display: flex;
   min-width: 0;
+  align-items: flex-start;
   flex-direction: column;
   gap: var(--sp-4);
 }
 
 .table-scroll {
-  overflow-x: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   overscroll-behavior-x: contain;
 }
 
@@ -373,8 +376,11 @@ defineExpose({ reload: refresh, apply })
 }
 
 @media (max-width: 720px) {
-  .search,
-  .filter-field {
+  .registry-surface {
+    padding: var(--sp-12);
+  }
+
+  .search {
     flex: 1 1 100%;
     width: 100%;
   }

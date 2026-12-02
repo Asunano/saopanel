@@ -54,6 +54,12 @@ const installed = computed(() =>
 )
 const visibleApps = computed(() => installed.value.slice(0, 8))
 const hiddenCount = computed(() => Math.max(0, installed.value.length - visibleApps.value.length))
+const runningCount = computed(
+  () => installed.value.filter((app) => app.state === 'running').length,
+)
+const stoppedCount = computed(
+  () => installed.value.filter((app) => app.state === 'stopped').length,
+)
 
 function initial(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || '?'
@@ -167,6 +173,9 @@ watch(() => props.refreshKey, () => void load())
           <span class="app-version" :title="`版本 ${version(app)}`">v{{ version(app) }}</span>
         </div>
         <StatusTag :tone="tone(app)" :text="label(app)" dot />
+        <p v-if="app.summary" class="app-summary" :title="app.summary">
+          {{ app.summary }}
+        </p>
         <UiButton
           v-if="canToggle(app)"
           class="app-action"
@@ -187,6 +196,11 @@ watch(() => props.refreshKey, () => void load())
           状态处理中
         </span>
       </article>
+    </div>
+
+    <div v-if="visibleApps.length" class="apps-foot">
+      <span class="hint">运行 {{ runningCount }} · 停止 {{ stoppedCount }}</span>
+      <RouterLink to="/appstore">管理应用</RouterLink>
     </div>
 
     <p v-if="hiddenCount" class="apps-more hint">
@@ -242,7 +256,7 @@ watch(() => props.refreshKey, () => void load())
 .app-grid {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
   align-content: start;
   gap: var(--sp-8);
 }
@@ -252,7 +266,8 @@ watch(() => props.refreshKey, () => void load())
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'avatar identity status'
-    'avatar action action';
+    'summary summary summary'
+    'action action action';
   align-items: center;
   gap: var(--sp-4) var(--sp-8);
   min-width: 0;
@@ -274,6 +289,18 @@ watch(() => props.refreshKey, () => void load())
   font-size: var(--fs-section);
   font-weight: 600;
   text-decoration: none;
+}
+
+.app-summary {
+  display: -webkit-box;
+  grid-area: summary;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .app-identity {
@@ -311,6 +338,27 @@ watch(() => props.refreshKey, () => void load())
 .app-action {
   grid-area: action;
   justify-self: start;
+}
+
+.apps-foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-top: auto;
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--color-border-1);
+}
+
+.apps-foot a {
+  color: rgb(var(--primary-6));
+  font-size: var(--fs-hint);
+  text-decoration: none;
+}
+
+.apps-foot a:hover {
+  text-decoration: underline;
 }
 
 .apps-more {

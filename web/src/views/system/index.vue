@@ -38,17 +38,21 @@ function refresh() {
 }
 
 watch(tab, () => {
-  void nextTick(() => document.getElementById('main-content')?.scrollTo({ top: 0 }))
+  void nextTick(() => {
+    document.getElementById('main-content')?.scrollTo({ top: 0 })
+    document
+      .querySelector<HTMLElement>('.system-page .ui-page-tabs-panel:not([hidden])')
+      ?.scrollTo({ top: 0 })
+  })
 })
 </script>
 
 <template>
-  <PageShell>
+  <PageShell fill class="system-page">
     <PageHeader
       title="系统"
-      description="查看面板健康与节点资源，管理 systemd 服务与宿主机进程；写操作需确认。"
+      description="面板健康、节点指标、systemd 服务与宿主机进程。"
       compact
-      description-collapsible
     >
       <template #extra>
         <UiButton :disabled="!isAdmin && tab !== 'overview'" @click="refresh">刷新</UiButton>
@@ -72,3 +76,43 @@ watch(tab, () => {
     </UiPageTabs>
   </PageShell>
 </template>
+
+<style scoped>
+.system-page {
+  height: 100%;
+  min-height: 0;
+  gap: var(--sp-12);
+  overflow: hidden;
+}
+
+.system-page :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--sp-12);
+}
+
+.system-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.system-page :deep(.ui-page-tabs-panel[hidden]) {
+  display: none;
+}
+
+.system-page :deep(.ui-tab-panel) {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .system-page :deep(.ui-page-tabs-panel) {
+    padding-bottom: var(--sp-16);
+  }
+}
+</style>

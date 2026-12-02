@@ -147,7 +147,7 @@ onMounted(load)
 <template>
   <SettingsSection
     title="更新通道"
-    description="面板只检查签名发布清单，不会自动下载或安装；升级命令需要由你在服务器上执行。"
+    description="只检查签名发布清单；下载和升级命令由你在服务器执行。"
     :dirty="dirty"
     :saving="saving"
     :error="error"

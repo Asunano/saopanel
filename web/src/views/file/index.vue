@@ -9,11 +9,12 @@ import FileDeleteModal from './components/FileDeleteModal.vue'
 import FileEditorModal from './components/FileEditorModal.vue'
 import FileExtractModal from './components/FileExtractModal.vue'
 import FilePermissionModal from './components/FilePermissionModal.vue'
+import FileRootsNotice from './components/FileRootsNotice.vue'
 import FileSearchBar from './components/FileSearchBar.vue'
 import FileSearchResults from './components/FileSearchResults.vue'
 import FileTable from './components/FileTable.vue'
-import FileTree from './components/FileTree.vue'
 import FileToolbar from './components/FileToolbar.vue'
+import FileTreePane from './components/FileTreePane.vue'
 import FileTrashModal from './components/FileTrashModal.vue'
 import FileWorkspaceTabs from './components/FileWorkspaceTabs.vue'
 import PathDialog from './components/PathDialog.vue'
@@ -67,6 +68,7 @@ const extractOpen = ref(false)
 const extractTarget = ref<FileEntry | null>(null)
 const trashOpen = ref(false)
 const fileView = ref<'list' | 'grid'>('list')
+const treeOpen = ref(false)
 const emptyUpload = ref<HTMLInputElement | null>(null)
 const editingWritable = computed(() => !!editing.value && browser.writableAt(editing.value.path))
 onMounted(() => {
@@ -97,6 +99,7 @@ watch(
   },
 )
 function navigateTo(path: string) {
+  treeOpen.value = false
   if (path === currentDir.value && route.query.path === path) return
   void browser.load(path)
 }
@@ -104,15 +107,12 @@ function navigateTo(path: string) {
 function dropFiles(files: File[]) {
   if (writable.value) void browser.uploadMany(files)
 }
-
 function uploadFiles(files: File[]) {
   if (writable.value) void browser.uploadMany(files)
 }
-
 function requestUpload() {
   if (writable.value) emptyUpload.value?.click()
 }
-
 function onEmptyUpload(event: Event) {
   const input = event.target as HTMLInputElement
   uploadFiles(Array.from(input.files ?? []))
@@ -122,7 +122,6 @@ function onEmptyUpload(event: Event) {
 function navigate() {
   navigateTo(pathInput.value)
 }
-
 function openEntry(entry: FileEntry) {
   if (entry.dir) {
     navigateTo(entry.path)
@@ -141,7 +140,6 @@ function startDelete(entry: FileEntry) {
   deleting.value = entry
   deleteOpen.value = true
 }
-
 function openPermission(entry: FileEntry) {
   permissionEntry.value = entry
   permissionOpen.value = true
@@ -212,10 +210,14 @@ function onSaved() {
     <template v-else>
       <FileWorkspaceTabs v-if="workspaceTabs.tabs.value.length" :tabs="workspaceTabs.tabs.value" :active="currentDir"
         @select="navigateTo" @close="workspaceTabs.close" @add="workspaceTabs.openRoot" />
-      <div class="file-workspace">
-        <aside class="file-tree-pane" aria-label="目录树">
-          <FileTree :roots="roots" :current-dir="currentDir" @select="navigateTo" />
-        </aside>
+      <section class="file-workbench">
+        <FileTreePane
+          :roots="roots"
+          :current-dir="currentDir"
+          :open="treeOpen"
+          @select="navigateTo"
+          @close="treeOpen = false"
+        />
 
         <div class="file-main">
           <section class="file-toolbar-panel" aria-label="文件工具栏">
@@ -234,6 +236,7 @@ function onSaved() {
               :upload-count="uploadCount"
               :selected-count="selected.length"
               :view="fileView"
+              :tree-open="treeOpen"
               @navigate="navigate"
               @up="browser.goUp()"
               @refresh="browser.refresh()"
@@ -244,6 +247,7 @@ function onSaved() {
               @compress="compressOpen = true"
               @trash="trashOpen = true"
               @view="fileView = $event"
+              @toggle-tree="treeOpen = !treeOpen"
             >
               <template #search>
                 <FileSearchBar
@@ -258,25 +262,16 @@ function onSaved() {
             </FileToolbar>
           </section>
 
-          <UiAlert v-if="rootsError" type="error" title="无法读取允许访问的目录">
-            <div class="roots-error">
-              <span>{{ rootsError }}</span>
-              <UiButton size="small" @click="browser.retryRoots()">重新读取目录</UiButton>
-            </div>
-          </UiAlert>
-          <UiAlert v-else-if="rootsLoaded && roots.length === 0 && !rootsError" type="warning">
-            <div class="roots-error">
-              <span>安全策略没有配置可浏览的目录，请检查 panel.yaml 的 policy 段落。</span>
-              <UiButton size="small" @click="browser.retryRoots()">重新读取目录</UiButton>
-            </div>
-          </UiAlert>
+          <FileRootsNotice
+            :error="rootsError"
+            :loaded="rootsLoaded"
+            :root-count="roots.length"
+            @retry="browser.retryRoots()"
+          />
 
           <section class="file-list-panel" :aria-label="searchResult || searchError ? '搜索结果' : '文件列表'">
-            <header class="file-list-head">
-              <h2 class="file-list-title">
-                {{ searchResult || searchError ? '搜索结果' : currentDir || '目录' }}
-              </h2>
-              <span v-if="!searchResult && !searchError" class="hint">{{ entries.length }} 项</span>
+            <header v-if="searchResult || searchError" class="file-list-head">
+              <h2 class="file-list-title">搜索结果</h2>
             </header>
             <div class="file-list-body">
               <UiAlert v-if="searchError" type="error">{{ searchError }}</UiAlert>
@@ -327,7 +322,7 @@ function onSaved() {
             </div>
           </section>
         </div>
-      </div>
+      </section>
 
       <input
         ref="emptyUpload"

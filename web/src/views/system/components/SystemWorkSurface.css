@@ -1,0 +1,61 @@
+/* Shared work surface for service and process tables. The card body fills the
+   active tab panel; toolbar, notices and footer stay fixed while the table
+   owns the remaining scroll area. */
+.system-surface {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Clear Arco's body padding without targeting its class names. The inner
+   .system-body then owns the one padding both tables share. */
+.system-surface > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.system-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--sp-12);
+  padding: var(--sp-16);
+}
+
+.system-table-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.system-state {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 720px) {
+  .system-body {
+    gap: var(--sp-8);
+    padding: var(--sp-12);
+  }
+
+  .system-table-wrap :deep(.ui-table table th),
+  .system-table-wrap :deep(.ui-table table td) {
+    padding-inline: var(--sp-8);
+  }
+}

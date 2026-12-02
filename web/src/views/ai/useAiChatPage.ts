@@ -70,7 +70,7 @@ export function useAiChatPage() {
     if (!ready.value) return '先在设置里配一个模型'
     if (chat.state.value === 'waiting_approval') return '等待你确认上面的写操作…'
     if (chat.busy.value) return '正在回答，可以随时停止'
-    return '描述你的问题，或直接让 AI 去查（Enter 发送，Shift+Enter 换行）'
+    return '描述问题，或让 AI 去查…'
   })
 
   watch(

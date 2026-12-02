@@ -170,6 +170,8 @@ onMounted(load)
 <style scoped>
 .backups-embedded {
   display: flex;
+  flex: 1 1 auto;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
@@ -177,8 +179,13 @@ onMounted(load)
 }
 
 .table-scroll {
-  overflow-x: auto;
+  overflow: auto;
   overscroll-behavior-x: contain;
+}
+
+.backups-embedded .table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .mono {

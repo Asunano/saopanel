@@ -1,0 +1,165 @@
+.server-surface {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-12);
+  padding: var(--sp-16);
+  overflow: hidden;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
+}
+
+.instance-field {
+  display: flex;
+  width: 360px;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.instance-field .hint {
+  flex: 0 0 auto;
+}
+
+.select-wrap {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.select-wrap > * {
+  width: 100%;
+  min-width: 0;
+}
+
+.instance-line,
+.identity,
+.instance-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.instance-line {
+  gap: var(--sp-8) var(--sp-16);
+  padding-bottom: var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.identity {
+  flex: 0 0 auto;
+  gap: var(--sp-8);
+}
+
+.instance-meta {
+  flex: 1 1 320px;
+  gap: var(--sp-4) var(--sp-12);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.instance-meta .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: var(--sp-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sub-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sub-tab {
+  flex: 0 0 auto;
+  min-height: var(--control-height);
+  padding: 0 var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-small);
+  background: var(--color-bg-2);
+  color: var(--color-text-3);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-table);
+}
+
+.sub-tab:hover {
+  border-color: rgb(var(--primary-6));
+  color: var(--color-text-1);
+}
+
+.sub-tab.is-active {
+  border-color: rgba(var(--primary-6), 0.36);
+  background: rgba(var(--primary-6), 0.1);
+  color: rgb(var(--primary-6));
+  font-weight: 600;
+}
+
+.sub-tab:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: 1px;
+}
+
+.tab-body {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.tab-body > * {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.surface-empty {
+  margin: auto;
+}
+
+.hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.mono {
+  font-family: var(--font-family-code);
+}
+
+@media (max-width: 720px) {
+  .server-surface {
+    padding: var(--sp-12);
+  }
+
+  .instance-field {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .instance-line {
+    align-items: flex-start;
+  }
+
+  .instance-meta {
+    flex-basis: 100%;
+  }
+
+  .instance-meta .mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

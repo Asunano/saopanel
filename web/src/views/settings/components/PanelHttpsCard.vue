@@ -22,7 +22,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 <template>
   <SettingsSection
     title="面板 HTTPS"
-    description="HTTP 入口始终保留；HTTPS 只增加一个监听，证书只保存路径，不上传私钥。"
+    description="独立 HTTPS 监听；证书只保存本地路径，不上传私钥。"
     :dirty="dirty"
     :saving="saving"
     :error="error"

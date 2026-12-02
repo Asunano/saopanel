@@ -1,6 +1,7 @@
 .dialog-title {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sp-8);
 }
@@ -25,46 +26,6 @@
   flex-direction: column;
 }
 
-.settings-toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8) var(--sp-16);
-  padding: var(--sp-12) var(--sp-16);
-  border-bottom: 1px solid var(--color-border-2);
-  background: var(--color-bg-2);
-}
-
-.settings-identity,
-.settings-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  min-width: 0;
-}
-
-.settings-identity code {
-  color: var(--color-text-2);
-  font-family: var(--font-family-code);
-  font-size: var(--fs-hint);
-}
-
-.identity-separator {
-  color: var(--color-text-4);
-}
-
-.identity-domains {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .settings-main {
   display: flex;
   flex: 1 1 auto;
@@ -73,12 +34,12 @@
 
 .settings-nav {
   display: flex;
-  flex: 0 0 176px;
+  flex: 0 0 168px;
   min-height: 0;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: 0;
   overflow: auto;
-  padding: var(--sp-8);
+  padding: var(--sp-4);
   border-right: 1px solid var(--color-border-2);
   background: var(--color-fill-1);
 }
@@ -86,20 +47,19 @@
 .settings-nav-group {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: 0;
 }
 
-.settings-nav-caption {
-  padding: var(--sp-8) var(--sp-12) var(--sp-4);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  font-weight: 500;
+.settings-nav-group + .settings-nav-group {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--color-border-2);
 }
 
 .settings-nav-button {
   width: 100%;
   min-height: var(--row-height);
-  padding: var(--sp-8) var(--sp-12);
+  padding: 0 var(--sp-12);
   border: 0;
   border-radius: var(--border-radius-small);
   background: transparent;
@@ -125,6 +85,11 @@
   font-weight: 600;
 }
 
+.settings-nav-button:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+}
+
 .settings-content {
   display: flex;
   flex: 1 1 auto;
@@ -139,7 +104,7 @@
 .settings-content-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
   padding-bottom: var(--sp-12);
@@ -169,6 +134,15 @@
   white-space: nowrap;
 }
 
+.settings-content-actions,
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
 .delete-dialog {
   display: flex;
   flex-direction: column;
@@ -191,12 +165,8 @@
 }
 
 @media (max-width: 720px) {
-  .settings-toolbar {
-    padding: var(--sp-8) var(--sp-12);
-  }
-
-  .settings-identity {
-    flex: 1 1 100%;
+  .dialog-title {
+    gap: var(--sp-4) var(--sp-8);
   }
 
   .settings-main {
@@ -225,8 +195,10 @@
     gap: 0;
   }
 
-  .settings-nav-caption {
-    display: none;
+  .settings-nav-group + .settings-nav-group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
   }
 
   .settings-nav-button {
@@ -246,5 +218,18 @@
 
   .settings-content {
     padding: var(--sp-12);
+  }
+
+  .settings-content-head {
+    align-items: flex-start;
+  }
+
+  .settings-content-actions {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .settings-actions {
+    margin-left: auto;
   }
 }

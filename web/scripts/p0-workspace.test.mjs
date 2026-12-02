@@ -14,6 +14,7 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 test('PageShell is full width and only form pages keep a readable cap', () => {
   const shell = read('src/components/ui/PageShell.vue')
   assert.match(shell, /width: 100%/)
+  assert.match(shell, /--page-inline-padding: var\(--page-padding\)/)
   assert.match(shell, /max-width: var\(--page-max\)/)
   assert.doesNotMatch(shell, /margin: 0 auto/)
   assert.match(shell, /\.page-shell-form\s*\{[\s\S]*?max-width: var\(--page-form\)/)
@@ -41,8 +42,19 @@ test('ListPage fills the viewport, scrolls the table and pins the footer', () =>
   assert.match(list, /<div class="list-pager">[\s\S]*?<TableFooter/)
   assert.match(list, /\.list-empty\s*\{[\s\S]*?flex: 1 1 auto/)
   assert.match(list, /\.list-table-shell\.has-more \.list-table-scroll/)
-  assert.match(list, /overflow-hint="canScrollX && !scrollAtEnd \? '左右滑动查看全部列' : ''"/)
+  assert.match(list, /\.list-table-shell\.has-more-left \.list-table-scroll/)
+  assert.match(list, /role="region"/)
+  assert.match(list, /可左右滚动查看全部列/)
+  assert.match(list, /overflow-hint="canScrollX \? '左右滑动查看全部列' : ''"/)
   assert.doesNotMatch(list, /visibleTotal\.value > 10/)
+})
+
+test('Toolbar keeps its end group in the last column and stays on one line on desktop', () => {
+  const toolbar = read('src/components/ui/Toolbar.vue')
+  assert.match(toolbar, /\.ui-toolbar-start\s*\{\s*grid-column: 1;/)
+  assert.match(toolbar, /\.ui-toolbar-context\s*\{[\s\S]*?grid-column: 2;/)
+  assert.match(toolbar, /\.ui-toolbar-end\s*\{[\s\S]*?grid-column: 3;/)
+  assert.match(toolbar, /@media \(min-width: 1100px\)[\s\S]*?flex-wrap: nowrap/)
 })
 
 test('TableFooter always shows the total and hides only dead paging controls', () => {
@@ -72,9 +84,20 @@ test('UiPageTabs is a 52px top strip with overflow hints and no wrapping', () =>
   )
 })
 
+test('a page-level tab head sticks below the topbar while nested strips stay local', () => {
+  const css = read('src/styles.css')
+  assert.match(
+    css,
+    /\.page-shell > \.ui-page-tabs \.ui-page-tabs-head\s*\{[\s\S]*?position: sticky;[\s\S]*?top: 0;/,
+  )
+  assert.match(css, /margin-inline: calc\(-1 \* var\(--page-inline-padding/)
+  assert.match(css, /background: var\(--color-fill-2\)/)
+})
+
 test('compact PageHeader keeps the expand control next to the description', () => {
   const header = read('src/components/ui/PageHeader.vue')
   assert.match(header, /class="page-header-desc-row"/)
+  assert.match(header, /\.page-header\s*\{[\s\S]*?flex: 0 0 auto/)
   assert.match(
     header,
     /<div v-if="description" class="page-header-desc-row">[\s\S]*?<p[\s\S]*?<\/p>[\s\S]*?<button/,
@@ -94,4 +117,27 @@ test('AppShell uses a 208px sider, full-width topbar and keeps theme on mobile',
   const inner = css.match(/\.topbar-inner \{([\s\S]*?)\n\}/)?.[1] ?? ''
   assert.match(inner, /width: 100%/)
   assert.doesNotMatch(inner, /max-width:/)
+})
+
+test('DetailPage owns the remaining height and turns its side nav into a mobile tab strip', () => {
+  const detail = read('src/components/ui/DetailPage.vue')
+  assert.match(detail, /<PageShell fill>/)
+  assert.match(detail, /class="detail-surface"/)
+  assert.match(detail, /class="detail-nav-wrap"/)
+  assert.match(detail, /:column="factColumns"/)
+  assert.match(detail, /xs: 1, sm: 1, md: props\.column/)
+  assert.match(detail, /role="tablist"/)
+  assert.match(detail, /@keydown="onNavKeydown"/)
+  assert.match(detail, /class="detail-nav-more"/)
+  assert.match(detail, /aria-label="查看更多分区"/)
+  assert.match(detail, /\.detail-surface\s*\{[\s\S]*?flex: 1 1 auto/)
+  assert.match(detail, /\.detail-body\s*\{[\s\S]*?overflow: auto/)
+  assert.match(detail, /@media \(max-width: 768px\)[\s\S]*?\.detail-nav\s*\{[\s\S]*?overflow-x: auto/)
+})
+
+test('UiModal keeps header/footer fixed and caps phone height with the shared gutter', () => {
+  const modal = read('src/components/ui/UiModal.vue')
+  assert.match(modal, /scrollbar-gutter: stable/)
+  assert.match(modal, /@media \(max-width: 720px\)/)
+  assert.match(modal, /max-height: calc\(100dvh - var\(--sp-24\)\)/)
 })

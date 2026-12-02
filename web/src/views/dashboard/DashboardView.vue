@@ -140,10 +140,10 @@ watch(() => nodeState.epoch, () => {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell class="dashboard-page" fill>
     <PageHeader
       title="概览"
-      description="主机状态每 10 秒刷新；资源趋势来自监控历史，资产在手动刷新时读取。"
+      description="主机资源、已安装软件和最近告警；状态每 10 秒自动刷新。"
       compact
       description-collapsible
     >
@@ -171,17 +171,19 @@ watch(() => nodeState.epoch, () => {
     </UiCard>
 
     <UiPageTabs v-else v-model:active-key="tab" :items="tabs" aria-label="概览分类">
+      <template #extra>
+        <DashboardStatus
+          :primary="primary"
+          :health="health"
+          :online-count="onlineCount"
+          :node-count="nodes.length"
+          :refreshed-at="refreshedAt"
+          @open-nodes="tab = 'nodes'"
+        />
+      </template>
+
       <template #tab-overview>
         <div class="dashboard-overview">
-          <DashboardStatus
-            :primary="primary"
-            :health="health"
-            :online-count="onlineCount"
-            :node-count="nodes.length"
-            :refreshed-at="refreshedAt"
-            @open-nodes="tab = 'nodes'"
-          />
-
           <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
           <UiCard v-else-if="nodes.length" :bordered="false">
             <EmptyState
@@ -218,9 +220,31 @@ watch(() => nodeState.epoch, () => {
 </template>
 
 <style scoped>
+.dashboard-page :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dashboard-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dashboard-page :deep(.ui-tab-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .dashboard-overview {
   display: flex;
+  width: 100%;
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--page-gap);
 }
@@ -228,6 +252,8 @@ watch(() => nodeState.epoch, () => {
 .dashboard-split {
   display: grid;
   min-width: 0;
+  min-height: 320px;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: var(--page-gap);
@@ -244,10 +270,26 @@ watch(() => nodeState.epoch, () => {
   }
 }
 
+@media (max-width: 1500px) {
+  .dashboard-split {
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+}
+
 @media (max-width: 720px) {
   .dashboard-overview,
   .dashboard-split {
     gap: var(--sp-12);
+  }
+
+  .dashboard-overview {
+    flex: 0 0 auto;
+  }
+
+  .dashboard-split {
+    min-height: 0;
+    flex: 0 0 auto;
   }
 }
 </style>

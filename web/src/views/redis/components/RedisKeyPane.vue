@@ -124,6 +124,7 @@ async function confirmDelete() {
 .danger {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--sp-8);
   margin-top: var(--sp-8);
   padding-top: var(--sp-12);

@@ -52,13 +52,13 @@ const desktopColumns = [
 const mobileColumns = [
   { title: '数据库', dataIndex: 'name', slotName: 'name', width: 140 },
   { title: '状态', dataIndex: 'state', slotName: 'state', width: 78 },
-  { title: '操作', slotName: 'actions', width: 108, fixed: 'right' as const },
+  { title: '操作', slotName: 'actions', width: 100, fixed: 'right' as const },
 ]
 
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 326 : 720))
+const scrollX = computed(() => (compact.value ? 318 : 720))
 
 const manageable = computed(
   () =>
@@ -312,13 +312,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 <style scoped>
 .panel {
   display: flex;
+  flex: 1 1 auto;
+  height: 100%;
   flex-direction: column;
   gap: var(--sp-12);
   min-width: 0;
+  min-height: 0;
 }
 
 .table-scroll {
-  overflow-x: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   overscroll-behavior-x: contain;
 }
 

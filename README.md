@@ -118,7 +118,7 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 ### 方式一：GitHub Releases（推荐）
 
 ```bash
-curl -fsSL https://github.com/Asunano/saopanel/releases/download/v0.1.7/install.sh | sudo bash
+curl -fsSL https://github.com/Asunano/saopanel/releases/download/v0.1.8/install.sh | sudo bash
 ```
 
 `install.sh` 内置本次发布的 Ed25519 公钥 `msOYiZh3S30zZsWcpahH9kPLzRQ/pXN7ZONdDFeO6lA=`，会强制验签版本元数据和校验和清单，再按已验签清单校验发布包。签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。
@@ -129,7 +129,7 @@ curl -fsSL https://github.com/Asunano/saopanel/releases/download/v0.1.7/install.
 
 ```bash
 # 生成 dist/mirror/ 并上传到 https://<host>/saopanel/；公钥必须从独立可信渠道固定
-SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem make mirror VERSION=0.1.7
+SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem make mirror VERSION=0.1.8
 BASE=https://<host>/saopanel
 PUBKEY='<base64 Ed25519 公钥>'
 curl -fsSLO "$BASE/install.sh"

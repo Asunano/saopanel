@@ -120,7 +120,9 @@ const failed = computed(() => !!props.error)
 <style scoped>
 .ui-chart-card {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   padding: var(--sp-16);
 }

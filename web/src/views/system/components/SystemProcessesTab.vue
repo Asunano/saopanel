@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   describeSystemError,
   killProcess,
@@ -25,6 +25,7 @@ import {
   type StatusTone,
 } from '../../../components/ui'
 import { bytesKB, percent } from '../../monitor/format'
+import { sortOptions, wideProcessColumns } from './processFormat'
 
 const props = defineProps<{ refreshKey: number }>()
 
@@ -41,22 +42,24 @@ const busy = ref(false)
 const killOpen = ref(false)
 const killError = ref('')
 const target = ref<SystemProcess | null>(null)
+const narrow = ref(false)
+let media: MediaQueryList | null = null
 let loadSeq = 0
 
-const sortOptions = [
-  { label: '按内存排序', value: 'rss' },
-  { label: '按 CPU 排序', value: 'cpu' },
-  { label: '按 PID 排序', value: 'pid' },
-]
-const columns = [
-  { title: 'PID', dataIndex: 'pid', width: 96, align: 'right' },
-  { title: '用户', dataIndex: 'user', slotName: 'user', width: 120 },
-  { title: '状态', dataIndex: 'state', slotName: 'state', width: 128 },
-  { title: 'CPU', dataIndex: 'cpu_pct', slotName: 'cpu_pct', width: 96, align: 'right' },
-  { title: '内存', dataIndex: 'rss_kb', slotName: 'rss_kb', width: 120, align: 'right' },
-  { title: '命令行', dataIndex: 'cmdline', slotName: 'cmdline', width: 500 },
-  { title: '操作', slotName: 'actions', width: 110, fixed: 'right' },
-]
+const visibleColumns = computed(() =>
+  narrow.value
+    ? [
+        { title: '进程', slotName: 'mobileProc' },
+        { title: '状态', slotName: 'state', width: 108 },
+        { title: '操作', slotName: 'actions', width: 84, fixed: 'right' },
+      ]
+    : wideProcessColumns,
+)
+const tableScroll = computed(() =>
+  narrow.value
+    ? { x: '100%', minWidth: 0 }
+    : { x: '100%', minWidth: 980 },
+)
 
 const hasFilter = computed(() => appliedQuery.value.trim() !== '')
 const showInitialError = computed(() => !!error.value && processes.value.length === 0)
@@ -147,16 +150,28 @@ async function submitKill(typed: string) {
 }
 
 onMounted(load)
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  narrow.value = media.matches
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => {
+  media?.removeEventListener('change', syncNarrow)
+})
 watch(() => props.refreshKey, load)
 watch(sort, load)
+
+function syncNarrow() {
+  narrow.value = media?.matches ?? false
+}
 </script>
 
 <template>
-  <UiCard :bordered="false">
-    <div class="system-fill">
+  <UiCard :bordered="false" class="system-surface">
+    <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="进程工具栏">
       <template #start>
-        <span class="hint">PID 1、内核线程、面板与 agent 进程受保护，行内按钮不可用并标记“受保护”。</span>
+        <span class="hint">PID 1、内核线程、面板与 agent 进程受保护。</span>
       </template>
       <template #end>
         <div class="toolbar-filters">
@@ -187,9 +202,12 @@ watch(sort, load)
       结果超过 500 条，只展示前 {{ processes.length }} 个进程。请缩小搜索范围。
     </UiAlert>
 
-    <UiSkeleton v-if="loading && !processes.length && !error" :animation="true" />
+    <div v-if="loading && !processes.length && !error" class="system-state">
+      <UiSkeleton :animation="true" />
+    </div>
     <EmptyState
       v-else-if="showInitialError"
+      class="system-state"
       kind="error"
       title="进程列表读取失败"
       :reason="error"
@@ -198,12 +216,12 @@ watch(sort, load)
       @action="load"
     />
     <template v-else>
-      <div class="table-wrap">
+      <div class="table-wrap system-table-wrap">
         <UiTable
           :data="processes"
-          :columns="columns"
+          :columns="visibleColumns"
           :pagination="false"
-          :scroll="{ x: '100%', minWidth: 980 }"
+          :scroll="tableScroll"
           :loading="loading"
           row-key="pid"
           table-layout-fixed
@@ -231,6 +249,12 @@ watch(sort, load)
           </template>
           <template #cmdline="{ record }">
             <code class="cmdline" :title="record.cmdline">{{ record.cmdline }}</code>
+          </template>
+          <template #mobileProc="{ record }">
+            <div class="mobile-proc">
+              <span class="mono mobile-pid">#{{ record.pid }} · {{ record.user }}</span>
+              <code class="cmdline" :title="record.cmdline">{{ record.cmdline }}</code>
+            </div>
           </template>
           <template #actions="{ record }">
             <RowActions
@@ -308,19 +332,24 @@ watch(sort, load)
   overscroll-behavior-x: contain;
 }
 
-.system-fill {
-  display: flex;
-  min-height: calc(100dvh - 330px);
-  flex-direction: column;
-  gap: var(--sp-12);
-  min-width: 0;
-}
-
 .state-cell {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
+}
+
+.mobile-proc {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.mobile-pid {
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  white-space: nowrap;
 }
 
 .cmdline {
@@ -348,10 +377,6 @@ watch(sort, load)
 }
 
 @media (max-width: 720px) {
-  .system-fill {
-    min-height: 0;
-  }
-
   .toolbar-filters {
     width: 100%;
     justify-content: flex-start;
@@ -364,3 +389,5 @@ watch(sort, load)
   }
 }
 </style>
+
+<style scoped src="./SystemWorkSurface.css"></style>

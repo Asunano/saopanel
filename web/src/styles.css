@@ -493,6 +493,22 @@ html body[arco-theme='dark'] {
   color: var(--color-text-3);
 }
 
+/*
+ * A page-level category strip is a fixed landmark, not a disposable control.
+ * Only a direct child of PageShell sticks; tab strips nested in cards, drawers
+ * or side panels keep their local scroll position. The negative inline margin
+ * lets the background cover the page gutters while the tab labels stay aligned
+ * with the rest of the page grid.
+ */
+.page-shell > .ui-page-tabs .ui-page-tabs-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-inline: calc(-1 * var(--page-inline-padding, var(--page-padding)));
+  padding-inline: var(--page-inline-padding, var(--page-padding));
+  background: var(--color-fill-2);
+}
+
 /* ---------- component surface ---------- */
 
 /*

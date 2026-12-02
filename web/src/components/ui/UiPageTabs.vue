@@ -241,6 +241,7 @@ watch(
   flex-direction: column;
   gap: var(--sp-16);
   width: 100%;
+  min-height: 0;
   min-width: 0;
 }
 
@@ -344,12 +345,7 @@ watch(
   opacity: 0.5;
 }
 
-.ui-page-tab-badge {
-  min-width: 18px;
-  min-height: 18px;
-  padding: 0 var(--sp-4);
-  font-weight: 500;
-}
+.ui-page-tab-badge { min-width: 18px; min-height: 18px; padding: 0 var(--sp-4); font-weight: 500; }
 
 .ui-page-tabs-extra {
   display: flex;
@@ -360,15 +356,21 @@ watch(
 }
 
 .ui-page-tabs-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
   outline: none;
 }
 
 .ui-tab-panel {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--sp-16);
   min-width: 0;
+  min-height: 0;
 }
 
 @media (max-width: 720px) {

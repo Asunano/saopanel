@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { DockerContainer } from '../../../api/docker'
 import { EmptyState, StatusTag, UiButton, UiTable } from '../../../components/ui'
 import {
@@ -25,7 +26,7 @@ const emit = defineEmits<{
   (e: 'reset'): void
 }>()
 
-const columns = [
+const desktopColumns = [
   { title: '容器', slotName: 'name', width: 260 },
   { title: '镜像', slotName: 'image', width: 210 },
   { title: '状态', slotName: 'state', width: 160 },
@@ -33,6 +34,27 @@ const columns = [
   { title: 'Compose', slotName: 'compose', width: 160 },
   { title: '操作', slotName: 'actions', width: 200, fixed: 'right' as const },
 ]
+const mobileColumns = [
+  { title: '容器', slotName: 'name', width: 144 },
+  { title: '状态', slotName: 'state', width: 88 },
+  { title: '操作', slotName: 'actions', width: 84, fixed: 'right' as const },
+]
+
+const compact = ref(false)
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 316 : 1220))
+
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
+}
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
 function isRunning(container: DockerContainer): boolean {
   return (
@@ -50,7 +72,7 @@ function isRunning(container: DockerContainer): boolean {
     :loading="loading"
     :pagination="false"
     :bordered="false"
-    :scroll="{ x: '100%', minWidth: 1220 }"
+    :scroll="{ x: '100%', minWidth: scrollX }"
     row-key="id"
     stripe
   >
@@ -68,14 +90,10 @@ function isRunning(container: DockerContainer): boolean {
     <template #name="{ record }">
       <button type="button" class="name" @click="emit('inspect', record)">
         <span class="mono">{{ record.name || shortID(record.id) }}</span>
-        <span class="id mono">{{ shortID(record.id) }}</span>
+        <span v-if="compact" class="id mono" :title="record.image">{{ record.image || '—' }}</span>
+        <span v-else class="id mono">{{ shortID(record.id) }}</span>
       </button>
-      <StatusTag
-        v-if="record.managed"
-        tone="info"
-        :text="`应用 ${record.app_id || '托管'}`"
-        class="origin"
-      />
+      <StatusTag v-if="record.managed && !compact" tone="info" :text="`应用 ${record.app_id || '托管'}`" class="origin" />
     </template>
 
     <template #image="{ record }">
@@ -90,11 +108,13 @@ function isRunning(container: DockerContainer): boolean {
           dot
         />
         <StatusTag
-          v-if="record.health"
+          v-if="record.health && !compact"
           :tone="healthTone(record.health)"
           :text="healthLabel(record.health)"
         />
-        <span v-if="record.restart_count" class="hint">重启 {{ record.restart_count }} 次</span>
+        <span v-if="record.restart_count && !compact" class="hint">
+          重启 {{ record.restart_count }} 次
+        </span>
       </div>
     </template>
 
@@ -111,7 +131,14 @@ function isRunning(container: DockerContainer): boolean {
     </template>
 
     <template #actions="{ record }">
-      <div class="actions">
+      <UiButton
+        v-if="compact"
+        size="small"
+        @click="emit('more', record)"
+      >
+        管理
+      </UiButton>
+      <div v-else class="actions">
         <UiButton
           v-if="isRunning(record)"
           size="small"
@@ -160,6 +187,13 @@ function isRunning(container: DockerContainer): boolean {
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.id {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .origin {

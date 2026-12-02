@@ -52,6 +52,16 @@ test('site settings open in a dialog without unmounting the list', () => {
   assert.match(modal, /@click="emit\('probe', site\)"/)
 })
 
+test('site settings use one content header and a dense section rail', () => {
+  const modal = read('src/views/site/components/SiteSettingsModal.vue')
+
+  assert.doesNotMatch(modal, /settings-toolbar/)
+  assert.doesNotMatch(modal, /settings-nav-caption/)
+  assert.match(modal, /title: '基础信息'/)
+  assert.match(modal, /class="settings-content-actions"/)
+  assert.match(modal, /revealActiveNav/)
+})
+
 test('site category is a light tag under the site name', () => {
   const panel = read('src/views/site/components/SiteListPanel.vue')
 

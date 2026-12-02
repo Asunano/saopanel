@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   listNetworksPage,
   type DockerNetwork,
@@ -36,12 +37,33 @@ const {
   }
 })
 
-const columns = [
+const desktopColumns = [
   { title: '网络', slotName: 'name', width: 260 },
   { title: '驱动 / Scope', slotName: 'driver', width: 170 },
   { title: '属性', slotName: 'flags', width: 180 },
   { title: '连接容器', slotName: 'containers', width: 360 },
 ]
+const mobileColumns = [
+  { title: '网络', slotName: 'name', width: 142 },
+  { title: '驱动', slotName: 'driver', width: 94 },
+  { title: '容器', slotName: 'containers', width: 70 },
+]
+
+const compact = ref(false)
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 306 : 970))
+
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
+}
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
 function clearSearch() {
   search.value = ''
@@ -60,7 +82,7 @@ function clearSearch() {
         <UiInput
           v-model="search"
           allow-clear
-          placeholder="搜索网络、驱动或容器（服务端）"
+          placeholder="搜索网络、驱动或容器"
           class="search"
         />
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
@@ -85,7 +107,7 @@ function clearSearch() {
         :loading="loading"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: 970 }"
+        :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
       >
@@ -106,7 +128,7 @@ function clearSearch() {
         </div>
       </template>
       <template #driver="{ record }">
-        {{ record.driver }} / {{ record.scope || 'local' }}
+        {{ compact ? record.driver : `${record.driver} / ${record.scope || 'local'}` }}
       </template>
       <template #flags="{ record }">
         <div class="tags">
@@ -119,7 +141,8 @@ function clearSearch() {
         </div>
       </template>
       <template #containers="{ record }">
-        <div v-if="(record.containers || []).length" class="tags">
+        <span v-if="compact" class="hint">{{ (record.containers || []).length }} 个</span>
+        <div v-else-if="(record.containers || []).length" class="tags">
           <UiTag size="small" color="gray">
             {{ record.containers.length }} 个容器
           </UiTag>

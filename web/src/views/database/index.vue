@@ -60,10 +60,10 @@ onMounted(loadPhpMyAdminStatus)
     @unregistered="onUnregistered"
   />
 
-  <PageShell v-else>
+  <PageShell v-else fill class="database-page">
     <PageHeader
       title="数据库"
-      description="服务器优先：选择实例后管理它的数据库与账号；外部只读源单独成表，不混进主列表。"
+      description="管理 MariaDB / PostgreSQL 实例的数据库、账号、备份与连接信息；外部只读源单独归档。"
       compact
       description-collapsible
     >
@@ -100,6 +100,33 @@ onMounted(loadPhpMyAdminStatus)
 </template>
 
 <style scoped>
+.database-page {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.database-page :deep(.ui-page-tabs) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.database-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.database-page :deep(.ui-tab-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -110,5 +137,11 @@ onMounted(loadPhpMyAdminStatus)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (max-width: 720px) {
+  .database-page :deep(.ui-page-tabs-head) {
+    margin-bottom: 0;
+  }
 }
 </style>

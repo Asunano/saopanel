@@ -117,7 +117,7 @@ function isRunning(container: DockerContainer): boolean {
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-8);
-  padding: var(--sp-16);
+  padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
@@ -139,6 +139,7 @@ function isRunning(container: DockerContainer): boolean {
 
 .name {
   min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   padding: 0;
   border: 0;
@@ -146,7 +147,7 @@ function isRunning(container: DockerContainer): boolean {
   color: rgb(var(--primary-6));
   cursor: pointer;
   font: inherit;
-  font-size: var(--fs-section);
+  font-size: var(--fs-body);
   font-weight: 600;
   text-align: left;
   text-overflow: ellipsis;

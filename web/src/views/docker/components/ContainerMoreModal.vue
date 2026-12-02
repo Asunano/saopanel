@@ -7,10 +7,20 @@ defineProps<{ container: DockerContainer | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{
   (e: 'inspect', container: DockerContainer): void
+  (e: 'logs', container: DockerContainer): void
   (e: 'stats', container: DockerContainer): void
+  (e: 'lifecycle', container: DockerContainer, action: 'start' | 'stop'): void
   (e: 'restart', container: DockerContainer): void
   (e: 'remove', container: DockerContainer): void
 }>()
+
+function isRunning(container: DockerContainer): boolean {
+  return (
+    container.state === 'running' ||
+    container.state === 'restarting' ||
+    container.state === 'paused'
+  )
+}
 </script>
 
 <template>
@@ -34,7 +44,16 @@ const emit = defineEmits<{
 
     <div class="grid">
       <UiButton long @click="container && emit('inspect', container)">查看详情</UiButton>
+      <UiButton long @click="container && emit('logs', container)">查看日志</UiButton>
       <UiButton long @click="container && emit('stats', container)">资源占用</UiButton>
+      <UiButton
+        v-if="container"
+        long
+        :type="isRunning(container) ? 'secondary' : 'primary'"
+        @click="emit('lifecycle', container, isRunning(container) ? 'stop' : 'start')"
+      >
+        {{ isRunning(container) ? '停止容器' : '启动容器' }}
+      </UiButton>
       <UiButton long @click="container && emit('restart', container)">重启容器</UiButton>
       <UiButton
         long

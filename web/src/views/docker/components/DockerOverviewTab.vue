@@ -5,7 +5,7 @@ import {
   listNetworksPage,
   type DockerStatus,
 } from '../../../api/docker'
-import { StatusTag, UiAlert, UiButton, UiProgress } from '../../../components/ui'
+import { StatusTag, UiAlert, UiButton } from '../../../components/ui'
 import DockerRecentContainers from './DockerRecentContainers.vue'
 import DockerStatusBar from './DockerStatusBar.vue'
 
@@ -33,33 +33,44 @@ const kpis = computed(() => [
     key: 'containers',
     label: '容器',
     value: props.status.containers_total,
-    hint: `${props.status.containers_running} 个运行中`,
+    hint: '本机全部容器',
+    target: 'containers',
+  },
+  {
+    key: 'running',
+    label: '运行中',
+    value: props.status.containers_running,
+    hint: `${Math.round(runningRatio.value * 100)}% 正在运行`,
+    target: 'containers',
+  },
+  {
+    key: 'stopped',
+    label: '已停止',
+    value: stopped.value,
+    hint: '停止或其他状态',
+    target: 'containers',
   },
   {
     key: 'images',
     label: '镜像',
     value: props.status.images,
     hint: '宿主机本地镜像',
+    target: 'images',
   },
   {
     key: 'networks',
     label: '网络',
     value: networkTotal.value ?? '—',
     hint: networkError.value ? '网络计数读取失败' : 'Docker 网络',
+    target: 'networks',
   },
   {
     key: 'compose',
     label: 'Compose',
     value: props.status.compose_projects,
-    hint: '已识别的项目',
+    hint: '已识别项目',
+    target: 'compose',
   },
-])
-
-const engineFacts = computed(() => [
-  { label: '引擎版本', value: props.status.version ? `v${props.status.version}` : '—' },
-  { label: 'API', value: props.status.api_version || '—' },
-  { label: 'Socket', value: props.status.socket || '—', mono: true },
-  { label: '节点', value: props.status.node_id || '本机', mono: !!props.status.node_id },
 ])
 
 async function loadNetworks() {
@@ -85,20 +96,36 @@ onMounted(loadNetworks)
   <div class="overview">
     <DockerStatusBar :status="status" />
 
-    <div class="kpis" aria-label="Docker 资源概览">
-      <button
-        v-for="item in kpis"
-        :key="item.key"
-        type="button"
-        class="kpi"
-        @click="emit('navigate', item.key)"
-      >
-        <span class="kpi-label">{{ item.label }}</span>
-        <strong class="kpi-value">{{ item.value }}</strong>
-        <span class="kpi-hint">{{ item.hint }}</span>
-        <span class="kpi-go" aria-hidden="true">查看{{ item.label }} →</span>
-      </button>
-    </div>
+    <section class="resource-section" aria-labelledby="docker-resource-title">
+      <header class="section-head">
+        <div>
+          <h2 id="docker-resource-title">资源概览</h2>
+          <p class="hint">点击资源卡进入对应列表；数量来自本机 Docker daemon。</p>
+        </div>
+        <StatusTag
+          :tone="status.containers_running ? 'success' : 'neutral'"
+          :text="`${status.containers_running} / ${status.containers_total} 运行中`"
+          dot
+        />
+      </header>
+      <div class="kpis">
+        <button
+          v-for="item in kpis"
+          :key="item.key"
+          type="button"
+          class="kpi"
+          :aria-label="`查看${item.label}`"
+          @click="emit('navigate', item.target)"
+        >
+          <span class="kpi-top">
+            <span class="kpi-label">{{ item.label }}</span>
+            <span class="kpi-arrow" aria-hidden="true">→</span>
+          </span>
+          <strong class="kpi-value">{{ item.value }}</strong>
+          <span class="kpi-hint">{{ item.hint }}</span>
+        </button>
+      </div>
+    </section>
 
     <UiAlert v-if="networkError" type="warning" title="网络计数读取失败">
       {{ networkError }} 容器、镜像与 Compose 数字仍来自 Docker 状态接口。
@@ -106,53 +133,6 @@ onMounted(loadNetworks)
         <UiButton size="small" :loading="networkLoading" @click="loadNetworks">重试</UiButton>
       </template>
     </UiAlert>
-
-    <div class="panels">
-      <section class="panel" aria-label="容器运行分布">
-        <header class="panel-head">
-          <h2>容器运行分布</h2>
-          <StatusTag
-            :tone="status.containers_running ? 'success' : 'neutral'"
-            :text="`${status.containers_running} 个运行中`"
-            dot
-          />
-        </header>
-        <div class="numbers">
-          <div class="number">
-            <strong>{{ status.containers_running }}</strong>
-            <span>运行中</span>
-          </div>
-          <div class="number">
-            <strong>{{ stopped }}</strong>
-            <span>已停止 / 其他</span>
-          </div>
-        </div>
-        <UiProgress :percent="runningRatio" :show-text="false" size="small" />
-        <p class="hint">
-          运行中 {{ Math.round(runningRatio * 100) }}% · 共
-          {{ status.containers_total }} 个容器
-        </p>
-      </section>
-
-      <section class="panel" aria-label="Docker 引擎信息">
-        <header class="panel-head">
-          <h2>引擎与访问</h2>
-          <StatusTag tone="info" text="本机 daemon" />
-        </header>
-        <dl class="facts">
-          <div v-for="fact in engineFacts" :key="fact.label" class="fact">
-            <dt>{{ fact.label }}</dt>
-            <dd class="mono" :class="{ 'is-mono': fact.mono }" :title="fact.value">
-              {{ fact.value }}
-            </dd>
-          </div>
-        </dl>
-        <p class="hint">
-          容器写操作、日志与资源读取受 docker.allowed_containers 白名单约束；镜像操作作用于
-          宿主机 Docker daemon。
-        </p>
-      </section>
-    </div>
 
     <DockerRecentContainers
       :key="`${status.containers_running}-${status.containers_total}`"
@@ -165,33 +145,57 @@ onMounted(loadNetworks)
 .overview {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--sp-16);
   min-height: 0;
-  overflow: auto;
-}
-
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--sp-12);
-}
-
-.kpi {
-  display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-12);
+  overflow: hidden;
+}
+
+.resource-section {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-12);
   padding: var(--sp-16);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  gap: var(--sp-8);
+}
+
+.kpi {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-12);
+  border: 1px solid var(--color-border-1);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-1);
   color: var(--color-text-1);
   cursor: pointer;
   font: inherit;
   text-align: left;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
 }
 
 .kpi:hover,
@@ -200,116 +204,50 @@ onMounted(loadNetworks)
   background: var(--color-fill-1);
 }
 
+.kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
 .kpi-label {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
-.kpi-value {
-  font-size: var(--fs-metric);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-
-.kpi-hint {
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.kpi-go {
-  margin-top: var(--sp-4);
+.kpi-arrow {
   color: rgb(var(--primary-6));
   font-size: var(--fs-hint);
-  font-weight: 500;
 }
 
-.panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--sp-12);
-}
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-}
-
-.panel-head,
-.numbers,
-.fact {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.panel-head {
-  justify-content: space-between;
-}
-
-.panel-head h2 {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
-.numbers {
-  gap: var(--sp-24);
-}
-
-.number {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.number strong {
+.kpi-value {
   font-size: var(--fs-hero);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
-.number span,
-.fact dt {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.facts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin: 0;
-}
-
-.fact {
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.fact dd {
-  min-width: 0;
-  margin: 0;
+.kpi-hint {
   overflow: hidden;
-  color: var(--color-text-1);
+  color: var(--color-text-3);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.fact dd.is-mono {
-  font-family: var(--font-family-code);
 }
 
 .hint {
   margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-  line-height: 1.5;
 }
 
+@media (max-width: 720px) {
+  .resource-section {
+    padding: var(--sp-12);
+  }
+
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>

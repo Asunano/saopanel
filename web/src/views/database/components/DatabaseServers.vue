@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Server-first workspace: the server list chooses the instance, the right side
-// owns that instance's databases and accounts. On a narrow screen the list
-// becomes a Select so the pane keeps its full width.
+// One compact instance picker owns the page. The selected server, its tabs and
+// the active data surface share one work surface, so the table starts right
+// below the toolbar instead of under a second card and a second header.
 import { computed, onMounted, ref } from 'vue'
 import {
   EmptyState,
@@ -9,8 +9,6 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
-  UiPageTabs,
   UiSelect,
   UiSkeleton,
   reportError,
@@ -78,11 +76,8 @@ function authLabel(server: DatabaseServer): string {
   return server.has_admin_secret ? '管理凭据已就绪' : '缺少管理凭据'
 }
 
-function canManage(server: DatabaseServer): boolean {
-  return (
-    server.management_mode !== 'readonly' &&
-    (server.auth_mode === 'socket' || server.has_admin_secret)
-  )
+function engineName(server: DatabaseServer): string {
+  return engineLabel[server.engine] ?? server.engine
 }
 
 async function refresh() {
@@ -119,19 +114,46 @@ async function onUnregistered() {
   await refresh()
 }
 
+function onTabKeydown(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  const buttons = Array.from(
+    (event.currentTarget as HTMLElement | null)?.querySelectorAll<HTMLButtonElement>(
+      '[role="tab"]',
+    ) ?? [],
+  )
+  if (!buttons.length) return
+  event.preventDefault()
+  const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  let next = current
+  if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = buttons.length - 1
+  else if (event.key === 'ArrowLeft') next = current <= 0 ? buttons.length - 1 : current - 1
+  else next = current < 0 || current >= buttons.length - 1 ? 0 : current + 1
+  const target = buttons[next]
+  if (!target?.dataset.tab) return
+  tab.value = target.dataset.tab
+  target.focus()
+}
+
 onMounted(refresh)
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <section class="server-surface" aria-label="数据库服务器工作区">
     <Toolbar aria-label="数据库服务器工具栏">
       <template #start>
         <UiButton type="primary" @click="adoptOpen = true">纳管已有服务器</UiButton>
-      </template>
-      <template #context>
-        <span v-if="selected" class="hint">
-          {{ engineLabel[selected.engine] ?? selected.engine }} · {{ selected.id }}
-        </span>
+        <label class="instance-field">
+          <span class="hint">实例</span>
+          <span class="select-wrap">
+            <UiSelect
+              v-model="selectedId"
+              :options="serverOptions"
+              :loading="loading"
+              placeholder="选择数据库实例"
+            />
+          </span>
+        </label>
       </template>
       <template #end>
         <span class="hint">已发现 {{ servers.length }} 台服务器</span>
@@ -144,6 +166,7 @@ onMounted(refresh)
 
     <EmptyState
       v-else-if="!servers.length"
+      class="surface-empty"
       kind="empty"
       title="还没有可管理的数据库服务器"
       reason="应用商店安装 MariaDB / PostgreSQL 后会自动登记；外部服务器也可以纳管。"
@@ -152,83 +175,72 @@ onMounted(refresh)
       @action="adoptOpen = true"
     />
 
-    <template v-else>
-      <div class="server-select">
-        <UiSelect v-model="selectedId" :options="serverOptions" />
-      </div>
+    <template v-else-if="selected">
+      <header class="instance-line">
+        <div class="identity">
+          <strong>{{ engineName(selected) }}</strong>
+          <StatusTag
+            :tone="stateTone(selected.state)"
+            :text="stateLabel(selected.state)"
+            dot
+          />
+        </div>
+        <div class="instance-meta">
+          <span>{{ modeLabel[selected.management_mode] ?? selected.management_mode }}</span>
+          <span>{{ authLabel(selected) }}</span>
+          <span v-if="selected.version">v{{ selected.version }}</span>
+          <span class="mono">{{ selected.listen || '未报告监听地址' }}</span>
+          <span v-if="selected.node_id">节点 {{ selected.node_id }}</span>
+        </div>
+        <UiButton
+          v-if="selected.management_mode !== 'managed'"
+          size="small"
+          status="danger"
+          @click="openUnregister(selected)"
+        >
+          解除纳管
+        </UiButton>
+      </header>
 
-      <div class="workspace">
-        <nav class="server-list" aria-label="数据库服务器列表">
-          <button
-            v-for="server in servers"
-            :key="server.id"
-            type="button"
-            class="server-item"
-            :class="{ 'is-active': server.id === selectedId }"
-            :aria-current="server.id === selectedId ? 'true' : undefined"
-            @click="(selectedId = server.id), (tab = 'databases')"
-          >
-            <span class="server-name">{{ engineLabel[server.engine] ?? server.engine }}</span>
-            <span class="mono server-listen">{{ server.version || server.listen || server.id }}</span>
-            <span class="server-meta">
-              <StatusTag :tone="stateTone(server.state)" :text="stateLabel(server.state)" dot />
-              <span class="hint">{{ modeLabel[server.management_mode] ?? server.management_mode }}</span>
-            </span>
-          </button>
-        </nav>
+      <nav
+        class="sub-tabs"
+        role="tablist"
+        aria-label="服务器管理分类"
+        @keydown="onTabKeydown"
+      >
+        <button
+          v-for="item in detailTabs"
+          :key="item.key"
+          type="button"
+          role="tab"
+          class="sub-tab"
+          :class="{ 'is-active': item.key === tab }"
+          :data-tab="item.key"
+          :aria-selected="item.key === tab"
+          :tabindex="item.key === tab ? 0 : -1"
+          @click="tab = item.key"
+        >
+          {{ item.title }}
+        </button>
+      </nav>
 
-        <section v-if="selected" class="server-pane">
-          <header class="pane-head">
-            <div class="pane-title">
-              <strong>{{ engineLabel[selected.engine] ?? selected.engine }}</strong>
-              <StatusTag :tone="stateTone(selected.state)" :text="stateLabel(selected.state)" dot />
-              <span class="hint">{{ modeLabel[selected.management_mode] ?? selected.management_mode }}</span>
-            </div>
-            <div class="pane-meta">
-              <span class="mono">{{ selected.listen || '未报告监听地址' }}</span>
-              <span>{{ authLabel(selected) }}</span>
-              <span v-if="selected.version">{{ selected.version }}</span>
-              <span v-if="selected.node_id">节点 {{ selected.node_id }}</span>
-            </div>
-            <div class="pane-actions">
-              <span v-if="!canManage(selected)" class="hint">只读或缺少管理凭据，只能查看。</span>
-              <UiButton
-                v-if="selected.management_mode !== 'managed'"
-                size="small"
-                status="danger"
-                @click="openUnregister(selected)"
-              >
-                解除纳管
-              </UiButton>
-            </div>
-          </header>
-
-          <UiPageTabs v-model:active-key="tab" :items="detailTabs" aria-label="服务器管理分类">
-            <template #tab-databases>
-              <ServerDatabasePanel :server="selected" />
-            </template>
-            <template #tab-users>
-              <ServerUsersPanel :server="selected" />
-            </template>
-            <template #tab-backups>
-              <ServerBackupsPanel :server="selected" />
-            </template>
-            <template #tab-connection>
-              <ServerConnectionPanel :server="selected" />
-            </template>
-          </UiPageTabs>
-        </section>
-
-        <EmptyState
-          v-else
-          kind="empty"
-          title="选择一台服务器"
-          reason="左侧列表选择一个实例后，这里会显示它的数据库与账号。"
-          next="窄屏时使用上方的服务器下拉框切换。"
-        />
+      <div class="tab-body">
+        <ServerDatabasePanel v-if="tab === 'databases'" :server="selected" />
+        <ServerUsersPanel v-else-if="tab === 'users'" :server="selected" />
+        <ServerBackupsPanel v-else-if="tab === 'backups'" :server="selected" />
+        <ServerConnectionPanel v-else :server="selected" />
       </div>
     </template>
-  </UiCard>
+
+    <EmptyState
+      v-else
+      class="surface-empty"
+      kind="empty"
+      title="选择一台服务器"
+      reason="上方实例列表选择一个实例后，这里会显示它的数据库与账号。"
+      next="纳管外部实例后也可以在这里查看只读目录。"
+    />
+  </section>
 
   <ServerAdoptDialog v-model:visible="adoptOpen" @adopted="onAdopted" />
 
@@ -239,121 +251,4 @@ onMounted(refresh)
   />
 </template>
 
-<style scoped>
-.server-select {
-  display: none;
-  margin-bottom: var(--sp-12);
-}
-
-.workspace {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: var(--sp-16);
-  align-items: start;
-}
-
-.server-list {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding-right: var(--sp-8);
-  border-right: 1px solid var(--color-border-2);
-}
-
-.server-item {
-  display: flex;
-  min-width: 0;
-  min-height: var(--row-height);
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-8);
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-medium);
-  background: transparent;
-  color: var(--color-text-1);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.server-item:hover {
-  background: var(--color-fill-1);
-}
-
-.server-item.is-active {
-  border-color: rgba(var(--primary-6), 0.28);
-  background: rgba(var(--primary-6), 0.08);
-}
-
-.server-name {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.server-listen {
-  overflow: hidden;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.server-meta,
-.pane-title,
-.pane-meta,
-.pane-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-}
-
-.server-pane {
-  min-width: 0;
-}
-
-.pane-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-12);
-  padding-bottom: var(--sp-12);
-  border-bottom: 1px solid var(--color-border-2);
-}
-
-.pane-meta {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.pane-actions {
-  justify-content: flex-end;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.mono {
-  font-family: var(--font-family-code);
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 1199px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .server-list {
-    display: none;
-  }
-
-  .server-select {
-    display: block;
-  }
-}
-</style>
+<style scoped src="./DatabaseServers.css"></style>

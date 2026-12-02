@@ -73,12 +73,13 @@ onMounted(loadStatus)
     <UiSkeleton v-if="statusLoading && !status" :animation="true" />
     <RedisStatusCard v-else-if="status" :status="status" />
 
-    <RedisKeyWorkspace
-      class="redis-workspace"
-      ref="workspace"
-      @changed="loadStatus"
-      @refresh="refreshAll"
-    />
+    <div class="redis-workspace">
+      <RedisKeyWorkspace
+        ref="workspace"
+        @changed="loadStatus"
+        @refresh="refreshAll"
+      />
+    </div>
   </PageShell>
 </template>
 
@@ -90,6 +91,17 @@ onMounted(loadStatus)
 }
 
 .redis-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.redis-workspace > :deep(*) {
+  min-width: 0;
+  min-height: 0;
+}
+
+.redis-workspace :deep(.workspace) {
   flex: 1 1 auto;
   min-height: 0;
 }

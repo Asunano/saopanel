@@ -36,12 +36,18 @@ const filters: { key: CronFilter; label: string }[] = [
 <style scoped>
 .chips {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 200px;
   gap: var(--sp-8);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  white-space: nowrap;
 }
 
 .chip {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--sp-8);
   min-height: var(--control-height-sm);

@@ -18,7 +18,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await listContainers(true, { limit: 6 })
+    const result = await listContainers(true, { limit: 8 })
     recent.value = result.containers ?? []
   } catch (e) {
     recent.value = []

@@ -12,9 +12,8 @@ const props = withDefaults(
     loading?: boolean
     filter?: string
     tailState?: TailState
-    following?: boolean
   }>(),
-  { loading: false, filter: '', tailState: 'idle', following: true },
+  { loading: false, filter: '', tailState: 'idle' },
 )
 
 const emit = defineEmits<{
@@ -22,7 +21,6 @@ const emit = defineEmits<{
   (e: 'update:filter', value: string): void
   (e: 'refresh'): void
   (e: 'toggle-pause'): void
-  (e: 'toggle-follow'): void
   (e: 'reconnect'): void
 }>()
 
@@ -75,8 +73,10 @@ function onFilter(value: string) {
     <template #context>
       <StatusTag :tone="stateTone" :text="stateText" dot />
       <template v-if="current">
-        <StatusTag tone="neutral" :text="kindLabel(current.kind)" />
-        <StatusTag v-if="current.stream" tone="neutral" :text="streamLabel(current.stream)" />
+        <StatusTag
+          tone="neutral"
+          :text="`${kindLabel(current.kind)}${current.stream ? ` · ${streamLabel(current.stream)}` : ''}`"
+        />
         <span v-if="current.site_id" class="hint">站点 {{ current.site_id }}</span>
         <code class="detail" :title="current.path || current.unit">
           {{ current.path || current.unit }}
@@ -100,14 +100,6 @@ function onFilter(value: string) {
       </UiButton>
       <UiButton
         size="small"
-        :aria-pressed="following"
-        :class="{ active: following }"
-        @click="emit('toggle-follow')"
-      >
-        {{ following ? '取消跟随' : '跟随尾部' }}
-      </UiButton>
-      <UiButton
-        size="small"
         :disabled="tailState === 'idle' || tailState === 'connecting'"
         @click="emit('reconnect')"
       >
@@ -120,7 +112,7 @@ function onFilter(value: string) {
 <style scoped>
 .source-select {
   display: flex;
-  width: 320px;
+  width: 300px;
   max-width: 100%;
   align-items: center;
   gap: var(--sp-8);
@@ -134,7 +126,7 @@ function onFilter(value: string) {
 }
 
 .tail-filter {
-  width: 160px;
+  width: 140px;
 }
 
 .source-picker,
@@ -159,20 +151,21 @@ function onFilter(value: string) {
   white-space: nowrap;
 }
 
-.active {
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-}
-
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
 @media (max-width: 900px) {
-  .source-select,
+  .source-select {
+    width: auto;
+    flex: 1 1 220px;
+  }
+
   .tail-filter {
-    width: 100%;
+    width: auto;
+    min-width: 140px;
+    flex: 1 1 140px;
   }
 
   .detail {

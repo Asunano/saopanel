@@ -25,8 +25,9 @@ const emit = defineEmits<{
 
 <template>
   <SettingsSection
+    class="docker-access-section"
     title="Docker 容器访问"
-    description="Docker socket 等同于 root 权限。默认关闭；开启后仍需容器白名单，保存后重启面板才生效。"
+    description="Docker socket 等同 root 权限；默认关闭，保存后重启生效。"
     :dirty="dirty"
     :saving="saving"
     :error="error"
@@ -84,5 +85,13 @@ const emit = defineEmits<{
 <style scoped>
 .setting-switch {
   align-self: flex-start;
+}
+
+.docker-access-section {
+  border-color: rgba(var(--danger-6), 0.22);
+}
+
+.docker-access-section :deep(.ui-settings-head) {
+  background: rgba(var(--danger-6), 0.04);
 }
 </style>

@@ -73,10 +73,16 @@ function onKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .sub-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4);
   min-width: 0;
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
 }
 
 .sub-tab {
@@ -85,9 +91,9 @@ function onKeydown(event: KeyboardEvent) {
   align-items: center;
   gap: var(--sp-8);
   padding: var(--sp-4) var(--sp-12);
-  border: 1px solid var(--color-border-2);
+  border: 1px solid transparent;
   border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
+  background: transparent;
   color: var(--color-text-2);
   cursor: pointer;
   font: inherit;
@@ -100,15 +106,16 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .sub-tab:hover:not(:disabled) {
-  border-color: rgb(var(--primary-5));
+  background: var(--color-fill-1);
   color: var(--color-text-1);
 }
 
 .sub-tab.is-active {
-  border-color: rgb(var(--primary-6));
-  background: rgba(var(--primary-6), 0.08);
+  border-color: var(--color-border-2);
+  background: var(--color-bg-2);
   color: rgb(var(--primary-6));
   font-weight: 600;
+  box-shadow: inset 0 -2px 0 rgb(var(--primary-6));
 }
 
 .sub-tab:disabled {

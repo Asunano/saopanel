@@ -66,7 +66,7 @@ test('the list shows type, latest result and a readable failure', () => {
 
 test('rows use RowActions with run first, overflow actions and typed delete', () => {
   const page = read('src/views/cron/index.vue')
-  assert.match(page, /const scrollX = computed\(\(\) => \(compact\.value \? 256 : 1060\)\)/)
+  assert.match(page, /const scrollX = computed\(\(\) => \(compact\.value \? 256 : 1120\)\)/)
   assert.match(page, /:scroll-x="scrollX"/)
   assert.match(page, /<RowActions/)
   assert.match(page, /:actions="rowActions\(record\)"/)
@@ -84,10 +84,26 @@ test('rows use RowActions with run first, overflow actions and typed delete', ()
 
 test('cron columns reserve readable widths and render a compact next run', () => {
   const format = read('src/views/cron/format.ts')
-  assert.match(format, /width: 250/)
-  assert.match(format, /width: 200/)
+  assert.match(format, /width: 230/)
+  assert.match(format, /width: 170/)
+  assert.match(format, /title: '上次执行'/)
+  assert.match(format, /slotName: 'lastRun'/)
   assert.match(format, /export const nextWhen/)
+  assert.match(format, /export function lastRunWhen/)
   const page = read('src/views/cron/index.vue')
   assert.match(page, /nextWhen\(record\.next_run\)/)
+  assert.match(page, /lastRunWhen\(record\.last_run_at\)/)
   assert.match(page, /:title="record\.next_run \? when\(record\.next_run\) : undefined"/)
+})
+
+test('cron keeps type filters and page actions in one compact toolbar', () => {
+  const page = read('src/views/cron/index.vue')
+  const filters = read('src/views/cron/CronFilters.vue')
+  assert.match(page, /<template #toolbar>\s*<Toolbar/)
+  assert.match(page, /<CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" \/>/)
+  assert.doesNotMatch(page, /class="cron-toolbar"/)
+  assert.match(filters, /overflow-x: auto/)
+  assert.match(filters, /flex-wrap: nowrap|white-space: nowrap/)
+  assert.match(page, /class="hint cron-count"/)
+  assert.match(page, /@media \(max-width: 720px\)[\s\S]*?flex: 1 1 160px/)
 })

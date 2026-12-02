@@ -115,7 +115,10 @@ watch(() => props.server.id, load, { immediate: true })
 <style scoped>
 .panel {
   display: flex;
+  flex: 1 1 auto;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: var(--sp-12);
 }

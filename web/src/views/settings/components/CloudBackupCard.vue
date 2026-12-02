@@ -35,7 +35,7 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
   <div class="backup-stack">
     <SettingsSection
       title="云备份"
-      description="本地站点与数据库备份仍是主副本；这里配置远端镜像。密钥写入 panel.yaml，GET 不会回显 access key、secret key 或密码。"
+      description="本地备份为主副本；这里配置远端镜像，密钥不会回显。"
       :dirty="dirty"
       :saving="saving"
       :error="error"

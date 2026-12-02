@@ -27,7 +27,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 <template>
   <SettingsSection
     title="访问来源与入口"
-    description="IP 白名单、反向代理信任、日志级别和 HTTP 端口在这里统一保存；这是面板访问控制唯一写入口。"
+    description="白名单、反代信任、日志级别与 HTTP 端口；保存后重启生效。"
     :dirty="dirty"
     :saving="saving"
     :error="error"

@@ -26,6 +26,14 @@ test('AI page is URL-backed with five category tabs', () => {
   assert.doesNotMatch(page, /<a-/)
 })
 
+test('AI empty state uses a two-column prompt grid', () => {
+  const empty = read('src/views/ai/components/ChatEmpty.vue')
+
+  assert.match(empty, /class="prompts" role="group"/)
+  assert.match(empty, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
+  assert.match(empty, /@media \(max-width: 520px\)/)
+})
+
 test('A4/A5 API covers memory, skills, stats and automation', () => {
   const api = read('src/api/aiAdmin.ts')
   assert.match(api, /\/api\/ai\/docs\?\$\{params\.toString\(\)\}/)

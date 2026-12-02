@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// One server's accounts. Reads are safe on a read-only server; create and drop
-// are hidden unless the server is writable and has a working admin credential.
-import { computed, ref, watch } from 'vue'
+// One server's accounts in the same dense table used by its databases. Reads
+// stay available on a read-only server; create, grant, password and drop are
+// only offered when the server is writable and has a working admin credential.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
   RowActions,
@@ -11,6 +12,7 @@ import {
   UiButton,
   UiInput,
   UiModal,
+  UiTable,
   reportError,
   toast,
   type RowActionItem,
@@ -39,6 +41,23 @@ const grantOpen = ref(false)
 const grantTarget = ref<DatabaseUser | null>(null)
 const passwordOpen = ref(false)
 const passwordTarget = ref<DatabaseUser | null>(null)
+const compact = ref(false)
+
+const desktopColumns = [
+  { title: '账号', slotName: 'name', width: 240 },
+  { title: '主机', slotName: 'host', width: 140 },
+  { title: '插件', slotName: 'plugin', width: 120 },
+  { title: '状态', slotName: 'state', width: 180 },
+  { title: '操作', slotName: 'actions', width: 150, fixed: 'right' as const },
+]
+const mobileColumns = [
+  { title: '账号', slotName: 'name', width: 150 },
+  { title: '状态', slotName: 'state', width: 92 },
+  { title: '操作', slotName: 'actions', width: 84, fixed: 'right' as const },
+]
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 326 : 830))
 
 const manageable = computed(
   () =>
@@ -62,8 +81,18 @@ async function load() {
   }
 }
 
-function onCreated() {
-  void load()
+function who(user: DatabaseUser): string {
+  return `${user.name}${user.host ? `@${user.host}` : ''}`
+}
+
+function status(user: DatabaseUser): string {
+  if (user.locked) return '已锁定'
+  if (user.can_login === false) return '禁止登录'
+  return '正常'
+}
+
+function tone(user: DatabaseUser): 'warning' | 'success' {
+  return user.locked || user.can_login === false ? 'warning' : 'success'
 }
 
 function openDelete(user: DatabaseUser) {
@@ -80,6 +109,20 @@ function openGrant(user: DatabaseUser) {
 function openPassword(user: DatabaseUser) {
   passwordTarget.value = user
   passwordOpen.value = true
+}
+
+function rowActions(): RowActionItem[] {
+  return [
+    { key: 'grant', label: '授权' },
+    { key: 'password', label: '改密码' },
+    { key: 'delete', label: '删除账号', danger: true, dividerBefore: true },
+  ]
+}
+
+function onRowAction(key: string, user: DatabaseUser) {
+  if (key === 'grant') openGrant(user)
+  else if (key === 'password') openPassword(user)
+  else if (key === 'delete') openDelete(user)
 }
 
 async function saveDelete() {
@@ -103,99 +146,90 @@ async function saveDelete() {
   }
 }
 
-function who(user: DatabaseUser): string {
-  return `${user.name}${user.host ? `@${user.host}` : ''}`
-}
-
-function status(user: DatabaseUser): string {
-  if (user.locked) return '已锁定'
-  if (user.can_login === false) return '禁止登录'
-  return '正常'
-}
-
-function rowActions(user: DatabaseUser): RowActionItem[] {
-  return [
-    { key: 'grant', label: '授权' },
-    { key: 'password', label: '改密码' },
-    { key: 'delete', label: '删除账号', danger: true, dividerBefore: true },
-  ]
-}
-
-function onRowAction(key: string, user: DatabaseUser) {
-  if (key === 'grant') openGrant(user)
-  else if (key === 'password') openPassword(user)
-  else if (key === 'delete') openDelete(user)
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
 }
 
 watch(() => props.server.id, load, { immediate: true })
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 </script>
 
 <template>
   <div class="panel">
     <Toolbar aria-label="服务器账号工具栏">
       <template #start>
-        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
-        <UiButton type="primary" size="small" :disabled="!manageable" @click="createOpen = true">
+        <UiButton type="primary" :disabled="!manageable" @click="createOpen = true">
           创建账号
         </UiButton>
+        <UiButton :loading="loading" @click="load">刷新</UiButton>
       </template>
       <template #end>
-        <span class="hint">受保护的服务器与面板账号只能查看，不能授权、改密或删除。</span>
+        <span class="hint">共 {{ users.length }} 个账号</span>
       </template>
     </Toolbar>
 
-    <div v-if="loading" class="hint">正在读取服务器账号…</div>
-    <UiAlert v-else-if="error" type="warning">{{ error }}</UiAlert>
-    <template v-else>
-      <div class="summary">共 {{ users.length }} 个账号</div>
-      <div v-if="users.length" class="table">
-        <div class="row-item head">
-          <span>账号</span>
-          <span>主机</span>
-          <span>插件</span>
-          <span>状态</span>
-          <span>操作</span>
-        </div>
-        <div v-for="user in users" :key="who(user)" class="row-item">
-          <span class="mono">{{ user.name }}</span>
-          <span>{{ user.host || '—' }}</span>
-          <span>{{ user.plugin || '—' }}</span>
-          <span class="status">
-            <StatusTag
-              :tone="user.locked || user.can_login === false ? 'warning' : 'success'"
-              :text="status(user)"
-              dot
-            />
-            <StatusTag v-if="user.super" tone="danger" text="superuser" />
-            <StatusTag v-if="user.protected" tone="neutral" text="受保护" />
-          </span>
-          <span class="account-actions">
-            <RowActions
-              v-if="!user.protected && manageable"
-              :actions="rowActions(user)"
-              :max-visible="2"
-              @action="onRowAction($event, user)"
-            />
-            <span v-else class="hint">—</span>
-          </span>
-        </div>
-      </div>
-      <EmptyState
-        v-else
-        kind="empty"
-        title="服务器上还没有可显示的账号"
-        reason="当前实例没有业务账号，或账号列表不可读。"
-        next="创建账号后，可以在同一页授权、改密或删除。"
-        :cta="manageable ? '创建账号' : ''"
-        @action="createOpen = true"
-      />
-    </template>
+    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="users"
+        :loading="loading"
+        :pagination="false"
+        :bordered="false"
+        :scroll="{ x: '100%', minWidth: scrollX }"
+        row-key="name"
+        stripe
+      >
+        <template #name="{ record }">
+          <div class="account">
+            <strong class="mono">{{ record.name }}</strong>
+            <span v-if="compact && record.host" class="hint">{{ record.host }}</span>
+            <StatusTag v-if="record.super" tone="danger" text="superuser" />
+          </div>
+        </template>
+        <template #host="{ record }">
+          <span class="mono">{{ record.host || '—' }}</span>
+        </template>
+        <template #plugin="{ record }">{{ record.plugin || '—' }}</template>
+        <template #state="{ record }">
+          <div class="state">
+            <StatusTag :tone="tone(record)" :text="status(record)" dot />
+            <StatusTag v-if="record.protected" tone="neutral" text="受保护" />
+          </div>
+        </template>
+        <template #actions="{ record }">
+          <RowActions
+            v-if="!record.protected && manageable"
+            :actions="rowActions()"
+            :max-visible="compact ? 1 : 2"
+            @action="onRowAction($event, record)"
+          />
+          <span v-else class="hint">—</span>
+        </template>
+        <template #empty>
+          <EmptyState
+            kind="empty"
+            title="服务器上还没有可显示的账号"
+            reason="当前实例没有业务账号，或账号列表不可读。"
+            next="创建账号后，可以在同一页授权、改密或删除。"
+            :cta="manageable ? '创建账号' : ''"
+            @action="createOpen = true"
+          />
+        </template>
+      </UiTable>
+    </div>
   </div>
 
   <ServerUserCreateDialog
     v-model:visible="createOpen"
     :server="server"
-    @created="onCreated"
+    @created="load"
   />
   <ServerUserGrantDialog
     v-if="grantTarget"
@@ -240,70 +274,48 @@ watch(() => props.server.id, load, { immediate: true })
 </template>
 
 <style scoped>
-.panel-tools,
-.row,
-.actions,
-.row-item,
-.status,
-.account-actions {
+.panel {
   display: flex;
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+
+.account,
+.state,
+.form,
+.actions {
+  display: flex;
+  gap: var(--sp-4) var(--sp-8);
+}
+
+.account,
+.form {
+  min-width: 0;
+  flex-direction: column;
+}
+
+.account {
+  align-items: flex-start;
+}
+
+.state,
+.actions {
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-8);
-}
-
-.panel-tools {
-  justify-content: space-between;
-  margin-bottom: var(--sp-8);
-}
-
-.summary {
-  margin-bottom: var(--sp-8);
-}
-
-.table {
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.row-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
-  padding: var(--sp-8);
-  border-bottom: 1px solid var(--color-border-1);
-}
-
-.row-item:last-child {
-  border-bottom: none;
-}
-
-.head {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.mono {
-  font-family: var(--font-family-code);
-  overflow-wrap: anywhere;
-}
-
-.status {
-  gap: var(--sp-4);
-}
-
-.hint,
-.empty {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.empty {
-  padding: var(--sp-12) 0;
 }
 
 .form {
-  display: flex;
-  flex-direction: column;
   gap: var(--sp-8);
 }
 
@@ -312,14 +324,13 @@ watch(() => props.server.id, load, { immediate: true })
   margin-top: var(--sp-16);
 }
 
-@media (max-width: 720px) {
-  .row-item {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  }
+.mono {
+  font-family: var(--font-family-code);
+  overflow-wrap: anywhere;
+}
 
-  .row-item > :nth-child(2),
-  .row-item > :nth-child(3) {
-    display: none;
-  }
+.hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 </style>

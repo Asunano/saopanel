@@ -144,17 +144,21 @@ watch(
 )
 
 watch([tab, sub], () => {
-  void nextTick(() => document.getElementById('main-content')?.scrollTo({ top: 0 }))
+  void nextTick(() => {
+    document.getElementById('main-content')?.scrollTo({ top: 0 })
+    document
+      .querySelector<HTMLElement>('.security-page .ui-page-tabs-panel:not([hidden])')
+      ?.scrollTo({ top: 0 })
+  })
 })
 </script>
 
 <template>
-  <PageShell>
+  <PageShell fill class="security-page">
     <PageHeader
       title="安全"
-      description="按分类检查访问控制、边界防护、证书资产与审计事件；高风险项先处理，写操作先预演再确认。"
+      description="风险概览、访问控制与主机加固；写操作先预演，再输入确认。"
       compact
-      description-collapsible
     >
       <template #extra>
         <span v-if="refreshedAt" class="hint">基线刷新 {{ refreshedAt }}</span>
@@ -201,6 +205,7 @@ watch([tab, sub], () => {
             </template>
             <SecuritySSH
               v-else-if="sub === 'ssh'"
+              class="security-fill"
               :ssh="data.ssh"
               :audit="false"
               @applied="load"
@@ -264,6 +269,38 @@ watch([tab, sub], () => {
 </template>
 
 <style scoped>
+.security-page {
+  height: 100%;
+  min-height: 0;
+  gap: var(--sp-12);
+  overflow: hidden;
+}
+
+.security-page :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--sp-12);
+}
+
+.security-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.security-page :deep(.ui-page-tabs-panel[hidden]) {
+  display: none;
+}
+
+.security-page :deep(.ui-tab-panel) {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
@@ -271,18 +308,33 @@ watch([tab, sub], () => {
 
 .group-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--sp-16);
+  min-height: 0;
   min-width: 0;
 }
 
 .security-fill {
-  min-height: calc(100dvh - 330px);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 @media (max-width: 720px) {
+  .security-page {
+    height: 100%;
+  }
+
+  .security-page :deep(.ui-page-tabs-panel) {
+    padding-bottom: var(--sp-16);
+  }
+
+  .group-body {
+    min-height: 100%;
+  }
+
   .security-fill {
-    min-height: 0;
+    min-height: auto;
   }
 }
 </style>

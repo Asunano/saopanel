@@ -108,12 +108,14 @@ const visibleTotal = computed(() => (props.total > 0 ? props.total : props.data.
 const isEmpty = computed(() => !props.loading && props.data.length === 0)
 const tableScroll = ref<HTMLElement | null>(null)
 const canScrollX = ref(false)
+const scrollAtStart = ref(true)
 const scrollAtEnd = ref(false)
 let resizeObserver: ResizeObserver | null = null
 let xScroller: HTMLElement | null = null
 let xDistance = 0
 
 function updateScrollEnd() {
+  scrollAtStart.value = !xScroller || xScroller.scrollLeft <= 1
   scrollAtEnd.value = !xScroller || xScroller.scrollLeft >= xDistance - 1
 }
 
@@ -125,6 +127,7 @@ function measureOverflow() {
   const el = tableScroll.value
   if (!el) {
     canScrollX.value = false
+    scrollAtStart.value = true
     scrollAtEnd.value = false
     xScroller = null
     xDistance = 0
@@ -242,10 +245,19 @@ const tableSlots = computed(() => {
         <div
           v-else
           class="list-table-shell"
-          :class="{ 'has-more': canScrollX && !scrollAtEnd }"
+          :class="{
+            'has-more': canScrollX && !scrollAtEnd,
+            'has-more-left': canScrollX && !scrollAtStart,
+          }"
           @scroll.capture="updateScrollEnd"
         >
-          <div ref="tableScroll" class="list-table-scroll">
+          <div
+            ref="tableScroll"
+            class="list-table-scroll"
+            role="region"
+            tabindex="0"
+            :aria-label="canScrollX ? '数据表格，可左右滚动查看全部列' : '数据表格'"
+          >
             <UiTable
               :columns="columns"
               :data="data"
@@ -280,7 +292,7 @@ const tableSlots = computed(() => {
             :page-sizes="pageSizes"
             :selection-count="selectedKeys?.length ?? 0"
             :displayed-only="displayedOnly"
-            :overflow-hint="canScrollX && !scrollAtEnd ? '左右滑动查看全部列' : ''"
+            :overflow-hint="canScrollX ? '左右滑动查看全部列' : ''"
             @page-change="emit('page-change', $event)"
             @page-size-change="onPageSize"
           />
@@ -295,7 +307,9 @@ const tableSlots = computed(() => {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 /* Deep targeting clears the card body padding without naming a library class;
@@ -312,7 +326,9 @@ const tableSlots = computed(() => {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
+  overflow: hidden;
   padding: var(--sp-16);
 }
 
@@ -343,13 +359,12 @@ const tableSlots = computed(() => {
   min-height: 0;
   overflow-x: auto;
   overflow-y: auto;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
 }
 
-.list-table-shell.has-more .list-table-scroll {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent);
-}
+.list-table-shell.has-more .list-table-scroll { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent); mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent); }
+.list-table-shell.has-more-left .list-table-scroll { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--sp-32)); mask-image: linear-gradient(to right, transparent, #000 var(--sp-32)); }
+.list-table-shell.has-more.has-more-left .list-table-scroll { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--sp-32), #000 calc(100% - var(--sp-32)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--sp-32), #000 calc(100% - var(--sp-32)), transparent); }
 
 .list-empty {
   display: flex;
