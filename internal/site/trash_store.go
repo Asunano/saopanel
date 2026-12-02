@@ -257,6 +257,9 @@ func ParseSiteSnapshot(raw string) (Site, error) {
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
 		return Site{}, fmt.Errorf("parse site snapshot: %w", err)
 	}
+	if strings.TrimSpace(s.Category) == "" {
+		s.Category = DefaultCategory
+	}
 	return s, nil
 }
 

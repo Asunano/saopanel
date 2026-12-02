@@ -39,7 +39,10 @@ func newTestStore(t *testing.T) *Store {
 func TestSaveAndGet(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	v, err := Normalize(Site{ID: "blog", Name: "博客", Domains: []string{"example.com", "www.example.com"}}, "")
+	v, err := Normalize(Site{
+		ID: "blog", Name: "博客", Category: "客户项目",
+		Domains: []string{"example.com", "www.example.com"},
+	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +59,8 @@ func TestSaveAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "博客" || len(got.Domains) != 2 || got.Root != paths.SiteRoot("blog") || got.Listen != 80 {
+	if got.Name != "博客" || got.Category != "客户项目" || len(got.Domains) != 2 ||
+		got.Root != paths.SiteRoot("blog") || got.Listen != 80 {
 		t.Fatalf("round trip lost a field: %+v", got)
 	}
 	if got.Runtime != RuntimeStatic {
@@ -65,6 +69,61 @@ func TestSaveAndGet(t *testing.T) {
 	if !got.TLS || !got.ForceHTTPS || got.HSTS {
 		t.Fatalf("TLS switches did not round-trip: tls=%v force_https=%v hsts=%v",
 			got.TLS, got.ForceHTTPS, got.HSTS)
+	}
+}
+
+// TestSaveUpdatesCategory: the category belongs to the row, so an upsert has
+// to overwrite it rather than leave the first label behind.
+func TestSaveUpdatesCategory(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	v, err := Normalize(Site{
+		ID: "blog", Domains: []string{"example.com"}, Category: "客户项目",
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := st.Save(ctx, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Category = "内部工具"
+	second, err := st.Save(ctx, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Category != "内部工具" {
+		t.Fatalf("category = %q, want 内部工具", second.Category)
+	}
+	if !second.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("created_at moved: %v -> %v", first.CreatedAt, second.CreatedAt)
+	}
+	got, err := st.Get(ctx, "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Category != "内部工具" {
+		t.Fatalf("stored category = %q, want 内部工具", got.Category)
+	}
+}
+
+// TestSiteSnapshotCarriesCategory: backup and trash store the Site as JSON.
+// The label has to survive that round trip without a second column.
+func TestSiteSnapshotCarriesCategory(t *testing.T) {
+	v := Site{ID: "blog", Name: "博客", Category: "客户项目"}
+	got, err := ParseSiteSnapshot(SiteSnapshot(v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Category != "客户项目" {
+		t.Fatalf("category = %q, want 客户项目", got.Category)
+	}
+	old, err := ParseSiteSnapshot(`{"id":"blog","name":"博客"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Category != DefaultCategory {
+		t.Fatalf("old snapshot category = %q, want %q", old.Category, DefaultCategory)
 	}
 }
 

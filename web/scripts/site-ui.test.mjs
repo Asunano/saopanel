@@ -28,5 +28,32 @@ test('site table keeps probe in the overflow action, not its own column', () => 
 
   assert.doesNotMatch(panel, /title: '探针'/)
   assert.match(panel, /key: 'probe'/)
+  assert.match(panel, /key: 'settings', label: '设置'/)
   assert.match(panel, /<RowActions/)
+})
+
+test('site settings open in a dialog without unmounting the list', () => {
+  const index = read('src/views/site/index.vue')
+  const modal = read('src/views/site/components/SiteSettingsModal.vue')
+
+  assert.match(index, /<SiteListPanel/)
+  assert.match(index, /<SiteSettingsModal/)
+  assert.doesNotMatch(index, /<SiteDetail/)
+  assert.match(index, /query: \{ \.\.\.route\.query, id: site\.id, tab: 'overview' \}/)
+  assert.match(index, /delete query\.id/)
+  assert.match(index, /delete query\.tab/)
+
+  assert.match(modal, /<UiModal/)
+  assert.match(modal, /:width="1100"/)
+  assert.match(modal, /height: '85vh'/)
+  assert.match(modal, /class="settings-nav"/)
+  assert.match(modal, /:active-key="active"/)
+  assert.match(modal, /deleteSite\(/)
+  assert.match(modal, /@click="emit\('probe', site\)"/)
+})
+
+test('site category is a light tag under the site name', () => {
+  const panel = read('src/views/site/components/SiteListPanel.vue')
+
+  assert.match(panel, /<UiTag v-if="record\.category" size="small" color="gray">/)
 })

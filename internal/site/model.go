@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"saopanel/internal/paths"
 )
@@ -31,11 +33,12 @@ const (
 
 // Site is one row plus what the list needs to render it.
 type Site struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Domains []string `json:"domains"`
-	Root    string   `json:"root"`
-	Runtime Runtime  `json:"runtime"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Category string   `json:"category"`
+	Domains  []string `json:"domains"`
+	Root     string   `json:"root"`
+	Runtime  Runtime  `json:"runtime"`
 	// Listen is the port nginx binds. S1 publishes 80 only.
 	Listen int `json:"listen"`
 	// Version is the version of the site's configuration that is current.
@@ -111,8 +114,10 @@ var (
 // Defaults are what the panel chooses for a new site. WebRoot is a package
 // default; the agent re-checks the root against its own configured tree.
 const (
-	DefaultPort = 80
-	MaxDomains  = 16
+	DefaultPort      = 80
+	MaxDomains       = 16
+	DefaultCategory  = "默认分类"
+	MaxCategoryRunes = 64
 )
 
 // WebRoot and LogDir come from internal/paths, which is the only place that
@@ -138,6 +143,11 @@ func Normalize(s Site, webRoot string) (Site, error) {
 	}
 	s.ID = strings.TrimSpace(strings.ToLower(s.ID))
 	s.Name = strings.TrimSpace(s.Name)
+	category, err := normalizeCategory(s.Category)
+	if err != nil {
+		return Site{}, err
+	}
+	s.Category = category
 	s.Root = strings.TrimSpace(s.Root)
 	if s.ID == "" {
 		return Site{}, invalid("id_required", "id is required")
@@ -181,6 +191,22 @@ func Normalize(s Site, webRoot string) (Site, error) {
 	}
 	s.Root = root
 	return s, nil
+}
+
+// normalizeCategory keeps the operator's label while bounding what the panel
+// will store and return. An empty label is meaningful as "not chosen yet", so
+// it becomes the default instead of an empty cell in the list.
+func normalizeCategory(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultCategory, nil
+	}
+	if !utf8.ValidString(raw) || utf8.RuneCountInString(raw) > MaxCategoryRunes ||
+		strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return "", invalid("category_invalid",
+			fmt.Sprintf("category must be at most %d characters and contain no control characters", MaxCategoryRunes))
+	}
+	return raw, nil
 }
 
 // The template follows the runtime: a static site is rendered by the static

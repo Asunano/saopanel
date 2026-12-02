@@ -3,6 +3,7 @@ import type { Site, SiteRuntime } from '../../../api/site'
 export interface SiteFormState {
   id: string
   name: string
+  category: string
   domainsText: string
   runtime: SiteRuntime
   root: string
@@ -13,6 +14,7 @@ export interface SiteFormState {
 
 export type SiteFormField =
   | 'id'
+  | 'category'
   | 'domains'
   | 'runtime'
   | 'root'
@@ -39,11 +41,15 @@ const ROOT_PATTERN = /^\/[A-Za-z0-9._/-]*$/
 const PHP_VERSION_PATTERN = /^\d+\.\d+$/
 const UPSTREAM_HOST_PORT_PATTERN = /^[A-Za-z0-9._-]+:\d{1,5}$/
 const UPSTREAM_UNIX_PATTERN = /^unix:\/[A-Za-z0-9._/-]+$/
+const DATABASE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export const DEFAULT_SITE_CATEGORY = '默认分类'
 
 export function newSiteForm(): SiteFormState {
   return {
     id: '',
     name: '',
+    category: DEFAULT_SITE_CATEGORY,
     domainsText: '',
     runtime: 'static',
     root: '',
@@ -57,6 +63,7 @@ export function formFromSite(site: Site): SiteFormState {
   return {
     id: site.id,
     name: site.name ?? '',
+    category: site.category?.trim() || DEFAULT_SITE_CATEGORY,
     domainsText: (site.domains ?? []).join('\n'),
     runtime: site.runtime ?? 'static',
     root: site.root ?? '',
@@ -82,6 +89,26 @@ export function slugifySiteId(value: string): string {
     .slice(0, 32)
     .replace(/^-+|-+$/g, '')
   return slug || 'site'
+}
+
+/** A legal MySQL/PostgreSQL catalog name derived from the site id. */
+export function databaseNameForSite(id: string): string {
+  const slug = id
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return `site_${slug || 'site'}`.slice(0, 63).replace(/_+$/g, '') || 'site_site'
+}
+
+/** The same identity rules the database server API enforces. */
+export function databaseNameProblem(name: string, maxLength = 64): string {
+  const value = name.trim()
+  if (!value) return '数据库名不能为空'
+  if (value.length > maxLength) return `数据库名最多 ${maxLength} 个字符`
+  if (!DATABASE_NAME_PATTERN.test(value)) {
+    return '只能使用字母、数字或下划线，且以字母或下划线开头'
+  }
+  return ''
 }
 
 export function nextSiteId(source: string, taken: ReadonlySet<string>): string {
@@ -161,6 +188,7 @@ export function payloadFromForm(form: SiteFormState, base?: Site | null): Partia
     ...(base ?? {}),
     id: form.id.trim(),
     name: form.name.trim(),
+    category: form.category.trim() || DEFAULT_SITE_CATEGORY,
     domains: parseDomains(form.domainsText),
     root: form.root.trim(),
     runtime,

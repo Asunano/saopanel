@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// Sites are a list and a detail, not two pages: the selected id lives in the
-// URL so refresh, browser back and a shared link all reopen the same site and
-// section. The list itself only renders what the current filter produced.
+// The selected site and section live in the URL, so refresh and shared links
+// reopen the settings dialog without unmounting the list.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from '../../components/ui'
@@ -15,13 +14,12 @@ import {
 } from '../../api/site'
 import CreateWizard from './components/CreateWizard.vue'
 import SiteListPanel from './components/SiteListPanel.vue'
+import SiteSettingsModal from './components/SiteSettingsModal.vue'
 import SiteTrashDialog from './components/SiteTrashDialog.vue'
 import { useSiteBatch } from './components/useBatch'
-import SiteDetail from './detail.vue'
 
 const route = useRoute()
 const router = useRouter()
-
 const sites = ref<Site[]>([])
 const nginx = ref<NginxState>({ ok: false })
 const confDir = ref('')
@@ -44,6 +42,13 @@ const selectedId = computed(() => String(route.query.id ?? ''))
 const selected = computed(
   () => sites.value.find((site) => site.id === selectedId.value) ?? null,
 )
+const settingsTabs = new Set(
+  'overview config runtime databases logs cert backup versions trash'.split(' '),
+)
+const activeTab = computed(() => {
+  const value = String(route.query.tab ?? 'overview')
+  return settingsTabs.has(value) ? value : 'overview'
+})
 
 const filtered = computed(() => {
   const needle = search.value.trim().toLowerCase()
@@ -92,15 +97,23 @@ function listQuery() {
   return query
 }
 
-function openDetail(site: Site) {
+function openSettings(site: Site) {
   void router.push({
     path: route.path,
     query: { ...route.query, id: site.id, tab: 'overview' },
   })
 }
 
-function closeDetail() {
-  void router.push({ path: route.path, query: listQuery() })
+function closeSettings() {
+  void router.replace({ path: route.path, query: listQuery() })
+}
+
+function setSettingsTab(tab: string) {
+  if (!selectedId.value) return
+  void router.replace({
+    path: route.path,
+    query: { ...route.query, id: selectedId.value, tab },
+  })
 }
 
 function resetFilters() {
@@ -139,7 +152,7 @@ function startEdit(site: Site) {
 
 async function onCreated(site: Site) {
   await refresh()
-  openDetail(sites.value.find((row) => row.id === site.id) ?? site)
+  openSettings(sites.value.find((row) => row.id === site.id) ?? site)
 }
 
 async function onSaved(site: Site) {
@@ -150,18 +163,13 @@ async function onSaved(site: Site) {
   }
 }
 
-async function onBack() {
-  closeDetail()
-  await refresh()
-}
-
 function onUpdated(site: Site) {
   const index = sites.value.findIndex((row) => row.id === site.id)
   if (index >= 0) sites.value[index] = site
 }
 
 async function onDeleted() {
-  closeDetail()
+  closeSettings()
   await refresh()
 }
 
@@ -186,24 +194,15 @@ async function probe(site: Site) {
   }
 }
 
+function probeSelected() {
+  if (selected.value) void probe(selected.value)
+}
+
 onMounted(refresh)
 </script>
 
 <template>
-  <SiteDetail
-    v-if="selected"
-    :site="selected"
-    :web-root="webRoot"
-    :conf-dir="confDir"
-    @back="onBack"
-    @edit="startEdit"
-    @updated="onUpdated"
-    @deleted="onDeleted"
-    @trash-restored="onTrashRestored"
-  />
-
   <SiteListPanel
-    v-else
     :sites="sites"
     :rows="paged"
     :extras="extras"
@@ -226,12 +225,29 @@ onMounted(refresh)
     @refresh="refresh"
     @create="startCreate"
     @trash="trashOpen = true"
-    @detail="openDetail"
-    @edit="startEdit"
+    @settings="openSettings"
     @probe="probe"
     @clear-filters="resetFilters"
     @batch-probe="batchProbe"
     @batch-archive="batchArchive"
+  />
+
+  <SiteSettingsModal
+    v-if="selected"
+    :visible="true"
+    :site="selected"
+    :active-key="activeTab"
+    :web-root="webRoot"
+    :conf-dir="confDir"
+    :probe-busy="busy === selected.id"
+    @update:visible="(value) => !value && closeSettings()"
+    @update:active-key="setSettingsTab"
+    @edit="startEdit"
+    @probe="probeSelected"
+    @refresh="refresh"
+    @updated="onUpdated"
+    @trash-restored="onTrashRestored"
+    @deleted="onDeleted"
   />
 
   <CreateWizard

@@ -1,0 +1,250 @@
+.dialog-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--sp-8);
+}
+
+.dialog-kicker {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  font-weight: 500;
+}
+
+.dialog-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-shell {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.settings-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8) var(--sp-16);
+  padding: var(--sp-12) var(--sp-16);
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
+}
+
+.settings-identity,
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.settings-identity code {
+  color: var(--color-text-2);
+  font-family: var(--font-family-code);
+  font-size: var(--fs-hint);
+}
+
+.identity-separator {
+  color: var(--color-text-4);
+}
+
+.identity-domains {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex: 0 0 176px;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow: auto;
+  padding: var(--sp-8);
+  border-right: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.settings-nav-caption {
+  padding: var(--sp-8) var(--sp-12) var(--sp-4);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  font-weight: 500;
+}
+
+.settings-nav-button {
+  width: 100%;
+  min-height: var(--row-height);
+  padding: var(--sp-8) var(--sp-12);
+  border: 0;
+  border-radius: var(--border-radius-small);
+  background: transparent;
+  color: var(--color-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.settings-nav-button:hover {
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+}
+
+.settings-nav-button.is-active {
+  background: rgba(var(--primary-6), 0.1);
+  box-shadow: inset 2px 0 0 rgb(var(--primary-6));
+  color: rgb(var(--primary-6));
+  font-weight: 600;
+}
+
+.settings-content {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-16);
+  overflow: auto;
+  padding: var(--sp-16) var(--sp-24) var(--sp-24);
+}
+
+.settings-content-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8) var(--sp-16);
+  padding-bottom: var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.settings-content-title {
+  min-width: 0;
+}
+
+.settings-content-title h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.settings-content-title p {
+  margin: var(--sp-4) 0 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.settings-updated {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  white-space: nowrap;
+}
+
+.delete-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.delete-dialog p {
+  margin: 0;
+}
+
+.delete-error {
+  color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
+}
+
+.delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+}
+
+@media (max-width: 720px) {
+  .settings-toolbar {
+    padding: var(--sp-8) var(--sp-12);
+  }
+
+  .settings-identity {
+    flex: 1 1 100%;
+  }
+
+  .settings-main {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 var(--sp-8);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-2);
+    background: transparent;
+    scrollbar-width: none;
+  }
+
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-nav-group {
+    flex-direction: row;
+    gap: 0;
+  }
+
+  .settings-nav-caption {
+    display: none;
+  }
+
+  .settings-nav-button {
+    width: auto;
+    min-height: var(--page-tabs-height);
+    padding: 0 var(--sp-8);
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    white-space: nowrap;
+  }
+
+  .settings-nav-button.is-active {
+    border-bottom-color: rgb(var(--primary-6));
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .settings-content {
+    padding: var(--sp-12);
+  }
+}

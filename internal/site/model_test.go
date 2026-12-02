@@ -30,6 +30,51 @@ func TestNormalizeFillsTheDefaults(t *testing.T) {
 	if v.Name != "blog" {
 		t.Fatalf("name = %q, want the id", v.Name)
 	}
+	if v.Category != DefaultCategory {
+		t.Fatalf("category = %q, want %q", v.Category, DefaultCategory)
+	}
+}
+
+// TestNormalizeCategory pins the label rules: it is trimmed, defaulted when
+// empty, bounded by characters rather than bytes (so a CJK label is not cut
+// short), and refused when a control character would reach the database.
+func TestNormalizeCategory(t *testing.T) {
+	sixtyFour := strings.Repeat("类", MaxCategoryRunes)
+	cases := []struct {
+		name string
+		in   string
+		want string
+		code string
+	}{
+		{"default", "  \t ", DefaultCategory, ""},
+		{"trimmed", "  客户项目  ", "客户项目", ""},
+		{"max runes", sixtyFour, sixtyFour, ""},
+		{"too long", sixtyFour + "类", "", "category_invalid"},
+		{"control character", "生产\n环境", "", "category_invalid"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Normalize(Site{
+				ID: "blog", Domains: []string{"example.com"}, Category: c.in,
+			}, "")
+			if c.code != "" {
+				if err == nil {
+					t.Fatalf("accepted category %q", c.in)
+				}
+				coded, ok := err.(interface{ Code() string })
+				if !ok || coded.Code() != c.code {
+					t.Fatalf("code = %v, want %s", err, c.code)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Category != c.want {
+				t.Fatalf("category = %q, want %q", got.Category, c.want)
+			}
+		})
+	}
 }
 
 // TestNormalizeRefusesWhatItCannotRender: an accepted value that renders

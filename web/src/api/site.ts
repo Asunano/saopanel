@@ -14,6 +14,7 @@ export interface SiteProbe {
 export interface Site {
   id: string
   name: string
+  category?: string
   domains: string[]
   root: string
   runtime: SiteRuntime

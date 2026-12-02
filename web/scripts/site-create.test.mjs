@@ -32,18 +32,97 @@ test('the create/edit dialog is a single-page form with a fixed footer', () => {
   assert.match(wizard, /预览配置/)
   assert.match(wizard, /saveSite\(payloadFromForm\(form\.value, props\.site\)\)/)
   assert.match(wizard, /previewSite\(payloadFromForm\(form\.value, props\.site\)\)/)
-  assert.match(wizard, /if \(isEdit\.value\) emit\('saved'/)
-  assert.match(wizard, /else emit\('created'/)
-  // close() refuses while saving, so a successful submit must clear the flag
-  // before closing or the dialog stays open after the site is created.
-  assert.match(wizard, /saving\.value = false\s+close\(\)/)
-  for (const label of ['域名', '运行环境', '根目录', 'PHP 版本', '上游地址', '高级设置', '站点标识', '显示名称', '模板版本']) {
+  assert.match(wizard, /emit\('saved', res\.site\)/)
+  assert.match(wizard, /if \(closeAfter\) close\(\)/)
+  for (const label of ['域名', '运行环境', '分类', '根目录', 'PHP 版本', '上游地址', '高级设置', '站点标识', '显示名称', '模板版本']) {
     assert.match(fields, new RegExp(label))
   }
   assert.match(fields, /<details[^>]*:open="advanced"/)
   assert.match(fields, /:disabled="isEdit"/)
   assert.match(fields, /@media \(max-width: 640px\)/)
   assert.doesNotMatch(fields, /FTP|一键部署|伪静态|数据库名/)
+})
+
+test('site categories default, echo on edit, and travel in the payload', async () => {
+  const form = await loadSiteForm()
+  assert.equal(form.DEFAULT_SITE_CATEGORY, '默认分类')
+  assert.equal(form.newSiteForm().category, '默认分类')
+  assert.equal(
+    form.formFromSite({ id: 'blog', name: 'Blog', domains: [], root: '/www/blog' }).category,
+    '默认分类',
+  )
+  assert.equal(
+    form.formFromSite({
+      id: 'shop',
+      name: 'Shop',
+      category: '客户站点',
+      domains: [],
+      root: '/www/shop',
+    }).category,
+    '客户站点',
+  )
+  const payload = form.payloadFromForm({
+    ...form.newSiteForm(),
+    id: 'shop',
+    domainsText: 'shop.example.com',
+    category: '  业务站点  ',
+  })
+  assert.equal(payload.category, '业务站点')
+  assert.equal(
+    form.payloadFromForm({ ...form.newSiteForm(), id: 'plain', domainsText: 'plain.example.com' })
+      .category,
+    '默认分类',
+  )
+})
+
+test('database names are safe for MySQL and PostgreSQL', async () => {
+  const form = await loadSiteForm()
+  assert.equal(form.databaseNameForSite('review'), 'site_review')
+  assert.equal(form.databaseNameForSite('my-site'), 'site_my_site')
+  assert.equal(form.databaseNameForSite(''), 'site_site')
+  const long = form.databaseNameForSite('a'.repeat(32))
+  assert.ok(long.length <= 63)
+  assert.match(long, /^[A-Za-z_][A-Za-z0-9_]*$/)
+  assert.match(form.databaseNameProblem(''), /不能为空/)
+  assert.match(form.databaseNameProblem('9bad'), /字母/)
+  assert.match(form.databaseNameProblem('bad-name'), /字母/)
+  assert.equal(form.databaseNameProblem('site_blog'), '')
+  assert.equal(form.databaseNameProblem('a'.repeat(64)), '')
+  assert.match(form.databaseNameProblem('a'.repeat(64), 63), /63/)
+})
+
+test('optional database creation follows the real server API and never hides failures', () => {
+  const wizard = read('src/views/site/components/CreateWizard.vue')
+  const database = read('src/views/site/components/SiteDatabaseFields.vue')
+  const outcome = read('src/views/site/components/SiteDatabaseOutcome.vue')
+  const fields = read('src/views/site/components/SiteFormFields.vue')
+  const apis = read('src/api/database.ts')
+
+  assert.match(wizard, /v-if="!isEdit"/)
+  assert.match(wizard, /SiteDatabaseOutcome/)
+  assert.match(wizard, /:disabled="previewing \|\| databaseBlocked"/)
+  assert.match(wizard, /重试绑定/)
+  assert.match(wizard, /重试建库/)
+  assert.match(wizard, /await saveSite/)
+  assert.match(wizard, /await databaseFlow\.value\.createFor\(res\.site\)/)
+  assert.doesNotMatch(wizard, /createServerDatabase|bindSiteDatabase/)
+
+  assert.match(database, /const enabled = ref\(false\)/)
+  assert.match(database, /management_mode !== 'readonly'/)
+  assert.match(database, /auth_mode === 'socket' \|\| server\.has_admin_secret/)
+  assert.match(database, /没有可写数据库服务器/)
+  assert.match(database, /v-else-if="writableServers\.length"/)
+  assert.match(database, /await createServerDatabase/)
+  assert.match(database, /await bindSiteDatabase/)
+  assert.match(database, /无法创建数据库/)
+  assert.match(database, /已创建，绑定失败/)
+  assert.match(database, /createServerDatabase\(usedServerId\.value, usedName\.value, usedName\.value\)/)
+  assert.match(database, /database_id: database\.value\.id/)
+  assert.match(database, /purpose: usedPurpose\.value/)
+  assert.match(apis, /export async function createServerDatabase[\s\S]*?method: 'POST'/)
+  assert.match(outcome, /站点已创建但数据库失败/)
+  assert.match(fields, /model\.category/)
+  assert.match(fields, /默认分类/)
 })
 
 test('site id is derived from the first domain and stays unique', async () => {
@@ -130,6 +209,7 @@ test('edit payload preserves identity and clears unrelated runtime fields', asyn
     {
       id: 'shop',
       name: ' Shop ',
+      category: '业务站点',
       domainsText: 'shop.example.com',
       runtime: 'static',
       root: '',
@@ -142,6 +222,7 @@ test('edit payload preserves identity and clears unrelated runtime fields', asyn
   assert.equal(payload.created_at, existing.created_at)
   assert.equal(payload.id, 'shop')
   assert.equal(payload.name, 'Shop')
+  assert.equal(payload.category, '业务站点')
   assert.deepEqual(payload.domains, ['shop.example.com'])
   assert.equal(payload.template, 'static')
   assert.equal(payload.php_version, '')

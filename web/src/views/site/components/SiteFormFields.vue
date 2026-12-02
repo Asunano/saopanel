@@ -90,6 +90,17 @@ function onIdInput(value: string) {
     </div>
 
     <label class="field">
+      <span class="field-label">分类</span>
+      <UiInput
+        :model-value="model.category"
+        placeholder="默认分类"
+        maxlength="64"
+        @update:model-value="update('category', $event)"
+      />
+      <span class="hint">用于按业务类型归组，最多 64 个字符。</span>
+    </label>
+
+    <label class="field">
       <span class="field-label">根目录</span>
       <UiInput
         :model-value="model.root"

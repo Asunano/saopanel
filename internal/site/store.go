@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +50,7 @@ func (s *Store) lockSite(id string) func() {
 	return mu.Unlock
 }
 
-const siteColumns = `id, name, domains, root, runtime, listen_port,
+const siteColumns = `id, name, category, domains, root, runtime, listen_port,
 	tls, force_https, hsts, php_version, upstream,
 	version, template, template_version, created_at, updated_at`
 
@@ -62,6 +63,9 @@ const siteColumns = `id, name, domains, root, runtime, listen_port,
 // follows the model, since it is a property of the site itself.
 func (s *Store) Save(ctx context.Context, v Site) (Site, error) {
 	now := s.now().UTC()
+	if strings.TrimSpace(v.Category) == "" {
+		v.Category = DefaultCategory
+	}
 	if v.CreatedAt.IsZero() {
 		v.CreatedAt = now
 	}
@@ -76,17 +80,17 @@ func (s *Store) Save(ctx context.Context, v Site) (Site, error) {
 	}
 	v.UpdatedAt = now
 	err := s.w.Exec(ctx, `INSERT INTO sp_sites
-			(id, name, domains, root, runtime, listen_port, tls, force_https, hsts,
+			(id, name, category, domains, root, runtime, listen_port, tls, force_https, hsts,
 			 php_version, upstream, version, template, template_version, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
-			name=excluded.name, domains=excluded.domains, root=excluded.root,
+			name=excluded.name, category=excluded.category, domains=excluded.domains, root=excluded.root,
 			runtime=excluded.runtime, listen_port=excluded.listen_port,
 			tls=excluded.tls, force_https=excluded.force_https, hsts=excluded.hsts,
 			php_version=excluded.php_version, upstream=excluded.upstream,
 			template=excluded.template, template_version=excluded.template_version,
 			updated_at=excluded.updated_at`,
-		v.ID, v.Name, EncodeDomains(v.Domains), v.Root, string(v.Runtime), v.Listen,
+		v.ID, v.Name, v.Category, EncodeDomains(v.Domains), v.Root, string(v.Runtime), v.Listen,
 		v.TLS, v.ForceHTTPS, v.HSTS, v.PHPVersion, v.Upstream,
 		v.Version, v.Template, v.TemplateVersion,
 		v.CreatedAt.UnixMilli(), v.UpdatedAt.UnixMilli())
@@ -157,7 +161,7 @@ func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var domains, runtime string
 	var tls, forceHTTPS, hsts int
 	var created, updated int64
-	err := row.Scan(&v.ID, &v.Name, &domains, &v.Root, &runtime, &v.Listen,
+	err := row.Scan(&v.ID, &v.Name, &v.Category, &domains, &v.Root, &runtime, &v.Listen,
 		&tls, &forceHTTPS, &hsts, &v.PHPVersion, &v.Upstream,
 		&v.Version, &v.Template, &v.TemplateVersion, &created, &updated)
 	if err != nil {
@@ -169,6 +173,9 @@ func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	}
 	v.Domains = d
 	v.Runtime = Runtime(runtime)
+	if strings.TrimSpace(v.Category) == "" {
+		v.Category = DefaultCategory
+	}
 	v.TLS = tls != 0
 	v.ForceHTTPS = forceHTTPS != 0
 	v.HSTS = hsts != 0

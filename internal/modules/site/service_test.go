@@ -38,6 +38,29 @@ func TestSaveAppliesThenPersists(t *testing.T) {
 	}
 }
 
+// TestSavePersistsCategory: the category is part of the site a save returns
+// and the row the list reads, not a front-end-only label.
+func TestSavePersistsCategory(t *testing.T) {
+	st, c := newFakeStore(), &fakeCaller{readCode: "nginx_missing"}
+	m := newTestModule(t, st, c)
+	in := wantSite()
+	in.Category = "客户项目"
+	saved, _, err := m.Save(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Category != "客户项目" {
+		t.Fatalf("saved category = %q, want 客户项目", saved.Category)
+	}
+	got, err := st.Get(context.Background(), "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Category != "客户项目" {
+		t.Fatalf("stored category = %q, want 客户项目", got.Category)
+	}
+}
+
 // TestSaveRefusedByNginxLeavesNoRow: the failure has to be visible as a failure,
 // not as a site that is listed but not served.
 func TestSaveRefusedByNginxLeavesNoRow(t *testing.T) {

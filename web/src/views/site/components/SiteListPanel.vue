@@ -12,6 +12,7 @@ import {
   UiInput,
   UiPageTabs,
   UiPopconfirm,
+  UiTag,
   type RowActionItem,
 } from '../../../components/ui'
 import type { NginxState, Site, SiteExtra } from '../../../api/site'
@@ -23,10 +24,12 @@ import {
   siteCertCell,
 } from '../format'
 
+type SiteRow = Site & { category?: string }
+
 const props = withDefaults(
   defineProps<{
     sites: Site[]
-    rows: Site[]
+    rows: SiteRow[]
     extras?: Record<string, SiteExtra>
     loading: boolean
     error: string
@@ -55,8 +58,7 @@ const emit = defineEmits<{
   (e: 'refresh'): void
   (e: 'create'): void
   (e: 'trash'): void
-  (e: 'detail', site: Site): void
-  (e: 'edit', site: Site): void
+  (e: 'settings', site: Site): void
   (e: 'probe', site: Site): void
   (e: 'clear-filters'): void
   (e: 'batch-probe'): void
@@ -129,8 +131,7 @@ const selectedSummary = computed(() => {
 
 function rowActions(site: Site): RowActionItem[] {
   return [
-    { key: 'detail', label: '详情' },
-    { key: 'edit', label: '编辑' },
+    { key: 'settings', label: '设置' },
     {
       key: 'probe',
       label: props.busy === site.id ? '探测中…' : '探测',
@@ -140,8 +141,7 @@ function rowActions(site: Site): RowActionItem[] {
 }
 
 function onRowAction(key: string, site: Site) {
-  if (key === 'detail') emit('detail', site)
-  else if (key === 'edit') emit('edit', site)
+  if (key === 'settings') emit('settings', site)
   else if (key === 'probe') emit('probe', site)
 }
 
@@ -230,7 +230,10 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
     <template #name="{ record }">
       <div class="site">
-        <strong>{{ record.name || record.id }}</strong>
+        <div class="site-title">
+          <strong>{{ record.name || record.id }}</strong>
+          <UiTag v-if="record.category" size="small" color="gray">{{ record.category }}</UiTag>
+        </div>
         <code
           v-if="record.domains.length && !compact"
           class="domains"
@@ -311,6 +314,14 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
   display: flex;
   min-width: 0;
   flex-direction: column;
+}
+
+.site-title {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
 }
 
 .domains,
