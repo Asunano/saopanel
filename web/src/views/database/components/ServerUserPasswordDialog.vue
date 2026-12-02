@@ -18,6 +18,7 @@ import {
   type DatabaseUser,
 } from '../../../api/database'
 import { randomPassword } from './password'
+import MaskedSecret from './MaskedSecret.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -64,15 +65,6 @@ async function submit() {
   }
 }
 
-async function copyPassword() {
-  try {
-    await navigator.clipboard.writeText(password.value)
-    toast.success('密码已复制')
-  } catch {
-    toast.error('浏览器不允许写剪贴板，请手动选中复制')
-  }
-}
-
 function close() {
   if (busy.value) return
   emit('update:visible', false)
@@ -99,10 +91,7 @@ watch(
   >
     <template v-if="done">
       <UiAlert type="success">密码已更新。面板不会再显示它，请现在复制保存。</UiAlert>
-      <div class="secret">
-        <code>{{ password }}</code>
-        <UiButton size="small" @click="copyPassword">复制</UiButton>
-      </div>
+      <MaskedSecret :value="password" />
       <p class="hint">不需要旧密码；新密码不会写入审计、日志或数据库记录。</p>
       <div class="actions">
         <UiButton type="primary" @click="close">完成</UiButton>
@@ -149,8 +138,7 @@ watch(
 }
 
 .row,
-.actions,
-.secret {
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -160,20 +148,6 @@ watch(
 .actions {
   justify-content: flex-end;
   margin-top: var(--sp-16);
-}
-
-.secret {
-  margin-top: var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.secret code {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--fs-body);
 }
 
 .hint {

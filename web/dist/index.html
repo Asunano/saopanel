@@ -7,10 +7,114 @@
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#ffffff" />
     <title>saopanel</title>
-    <script type="module" crossorigin src="/assets/index-4caxXXYk.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/style-CsVONvGi.css">
+    <script type="module" crossorigin src="/assets/index-BnjLrMkY.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/style-D81UovBX.css">
   </head>
   <body>
+    <div id="boot" class="boot" role="status" aria-live="polite">
+      <div class="boot-mark" aria-hidden="true">S</div>
+      <div class="boot-text">saopanel 正在加载…</div>
+      <div class="boot-bar" aria-hidden="true"><span></span></div>
+    </div>
     <div id="app"></div>
+    <noscript>
+      <p class="boot-hint">saopanel 需要启用 JavaScript 才能运行。</p>
+    </noscript>
+    <style>
+      .boot {
+        position: fixed;
+        z-index: 9999;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #f5f6f8;
+        color: #4e5969;
+        font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+        transition: opacity 180ms ease;
+      }
+      .boot.is-leaving {
+        pointer-events: none;
+        opacity: 0;
+      }
+      .boot-mark {
+        display: grid;
+        width: 44px;
+        height: 44px;
+        place-items: center;
+        border-radius: 12px;
+        background: #165dff;
+        color: #fff;
+        font-size: 22px;
+        font-weight: 700;
+      }
+      .boot-bar {
+        overflow: hidden;
+        width: 120px;
+        height: 3px;
+        border-radius: 3px;
+        background: #e5e6eb;
+      }
+      .boot-bar span {
+        display: block;
+        width: 45%;
+        height: 100%;
+        border-radius: 3px;
+        background: #165dff;
+        animation: boot-slide 1.1s ease-in-out infinite;
+      }
+      .boot-hint {
+        max-width: 320px;
+        margin: 0;
+        color: #86909c;
+        font-size: 13px;
+        text-align: center;
+      }
+      .boot-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 4px;
+      }
+      .boot-actions button,
+      .boot-actions a {
+        display: inline-flex;
+        min-height: 32px;
+        align-items: center;
+        justify-content: center;
+        padding: 0 14px;
+        border: 1px solid #c9cdd4;
+        border-radius: 6px;
+        background: #fff;
+        color: #1d2129;
+        font: inherit;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .boot-actions button {
+        border-color: #165dff;
+        background: #165dff;
+        color: #fff;
+      }
+      .boot-actions button:hover {
+        background: #0e42d2;
+      }
+      .boot-actions a:hover {
+        border-color: #165dff;
+        color: #165dff;
+      }
+      .boot.is-error .boot-bar {
+        display: none;
+      }
+      @keyframes boot-slide {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(270%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot { transition: none; }
+        .boot-bar span { animation: none; width: 100%; }
+      }
+    </style>
   </body>
 </html>

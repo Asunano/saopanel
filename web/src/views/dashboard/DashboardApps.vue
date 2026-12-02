@@ -130,7 +130,7 @@ watch(() => props.refreshKey, () => void load())
       <div>
         <h2>已安装软件</h2>
         <span class="hint">
-          {{ installed.length ? `共 ${installed.length} 个已安装，最多显示 8 个` : '应用商店中的已安装应用' }}
+          {{ installed.length ? `共 ${installed.length} 个，按运行状态排序` : '应用商店中的已安装应用' }}
         </span>
       </div>
       <RouterLink class="apps-link" to="/appstore">应用商店</RouterLink>
@@ -198,7 +198,17 @@ watch(() => props.refreshKey, () => void load())
 
 <style scoped>
 .apps-card {
+  display: flex;
+  height: 100%;
   min-width: 0;
+  flex-direction: column;
+}
+
+.apps-card > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .apps-head {
@@ -231,7 +241,9 @@ watch(() => props.refreshKey, () => void load())
 
 .app-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: 1 1 auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  align-content: start;
   gap: var(--sp-8);
 }
 
@@ -308,12 +320,6 @@ watch(() => props.refreshKey, () => void load())
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-@media (max-width: 1200px) {
-  .app-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 720px) {

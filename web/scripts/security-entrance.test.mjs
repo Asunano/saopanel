@@ -17,11 +17,12 @@ test('security route still mounts SecurityView', () => {
   assert.match(moduleView, /SecurityView/)
 })
 
-test('SecurityView embeds the entrance settings as a visible tab', () => {
+test('SecurityView embeds the entrance settings inside access control', () => {
   const security = read('src/views/security/index.vue')
+  const categories = read('src/views/security/categories.ts')
   assert.match(security, /import EntrancePanel from '\.\.\/EntrancePanel\.vue'/)
   assert.match(security, /<EntrancePanel embedded/)
-  assert.match(security, /title: '入口门禁'/)
+  assert.match(categories, /title: '入口门禁'/)
   assert.match(security, /<UiPageTabs/)
 })
 

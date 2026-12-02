@@ -106,10 +106,10 @@ watch(
 </script>
 
 <template>
-  <PageShell>
+  <PageShell class="logs-page" :fill="isAdmin">
     <PageHeader
       title="日志"
-      description="查看实时尾部与查询结果、管理切割归档，并检查哈希链审计。全部仅管理员可用。"
+      description="查看实时日志、查询与错误聚合，管理切割归档和审计记录。仅管理员可用。"
       compact
       description-collapsible
     />
@@ -121,53 +121,56 @@ watch(
     <template v-else>
       <UiPageTabs v-model:active-key="activeTab" :items="TABS" aria-label="日志分类">
         <template #tab-view>
-          <UiAlert v-if="error && sources.length" type="error" title="日志源读取失败">
-            {{ error }}
-            <template #action>
-              <UiButton size="small" @click="loadSources">重试</UiButton>
-            </template>
-          </UiAlert>
-          <UiSkeleton v-if="loading && !loaded && !sources.length" :animation="true" />
-          <EmptyState
-            v-else-if="!sources.length"
-            :kind="error ? 'error' : 'empty'"
-            :title="error ? '日志源不可用' : '还没有日志源'"
-            :reason="error || '站点尚未产生访问或错误日志。'"
-            :next="error ? '检查日志模块状态后重试。' : '站点产生日志后，它会自动出现在顶部选择器中。'"
-            cta="刷新日志源"
-            :busy="loading"
-            @action="loadSources"
-          />
-          <template v-else>
-            <LogSourceBar v-model="selected"
-              :sources="sources"
-              :loading="loading"
-              :filter="filter"
-              :tail-state="tailState.state"
-              :following="tailState.follow"
-              @update:filter="filter = $event"
-              @refresh="loadSources"
-              @toggle-pause="togglePause"
-              @toggle-follow="toggleFollow"
-              @reconnect="tailRef?.reconnect()"
+          <div class="log-view">
+            <UiAlert v-if="error && sources.length" type="error" title="日志源读取失败">
+              {{ error }}
+              <template #action>
+                <UiButton size="small" @click="loadSources">重试</UiButton>
+              </template>
+            </UiAlert>
+            <UiSkeleton v-if="loading && !loaded && !sources.length" :animation="true" />
+            <EmptyState
+              v-else-if="!sources.length"
+              class="logs-empty"
+              :kind="error ? 'error' : 'empty'"
+              :title="error ? '日志源不可用' : '还没有日志源'"
+              :reason="error || '站点尚未产生访问或错误日志。'"
+              :next="error ? '检查日志模块状态后重试。' : '站点产生日志后，它会自动出现在顶部选择器中。'"
+              cta="刷新日志源"
+              :busy="loading"
+              @action="loadSources"
             />
-
-            <div class="log-workspace">
-              <LogTailPanel :key="`tail-${selected}`"
-                ref="tailRef"
-                :source="current"
+            <template v-else>
+              <LogSourceBar v-model="selected"
+                :sources="sources"
+                :loading="loading"
                 :filter="filter"
-                @state="onTailState"
+                :tail-state="tailState.state"
+                :following="tailState.follow"
+                @update:filter="filter = $event"
+                @refresh="loadSources"
+                @toggle-pause="togglePause"
+                @toggle-follow="toggleFollow"
+                @reconnect="tailRef?.reconnect()"
               />
-              <div class="log-side">
-                <LogSummaryPanel v-if="isAccess" :source="current" />
-                <UiAlert v-else-if="current" type="info">
-                  只有站点访问日志提供摘要；当前源仍可查看实时尾部和查询结果。
-                </UiAlert>
-                <LogQueryPanel :key="`query-${selected}`" :source="current" />
+
+              <div class="log-workspace">
+                <LogTailPanel :key="`tail-${selected}`"
+                  ref="tailRef"
+                  :source="current"
+                  :filter="filter"
+                  @state="onTailState"
+                />
+                <div class="log-side" :class="{ 'is-query-only': !isAccess }">
+                  <LogSummaryPanel v-if="isAccess" :source="current" />
+                  <UiAlert v-else-if="current" class="log-note" type="info">
+                    只有站点访问日志提供摘要；当前源仍可查看实时尾部与查询结果。
+                  </UiAlert>
+                  <LogQueryPanel :key="`query-${selected}`" :source="current" />
+                </div>
               </div>
-            </div>
-          </template>
+            </template>
+          </div>
         </template>
 
         <template #tab-archive>
@@ -183,24 +186,86 @@ watch(
 </template>
 
 <style scoped>
+.logs-page :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.logs-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.logs-page :deep(.ui-tab-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.log-view {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-16);
+  overflow: hidden;
+}
+
+.logs-empty {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .log-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr);
+  align-items: stretch;
   gap: var(--sp-16);
   min-width: 0;
+  min-height: 0;
 }
 
 .log-side {
   display: flex;
+  min-height: 0;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-16);
 }
 
-@media (min-width: 1440px) {
+.log-side > :not(.log-note) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.log-note {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .log-view {
+    height: auto;
+    min-height: 100%;
+    overflow-y: auto;
+  }
+
   .log-workspace {
-    grid-template-columns: minmax(0, 1.4fr) minmax(360px, 1fr);
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .log-workspace > * {
+    height: 420px;
+    min-height: 420px;
+  }
+
+  .log-side {
+    height: 520px;
+    min-height: 520px;
   }
 }
 </style>

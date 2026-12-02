@@ -15,11 +15,19 @@ export interface CronColumn {
 export const columns: CronColumn[] = [
   { title: '任务', dataIndex: 'name', slotName: 'name', width: 250 },
   { title: '类型', dataIndex: 'type', slotName: 'type', width: 90 },
-  { title: '表达式', dataIndex: 'expr', slotName: 'expr', width: 112 },
+  { title: '表达式', dataIndex: 'expr', slotName: 'expr', width: 100 },
   { title: '上次结果', dataIndex: 'last_status', slotName: 'last', width: 200 },
-  { title: '下次运行', dataIndex: 'next_run', slotName: 'next', width: 140 },
-  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 68 },
-  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 230 },
+  { title: '下次运行', dataIndex: 'next_run', slotName: 'next', width: 110 },
+  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 60 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 120 },
+]
+
+// A phone keeps the task identity, its latest result and the two row actions.
+// Type and schedule remain available in the task sheet and run history.
+export const mobileColumns: CronColumn[] = [
+  { title: '任务', dataIndex: 'name', slotName: 'name', width: 96 },
+  { title: '状态', dataIndex: 'last_status', slotName: 'last', width: 80 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 80 },
 ]
 
 export const statusText: Record<string, string> = {
@@ -33,6 +41,14 @@ export const statusText: Record<string, string> = {
   failed: '失败',
   timeout: '超时',
   canceled: '已取消',
+}
+
+export function statusShort(status: string): string {
+  if (status === 'skipped_overlap') return '已跳过'
+  if (status === 'missed') return '错过'
+  if (status === 'submitted') return '已提交'
+  if (status === 'starting') return '启动中'
+  return statusText[status] ?? status
 }
 
 export const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '—')

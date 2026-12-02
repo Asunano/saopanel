@@ -16,8 +16,10 @@ export const FONT = {
   hint: 12,
   table: 13,
 } as const
-export const PAGE = { maxWidth: 1920, formWidth: 960 } as const
-export const LAYOUT = { sider: 224, rail: 64, topbar: 56 } as const
+// Work surfaces use the whole content pane. Forms stay readable, so only the
+// form layout keeps a fixed cap instead of centring every page at 1920px.
+export const PAGE = { maxWidth: '100%', formWidth: 960 } as const
+export const LAYOUT = { sider: 208, rail: 64, topbar: 56 } as const
 export const DENSITY = {
   rowHeight: 44,
   tableHeaderHeight: 40,
@@ -27,6 +29,7 @@ export const DENSITY = {
   tableFont: FONT.table,
   pageGap: 16,
   pagePadding: 24,
+  pageTabsHeight: 52,
 } as const
 export const SCROLLBAR = { size: 8, radius: 4 } as const
 
@@ -55,8 +58,9 @@ export function applyTokens(): void {
   style.setProperty('--table-font', `${DENSITY.tableFont}px`)
   style.setProperty('--page-gap', `${DENSITY.pageGap}px`)
   style.setProperty('--page-padding', `${DENSITY.pagePadding}px`)
-  style.setProperty('--page-max', `${PAGE.maxWidth}px`)
+  style.setProperty('--page-max', PAGE.maxWidth)
   style.setProperty('--page-form', `${PAGE.formWidth}px`)
+  style.setProperty('--page-tabs-height', `${DENSITY.pageTabsHeight}px`)
   style.setProperty('--sider-w', `${LAYOUT.sider}px`)
   style.setProperty('--sider-rail-w', `${LAYOUT.rail}px`)
   style.setProperty('--topbar-h', `${LAYOUT.topbar}px`)

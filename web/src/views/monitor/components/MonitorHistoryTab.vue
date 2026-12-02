@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   describeMonitorError,
   getHistory,
@@ -23,6 +24,8 @@ import {
 import MetricChart, { type MetricSeries } from './MetricChart.vue'
 
 const props = defineProps<{ refreshKey: number }>()
+const route = useRoute()
+const router = useRouter()
 const nodes = nodeList
 const node = computed({
   get: () => nodeState.nodeId,
@@ -30,11 +33,23 @@ const node = computed({
     selectNode(id)
   },
 })
-const range = ref<'1h' | '24h' | '7d'>('1h')
+const range = computed<'1h' | '24h' | '7d'>({
+  get: () => {
+    const key = String(route.query.range ?? '')
+    return key === '24h' || key === '7d' ? key : '1h'
+  },
+  set: (key) => {
+    const query = { ...route.query }
+    if (key === '1h') delete query.range
+    else query.range = key
+    void router.replace({ query })
+  },
+})
 const history = ref<HistoryResponse | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
+const refreshedAt = ref('')
 let timer: number | undefined
 let historySeq = 0
 
@@ -87,6 +102,7 @@ async function loadHistory() {
     if (seq !== historySeq) return
     history.value = result
     error.value = ''
+    refreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (e) {
     if (seq !== historySeq) return
     error.value = describeMonitorError(e)
@@ -136,111 +152,132 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <Toolbar aria-label="历史指标范围">
-    <template #start>
-      <div class="field">
-        <UiSelect
-          v-model="node"
-          class="node-select"
-          :options="nodeOptions"
-          placeholder="选择节点"
-          aria-label="节点"
-        />
-      </div>
-    </template>
-    <template #context>
-      <div class="range-group" role="group" aria-label="时间范围">
-        <button
-          v-for="item in rangeOptions"
-          :key="item.value"
-          type="button"
-          class="range-button"
-          :class="{ active: range === item.value }"
-          :aria-pressed="range === item.value"
-          @click="setRange(item.value)"
-        >
-          {{ item.label }}
-        </button>
-      </div>
-      <span class="hint">{{ history?.count ?? 0 }} 点 · {{ step }}</span>
-    </template>
-    <template #end>
-      <span class="hint span">{{ span }}</span>
-      <UiButton :loading="refreshing" @click="loadHistory">刷新</UiButton>
-    </template>
-  </Toolbar>
+  <div class="history-workspace">
+    <Toolbar class="history-toolbar" aria-label="历史指标范围">
+      <template #start>
+        <div class="field">
+          <UiSelect
+            v-model="node"
+            class="node-select"
+            :options="nodeOptions"
+            placeholder="选择节点"
+            aria-label="节点"
+          />
+        </div>
+        <div class="range-group" role="group" aria-label="时间范围">
+          <button
+            v-for="item in rangeOptions"
+            :key="item.value"
+            type="button"
+            class="range-button"
+            :class="{ active: range === item.value }"
+            :aria-pressed="range === item.value"
+            @click="setRange(item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </template>
+      <template #context>
+        <span class="hint">{{ history?.count ?? 0 }} 点 · {{ step }}</span>
+      </template>
+      <template #end>
+        <span class="hint span">{{ span }}</span>
+        <span v-if="refreshedAt" class="hint">更新于 {{ refreshedAt }}</span>
+        <UiButton :loading="refreshing" @click="loadHistory">刷新</UiButton>
+      </template>
+    </Toolbar>
 
-  <UiAlert v-if="nodeState.error" type="warning" title="节点上下文">
-    {{ nodeState.error }}
-  </UiAlert>
-  <UiAlert v-if="error && history?.points.length" type="error" title="历史指标刷新失败">
-    {{ error }}
-    <template #action>
-      <UiButton size="small" @click="loadHistory">重试</UiButton>
-    </template>
-  </UiAlert>
+    <UiAlert v-if="nodeState.error" type="warning" title="节点上下文">
+      {{ nodeState.error }}
+    </UiAlert>
+    <UiAlert v-if="error && history?.points.length" type="error" title="历史指标刷新失败">
+      {{ error }}
+      <template #action>
+        <UiButton size="small" @click="loadHistory">重试</UiButton>
+      </template>
+    </UiAlert>
 
-  <UiSkeleton v-if="loading && !history" :animation="true" />
-  <EmptyState
-    v-else-if="nodes.length === 0"
-    title="还没有可选节点"
-    reason="agent 接入并上报快照后，这里会生成持久化历史。"
-    next="先完成节点接入，再回到此页查看时间序列。"
-  />
-  <EmptyState
-    v-else-if="!history?.points.length"
-    :kind="error ? 'error' : 'empty'"
-    :title="error ? '历史指标读取失败' : '所选范围还没有采样点'"
-    :reason="error || '监控采样每 60 秒写入一次；刚启动的面板需要等待一个采样周期。'"
-    :next="error ? '检查监控存储或稍后重试。' : '切换时间范围或稍后刷新。'"
-    :cta="error ? '重试' : ''"
-    @action="loadHistory"
-  />
-  <div v-else class="history-grid">
-    <ChartCard
-      class="full"
-      title="平均负载"
-      description="1 / 5 / 15 分钟系统负载共用同一时间范围"
-      :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
-      :refreshable="false"
-    >
-      <MetricChart :points="history.points" :series="loadSeries" aria-label="平均负载历史曲线" />
-    </ChartCard>
-    <ChartCard
-      title="CPU 使用率"
-      :legend="[{ label: 'CPU', tone: 'info' }]"
-      :refreshable="false"
-    >
-      <MetricChart :points="history.points" :series="cpuSeries" aria-label="CPU 使用率历史曲线" />
-    </ChartCard>
-    <ChartCard
-      title="内存使用率"
-      :legend="[{ label: '内存', tone: 'success' }]"
-      :refreshable="false"
-    >
-      <MetricChart :points="history.points" :series="memSeries" aria-label="内存使用率历史曲线" />
-    </ChartCard>
-    <ChartCard
-      title="根盘使用率"
-      :legend="[{ label: '根盘', tone: 'warning' }]"
-      :refreshable="false"
-    >
-      <MetricChart :points="history.points" :series="diskSeries" aria-label="根盘使用率历史曲线" />
-    </ChartCard>
-    <ChartCard
-      title="网络吞吐"
-      :legend="[
-        { label: '下行', tone: 'info' },
-        { label: '上行', tone: 'success' },
-      ]"
-      :refreshable="false"
-    >
-      <MetricChart :points="history.points" :series="networkSeries" aria-label="网络吞吐历史曲线" />
-    </ChartCard>
+    <div v-if="loading && !history" class="history-grid">
+      <UiSkeleton v-for="index in 5" :key="index" :animation="true" />
+    </div>
+    <EmptyState
+      v-else-if="nodes.length === 0"
+      title="还没有可选节点"
+      reason="agent 接入并上报快照后，这里会生成持久化历史。"
+      next="先完成节点接入，再回到此页查看时间序列。"
+    />
+    <EmptyState
+      v-else-if="!history?.points.length"
+      :kind="error ? 'error' : 'empty'"
+      :title="error ? '历史指标读取失败' : '所选范围还没有采样点'"
+      :reason="error || '监控采样每 60 秒写入一次；刚启动的面板需要等待一个采样周期。'"
+      :next="error ? '检查监控存储或稍后重试。' : '切换时间范围或稍后刷新。'"
+      :cta="error ? '重试' : ''"
+      @action="loadHistory"
+    />
+    <div v-else class="history-grid">
+      <ChartCard
+        class="history-chart full"
+        title="平均负载"
+        description="1 / 5 / 15 分钟系统负载共用同一时间范围"
+        :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
+        :refreshable="false"
+      >
+        <MetricChart :points="history.points" :series="loadSeries" aria-label="平均负载历史曲线" />
+      </ChartCard>
+      <ChartCard
+        class="history-chart"
+        title="CPU 使用率"
+        :legend="[{ label: 'CPU', tone: 'info' }]"
+        :refreshable="false"
+      >
+        <MetricChart :points="history.points" :series="cpuSeries" aria-label="CPU 使用率历史曲线" />
+      </ChartCard>
+      <ChartCard
+        class="history-chart"
+        title="内存使用率"
+        :legend="[{ label: '内存', tone: 'success' }]"
+        :refreshable="false"
+      >
+        <MetricChart :points="history.points" :series="memSeries" aria-label="内存使用率历史曲线" />
+      </ChartCard>
+      <ChartCard
+        class="history-chart"
+        title="根盘使用率"
+        :legend="[{ label: '根盘', tone: 'warning' }]"
+        :refreshable="false"
+      >
+        <MetricChart :points="history.points" :series="diskSeries" aria-label="根盘使用率历史曲线" />
+      </ChartCard>
+      <ChartCard
+        class="history-chart"
+        title="网络吞吐"
+        :legend="[
+          { label: '下行', tone: 'info' },
+          { label: '上行', tone: 'success' },
+        ]"
+        :refreshable="false"
+      >
+        <MetricChart :points="history.points" :series="networkSeries" aria-label="网络吞吐历史曲线" />
+      </ChartCard>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.history-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-16);
+}
+
+.history-toolbar {
+  flex: 0 0 auto;
+}
+
 .field {
   width: 320px;
   max-width: 100%;
@@ -292,19 +329,27 @@ watch(() => props.refreshKey, load)
 
 .history-grid {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(260px, 1fr);
   gap: var(--sp-16);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: var(--sp-4);
 }
 
 .full {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 1439px) {
-  .history-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.history-chart {
+  height: 100%;
+  min-height: 0;
+}
+
+.history-chart :deep(.ui-chart-canvas) {
+  min-height: 0;
 }
 
 @media (max-width: 720px) {
@@ -314,6 +359,17 @@ watch(() => props.refreshKey, load)
 
   .span {
     max-width: 100%;
+  }
+
+  .history-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(240px, auto);
+    overflow-y: visible;
+    padding-right: 0;
+  }
+
+  .full {
+    grid-column: auto;
   }
 }
 </style>

@@ -38,10 +38,10 @@ watch(tab, () => {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell class="monitor-page" fill>
     <PageHeader
       title="监控"
-      description="实时节点快照、7 天历史曲线与阈值告警。"
+      description="查看节点快照、资源趋势与阈值告警；历史图表共用一套节点和时间范围。"
       compact
       description-collapsible
     >
@@ -67,3 +67,30 @@ watch(tab, () => {
     </UiPageTabs>
   </PageShell>
 </template>
+
+<style scoped>
+.monitor-page :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.monitor-page :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.monitor-page :deep(.ui-tab-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 720px) {
+  .monitor-page :deep(.ui-tab-panel) {
+    overflow-y: visible;
+  }
+}
+</style>

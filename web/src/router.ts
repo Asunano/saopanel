@@ -1,6 +1,50 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { loadModules, loadSession, session } from './state'
 
+// A hung request must not trap the app on the boot skeleton forever. The first
+// navigation shares one budget across session and modules, so a slow session
+// cannot push the total wait past this number; later navigations get a fresh
+// budget each.
+const BOOTSTRAP_TIMEOUT_MS = 8000
+
+let bootDeadline = 0
+let bootstrapped = false
+let sessionTried = false
+let modulesTried = false
+
+const BOOT_TIMEOUT = Symbol('bootstrap-timeout')
+
+function remainingBudget(): number {
+  if (bootstrapped) return BOOTSTRAP_TIMEOUT_MS
+  if (!bootDeadline) bootDeadline = Date.now() + BOOTSTRAP_TIMEOUT_MS
+  return Math.max(0, bootDeadline - Date.now())
+}
+
+// Resolve with BOOT_TIMEOUT on timeout and undefined on rejection. The source
+// promise always keeps a rejection handler, so a response that arrives after
+// the timeout cannot become an unhandled rejection. The request itself is
+// never cancelled; a late success still updates the shared state.
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+): Promise<T | undefined | typeof BOOT_TIMEOUT> {
+  if (ms <= 0) {
+    promise.catch(() => undefined)
+    return Promise.resolve(BOOT_TIMEOUT)
+  }
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (value: T | undefined | typeof BOOT_TIMEOUT) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = window.setTimeout(() => finish(BOOT_TIMEOUT), ms)
+    promise.then(finish, () => finish(undefined))
+  })
+}
+
 // Routes carry no module names: everything below /:module is resolved against
 // the registry list from /api/modules (05 §M0-4 ①).
 export const router = createRouter({
@@ -30,15 +74,25 @@ export const router = createRouter({
   ],
 })
 
+// The first navigation is the only one that can leave the boot overlay up, so
+// only it needs the shared budget. Once it settles, each navigation is bounded
+// on its own and the page behind the overlay is already interactive.
+void router.isReady().then(
+  () => {
+    bootstrapped = true
+  },
+  () => {
+    bootstrapped = true
+  },
+)
+
 router.beforeEach(async (to) => {
-  if (!session.loaded) {
-    try {
-      await loadSession()
-    } catch {
-      // The panel is starting or the session endpoint failed; the login page
-      // is the honest destination either way.
-      if (!to.meta.public) return { name: 'login', query: { next: to.fullPath } }
-    }
+  if (!session.loaded && !sessionTried) {
+    sessionTried = true
+    // The timeout and error paths both leave session.authenticated false, so
+    // the checks below send a protected route to the login page. Retrying the
+    // same hung request on every redirect would multiply the wait.
+    await withTimeout(loadSession(), remainingBudget())
   }
 
   if (session.setupRequired && to.name !== 'setup') return { name: 'setup' }
@@ -54,13 +108,13 @@ router.beforeEach(async (to) => {
     return { path: '/settings' }
   }
 
-  if (session.authenticated) {
-    try {
-      await loadModules()
-    } catch {
-      // Menu load failure must not trap the user on a blank page; the view
-      // shows its own error state.
-    }
+  if (session.authenticated && !modulesTried) {
+    modulesTried = true
+    // A failed menu load must not trap the user either; the shell and the
+    // page's own error state are usable without the sidebar. A quick error may
+    // be retried on the next navigation; a timeout must not be.
+    const menu = await withTimeout(loadModules(), remainingBudget())
+    if (menu !== BOOT_TIMEOUT) modulesTried = false
   }
   return true
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Overall, SecurityFinding } from '../../../api/security'
 import {
   EmptyState,
@@ -15,13 +15,27 @@ const props = defineProps<{ findings: SecurityFinding[]; overall: Overall }>()
 
 const page = ref(1)
 const pageSize = ref(10)
+const narrow = ref(false)
 const rank: Record<string, number> = { high: 0, medium: 1, low: 2, info: 3 }
 const labels: Record<string, string> = { high: '高风险', medium: '中风险', low: '低风险', info: '提示' }
-const columns = [
-  { title: '等级', slotName: 'severity', width: 100 },
-  { title: '发现', slotName: 'finding' },
-  { title: '来源', slotName: 'source', width: 220 },
-]
+const columns = computed(() =>
+  narrow.value
+    ? [
+        { title: '等级', slotName: 'severity', width: 92 },
+        { title: '发现', slotName: 'finding' },
+      ]
+    : [
+        { title: '等级', slotName: 'severity', width: 100 },
+        { title: '发现', slotName: 'finding' },
+        { title: '来源', slotName: 'source', width: 220 },
+      ],
+)
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 420 : 720 }))
+let media: MediaQueryList | null = null
+
+function syncNarrow() {
+  narrow.value = media?.matches ?? false
+}
 
 const sorted = computed(() =>
   [...props.findings].sort(
@@ -56,6 +70,16 @@ watch(
     if (page.value > pages) page.value = pages
   },
 )
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+
+onUnmounted(() => {
+  media?.removeEventListener('change', syncNarrow)
+})
 </script>
 
 <template>
@@ -75,7 +99,7 @@ watch(
         :columns="columns"
         :data="paged"
         :pagination="false"
-        :scroll="{ x: '100%', minWidth: 720 }"
+        :scroll="scroll"
         :row-key="rowKey"
       >
         <template #severity="{ record }">
@@ -86,6 +110,7 @@ watch(
             <strong>{{ record.title }}</strong>
             <span>{{ record.detail }}</span>
             <code>{{ record.code }}</code>
+            <span v-if="narrow" class="mono source-inline">{{ record.source }}</span>
           </div>
         </template>
         <template #source="{ record }">
@@ -144,5 +169,10 @@ watch(
 .mono {
   font-family: var(--font-family-code);
   overflow-wrap: anywhere;
+}
+
+.source-inline {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 </style>

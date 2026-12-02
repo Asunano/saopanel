@@ -30,31 +30,16 @@ const state = computed(() => {
       <span v-if="status.api_version" class="hint">API {{ status.api_version }}</span>
     </div>
 
-    <details class="overview" open>
-      <summary>资源概览</summary>
-      <div class="metrics">
-        <span class="metric">
-          <strong>{{ status.containers_running }}</strong>
-          <span>运行中</span>
-        </span>
-        <span class="metric">
-          <strong>{{ status.containers_total }}</strong>
-          <span>容器</span>
-        </span>
-        <span class="metric">
-          <strong>{{ status.images }}</strong>
-          <span>镜像</span>
-        </span>
-        <span class="metric">
-          <strong>{{ status.compose_projects }}</strong>
-          <span>Compose</span>
-        </span>
-      </div>
-    </details>
-
     <div class="where">
       <span v-if="status.node_id" class="hint">节点 <span class="mono">{{ status.node_id }}</span></span>
       <span v-if="status.socket" class="hint mono">{{ status.socket }}</span>
+      <span
+        v-if="status.enabled"
+        class="hint"
+        :title="status.available ? 'daemon 可用' : status.reason || 'daemon 不可用'"
+      >
+        {{ status.available ? '管理已启用' : '管理已启用，daemon 不可用' }}
+      </span>
     </div>
   </section>
 </template>
@@ -72,8 +57,6 @@ const state = computed(() => {
 }
 
 .identity,
-.metrics,
-.metric,
 .where {
   display: flex;
   align-items: center;
@@ -82,24 +65,6 @@ const state = computed(() => {
 
 .identity {
   min-width: 260px;
-}
-
-.overview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.overview summary {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  cursor: pointer;
-  list-style: none;
-}
-
-.overview summary::-webkit-details-marker {
-  display: none;
 }
 
 .pulse {
@@ -128,22 +93,6 @@ const state = computed(() => {
   font-size: var(--fs-hint);
 }
 
-.metrics {
-  gap: var(--sp-16);
-}
-
-.metric {
-  gap: var(--sp-4);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.metric strong {
-  color: var(--color-text-1);
-  font-size: var(--fs-section);
-  font-variant-numeric: tabular-nums;
-}
-
 .where {
   flex-wrap: wrap;
   gap: var(--sp-4) var(--sp-12);
@@ -162,18 +111,8 @@ const state = computed(() => {
 }
 
 @media (max-width: 720px) {
-  .status-bar,
-  .metrics {
+  .status-bar {
     align-items: flex-start;
-  }
-
-  .metrics {
-    width: 100%;
-  }
-
-  .overview {
-    width: 100%;
-    flex-basis: 100%;
   }
 
   .where {

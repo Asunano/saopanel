@@ -16,6 +16,7 @@ const props = withDefaults(
     selectionLabel?: string
     displayedOnly?: boolean
     disabled?: boolean
+    overflowHint?: string
   }>(),
   {
     total: 0,
@@ -27,6 +28,7 @@ const props = withDefaults(
     selectionLabel: '项',
     displayedOnly: false,
     disabled: false,
+    overflowHint: '',
   },
 )
 
@@ -39,6 +41,9 @@ const pages = computed(() =>
   props.displayedOnly ? 1 : Math.max(1, Math.ceil(Math.max(0, props.total) / props.pageSize)),
 )
 const current = computed(() => Math.min(Math.max(1, props.page), pages.value))
+// A single page still needs the total, but previous/next/jump would be dead
+// controls. Keep the page-size choice and hide only the paging block.
+const showPager = computed(() => !props.displayedOnly && pages.value > 1)
 const jump = ref('')
 
 watch(
@@ -75,9 +80,10 @@ function jumpToPage() {
       <span v-if="selectionCount > 0" class="ui-table-selection" role="status">
         已选 {{ selectionCount }} {{ selectionLabel }}
       </span>
-      <span class="ui-table-total">
+      <span class="ui-table-total" aria-live="polite">
         {{ displayedOnly ? `已显示 ${shown} 条` : `共 ${total} 条` }}
       </span>
+      <span v-if="overflowHint" class="ui-table-overflow-hint">{{ overflowHint }}</span>
       <slot name="summary" />
     </div>
 
@@ -89,40 +95,42 @@ function jumpToPage() {
         </select>
         <span>条</span>
       </label>
-      <span class="ui-table-page-count">{{ current }} / {{ pages }}</span>
-      <button
-        type="button"
-        class="ui-table-step"
-        :disabled="disabled || current <= 1"
-        aria-label="上一页"
-        @click="go(current - 1)"
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        class="ui-table-step"
-        :disabled="disabled || current >= pages"
-        aria-label="下一页"
-        @click="go(current + 1)"
-      >
-        ›
-      </button>
-      <label class="ui-table-field">
-        <span>跳至</span>
-        <input
-          v-model="jump"
-          class="ui-table-jump"
-          type="number"
-          inputmode="numeric"
-          min="1"
-          :max="pages"
-          :disabled="disabled"
-          aria-label="跳转页码"
-          @keydown.enter.prevent="jumpToPage"
-        />
-        <span>页</span>
-      </label>
+      <template v-if="showPager">
+        <span class="ui-table-page-count">{{ current }} / {{ pages }}</span>
+        <button
+          type="button"
+          class="ui-table-step"
+          :disabled="disabled || current <= 1"
+          aria-label="上一页"
+          @click="go(current - 1)"
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          class="ui-table-step"
+          :disabled="disabled || current >= pages"
+          aria-label="下一页"
+          @click="go(current + 1)"
+        >
+          ›
+        </button>
+        <label class="ui-table-field">
+          <span>跳至</span>
+          <input
+            v-model="jump"
+            class="ui-table-jump"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            :max="pages"
+            :disabled="disabled"
+            aria-label="跳转页码"
+            @keydown.enter.prevent="jumpToPage"
+          />
+          <span>页</span>
+        </label>
+      </template>
     </nav>
   </footer>
 </template>
@@ -156,6 +164,10 @@ function jumpToPage() {
 .ui-table-selection {
   color: var(--color-text-1);
   font-weight: 500;
+}
+
+.ui-table-overflow-hint {
+  color: rgb(var(--primary-6));
 }
 
 .ui-table-pager {

@@ -55,6 +55,7 @@ test('density tokens freeze row, header, control, table and page rhythm', () => 
   assert.match(tokens, /tableFont: FONT\.table/)
   assert.match(tokens, /pageGap: 16/)
   assert.match(tokens, /pagePadding: 24/)
+  assert.match(tokens, /pageTabsHeight: 52/)
   for (const variable of [
     '--row-height',
     '--table-header-height',
@@ -63,6 +64,7 @@ test('density tokens freeze row, header, control, table and page rhythm', () => 
     '--table-font',
     '--page-gap',
     '--page-padding',
+    '--page-tabs-height',
   ]) {
     assert.match(tokens, new RegExp(variable))
   }
@@ -100,7 +102,8 @@ test('ListPage exposes the three toolbar slots, selection footer and shared foot
   assert.match(list, /name="toolbar"/)
   assert.match(list, /name="selection-footer"/)
   assert.match(list, /<TableFooter/)
-  assert.match(list, /visibleTotal\.value > 10/)
+  assert.match(list, /class="list-pager"/)
+  assert.doesNotMatch(list, /visibleTotal\.value > 10/)
   assert.match(list, /displayed-only="displayedOnly"/)
 })
 
@@ -162,11 +165,11 @@ test('UiModal fixes header and footer while only the body scrolls', () => {
   assert.match(modal, /v-for="\(_, slotName\) in \$slots"/)
 })
 
-test('AppShell keeps the 224px sider, grouped nav, active indicator and rail', () => {
+test('AppShell keeps the compact sider, grouped nav, active indicator and rail', () => {
   const shell = read('src/components/AppShell.vue')
   const tokens = read('src/tokens.ts')
   const css = read('src/styles.css')
-  assert.match(tokens, /LAYOUT = \{ sider: 224, rail: 64, topbar: 56 \}/)
+  assert.match(tokens, /LAYOUT = \{ sider: 208, rail: 64, topbar: 56 \}/)
   assert.match(shell, /<nav class="sider-nav"/)
   assert.match(shell, /class="nav-group-title"/)
   assert.match(shell, /class="nav-item-indicator"/)

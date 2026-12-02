@@ -172,6 +172,15 @@ export function useFileBrowser() {
     if (first) await load(first.path)
   }
 
+  // Retry after a roots failure. If the page never reached a directory, pick
+  // the first usable root so the operator does not have to reload the panel.
+  async function retryRoots(): Promise<void> {
+    await loadRoots()
+    if (currentDir.value) return
+    const first = roots.value.find((root) => root.write) ?? roots.value[0]
+    if (first) await load(first.path)
+  }
+
   function goUp(): Promise<void> {
     return load(parentDir(currentDir.value))
   }
@@ -352,6 +361,7 @@ export function useFileBrowser() {
     selected,
     selectedEntries,
     start,
+    retryRoots,
     load,
     goUp,
     refresh,

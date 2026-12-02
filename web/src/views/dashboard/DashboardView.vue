@@ -172,32 +172,37 @@ watch(() => nodeState.epoch, () => {
 
     <UiPageTabs v-else v-model:active-key="tab" :items="tabs" aria-label="概览分类">
       <template #tab-overview>
-        <DashboardStatus
-          :primary="primary"
-          :health="health"
-          :online-count="onlineCount"
-          :node-count="nodes.length"
-          :refreshed-at="refreshedAt"
-          @open-nodes="tab = 'nodes'"
-        />
-
-        <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
-        <UiCard v-else-if="nodes.length" :bordered="false">
-          <EmptyState
-            title="等待主机指标"
-            reason="节点已连接，但首份快照尚未到达。"
-            next="快照通常在一个上报周期内到达；也可以先查看节点与接入。"
+        <div class="dashboard-overview">
+          <DashboardStatus
+            :primary="primary"
+            :health="health"
+            :online-count="onlineCount"
+            :node-count="nodes.length"
+            :refreshed-at="refreshedAt"
+            @open-nodes="tab = 'nodes'"
           />
-        </UiCard>
 
-        <AssetOverview :refresh-key="dataRefresh" />
-        <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
-        <DashboardInsight
-          v-if="primary"
-          :node-id="primary.id"
-          :is-admin="isAdmin"
-          :refresh-key="dataRefresh"
-        />
+          <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
+          <UiCard v-else-if="nodes.length" :bordered="false">
+            <EmptyState
+              title="等待主机指标"
+              reason="节点已连接，但首份快照尚未到达。"
+              next="快照通常在一个上报周期内到达；也可以先查看节点与接入。"
+            />
+          </UiCard>
+
+          <AssetOverview :refresh-key="dataRefresh" />
+
+          <div class="dashboard-split">
+            <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
+            <DashboardInsight
+              v-if="primary"
+              :node-id="primary.id"
+              :is-admin="isAdmin"
+              :refresh-key="dataRefresh"
+            />
+          </div>
+        </div>
       </template>
 
       <template #tab-nodes>
@@ -213,8 +218,36 @@ watch(() => nodeState.epoch, () => {
 </template>
 
 <style scoped>
+.dashboard-overview {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--page-gap);
+}
+
+.dashboard-split {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--page-gap);
+}
+
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+@media (min-width: 1200px) {
+  .dashboard-split {
+    grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.35fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .dashboard-overview,
+  .dashboard-split {
+    gap: var(--sp-12);
+  }
 }
 </style>

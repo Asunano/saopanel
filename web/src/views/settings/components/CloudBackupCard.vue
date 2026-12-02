@@ -12,6 +12,7 @@ import {
   UiSwitch,
 } from '../../../components/ui'
 import { formatBytes } from '../../logs/format'
+import { useSettingsDirtyFlag } from '../useSettingsDirty'
 import {
   formatRemoteTime,
   limitOptions,
@@ -26,6 +27,8 @@ const {
   endpointHint, webdavHint, rcloneHint, save, discard, testConnection,
   refreshObjects,
 } = useCloudBackup()
+
+useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value)
 </script>
 
 <template>

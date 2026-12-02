@@ -22,4 +22,41 @@ setUnauthorizedHandler(() => {
   }
 })
 
-createApp(App).use(router).mount('#app')
+// Mount immediately. The boot skeleton is an overlay outside #app (index.html),
+// so a slow bootstrap request cannot keep the app from mounting. The router
+// guard bounds its own waits, and the overlay below guarantees the page never
+// ends on an endless spinner or a blank screen.
+const app = createApp(App).use(router)
+app.mount('#app')
+
+const boot = document.getElementById('boot')
+const BOOT_ERROR_AFTER_MS = 12000
+let bootWatchdog = 0
+
+function dismissBoot() {
+  if (!boot) return
+  window.clearTimeout(bootWatchdog)
+  boot.classList.add('is-leaving')
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.setTimeout(() => boot.remove(), reduced ? 0 : 180)
+}
+
+// The router has already timed out its own bootstrap calls by now; this state
+// only appears when a chunk or the HTML shell never arrives, and it is a real
+// action (reload / open login) rather than a spinner that never ends.
+function showBootError() {
+  if (!boot || boot.classList.contains('is-error')) return
+  boot.classList.add('is-error')
+  boot.innerHTML = `
+    <div class="boot-text">页面加载超时，仍未能连接到面板</div>
+    <p class="boot-hint">请检查网络或反向代理，然后重试；也可以先打开登录页。</p>
+    <div class="boot-actions">
+      <button id="boot-retry" type="button">重新加载</button>
+      <a href="/login">打开登录页</a>
+    </div>
+  `
+  boot.querySelector('#boot-retry')?.addEventListener('click', () => window.location.reload())
+}
+
+bootWatchdog = window.setTimeout(showBootError, BOOT_ERROR_AFTER_MS)
+router.isReady().then(dismissBoot, showBootError)

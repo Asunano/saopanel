@@ -361,12 +361,14 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .topbar-theme {
-    display: none;
-  }
-
   .topbar-version {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-end {
+    gap: var(--sp-4);
   }
 }
 </style>

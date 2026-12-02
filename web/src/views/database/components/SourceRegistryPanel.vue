@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The retained read-only registry. It is deliberately its own view, because a
 // source has no server management credentials and a different set of actions.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
   RowActions,
@@ -84,7 +84,7 @@ const paged = computed(() =>
   filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
 )
 
-const columns = [
+const desktopColumns = [
   { title: '数据库', dataIndex: 'display_name', slotName: 'name', width: 240 },
   { title: '引擎', dataIndex: 'engine', slotName: 'engine', width: 120 },
   { title: '查询', dataIndex: 'query_enabled', slotName: 'query', width: 100 },
@@ -92,6 +92,16 @@ const columns = [
   { title: '最近状态', dataIndex: 'last_error_code', slotName: 'probe', width: 180 },
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 108, fixed: 'right' as const },
 ]
+const mobileColumns = [
+  { title: '数据库', dataIndex: 'display_name', slotName: 'name', width: 130 },
+  { title: '引擎', dataIndex: 'engine', slotName: 'engine', width: 90 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 106, fixed: 'right' as const },
+]
+
+const compact = ref(false)
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 326 : 980))
 
 watch([search, engineFilter], () => {
   selectedKeys.value = []
@@ -179,7 +189,15 @@ function onCreated(source: DatabaseSource) {
   emit('open', source)
 }
 
-onMounted(refresh)
+const syncNarrow = (event: MediaQueryListEvent) => (compact.value = event.matches)
+onMounted(() => {
+  void refresh()
+  media = window.matchMedia('(max-width: 720px)')
+  compact.value = media.matches
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
+
 defineExpose({ reload: refresh, apply })
 </script>
 
@@ -242,7 +260,7 @@ defineExpose({ reload: refresh, apply })
         :loading="loading"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: '100%', minWidth: 980 }"
+        :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
         :row-selection="{ type: 'checkbox', showCheckedAll: true, selectedKeys }"

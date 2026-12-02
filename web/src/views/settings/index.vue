@@ -1,338 +1,379 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   PageHeader,
   PageShell,
   SettingsSection,
-  UiAlert,
+  StatusTag,
   UiButton,
-  UiEmpty,
+  UiModal,
   UiPageTabs,
-  UiSkeleton,
-  toast,
 } from '../../components/ui'
-import { AiRequestError, deleteProvider, listProviders, saveProvider, type Provider } from '../../api/ai'
 import { session } from '../../state'
 import PanelTlsCard from '../../components/PanelTlsCard.vue'
 import { usePanelHealth } from './usePanelHealth'
-import PanelInfoCard from './components/PanelInfoCard.vue'
-import ProviderDialog from './components/ProviderDialog.vue'
-import ProviderRow from './components/ProviderRow.vue'
-import TwoFactorCard from './components/TwoFactorCard.vue'
-import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
+import { useSettingsTabs, type SettingsTab } from './useSettingsTabs'
+import { provideSettingsDirtyRegistry } from './useSettingsDirty'
 import AccessNetworkCard from './components/AccessNetworkCard.vue'
-import MaintenanceCard from './components/MaintenanceCard.vue'
-import UpdateCard from './components/UpdateCard.vue'
+import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
+import AiModelSettingsCard from './components/AiModelSettingsCard.vue'
 import CloudBackupCard from './components/CloudBackupCard.vue'
+import MaintenanceCard from './components/MaintenanceCard.vue'
+import PanelInfoCard from './components/PanelInfoCard.vue'
+import SettingsAside from './components/SettingsAside.vue'
+import TwoFactorCard from './components/TwoFactorCard.vue'
+import UpdateCard from './components/UpdateCard.vue'
 import UsersAndKeysCard from './components/UsersAndKeysCard.vue'
-import ModelSettingsModal from '../ai/components/ModelSettingsModal.vue'
-import { useSettingsTabs } from './useSettingsTabs'
 
-const TABS = [
-  { key: 'panel', title: '面板' },
-  { key: 'account', title: '账户安全' },
-  { key: 'access', title: '访问与网络' },
-  { key: 'users', title: '用户与密钥' },
-  { key: 'backup', title: '云备份' },
-  { key: 'update', title: '更新' },
-  { key: 'maintenance', title: '维护' },
-  { key: 'ai', title: 'AI 模型' },
+const TABS: SettingsTab[] = [
+  { key: 'panel', title: '面板', description: '版本、健康与面板 HTTPS 摘要' },
+  { key: 'account', title: '账户安全', description: '两步验证与活跃会话' },
+  { key: 'access', title: '访问与网络', description: 'IP 白名单、端口、HTTPS 与 Docker' },
+  { key: 'users', title: '用户与密钥', description: '账号角色、API 密钥与权限边界' },
+  { key: 'backup', title: '云备份', description: '远端镜像与保留策略' },
+  { key: 'update', title: '更新', description: '签名发布源与升级命令' },
+  { key: 'maintenance', title: '维护', description: '面板自备份与恢复' },
+  { key: 'ai', title: 'AI 模型', description: 'Provider、Key 与推理参数' },
 ]
 
 const route = useRoute()
+const router = useRouter()
 const { tabs, activeTab, applyHashTab: applyTabsHash } = useSettingsTabs(TABS)
+const { health, loading: healthLoading, load: loadHealth } = usePanelHealth()
+const dirtyRegistry = provideSettingsDirtyRegistry()
+const leaveOpen = ref(false)
+const pendingPath = ref('')
+let bypassLeave = false
+let removeRouterGuard: (() => void) | null = null
+
+const dirtyEntries = computed(() =>
+  Object.values(dirtyRegistry).filter((entry) => entry.dirty),
+)
+const hasDirty = computed(() => dirtyEntries.value.length > 0)
+const dirtyLabels = computed(() =>
+  dirtyEntries.value.map((entry) => entry.label).join('、'),
+)
 
 function applyHashTab() {
   if (route.hash === '#ai' && !session.twoFactorSetupRequired) applyTabsHash('#ai', 'ai')
   else applyTabsHash(route.hash, String(route.query.tab ?? 'panel'))
 }
 
-const providers = ref<Provider[]>([])
-const loading = ref(true)
-const error = ref('')
-const unavailable = ref(false)
-const dialogVisible = ref(false)
-const dialogMode = ref<'add' | 'rekey'>('add')
-const dialogProvider = ref<Provider | null>(null)
-const busyId = ref('')
-const paramsVisible = ref(false)
-const paramsProvider = ref<Provider | null>(null)
-const { health, loading: healthLoading, load: loadHealth } = usePanelHealth()
-
-const firstEnabledId = computed(
-  () => providers.value.find((p) => p.enabled && usable(p))?.id ?? '',
-)
-
-// supported is not enough: a legacy row may have kind=openai and a bad URL.
-function usable(provider: Provider): boolean {
-  return (
-    (provider.kind === 'openai' || provider.kind === 'ollama') &&
-    provider.base_url_valid !== false
-  )
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasDirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
 }
 
-function messageOf(e: unknown): string {
-  if (e instanceof AiRequestError) return e.message
-  return e instanceof Error ? e.message : String(e)
+function cancelLeave() {
+  leaveOpen.value = false
+  pendingPath.value = ''
 }
 
-async function load() {
-  loading.value = true
-  try {
-    providers.value = await listProviders()
-    try {
-      const keep = providers.value.find((p) => p.enabled && usable(p))?.id
-      if (await normalizeEnabled(keep)) {
-        providers.value = await listProviders()
-      }
-    } catch {
-      // The list stays; the next toggle or save re-applies the single-model rule.
-    }
-    error.value = ''
-    unavailable.value = false
-  } catch (e) {
-    providers.value = []
-    if (e instanceof AiRequestError && (e.status === 404 || e.status === 503)) {
-      unavailable.value = true
-      error.value = 'AI 模块未启用或不可用'
-    } else {
-      unavailable.value = false
-      error.value = messageOf(e)
-    }
-  } finally {
-    loading.value = false
-  }
+function confirmLeave() {
+  const path = pendingPath.value
+  if (!path) return
+  cancelLeave()
+  bypassLeave = true
+  void router.push(path).finally(() => {
+    bypassLeave = false
+  })
 }
 
-async function normalizeEnabled(keepID?: string): Promise<boolean> {
-  const extras = providers.value.filter((p) => p.enabled && (p.id !== keepID || !usable(p)))
-  for (const extra of extras) {
-    await saveProvider({
-      id: extra.id,
-      kind: extra.kind,
-      base_url: extra.base_url,
-      model: extra.model,
-      enabled: false,
-    })
-  }
-  return extras.length > 0
-}
-
-function openAdd() {
-  dialogMode.value = 'add'
-  dialogProvider.value = null
-  dialogVisible.value = true
-}
-
-function openRekey(provider: Provider) {
-  dialogMode.value = 'rekey'
-  dialogProvider.value = provider
-  dialogVisible.value = true
-}
-
-function openParams(provider: Provider) {
-  paramsProvider.value = provider
-  paramsVisible.value = true
-}
-
-async function toggle(provider: Provider, enabled: boolean) {
-  if (busyId.value || !usable(provider)) return
-  busyId.value = provider.id
-  try {
-    if (enabled) await normalizeEnabled(provider.id)
-    await saveProvider({
-      id: provider.id,
-      kind: provider.kind,
-      base_url: provider.base_url,
-      model: provider.model,
-      enabled,
-    })
-    toast.success(enabled ? '已启用' : '已停用')
-    await load()
-  } catch (e) {
-    toast.error(messageOf(e))
-    await load()
-  } finally {
-    busyId.value = ''
-  }
-}
-
-async function remove(provider: Provider) {
-  if (busyId.value) return
-  busyId.value = provider.id
-  try {
-    await deleteProvider(provider.id)
-    toast.success('已删除')
-    await load()
-  } catch (e) {
-    toast.error(messageOf(e))
-  } finally {
-    busyId.value = ''
-  }
-}
-
-async function afterSaved(saved?: Provider) {
-  if (saved?.enabled && usable(saved)) {
-    providers.value = await listProviders()
-    await normalizeEnabled(saved.id)
-  }
-  await load()
+function focusDirty(tab: string) {
+  activeTab.value = tab
 }
 
 onMounted(async () => {
+  window.addEventListener('beforeunload', onBeforeUnload)
+  removeRouterGuard = router.beforeEach((to, from) => {
+    if (to.path === from.path) return true
+    if (to.name === 'login' || to.name === 'setup') return true
+    if (!hasDirty.value || bypassLeave) return true
+    pendingPath.value = to.fullPath
+    leaveOpen.value = true
+    return false
+  })
   await loadHealth()
   applyHashTab()
   if (session.twoFactorSetupRequired || session.user?.role !== 'admin') {
-    loading.value = false
-  } else {
-    await load()
+    applyTabsHash('#2fa', 'account')
   }
 })
 
-// The AI endpoints are blocked while the session is restricted to 2FA setup.
-watch(
-  () => session.twoFactorSetupRequired,
-  (blocked) => {
-    if (!blocked && session.user?.role === 'admin') void load()
-  },
-)
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  removeRouterGuard?.()
+  removeRouterGuard = null
+})
+
 watch(() => route.hash, applyHashTab)
 </script>
 
 <template>
-  <PageShell>
+  <PageShell class="settings-page">
     <PageHeader
       title="设置"
-      description="面板信息、账户安全、访问控制与更新通道；保存边界按设置区段划分。"
+      description="面板信息、账户安全、访问控制与更新通道；每个设置区独立保存。"
       compact
-    />
-
-    <UiPageTabs v-model:active-key="activeTab" :items="tabs" aria-label="设置分类">
-      <template #tab-panel>
-        <div class="settings-columns">
-          <PanelInfoCard :health="health" :loading="healthLoading" />
-          <PanelTlsCard :health="health" :loading="healthLoading" />
-        </div>
+    >
+      <template #extra>
+        <StatusTag v-if="hasDirty" tone="warning" text="有未保存修改" dot />
       </template>
+    </PageHeader>
 
-      <template #tab-account>
-        <div class="account-columns">
-          <TwoFactorCard />
-          <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
-        </div>
-      </template>
+    <div v-if="hasDirty" class="dirty-strip" role="status" aria-live="polite">
+      <span class="dirty-title">未保存：</span>
+      <button
+        v-for="entry in dirtyEntries"
+        :key="entry.id"
+        type="button"
+        class="dirty-chip"
+        @click="focusDirty(entry.tab)"
+      >
+        {{ entry.label }}
+      </button>
+      <span class="dirty-note">离开或刷新前请先保存或放弃。</span>
+    </div>
 
-      <template #tab-access>
-        <AccessNetworkCard />
-      </template>
-
-      <template #tab-users>
-        <UsersAndKeysCard />
-      </template>
-
-      <template #tab-update>
-        <UpdateCard />
-      </template>
-
-      <template #tab-backup>
-        <CloudBackupCard />
-      </template>
-
-      <template #tab-maintenance>
-        <MaintenanceCard />
-      </template>
-
-      <template #tab-ai>
-        <SettingsSection
-          id="ai"
-          title="AI 模型"
-          description="Key 加密保存在本机，列表里只显示掩码；同一时间只有一个模型在用。"
-          :show-footer="false"
-        >
-          <template #header>
-            <UiButton v-if="providers.length" type="primary" @click="openAdd">添加模型</UiButton>
+    <div class="settings-workspace">
+      <div class="settings-main">
+        <UiPageTabs v-model:active-key="activeTab" :items="tabs" aria-label="设置分类">
+          <template #tab-panel>
+            <div class="panel-columns">
+              <PanelInfoCard :health="health" :loading="healthLoading" />
+              <PanelTlsCard :health="health" :loading="healthLoading" />
+            </div>
+            <SettingsSection
+              title="保存与生效"
+              description="每个设置区独立保存；保存后注意生效方式，避免在维护窗口外误改监听。"
+              :show-footer="false"
+            >
+              <div class="effect-grid">
+                <div class="effect">
+                  <StatusTag tone="success" text="独立保存" />
+                  <p>各设置区互不覆盖；一个区保存失败，不会写入其他区。</p>
+                </div>
+                <div class="effect">
+                  <StatusTag tone="warning" text="需重启" />
+                  <p>端口、TLS、IP 白名单、Docker 与云备份在重启面板后生效。</p>
+                </div>
+                <div class="effect">
+                  <StatusTag tone="info" text="立即生效" />
+                  <p>两步验证、用户、API 密钥和更新通道保存后立即生效。</p>
+                </div>
+              </div>
+            </SettingsSection>
           </template>
 
-          <UiAlert v-if="error" type="error" :title="unavailable ? 'AI 模块不可用' : '读取失败'">
-            {{ error }}
-            <template #action>
-              <UiButton size="small" @click="load">重试</UiButton>
-            </template>
-          </UiAlert>
+          <template #tab-account>
+            <div class="account-columns">
+              <TwoFactorCard />
+              <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
+            </div>
+          </template>
 
-          <UiSkeleton v-else-if="loading" :animation="true" />
+          <template #tab-access>
+            <AccessNetworkCard />
+          </template>
 
-          <div v-else-if="providers.length === 0" class="empty">
-            <UiEmpty description="还没有模型。填一个 OpenAI 兼容服务就能开始对话。" />
-            <UiButton type="primary" @click="openAdd">添加模型</UiButton>
-          </div>
+          <template #tab-users>
+            <UsersAndKeysCard />
+          </template>
 
-          <div v-else class="list">
-            <ProviderRow
-              v-for="provider in providers"
-              :key="provider.id"
-              :provider="provider"
-              :active="provider.id === firstEnabledId"
-              :busy="busyId === provider.id"
-              @toggle="toggle(provider, $event)"
-              @params="openParams(provider)"
-              @rekey="openRekey(provider)"
-              @remove="remove(provider)"
-            />
-          </div>
-        </SettingsSection>
+          <template #tab-backup>
+            <CloudBackupCard />
+          </template>
+
+          <template #tab-update>
+            <UpdateCard />
+          </template>
+
+          <template #tab-maintenance>
+            <MaintenanceCard />
+          </template>
+
+          <template #tab-ai>
+            <AiModelSettingsCard />
+          </template>
+        </UiPageTabs>
+      </div>
+
+      <div class="settings-aside-wrap">
+        <SettingsAside
+          :health="health"
+          :loading="healthLoading"
+          :active-tab="activeTab"
+          :tabs="tabs"
+          @select="activeTab = $event"
+        />
+      </div>
+    </div>
+
+    <UiModal
+      :visible="leaveOpen"
+      title="有未保存的修改"
+      :width="520"
+      @cancel="cancelLeave"
+    >
+      <p class="leave-message">
+        {{ dirtyLabels }} 尚未保存。离开后这些修改会丢失；已保存的设置不受影响。
+      </p>
+      <template #footer>
+        <div class="leave-actions">
+          <UiButton @click="cancelLeave">留在此页</UiButton>
+          <UiButton status="danger" @click="confirmLeave">放弃修改并离开</UiButton>
+        </div>
       </template>
-    </UiPageTabs>
-
-    <ProviderDialog
-      v-model:visible="dialogVisible"
-      :mode="dialogMode"
-      :provider="dialogProvider"
-      @saved="afterSaved"
-    />
-
-    <ModelSettingsModal
-      :visible="paramsVisible"
-      :provider="paramsProvider"
-      @update:visible="paramsVisible = $event"
-      @saved="afterSaved"
-    />
+    </UiModal>
   </PageShell>
 </template>
 
 <style scoped>
-.settings-columns {
+.settings-page {
+  padding-top: var(--sp-16);
+}
+
+.settings-workspace {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
-  gap: var(--sp-16);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
+  gap: var(--sp-16);
+  min-width: 0;
+}
+
+.settings-main {
+  min-width: 0;
+}
+
+.settings-main :deep(.ui-page-tabs) {
+  min-width: 0;
+}
+
+.settings-main :deep(.ui-page-tabs-head) {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--color-bg-1);
+}
+
+.settings-aside-wrap {
+  display: none;
+  min-width: 0;
+}
+
+.panel-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
+  align-items: start;
+  gap: var(--sp-16);
 }
 
 .account-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(680px, 100%), 1fr));
-  gap: var(--sp-16);
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
   align-items: start;
+  gap: var(--sp-16);
 }
 
-.list {
+.effect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--sp-16);
+  padding: var(--sp-16) 0;
+}
+
+.effect {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: var(--sp-8);
-  margin-top: var(--sp-4);
-}
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-8);
 }
 
-.hint {
-  margin: var(--sp-4) 0 0;
+.effect p {
+  margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+  line-height: 1.5;
+}
+
+.dirty-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid rgba(var(--warning-6), 0.28);
+  border-radius: var(--border-radius-medium);
+  background: rgba(var(--warning-6), 0.1);
+}
+
+.dirty-title {
+  color: var(--color-text-1);
+  font-size: var(--fs-hint);
+  font-weight: 600;
+}
+
+.dirty-chip {
+  padding: 0 var(--sp-8);
+  border: 1px solid rgba(var(--warning-6), 0.4);
+  border-radius: var(--border-radius-round);
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  font: inherit;
+  font-size: var(--fs-hint);
+  cursor: pointer;
+}
+
+.dirty-chip:hover {
+  border-color: rgb(var(--warning-6));
+}
+
+.dirty-note {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.leave-message {
+  margin: 0;
+  color: var(--color-text-2);
+  line-height: 1.6;
+}
+
+.leave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+}
+
+@media (min-width: 1280px) {
+  .settings-workspace {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .settings-aside-wrap {
+    position: sticky;
+    top: var(--sp-16);
+    display: block;
+    max-height: calc(
+      100dvh - var(--topbar-h) - var(--page-padding) - var(--page-tabs-height)
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 720px) {
+  .dirty-strip,
+  .leave-actions {
+    align-items: stretch;
+  }
+
+  .dirty-chip {
+    flex: 1 1 auto;
+  }
 }
 </style>

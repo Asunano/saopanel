@@ -16,6 +16,7 @@ import {
   type DatabaseServer,
 } from '../../../api/database'
 import { randomPassword } from './password'
+import MaskedSecret from './MaskedSecret.vue'
 
 const props = defineProps<{ visible: boolean; server: DatabaseServer }>()
 const emit = defineEmits<{
@@ -73,17 +74,6 @@ async function submit() {
   }
 }
 
-async function copyPassword() {
-  const secret = created.value?.password
-  if (!secret) return
-  try {
-    await navigator.clipboard.writeText(secret)
-    toast.success('密码已复制')
-  } catch {
-    toast.error('浏览器不允许写剪贴板，请手动选中复制')
-  }
-}
-
 function close() {
   if (busy.value) return
   emit('update:visible', false)
@@ -105,10 +95,7 @@ watch(
         账号 {{ created.user }}<span v-if="created.host">@{{ created.host }}</span>
         已创建。密码只显示这一次，关闭后无法取回。
       </UiAlert>
-      <div class="secret">
-        <code>{{ created.password }}</code>
-        <UiButton size="small" @click="copyPassword">复制</UiButton>
-      </div>
+      <MaskedSecret :value="created.password" />
       <p class="hint">下一步去「授权」为该账号选择数据库和权限。</p>
     </template>
 
@@ -171,8 +158,7 @@ watch(
 }
 
 .row,
-.actions,
-.secret {
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -182,20 +168,6 @@ watch(
 .actions {
   justify-content: flex-end;
   margin-top: var(--sp-16);
-}
-
-.secret {
-  margin-top: var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.secret code {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--fs-body);
 }
 
 .hint {

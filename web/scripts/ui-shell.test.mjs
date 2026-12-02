@@ -12,17 +12,20 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 test('layout tokens publish the wider workspace and form cap', () => {
   const tokens = read('src/tokens.ts')
-  assert.match(tokens, /PAGE = \{ maxWidth: 1920, formWidth: 960 \}/)
-  assert.match(tokens, /LAYOUT = \{ sider: 224, rail: 64, topbar: 56 \}/)
+  assert.match(tokens, /PAGE = \{ maxWidth: '100%', formWidth: 960 \}/)
+  assert.match(tokens, /LAYOUT = \{ sider: 208, rail: 64, topbar: 56 \}/)
   assert.match(tokens, /--page-max/)
   assert.match(tokens, /--page-form/)
   assert.match(tokens, /--sider-rail-w/)
 })
 
-test('PageShell uses the shared max width and FormPage opts into the form cap', () => {
+test('PageShell fills the content pane and FormPage opts into the form cap', () => {
   const shell = read('src/components/ui/PageShell.vue')
   const form = read('src/components/ui/FormPage.vue')
+  assert.match(shell, /width: 100%/)
   assert.match(shell, /max-width: var\(--page-max\)/)
+  assert.doesNotMatch(shell, /margin: 0 auto/)
+  assert.match(shell, /margin-inline: auto/)
   assert.match(shell, /page-shell-form/)
   assert.match(form, /<PageShell form>/)
 })
@@ -40,11 +43,12 @@ test('ListPage uses a fluid table with a readable narrow-screen floor', () => {
   assert.match(list, /:scroll="\{ x: '100%', minWidth: scrollX \}"/)
 })
 
-test('topbar and page content use the same centered grid', () => {
+test('topbar and page content use the full content width', () => {
   const css = read('src/styles.css')
   const block = css.match(/\.topbar-inner \{([\s\S]*?)\n\}/)?.[1] ?? ''
-  assert.match(block, /max-width: var\(--page-max\)/)
-  assert.match(block, /margin: 0 auto/)
+  assert.match(block, /width: 100%/)
+  assert.doesNotMatch(block, /max-width:/)
+  assert.doesNotMatch(block, /margin: 0 auto/)
   assert.match(css, /height: 100dvh/)
   assert.match(css, /width: var\(--sider-w\)/)
   assert.match(css, /@media \(max-width: 900px\)/)
@@ -96,10 +100,14 @@ test('UiPageTabs supports count/status badges and scrolls instead of wrapping', 
   )
 })
 
-test('security page is split into six URL-backed categories', () => {
+test('security page is split into six URL-backed top categories', () => {
   const security = read('src/views/security/index.vue')
-  for (const key of ['overview', 'ssh', 'firewall', 'ports', 'assets', 'entrance']) {
-    assert.match(security, new RegExp(`key: '${key}'`))
+  const categories = read('src/views/security/categories.ts')
+  for (const key of ['overview', 'access', 'edge', 'assets', 'audit', 'hardening']) {
+    assert.match(categories, new RegExp(`key: '${key}'`))
+  }
+  for (const key of ['ssh', 'firewall', 'ports', 'entrance']) {
+    assert.match(categories, new RegExp(`${key}: \\{ tab:`))
   }
   assert.match(security, /route\.query\.tab/)
   assert.match(security, /<UiPageTabs/)
@@ -111,10 +119,11 @@ test('security page is split into six URL-backed categories', () => {
 
 test('security categories carry live counts and entrance status', () => {
   const security = read('src/views/security/index.vue')
+  const categories = read('src/views/security/categories.ts')
   const entrance = read('src/views/security/components/EntranceSettings.vue')
-  assert.match(security, /const tabs = computed<TabItem\[\]>\(\(\) =>/)
-  assert.match(security, /badge: highRisks \? String\(highRisks\)/)
-  assert.match(security, /badge: String\(baseline\.ports\.count\)/)
+  assert.match(security, /groupItems/)
+  assert.match(categories, /badge: high \? String\(high\)/)
+  assert.match(categories, /badge: String\(baseline\.ports\.count\)/)
   assert.match(security, /entranceEnabled/)
   assert.match(security, /<EntrancePanel embedded @status="entranceEnabled = \$event" \/>/)
   assert.match(entrance, /emit\('status', info\.value\.enabled\)/)

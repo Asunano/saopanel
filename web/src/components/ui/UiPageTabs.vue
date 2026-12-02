@@ -3,7 +3,16 @@
 // wrapper owns the roving focus, lazy mounting and the URL-facing item shape.
 // The header is a real tablist rather than a shrinking control, so a phone
 // scrolls the categories instead of truncating the last one.
-import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  useId,
+  watch,
+} from 'vue'
 import StatusTag from './StatusTag.vue'
 import type { StatusTone } from './tone'
 
@@ -29,6 +38,9 @@ const emit = defineEmits<{ (e: 'update:activeKey', key: string): void }>()
 const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 const track = ref<HTMLElement | null>(null)
 const mounted = reactive(new Set<string>())
+const canLeft = ref(false)
+const canRight = ref(false)
+let resizeObserver: ResizeObserver | null = null
 
 const active = computed(() => {
   const item = props.items.find((entry) => entry.key === props.activeKey)
@@ -70,6 +82,42 @@ function onKeydown(event: KeyboardEvent) {
   void nextTick(() => buttons[next]?.focus())
 }
 
+// The tab strip never wraps. A gradient mask plus arrow buttons make the
+// off-screen categories discoverable on a laptop or phone.
+function updateScrollHints() {
+  const el = track.value
+  if (!el) {
+    canLeft.value = false
+    canRight.value = false
+    return
+  }
+  const max = el.scrollWidth - el.clientWidth
+  canLeft.value = el.scrollLeft > 1
+  canRight.value = max > 1 && el.scrollLeft < max - 1
+}
+
+function scrollBy(direction: -1 | 1) {
+  const el = track.value
+  if (!el) return
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollBy({
+    left: direction * Math.max(el.clientWidth * 0.6, 120),
+    behavior: reduced ? 'auto' : 'smooth',
+  })
+}
+
+onMounted(() => {
+  updateScrollHints()
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(updateScrollHints)
+  if (track.value) resizeObserver.observe(track.value)
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
 watch(
   active,
   (key) => {
@@ -86,17 +134,20 @@ watch(
       track.value?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
     ).find((entry) => entry.dataset.tabKey === key)
     item?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    updateScrollHints()
   },
   { immediate: true },
 )
 
 watch(
   () => props.items.map((item) => `${item.key}:${item.disabled ? '1' : '0'}`).join('|'),
-  () => {
+  async () => {
     const first = props.items.find((item) => !item.disabled)
     if (first && !props.items.some((item) => item.key === props.activeKey && !item.disabled)) {
       emit('update:activeKey', first.key)
     }
+    await nextTick()
+    updateScrollHints()
   },
 )
 </script>
@@ -104,30 +155,61 @@ watch(
 <template>
   <div class="ui-page-tabs">
     <div class="ui-page-tabs-head">
-      <div ref="track" class="ui-page-tabs-track" role="tablist" :aria-label="ariaLabel" @keydown="onKeydown">
+      <div
+        class="ui-page-tabs-scroll"
+        :class="{ 'can-left': canLeft, 'can-right': canRight }"
+      >
         <button
-          v-for="item in items"
-          :id="tabID(item.key)"
-          :key="item.key"
+          v-if="canLeft"
           type="button"
-          role="tab"
-          class="ui-page-tab"
-          :class="{ 'is-active': item.key === active }"
-          :data-tab-key="item.key"
-          :aria-selected="item.key === active"
-          :aria-controls="panelID(item.key)"
-          :tabindex="item.key === active ? 0 : -1"
-          :disabled="item.disabled"
-          :title="item.hint"
-          @click="select(item.key)"
+          class="ui-page-tabs-nav is-left"
+          aria-label="向左滚动分类"
+          @click="scrollBy(-1)"
         >
-          <span>{{ item.title }}</span>
-          <StatusTag
-            v-if="item.badge !== undefined && item.badge !== ''"
-            class="ui-page-tab-badge"
-            :tone="item.tone ?? 'neutral'"
-            :text="String(item.badge)"
-          />
+          ‹
+        </button>
+        <div
+          ref="track"
+          class="ui-page-tabs-track"
+          role="tablist"
+          aria-orientation="horizontal"
+          :aria-label="ariaLabel"
+          @scroll="updateScrollHints"
+          @keydown="onKeydown"
+        >
+          <button
+            v-for="item in items"
+            :id="tabID(item.key)"
+            :key="item.key"
+            type="button"
+            role="tab"
+            class="ui-page-tab"
+            :class="{ 'is-active': item.key === active }"
+            :data-tab-key="item.key"
+            :aria-selected="item.key === active"
+            :aria-controls="panelID(item.key)"
+            :tabindex="item.key === active ? 0 : -1"
+            :disabled="item.disabled"
+            :title="item.hint"
+            @click="select(item.key)"
+          >
+            <span>{{ item.title }}</span>
+            <StatusTag
+              v-if="item.badge !== undefined && item.badge !== ''"
+              class="ui-page-tab-badge"
+              :tone="item.tone ?? 'neutral'"
+              :text="String(item.badge)"
+            />
+          </button>
+        </div>
+        <button
+          v-if="canRight"
+          type="button"
+          class="ui-page-tabs-nav is-right"
+          aria-label="向右滚动分类"
+          @click="scrollBy(1)"
+        >
+          ›
         </button>
       </div>
       <div v-if="$slots.extra" class="ui-page-tabs-extra">
@@ -165,26 +247,63 @@ watch(
 .ui-page-tabs-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: stretch;
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
+  min-height: var(--page-tabs-height);
   border-bottom: 1px solid var(--color-border-2);
+}
+
+.ui-page-tabs-scroll {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ui-page-tabs-track {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
+  min-height: var(--page-tabs-height);
   max-width: 100%;
   gap: var(--sp-4);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   white-space: nowrap;
+  scroll-behavior: smooth;
 }
 
 .ui-page-tabs-track::-webkit-scrollbar {
   display: none;
+}
+
+.ui-page-tabs-scroll.can-left .ui-page-tabs-track {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--sp-24));
+  mask-image: linear-gradient(to right, transparent, #000 var(--sp-24));
+}
+
+.ui-page-tabs-scroll.can-right .ui-page-tabs-track {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--sp-24));
+  mask-image: linear-gradient(to left, transparent, #000 var(--sp-24));
+}
+
+.ui-page-tabs-scroll.can-left.can-right .ui-page-tabs-track {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--sp-24),
+    #000 calc(100% - var(--sp-24)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--sp-24),
+    #000 calc(100% - var(--sp-24)),
+    transparent
+  );
 }
 
 .ui-page-tab {
@@ -192,7 +311,8 @@ watch(
   flex: 0 0 auto;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
+  min-height: var(--page-tabs-height);
+  padding: 0 var(--sp-16);
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -257,7 +377,7 @@ watch(
     flex-wrap: wrap;
   }
 
-  .ui-page-tabs-track,
+  .ui-page-tabs-scroll,
   .ui-page-tabs-extra {
     flex-basis: 100%;
   }

@@ -55,7 +55,7 @@ function pick(event: Event) {
 
 <template>
   <div class="toolbar">
-    <div class="row">
+    <div class="row nav-row">
       <UiButton size="small" :disabled="!canGoUp" @click="emit('up')">上一级</UiButton>
       <nav v-if="breadcrumbs.length > 1" class="crumbs" aria-label="当前路径">
         <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
@@ -94,6 +94,26 @@ function pick(event: Event) {
       <div class="search-slot">
         <slot name="search" />
       </div>
+    </div>
+
+    <div class="row action-row">
+      <UiButton type="primary" :disabled="!writable || busy" @click="fileInput?.click()">
+        上传文件
+      </UiButton>
+      <UiButton :disabled="!writable || busy" @click="emit('mkdir')">新建文件夹</UiButton>
+      <UiButton :disabled="!selectedCount || busy" @click="emit('compress')">
+        压缩所选<span v-if="selectedCount">（{{ selectedCount }}）</span>
+      </UiButton>
+      <span v-if="selectedCount" class="hint">已选 {{ selectedCount }} 项</span>
+      <span v-if="writable && uploadProgress < 0" class="hint">
+        可拖拽文件到列表上传，写操作经审批并保留快照
+      </span>
+      <span v-if="uploadProgress >= 0" class="upload-state" role="status">
+        <span>正在上传 {{ uploadIndex }}/{{ uploadCount }}</span>
+        <span class="upload-name" :title="uploadName">{{ uploadName }}</span>
+        <span>{{ uploadProgress }}%</span>
+      </span>
+      <span class="spacer" />
       <div class="view-toggle" role="group" aria-label="文件视图">
         <button
           type="button"
@@ -113,25 +133,6 @@ function pick(event: Event) {
         </button>
       </div>
       <UiButton size="small" @click="emit('trash')">回收站</UiButton>
-    </div>
-
-    <div class="row">
-      <UiButton type="primary" :disabled="!writable || busy" @click="fileInput?.click()">
-        上传文件
-      </UiButton>
-      <UiButton :disabled="!writable || busy" @click="emit('mkdir')">新建文件夹</UiButton>
-      <UiButton :disabled="!selectedCount || busy" @click="emit('compress')">
-        压缩所选<span v-if="selectedCount">（{{ selectedCount }}）</span>
-      </UiButton>
-      <span v-if="selectedCount" class="hint">已选 {{ selectedCount }} 项</span>
-      <span v-if="writable && uploadProgress < 0" class="hint">
-        可拖拽文件到列表上传，写操作经审批并保留快照
-      </span>
-      <span v-if="uploadProgress >= 0" class="upload-state" role="status">
-        <span>正在上传 {{ uploadIndex }}/{{ uploadCount }}</span>
-        <span class="upload-name" :title="uploadName">{{ uploadName }}</span>
-        <span>{{ uploadProgress }}%</span>
-      </span>
       <input ref="fileInput" type="file" class="hidden-input" multiple @change="pick" />
     </div>
   </div>
@@ -240,6 +241,8 @@ function pick(event: Event) {
 
 .search-slot {
   min-width: 0;
+  flex: 1 1 220px;
+  max-width: 420px;
 }
 
 .view-toggle {
@@ -302,8 +305,13 @@ function pick(event: Event) {
   }
 
   .search-slot {
+    max-width: none;
     flex: 1 1 100%;
     order: 5;
+  }
+
+  .action-row {
+    align-items: flex-start;
   }
 
   .jump-pop {

@@ -21,9 +21,10 @@ import DockerComposeTab from './components/DockerComposeTab.vue'
 import DockerContainersTab from './components/DockerContainersTab.vue'
 import DockerImagesTab from './components/DockerImagesTab.vue'
 import DockerNetworksTab from './components/DockerNetworksTab.vue'
-import DockerStatusBar from './components/DockerStatusBar.vue'
+import DockerOverviewTab from './components/DockerOverviewTab.vue'
 
 const TABS = [
+  { key: 'overview', title: '总览' },
   { key: 'containers', title: '容器' },
   { key: 'images', title: '镜像' },
   { key: 'networks', title: '网络' },
@@ -38,16 +39,32 @@ const status = ref<DockerStatus | null>(null)
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
+const networkCount = ref<number | null>(null)
 
 const tab = computed({
   get: () => {
     const key = String(route.query.tab ?? '')
-    return VALID_TABS.has(key) ? key : 'containers'
+    return VALID_TABS.has(key) ? key : 'overview'
   },
   set: (key: string) => {
     void router.replace({ query: { ...route.query, tab: key } })
   },
 })
+
+const canManage = computed(
+  () => isAdmin.value && !!status.value?.enabled && !!status.value?.available,
+)
+
+const tabItems = computed(() =>
+  TABS.map((item) => {
+    let badge: number | undefined
+    if (item.key === 'containers') badge = status.value?.containers_total
+    else if (item.key === 'images') badge = status.value?.images
+    else if (item.key === 'networks') badge = networkCount.value ?? undefined
+    else if (item.key === 'compose') badge = status.value?.compose_projects
+    return { ...item, badge, tone: 'neutral' as const }
+  }),
+)
 
 function scrollToTop() {
   document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'auto' })
@@ -97,10 +114,10 @@ watch(tab, () => {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell :fill="canManage">
     <PageHeader
       title="容器"
-      description="管理本机 Docker 容器、镜像、网络和 Compose 项目；v1 仅本机/同机 agent。默认关闭，写操作与日志/资源受白名单约束。"
+      description="管理本机 Docker 容器、镜像、网络和 Compose 项目；写操作、日志与资源读取受白名单和二次确认保护。"
       compact
       description-collapsible
     >
@@ -127,8 +144,6 @@ watch(tab, () => {
       <UiSkeleton v-if="loading && !status" :animation="true" />
 
       <template v-else-if="status">
-        <DockerStatusBar :status="status" />
-
         <UiCard v-if="!status.enabled" :bordered="false" title="Docker 管理默认关闭">
           <UiAlert type="warning" title="需要显式开启">
             模块始终注册，方便说明原因，但关闭时不会发布任何 Docker AI 工具，也不会响应管理请求。
@@ -179,12 +194,19 @@ watch(tab, () => {
           </template>
         </UiAlert>
 
-        <UiPageTabs
-          v-else
-          v-model:active-key="tab"
-          :items="TABS"
-          aria-label="Docker 分类"
-        >
+        <div v-else class="docker-fill">
+          <UiPageTabs
+            v-model:active-key="tab"
+            :items="tabItems"
+            aria-label="Docker 分类"
+          >
+          <template #tab-overview>
+            <DockerOverviewTab
+              :status="status"
+              @navigate="tab = $event"
+              @network-count="networkCount = $event"
+            />
+          </template>
           <template #tab-containers>
             <DockerContainersTab @changed="refreshCounts" />
           </template>
@@ -197,13 +219,40 @@ watch(tab, () => {
           <template #tab-compose>
             <DockerComposeTab @changed="refreshCounts" />
           </template>
-        </UiPageTabs>
+          </UiPageTabs>
+        </div>
       </template>
     </template>
   </PageShell>
 </template>
 
 <style scoped>
+.docker-fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.docker-fill :deep(.ui-page-tabs) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.docker-fill :deep(.ui-page-tabs-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.docker-fill :deep(.ui-tab-panel) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
 .setup {
   margin-top: var(--sp-16);
 }

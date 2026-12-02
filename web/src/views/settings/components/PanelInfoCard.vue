@@ -81,7 +81,7 @@ const facts = computed(() => [
     value: props.health?.version || (props.loading ? '读取中' : '不可用'),
   },
   {
-    label: 'commit',
+    label: '构建',
     value: props.health?.commit || (props.loading ? '读取中' : '不可用'),
   },
   {
@@ -122,7 +122,7 @@ onMounted(loadAuxiliary)
 <template>
   <SettingsSection
     title="面板信息"
-    description="健康接口只返回 HTTPS 第二监听；HTTP 入口与模块开关由 panel.yaml 决定。"
+    description="版本、数据目录、数据库与模块入口；监听和模块开关的修改需要编辑 panel.yaml 后重启。"
     :show-footer="false"
   >
     <template #header>
@@ -149,11 +149,11 @@ onMounted(loadAuxiliary)
       <template #hint>
         <span v-if="nodesState === 'error'">节点列表不可用，在线节点数暂时无法确认。</span>
         <span v-if="modulesState === 'error'">模块列表不可用，系统页和安全页链接暂时无法确认。</span>
-        <span>数据来自 /api/health、/api/nodes 和 /api/modules。</span>
+        <span>状态来自面板健康检查、节点列表和模块列表。</span>
       </template>
     </SettingsRow>
 
-    <UiAlert type="info" title="panel.yaml 修改需重启">
+    <UiAlert type="info" title="修改监听或模块开关需重启">
       监听地址、模块开关、数据库路径等配置在 panel.yaml 中修改；保存后需要重启面板，
       不支持热切换。
     </UiAlert>

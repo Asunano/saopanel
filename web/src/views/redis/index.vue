@@ -8,7 +8,6 @@ import {
   UiButton,
   UiSkeleton,
 } from '../../components/ui'
-import RedisBackups from './components/RedisBackups.vue'
 import RedisKeyWorkspace from './components/RedisKeyWorkspace.vue'
 import RedisStatusCard from './components/RedisStatusCard.vue'
 
@@ -51,7 +50,7 @@ onMounted(loadStatus)
 </script>
 
 <template>
-  <PageShell>
+  <PageShell fill class="redis-page">
     <PageHeader
       title="Redis"
       description="Redis 状态、keyspace、key 详情与 RDB 备份；面板不读取明文密码。"
@@ -75,19 +74,46 @@ onMounted(loadStatus)
     <RedisStatusCard v-else-if="status" :status="status" />
 
     <RedisKeyWorkspace
+      class="redis-workspace"
       ref="workspace"
       @changed="loadStatus"
       @refresh="refreshAll"
     />
-
-    <RedisBackups />
   </PageShell>
 </template>
 
 <style scoped>
+.redis-page {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.redis-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .hint {
   margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+/* A phone cannot give the status strip and a full-height workspace the same
+   viewport. Let the page scroll, and keep the keyspace itself a bounded
+   work surface with its own scrollbar. */
+@media (max-width: 720px) {
+  .redis-page {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .redis-workspace {
+    flex: 0 0 auto;
+    height: 70dvh;
+    min-height: 480px;
+  }
 }
 </style>

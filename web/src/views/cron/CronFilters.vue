@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { UiButton, UiInput } from '../../components/ui'
 import type { CronFilter } from './useCronPage'
 
-defineProps<{ refreshing: boolean }>()
+withDefaults(
+  defineProps<{ counts?: Partial<Record<CronFilter, number>> }>(),
+  { counts: () => ({}) },
+)
 const typeFilter = defineModel<CronFilter>('typeFilter', { required: true })
-const search = defineModel<string>('search', { required: true })
-const emit = defineEmits<{ (e: 'refresh'): void }>()
 
 const filters: { key: CronFilter; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -27,31 +27,27 @@ const filters: { key: CronFilter; label: string }[] = [
       :aria-pressed="typeFilter === item.key"
       @click="typeFilter = item.key"
     >
-      {{ item.label }}
+      <span>{{ item.label }}</span>
+      <span class="count">{{ counts?.[item.key] ?? 0 }}</span>
     </button>
   </div>
-  <UiInput
-    v-model="search"
-    class="search"
-    allow-clear
-    placeholder="搜索任务名或命令"
-    aria-label="搜索计划任务"
-  />
-  <UiButton :loading="refreshing" @click="emit('refresh')">刷新</UiButton>
 </template>
 
 <style scoped>
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-4);
+  gap: var(--sp-8);
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-8);
   min-height: var(--control-height-sm);
-  padding: 0 var(--sp-8);
+  padding: 0 var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-round);
+  border-radius: var(--border-radius-medium);
   background: var(--color-bg-2);
   color: var(--color-text-2);
   cursor: pointer;
@@ -69,14 +65,14 @@ const filters: { key: CronFilter; label: string }[] = [
   color: rgb(var(--primary-6));
 }
 
-.search {
-  width: 200px;
-  max-width: 100%;
+.count {
+  min-width: var(--sp-16);
+  color: var(--color-text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-@media (max-width: 900px) {
-  .search {
-    width: 100%;
-  }
+.chip.active .count {
+  color: inherit;
 }
 </style>

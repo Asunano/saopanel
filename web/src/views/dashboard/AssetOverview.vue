@@ -163,7 +163,7 @@ watch(() => props.refreshKey, load)
     <div class="assets-head">
       <div>
         <h2 class="assets-title">资产概览</h2>
-        <span class="hint">模块状态来自 /api/modules，打开页面或手动刷新时读取。</span>
+        <span class="hint">站点、数据库、应用与安全风险的当前状态。</span>
       </div>
       <span class="hint">
         {{ loading ? '刷新中…' : refreshedAt ? `更新于 ${refreshedAt}` : '' }}
@@ -238,7 +238,7 @@ watch(() => props.refreshKey, load)
 
 .asset-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
   overflow: hidden;
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);

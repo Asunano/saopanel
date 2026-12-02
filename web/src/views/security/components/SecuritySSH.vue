@@ -3,7 +3,10 @@ import type { SSHAudit } from '../../../api/security'
 import { StatusTag, UiAlert, UiCard, UiDescriptions, UiEmpty, type StatusTone } from '../../../components/ui'
 import SecuritySSHHarden from './SecuritySSHHarden.vue'
 
-const props = defineProps<{ ssh: SSHAudit }>()
+const props = withDefaults(
+  defineProps<{ ssh: SSHAudit; audit?: boolean; hardening?: boolean }>(),
+  { audit: true, hardening: true },
+)
 const emit = defineEmits<{ (e: 'applied'): void }>()
 
 const tone: Record<string, StatusTone> = {
@@ -34,34 +37,53 @@ function settingsRows() {
 </script>
 
 <template>
-  <UiCard :bordered="false" title="SSH 配置审计">
-    <UiAlert v-if="!ssh.available" type="warning" title="SSH 配置不可用">
-      {{ ssh.reason }}
-    </UiAlert>
-    <template v-else>
-      <UiDescriptions :data="settingsRows()" :column="{ xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }" />
-      <div class="files">
-        <span class="hint">生效文件：</span>
-        <span v-for="file in ssh.files" :key="file" class="mono hint">{{ file }}</span>
-      </div>
-      <UiEmpty v-if="ssh.checks.length === 0" description="没有可显示的检查项" />
-      <div v-else class="check-list">
-        <article v-for="check in ssh.checks" :key="check.key" class="check">
-          <div class="check-head">
-            <StatusTag :tone="tone[check.status] ?? 'neutral'" :text="label[check.status] ?? check.status" />
-            <strong class="mono">{{ check.key }}</strong>
-            <span class="mono">{{ check.value }}</span>
-          </div>
-          <p>{{ check.message }}</p>
-          <div class="hint">期望：{{ check.expected }} · 来源：{{ check.source }}</div>
-        </article>
-      </div>
-    </template>
-  </UiCard>
-  <SecuritySSHHarden :ssh="ssh" @applied="emit('applied')" />
+  <div class="ssh-stack">
+    <UiCard v-if="audit" :bordered="false" title="SSH 配置审计">
+      <UiAlert v-if="!ssh.available" type="warning" title="SSH 配置不可用">
+        {{ ssh.reason }}
+      </UiAlert>
+      <template v-else>
+        <UiDescriptions
+          :data="settingsRows()"
+          :column="{ xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }"
+        />
+        <div class="files">
+          <span class="hint">生效文件：</span>
+          <span v-for="file in ssh.files" :key="file" class="mono hint">{{ file }}</span>
+        </div>
+        <UiEmpty v-if="ssh.checks.length === 0" description="没有可显示的检查项" />
+        <div v-else class="check-list">
+          <article v-for="check in ssh.checks" :key="check.key" class="check">
+            <div class="check-head">
+              <StatusTag
+                :tone="tone[check.status] ?? 'neutral'"
+                :text="label[check.status] ?? check.status"
+              />
+              <strong class="mono">{{ check.key }}</strong>
+              <span class="mono">{{ check.value }}</span>
+            </div>
+            <p>{{ check.message }}</p>
+            <div class="hint">期望：{{ check.expected }} · 来源：{{ check.source }}</div>
+          </article>
+        </div>
+      </template>
+    </UiCard>
+    <SecuritySSHHarden v-if="hardening" :ssh="ssh" @applied="emit('applied')" />
+  </div>
 </template>
 
 <style scoped>
+.ssh-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-16);
+  min-width: 0;
+}
+
+.ssh-stack > :last-child {
+  flex: 1 1 auto;
+}
+
 .files {
   display: flex;
   flex-wrap: wrap;

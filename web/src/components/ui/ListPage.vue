@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, useSlots } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useSlots,
+  watch,
+} from 'vue'
+import EmptyState from './EmptyState.vue'
 import PageHeader from './PageHeader.vue'
 import PageShell from './PageShell.vue'
 import TableFooter from './TableFooter.vue'
@@ -30,6 +39,11 @@ const props = withDefaults(
     descriptionCollapsible?: boolean
     pageSizes?: number[]
     displayedOnly?: boolean
+    fill?: boolean
+    emptyTitle?: string
+    emptyReason?: string
+    emptyNext?: string
+    emptyCta?: string
   }>(),
   {
     columns: () => [],
@@ -45,6 +59,11 @@ const props = withDefaults(
     descriptionCollapsible: false,
     pageSizes: () => [10, 20, 50],
     displayedOnly: false,
+    fill: true,
+    emptyTitle: '',
+    emptyReason: '',
+    emptyNext: '',
+    emptyCta: '',
   },
 )
 
@@ -55,6 +74,7 @@ const emit = defineEmits<{
   (e: 'update:selectedKeys', keys: (string | number)[]): void
   (e: 'select', keys: (string | number)[], rowKey: string | number, row: unknown): void
   (e: 'select-all', checked: boolean): void
+  (e: 'empty-action'): void
 }>()
 
 // Selection is opt-in and owned by the page: only the page knows what a bulk
@@ -85,7 +105,66 @@ function onPageSize(size: number) {
 }
 
 const visibleTotal = computed(() => (props.total > 0 ? props.total : props.data.length))
-const showFooter = computed(() => visibleTotal.value > 10)
+const isEmpty = computed(() => !props.loading && props.data.length === 0)
+const tableScroll = ref<HTMLElement | null>(null)
+const canScrollX = ref(false)
+const scrollAtEnd = ref(false)
+let resizeObserver: ResizeObserver | null = null
+let xScroller: HTMLElement | null = null
+let xDistance = 0
+
+function updateScrollEnd() {
+  scrollAtEnd.value = !xScroller || xScroller.scrollLeft >= xDistance - 1
+}
+
+// Arco wraps the table in its own horizontal scroller, so the frame cannot
+// read overflow from its direct child. Scan for the widest scrollable
+// descendant without naming a library class, then keep the reference so a
+// scroll event only reads one element.
+function measureOverflow() {
+  const el = tableScroll.value
+  if (!el) {
+    canScrollX.value = false
+    scrollAtEnd.value = false
+    xScroller = null
+    xDistance = 0
+    return
+  }
+  let best = 0
+  let target: HTMLElement | null = null
+  for (const node of el.querySelectorAll<HTMLElement>('*')) {
+    const distance = node.scrollWidth - node.clientWidth
+    if (distance > best) {
+      best = distance
+      target = node
+    }
+  }
+  xScroller = best > 16 ? target : null
+  xDistance = best
+  // A few pixels of rounding at 1366 must not look like a hidden column.
+  canScrollX.value = best > 16
+  updateScrollEnd()
+}
+
+onMounted(() => {
+  measureOverflow()
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(measureOverflow)
+  if (tableScroll.value) resizeObserver.observe(tableScroll.value)
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
+watch(
+  () => [props.data.length, props.pageSize, props.scrollX],
+  async () => {
+    await nextTick()
+    measureOverflow()
+  },
+)
 
 // Every slot except the frame-owned ones is a table slot (cell, empty, or a
 // column's slotName). Forwarding them by name is what lets a page customise a
@@ -101,6 +180,7 @@ const tableSlots = computed(() => {
     'toolbar-end',
     'selection-footer',
     'before',
+    'empty',
   ])
   for (const [name, slot] of Object.entries(slots)) {
     if (!frameSlots.has(name)) out[name] = slot
@@ -110,7 +190,7 @@ const tableSlots = computed(() => {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell :fill="fill">
     <PageHeader
       :title="title"
       :description="description"
@@ -126,89 +206,162 @@ const tableSlots = computed(() => {
 
     <slot v-if="$slots.before" name="before" />
 
-    <UiCard :bordered="false">
-      <div
-        v-if="$slots['toolbar-start'] || $slots['toolbar-context'] || $slots['toolbar-end']"
-        class="list-toolbar-frame"
-      >
-        <Toolbar>
-          <template v-if="$slots['toolbar-start']" #start>
-            <slot name="toolbar-start" />
-          </template>
-          <template v-if="$slots['toolbar-context']" #context>
-            <slot name="toolbar-context" />
-          </template>
-          <template v-if="$slots['toolbar-end']" #end>
-            <slot name="toolbar-end" />
-          </template>
-        </Toolbar>
-      </div>
-      <div v-else-if="$slots.toolbar" class="list-toolbar">
-        <slot name="toolbar" />
-      </div>
-
-      <div class="list-table-scroll">
-        <UiTable
-          :columns="columns"
-          :data="data"
-          :loading="loading"
-          :row-key="rowKey"
-          :pagination="false"
-          :scroll="{ x: '100%', minWidth: scrollX }"
-          :bordered="false"
-          stripe
-          :row-selection="rowSelection"
-          @update:selected-keys="onSelectedKeys"
-          @select="onSelect"
-          @select-all="onSelectAll"
+    <UiCard class="list-surface" :bordered="false">
+      <div class="list-body">
+        <div
+          v-if="$slots['toolbar-start'] || $slots['toolbar-context'] || $slots['toolbar-end']"
+          class="list-toolbar-frame"
         >
-          <template v-for="(_, slotName) in tableSlots" :key="slotName" #[slotName]="slotProps">
-            <slot :name="slotName" v-bind="slotProps ?? {}" />
-          </template>
-        </UiTable>
-      </div>
+          <Toolbar>
+            <template v-if="$slots['toolbar-start']" #start>
+              <slot name="toolbar-start" />
+            </template>
+            <template v-if="$slots['toolbar-context']" #context>
+              <slot name="toolbar-context" />
+            </template>
+            <template v-if="$slots['toolbar-end']" #end>
+              <slot name="toolbar-end" />
+            </template>
+          </Toolbar>
+        </div>
+        <div v-else-if="$slots.toolbar" class="list-toolbar">
+          <slot name="toolbar" />
+        </div>
 
-      <div v-if="$slots['selection-footer']" class="list-selection-footer">
-        <slot name="selection-footer" />
-      </div>
+        <div v-if="isEmpty" class="list-empty">
+          <slot name="empty">
+            <EmptyState
+              :title="emptyTitle"
+              :reason="emptyReason"
+              :next="emptyNext"
+              :cta="emptyCta"
+              @action="emit('empty-action')"
+            />
+          </slot>
+        </div>
+        <div
+          v-else
+          class="list-table-shell"
+          :class="{ 'has-more': canScrollX && !scrollAtEnd }"
+          @scroll.capture="updateScrollEnd"
+        >
+          <div ref="tableScroll" class="list-table-scroll">
+            <UiTable
+              :columns="columns"
+              :data="data"
+              :loading="loading"
+              :row-key="rowKey"
+              :pagination="false"
+              :scroll="{ x: '100%', minWidth: scrollX }"
+              :bordered="false"
+              stripe
+              :row-selection="rowSelection"
+              @update:selected-keys="onSelectedKeys"
+              @select="onSelect"
+              @select-all="onSelectAll"
+            >
+              <template v-for="(_, slotName) in tableSlots" :key="slotName" #[slotName]="slotProps">
+                <slot :name="slotName" v-bind="slotProps ?? {}" />
+              </template>
+            </UiTable>
+          </div>
+        </div>
 
-      <div v-if="showFooter" class="list-pager">
-        <TableFooter
-          :total="visibleTotal"
-          :shown="data.length"
-          :page="page"
-          :page-size="pageSize"
-          :page-sizes="pageSizes"
-          :selection-count="selectedKeys?.length ?? 0"
-          :displayed-only="displayedOnly"
-          @page-change="emit('page-change', $event)"
-          @page-size-change="onPageSize"
-        />
+        <div v-if="$slots['selection-footer']" class="list-selection-footer">
+          <slot name="selection-footer" />
+        </div>
+
+        <div class="list-pager">
+          <TableFooter
+            :total="visibleTotal"
+            :shown="data.length"
+            :page="page"
+            :page-size="pageSize"
+            :page-sizes="pageSizes"
+            :selection-count="selectedKeys?.length ?? 0"
+            :displayed-only="displayedOnly"
+            :overflow-hint="canScrollX && !scrollAtEnd ? '左右滑动查看全部列' : ''"
+            @page-change="emit('page-change', $event)"
+            @page-size-change="onPageSize"
+          />
+        </div>
       </div>
     </UiCard>
   </PageShell>
 </template>
 
 <style scoped>
+.list-surface {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Deep targeting clears the card body padding without naming a library class;
+   the inner .list-body then owns the one padding every list shares. */
+.list-surface > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+}
+
+.list-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--sp-16);
+}
+
+.list-toolbar,
+.list-toolbar-frame {
+  flex: 0 0 auto;
+  margin-bottom: var(--sp-12);
+}
+
 .list-toolbar {
   display: flex;
   align-items: center;
   gap: var(--sp-8);
   flex-wrap: wrap;
-  margin-bottom: var(--sp-16);
 }
 
-.list-toolbar-frame {
-  margin-bottom: var(--sp-16);
+.list-table-shell {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .list-table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-x: auto;
+  overflow-y: auto;
   overscroll-behavior-x: contain;
+}
+
+.list-table-shell.has-more .list-table-scroll {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - var(--sp-32)), transparent);
+}
+
+.list-empty {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .list-selection-footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--sp-8);
   flex-wrap: wrap;
@@ -217,6 +370,7 @@ const tableSlots = computed(() => {
 }
 
 .list-pager {
-  margin-top: var(--sp-16);
+  flex: 0 0 auto;
+  margin-top: var(--sp-12);
 }
 </style>

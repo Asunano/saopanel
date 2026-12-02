@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { downloadUrl, type FileEntry } from '../../../api/file'
 import {
   EmptyState,
@@ -10,6 +10,7 @@ import {
   UiTable,
 } from '../../../components/ui'
 import FileActionsModal from './FileActionsModal.vue'
+import FileCardList from './FileCardList.vue'
 import FileGrid from './FileGrid.vue'
 import { formatSize, formatTime } from './format'
 
@@ -20,6 +21,7 @@ const props = defineProps<{
   busy: boolean
   selected: (string | number)[]
   view: 'list' | 'grid'
+  unavailable?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'open', entry: FileEntry): void
@@ -33,12 +35,22 @@ const emit = defineEmits<{
   (e: 'extract', entry: FileEntry): void
   (e: 'upload-request'): void
   (e: 'mkdir-request'): void
+  (e: 'compress'): void
   (e: 'update:selected', keys: (string | number)[]): void
 }>()
 
 const moreOpen = ref(false)
 const moreEntry = ref<FileEntry | null>(null)
 const dragging = ref(false)
+const mobileQuery = window.matchMedia('(max-width: 720px)')
+const mobile = ref(mobileQuery.matches)
+
+function syncMobile() {
+  mobile.value = mobileQuery.matches
+}
+
+onMounted(() => mobileQuery.addEventListener('change', syncMobile))
+onBeforeUnmount(() => mobileQuery.removeEventListener('change', syncMobile))
 
 function openMore(entry: FileEntry) {
   moreEntry.value = entry
@@ -87,7 +99,6 @@ const fileCount = computed(() => props.entries.length - directoryCount.value)
 const totalSize = computed(() =>
   props.entries.reduce((sum, entry) => sum + (entry.dir ? 0 : Math.max(0, entry.size)), 0),
 )
-
 const columns = [
   { title: '名称', dataIndex: 'name', slotName: 'name', width: 360 },
   { title: '大小', dataIndex: 'size', slotName: 'size', width: 100 },
@@ -106,20 +117,21 @@ const columns = [
     @drop.prevent="onDrop"
   >
     <div class="file-view">
-      <div v-if="view === 'grid' && loading && !entries.length" class="loading-pane">
+      <div v-if="loading && !entries.length" class="loading-pane">
         <UiSkeleton :animation="true" />
       </div>
-      <div v-else-if="view === 'grid' && !entries.length" class="empty-pane">
+      <div v-else-if="!entries.length" class="empty-pane">
         <EmptyState
-          title="这个目录还是空的"
-          reason="当前目录没有可显示的文件或子目录。"
-          next="拖拽文件到此区域，或新建文件夹后继续。"
+          :title="unavailable ? '无法读取允许访问的目录' : '这个目录还是空的'"
+          :reason="unavailable ? '目录根列表没有加载成功。' : '当前目录没有可显示的文件或子目录。'"
+          :next="unavailable ? '检查 panel.yaml 的 policy 段落，然后点击重新读取目录。' : '拖拽文件到此区域，或使用上方的上传与新建按钮。'"
         >
-          <template #actions>
+          <template v-if="!unavailable" #actions>
             <UiButton v-if="writable" type="primary" @click="emit('upload-request')">
               上传文件
             </UiButton>
             <UiButton v-if="writable" @click="emit('mkdir-request')">新建文件夹</UiButton>
+            <span v-if="!writable" class="hint">当前目录只读。</span>
           </template>
         </EmptyState>
       </div>
@@ -134,66 +146,72 @@ const columns = [
           @update:selected="selectKeys"
         />
       </div>
-      <div v-else class="file-table-scroll">
-        <UiTable
-          :columns="columns"
-          :data="entries"
-          :loading="loading"
-          :pagination="false"
-          :scroll="{ x: '100%', minWidth: 1060 }"
-          :bordered="false"
-          :row-selection="rowSelection"
-          :selected-keys="selected"
-          row-key="path"
-          stripe
-          @update:selected-keys="selectKeys"
-        >
-          <template #empty>
-            <EmptyState
-              title="这个目录还是空的"
-              reason="当前目录没有可显示的文件或子目录。"
-              next="拖拽文件到此区域，或使用上方的上传与新建按钮。"
-            >
-              <template #actions>
-                <UiButton v-if="writable" type="primary" @click="emit('upload-request')">
-                  上传文件
+      <div v-else class="file-list-area">
+        <p class="scroll-hint">窄屏可左右滑动查看完整列</p>
+        <div v-if="mobile" class="file-card-scroll">
+          <FileCardList
+            :entries="entries"
+            :selected="selected"
+            :writable="writable"
+            :busy="busy"
+            @open="emit('open', $event)"
+            @more="openMore"
+            @update:selected="selectKeys"
+          />
+        </div>
+        <div v-else class="file-table-scroll">
+          <UiTable
+            :columns="columns"
+            :data="entries"
+            :loading="loading"
+            :pagination="false"
+            :scroll="{ x: '100%', minWidth: 1060 }"
+            :bordered="false"
+            :row-selection="rowSelection"
+            :selected-keys="selected"
+            row-key="path"
+            stripe
+            @update:selected-keys="selectKeys"
+          >
+            <template #name="{ record }">
+              <button type="button" class="name" @click="emit('open', record)">
+                <UiIcon :name="record.dir ? 'folder' : 'file-text'" />
+                <span class="mono">{{ record.name }}</span>
+              </button>
+            </template>
+
+            <template #size="{ record }">{{ formatSize(record.size, record.dir) }}</template>
+
+            <template #mode="{ record }">
+              <code class="mono">{{ record.mode ?? record.perm ?? '—' }}</code>
+            </template>
+
+            <template #modTime="{ record }">{{ formatTime(record.mod_time) }}</template>
+
+            <template #actions="{ record }">
+              <div class="actions">
+                <UiButton v-if="record.dir" size="small" type="primary" @click="emit('open', record)">
+                  进入
                 </UiButton>
-                <UiButton v-if="writable" @click="emit('mkdir-request')">新建文件夹</UiButton>
-                <span v-if="!writable" class="hint">当前目录只读。</span>
-              </template>
-            </EmptyState>
-          </template>
-
-          <template #name="{ record }">
-            <button type="button" class="name" @click="emit('open', record)">
-              <UiIcon :name="record.dir ? 'folder' : 'file-text'" />
-              <span class="mono">{{ record.name }}</span>
-            </button>
-          </template>
-
-          <template #size="{ record }">{{ formatSize(record.size, record.dir) }}</template>
-
-          <template #mode="{ record }">
-            <code class="mono">{{ record.mode ?? record.perm ?? '—' }}</code>
-          </template>
-
-          <template #modTime="{ record }">{{ formatTime(record.mod_time) }}</template>
-
-          <template #actions="{ record }">
-            <div class="actions">
-              <UiButton v-if="record.dir" size="small" type="primary" @click="emit('open', record)">
-                进入
-              </UiButton>
-              <UiButton v-else size="small" type="primary" :href="downloadUrl(record.path)">
-                下载
-              </UiButton>
-              <UiButton v-if="writable" size="small" :disabled="busy" @click="openMore(record)">
-                更多
-              </UiButton>
-            </div>
-          </template>
-        </UiTable>
+                <UiButton v-else size="small" type="primary" :href="downloadUrl(record.path)">
+                  下载
+                </UiButton>
+                <UiButton v-if="writable" size="small" :disabled="busy" @click="openMore(record)">
+                  更多
+                </UiButton>
+              </div>
+            </template>
+          </UiTable>
+        </div>
       </div>
+    </div>
+
+    <div v-if="selected.length" class="batch-bar" role="status">
+      <span>已选 {{ selected.length }} 项</span>
+      <UiButton size="small" :disabled="!writable || busy" @click="emit('compress')">
+        压缩所选
+      </UiButton>
+      <UiButton size="small" @click="emit('update:selected', [])">清空选择</UiButton>
     </div>
 
     <TableFooter
@@ -239,12 +257,15 @@ const columns = [
 }
 
 .file-view {
+  display: flex;
   min-height: 0;
   flex: 1;
+  flex-direction: column;
 }
 
 .file-grid-scroll,
-.file-table-scroll {
+.file-table-scroll,
+.file-card-scroll {
   height: 100%;
   max-width: 100%;
   overflow: auto;
@@ -259,6 +280,20 @@ const columns = [
   min-width: 960px;
 }
 
+.file-list-area {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.scroll-hint {
+  display: none;
+  margin: 0 0 var(--sp-8);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
 .loading-pane,
 .empty-pane {
   display: flex;
@@ -266,6 +301,21 @@ const columns = [
   align-items: center;
   justify-content: center;
   padding: var(--sp-16);
+}
+
+.batch-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-top: var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid rgba(var(--primary-6), 0.3);
+  border-radius: var(--border-radius-medium);
+  background: rgba(var(--primary-6), 0.06);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
 }
 
 .name {
@@ -324,6 +374,10 @@ const columns = [
 }
 
 @media (max-width: 720px) {
+  .scroll-hint {
+    display: none;
+  }
+
   .name {
     max-width: none;
     align-items: flex-start;
@@ -334,6 +388,12 @@ const columns = [
     overflow-wrap: anywhere;
     text-overflow: clip;
     white-space: normal;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 1400px) {
+  .scroll-hint {
+    display: block;
   }
 }
 </style>

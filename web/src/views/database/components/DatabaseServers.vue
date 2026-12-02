@@ -20,6 +20,8 @@ import {
   type DatabaseServer,
 } from '../../../api/database'
 import ServerAdoptDialog from './ServerAdoptDialog.vue'
+import ServerBackupsPanel from './ServerBackupsPanel.vue'
+import ServerConnectionPanel from './ServerConnectionPanel.vue'
 import ServerDatabasePanel from './ServerDatabasePanel.vue'
 import ServerUnregisterDialog from './ServerUnregisterDialog.vue'
 import ServerUsersPanel from './ServerUsersPanel.vue'
@@ -47,6 +49,8 @@ const modeLabel: Record<string, string> = {
 const detailTabs = [
   { key: 'databases', title: '数据库' },
   { key: 'users', title: '账号' },
+  { key: 'backups', title: '备份' },
+  { key: 'connection', title: '连接信息' },
 ]
 
 const selected = computed(() => servers.value.find((server) => server.id === selectedId.value) ?? null)
@@ -205,6 +209,12 @@ onMounted(refresh)
             </template>
             <template #tab-users>
               <ServerUsersPanel :server="selected" />
+            </template>
+            <template #tab-backups>
+              <ServerBackupsPanel :server="selected" />
+            </template>
+            <template #tab-connection>
+              <ServerConnectionPanel :server="selected" />
             </template>
           </UiPageTabs>
         </section>

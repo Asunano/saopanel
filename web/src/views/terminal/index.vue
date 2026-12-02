@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
-  EmptyState,
   PageHeader,
   PageShell,
   StatusTag,
   UiButton,
-  UiPageTabs,
   type StatusTone,
 } from '../../components/ui'
-import { nodeList, nodeState } from '../../composables/useNodeContext'
+import TerminalSidePanel from './components/TerminalSidePanel.vue'
 import { useTerminalSession } from './session'
 
 const {
@@ -21,11 +19,20 @@ const {
 
 const surface = ref<HTMLElement | null>(null)
 const sideTab = ref('servers')
-const sideTabs = [
-  { key: 'servers', title: '服务器' },
-  { key: 'commands', title: '命令' },
-  { key: 'audit', title: '审计' },
-]
+const sideOpen = ref(false)
+
+function openSide(tab: string) {
+  sideTab.value = tab
+  sideOpen.value = true
+}
+
+function onEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !sideOpen.value) return
+  sideOpen.value = false
+}
+
+onMounted(() => window.addEventListener('keydown', onEscape))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
 const tone = computed<StatusTone>(() => {
   if (status.value === 'connected') return 'success'
@@ -56,6 +63,11 @@ async function toggleFullscreen() {
       <template #extra>
         <StatusTag :tone="tone" :text="statusText" dot />
         <UiButton size="small" @click="toggleFullscreen">全屏</UiButton>
+        <span class="side-jump-group">
+          <UiButton class="side-jump" size="small" @click="openSide('servers')">服务器</UiButton>
+          <UiButton class="side-jump" size="small" @click="openSide('commands')">命令</UiButton>
+          <UiButton class="side-jump" size="small" @click="openSide('audit')">审计</UiButton>
+        </span>
         <UiButton
           v-if="status === 'connected' || status === 'connecting'"
           @click="disconnect"
@@ -110,55 +122,33 @@ async function toggleFullscreen() {
       </section>
 
       <aside class="terminal-side" aria-label="终端侧栏">
-        <UiPageTabs
-          v-model:active-key="sideTab"
-          :items="sideTabs"
-          aria-label="终端侧栏"
-          class="side-tabs"
-        >
-          <template #tab-servers>
-            <p class="side-hint">
-              终端由后端选择最近活跃的在线节点打开；这里只展示当前接入的节点状态。
-            </p>
-            <p v-if="nodeState.error" class="side-error">{{ nodeState.error }}</p>
-            <ul v-if="nodeList.length" class="server-list">
-              <li v-for="node in nodeList" :key="node.id" class="server-row">
-                <div class="server-id">
-                  <strong>{{ node.name || node.id }}</strong>
-                  <span class="mono">{{ node.id }}</span>
-                </div>
-                <StatusTag
-                  :tone="node.status === 'online' ? 'success' : 'neutral'"
-                  :text="node.status === 'online' ? '在线' : '离线'"
-                  dot
-                />
-              </li>
-            </ul>
-            <EmptyState
-              v-else
-              title="暂无接入节点"
-              reason="面板还没有收到节点 agent 的注册信息。"
-              next="接入节点后刷新页面，服务器状态会显示在这里。"
-            />
-          </template>
-
-          <template #tab-commands>
-            <EmptyState
-              title="暂无常用命令"
-              reason="当前版本没有命令库数据接口。"
-              next="直接点击终端输入命令；这里不会显示预设的假命令。"
-            />
-          </template>
-
-          <template #tab-audit>
-            <EmptyState
-              title="暂无终端审计列表"
-              reason="终端打开与关闭会写入面板审计，但当前模块没有提供本页审计查询接口。"
-              next="需要追溯时请在日志模块查看审计记录。"
-            />
-          </template>
-        </UiPageTabs>
+        <TerminalSidePanel v-model:tab="sideTab" />
       </aside>
+    </div>
+
+    <div
+      v-if="sideOpen"
+      class="terminal-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="终端侧栏"
+      @keydown.esc="sideOpen = false"
+    >
+      <button
+        type="button"
+        class="drawer-backdrop"
+        aria-label="关闭终端侧栏"
+        @click="sideOpen = false"
+      />
+      <section class="drawer-panel">
+        <header class="drawer-head">
+          <strong>终端侧栏</strong>
+          <UiButton size="small" @click="sideOpen = false">关闭</UiButton>
+        </header>
+        <div class="drawer-body">
+          <TerminalSidePanel v-model:tab="sideTab" />
+        </div>
+      </section>
     </div>
   </PageShell>
 </template>
@@ -296,72 +286,75 @@ async function toggleFullscreen() {
   background: var(--color-bg-2);
 }
 
-.side-tabs {
-  gap: var(--sp-8);
-}
-
-.side-hint,
-.side-error {
-  margin: 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  line-height: 1.5;
-}
-
-.side-error {
-  color: rgb(var(--danger-6));
-}
-
-.server-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.server-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding: var(--sp-8);
-  border-radius: var(--border-radius-small);
-  background: var(--color-fill-1);
-}
-
-.server-id {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.server-id strong {
-  overflow: hidden;
-  font-size: var(--fs-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mono {
-  overflow: hidden;
-  color: var(--color-text-3);
-  font-family: var(--font-family-code);
-  font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
+.side-jump-group {
+  display: none;
+}
+
+.terminal-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.drawer-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(380px, 100%);
+  height: 100%;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+
+.drawer-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-12) var(--sp-16);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.drawer-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: var(--sp-12);
+}
+
 @media (max-width: 1100px) {
   .terminal-side {
     display: none;
+  }
+
+  .side-jump {
+    display: inline-flex;
+  }
+
+  .side-jump-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--sp-8);
   }
 }
 
@@ -373,6 +366,23 @@ async function toggleFullscreen() {
 
   .terminal-actions .hint {
     display: none;
+  }
+
+  .side-jump-group {
+    width: 100%;
+    order: 3;
+  }
+
+  .terminal-drawer {
+    align-items: flex-end;
+  }
+
+  .drawer-panel {
+    width: 100%;
+    height: 80dvh;
+    border-left: 0;
+    border-top: 1px solid var(--color-border-2);
+    border-radius: var(--border-radius-large) var(--border-radius-large) 0 0;
   }
 }
 </style>

@@ -20,6 +20,7 @@ import {
   UiTextarea,
   toast,
 } from '../../../components/ui'
+import { useSettingsDirtyFlag } from '../useSettingsDirty'
 
 const channelOptions = [
   { label: 'stable（稳定）', value: 'stable' },
@@ -40,6 +41,8 @@ const command = computed(() => status.value?.upgrade_command || '')
 const checkedText = computed(() => status.value?.checked_at || '尚未检查')
 const dirty = computed(() => baseline.value !== '' && JSON.stringify(form) !== baseline.value)
 const statusError = computed(() => readableStatus(status.value?.error || ''))
+
+useSettingsDirtyFlag('settings-update', '更新通道', 'update', () => dirty.value)
 
 function readableStatus(raw: string): string {
   if (!raw) return ''

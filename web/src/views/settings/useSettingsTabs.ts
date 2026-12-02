@@ -5,6 +5,7 @@ import { session } from '../../state'
 export interface SettingsTab {
   key: string
   title: string
+  description?: string
 }
 
 // Settings categories are URL-backed. Access control is admin-only and is

@@ -5,14 +5,19 @@
   gap: var(--sp-16);
 }
 
-.danger-zone {
+.access-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+  align-items: start;
+  gap: var(--sp-16);
   min-width: 0;
-  padding-top: var(--sp-8);
-  border-top: 1px solid rgba(var(--danger-6), 0.24);
 }
 
-.setting-switch {
-  align-self: flex-start;
+.access-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-16);
 }
 
 code {

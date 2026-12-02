@@ -1,0 +1,607 @@
+{
+  "generatedAt": "2026-12-02T00:29:13.954Z",
+  "runs": [
+    {
+      "viewport": "1920",
+      "name": "overview",
+      "url": "/security",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "access-entrance",
+      "url": "/security?tab=access&sub=entrance",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "access-ssh",
+      "url": "/security?tab=access&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "access-whitelist",
+      "url": "/security?tab=access&sub=whitelist",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "access-sessions",
+      "url": "/security?tab=access&sub=sessions",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "edge-firewall",
+      "url": "/security?tab=edge&sub=firewall",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "edge-ports",
+      "url": "/security?tab=edge&sub=ports",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "assets-certs",
+      "url": "/security?tab=assets&sub=certs",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "assets-resources",
+      "url": "/security?tab=assets&sub=resources",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "audit-findings",
+      "url": "/security?tab=audit&sub=findings",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "audit-trail",
+      "url": "/security?tab=audit&sub=trail",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "hardening-baseline",
+      "url": "/security?tab=hardening&sub=baseline",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "hardening-ssh",
+      "url": "/security?tab=hardening&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "overview",
+      "url": "/system",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "services",
+      "url": "/system?tab=services",
+      "hasMarker": true,
+      "acceptedUnavailable": true,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1920",
+      "name": "processes",
+      "url": "/system?tab=processes",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "overview",
+      "url": "/security",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "access-entrance",
+      "url": "/security?tab=access&sub=entrance",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "access-ssh",
+      "url": "/security?tab=access&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "access-whitelist",
+      "url": "/security?tab=access&sub=whitelist",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "access-sessions",
+      "url": "/security?tab=access&sub=sessions",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "edge-firewall",
+      "url": "/security?tab=edge&sub=firewall",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "edge-ports",
+      "url": "/security?tab=edge&sub=ports",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "assets-certs",
+      "url": "/security?tab=assets&sub=certs",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "assets-resources",
+      "url": "/security?tab=assets&sub=resources",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "audit-findings",
+      "url": "/security?tab=audit&sub=findings",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "audit-trail",
+      "url": "/security?tab=audit&sub=trail",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "hardening-baseline",
+      "url": "/security?tab=hardening&sub=baseline",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "hardening-ssh",
+      "url": "/security?tab=hardening&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "overview",
+      "url": "/system",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "services",
+      "url": "/system?tab=services",
+      "hasMarker": true,
+      "acceptedUnavailable": true,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "1366",
+      "name": "processes",
+      "url": "/system?tab=processes",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "overview",
+      "url": "/security",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "access-entrance",
+      "url": "/security?tab=access&sub=entrance",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "access-ssh",
+      "url": "/security?tab=access&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "access-whitelist",
+      "url": "/security?tab=access&sub=whitelist",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "access-sessions",
+      "url": "/security?tab=access&sub=sessions",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 4,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "edge-firewall",
+      "url": "/security?tab=edge&sub=firewall",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "edge-ports",
+      "url": "/security?tab=edge&sub=ports",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "assets-certs",
+      "url": "/security?tab=assets&sub=certs",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "assets-resources",
+      "url": "/security?tab=assets&sub=resources",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "audit-findings",
+      "url": "/security?tab=audit&sub=findings",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "audit-trail",
+      "url": "/security?tab=audit&sub=trail",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "hardening-baseline",
+      "url": "/security?tab=hardening&sub=baseline",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "hardening-ssh",
+      "url": "/security?tab=hardening&sub=ssh",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 6,
+      "subTabs": 2,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "overview",
+      "url": "/system",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "services",
+      "url": "/system?tab=services",
+      "hasMarker": true,
+      "acceptedUnavailable": true,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    },
+    {
+      "viewport": "390",
+      "name": "processes",
+      "url": "/system?tab=processes",
+      "hasMarker": true,
+      "acceptedUnavailable": false,
+      "overflow": false,
+      "primaryTabs": 3,
+      "subTabs": 0,
+      "errors": []
+    }
+  ],
+  "legacy": [
+    {
+      "oldKey": "ssh",
+      "tab": "access",
+      "sub": "ssh",
+      "expected": [
+        "access",
+        "ssh"
+      ]
+    },
+    {
+      "oldKey": "firewall",
+      "tab": "edge",
+      "sub": "firewall",
+      "expected": [
+        "edge",
+        "firewall"
+      ]
+    },
+    {
+      "oldKey": "whitelist",
+      "tab": "access",
+      "sub": "whitelist",
+      "expected": [
+        "access",
+        "whitelist"
+      ]
+    },
+    {
+      "oldKey": "sessions",
+      "tab": "access",
+      "sub": "sessions",
+      "expected": [
+        "access",
+        "sessions"
+      ]
+    },
+    {
+      "oldKey": "audit",
+      "tab": "audit",
+      "sub": "trail",
+      "expected": [
+        "audit",
+        "trail"
+      ]
+    },
+    {
+      "oldKey": "ports",
+      "tab": "edge",
+      "sub": "ports",
+      "expected": [
+        "edge",
+        "ports"
+      ]
+    },
+    {
+      "oldKey": "assets",
+      "tab": "assets",
+      "sub": "certs",
+      "expected": [
+        "assets",
+        "certs"
+      ]
+    },
+    {
+      "oldKey": "entrance",
+      "tab": "access",
+      "sub": "entrance",
+      "expected": [
+        "access",
+        "entrance"
+      ]
+    }
+  ]
+}

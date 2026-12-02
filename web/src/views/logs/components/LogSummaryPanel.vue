@@ -80,7 +80,7 @@ watch(
 </script>
 
 <template>
-  <UiCard :bordered="false" title="访问摘要">
+  <UiCard class="summary-card" :bordered="false" title="访问摘要">
     <div class="toolbar">
       <span class="hint">窗口</span>
       <div class="window-select">
@@ -94,10 +94,11 @@ watch(
       <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
     </div>
 
-    <UiAlert v-if="error" type="error" title="摘要读取失败">{{ error }}</UiAlert>
-    <div v-if="loading && !summary" class="hint">正在读取访问摘要…</div>
-    <UiEmpty v-else-if="!summary" description="暂无访问摘要" />
-    <div v-else class="summary">
+    <div class="summary-scroll">
+      <UiAlert v-if="error" type="error" title="摘要读取失败">{{ error }}</UiAlert>
+      <div v-if="loading && !summary" class="hint">正在读取访问摘要…</div>
+      <UiEmpty v-else-if="!summary" description="暂无访问摘要" />
+      <div v-else class="summary">
       <div class="stat-grid">
         <div class="stat">
           <span class="hint">窗口</span>
@@ -160,12 +161,28 @@ watch(
           </div>
         </div>
       </section>
+      </div>
     </div>
   </UiCard>
 </template>
 
 <style scoped>
+.summary-card {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.summary-card > :deep(*:last-child) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
 .toolbar {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -209,6 +226,12 @@ watch(
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
+}
+
+.summary-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .tags {

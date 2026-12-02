@@ -15,7 +15,6 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
   UiInput,
   UiTable,
   UiTag,
@@ -23,6 +22,7 @@ import {
 } from '../../../components/ui'
 import { formatBytes, formatUnix, imageReference, shortID } from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerWorkSurface from './DockerWorkSurface.vue'
 import ImagePullModal from './ImagePullModal.vue'
 import { usePagedList } from '../usePagedList'
 
@@ -155,7 +155,7 @@ async function submitPrune(_force: boolean, confirm: string) {
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <DockerWorkSurface>
     <Toolbar aria-label="镜像工具栏">
       <template #start>
         <UiButton type="primary" @click="pullError = ''; pullVisible = true">拉取镜像</UiButton>
@@ -184,16 +184,17 @@ async function submitPrune(_force: boolean, confirm: string) {
       </template>
     </UiAlert>
 
-    <UiTable
-      :columns="columns"
-      :data="images"
-      :loading="loading"
-      :pagination="false"
-      :bordered="false"
-      :scroll="{ x: 990 }"
-      row-key="id"
-      stripe
-    >
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="images"
+        :loading="loading"
+        :pagination="false"
+        :bordered="false"
+        :scroll="{ x: 990 }"
+        row-key="id"
+        stripe
+      >
       <template #empty>
         <EmptyState
           :kind="search.trim() ? 'filtered' : 'empty'"
@@ -234,7 +235,8 @@ async function submitPrune(_force: boolean, confirm: string) {
       <template #actions="{ record }">
         <RowActions :actions="rowActions" :max-visible="1" @action="onRowAction($event, record)" />
       </template>
-    </UiTable>
+      </UiTable>
+    </div>
 
     <TableFooter :total="total" :shown="images.length" displayed-only>
       <template #summary>
@@ -244,7 +246,7 @@ async function submitPrune(_force: boolean, confirm: string) {
         </UiButton>
       </template>
     </TableFooter>
-  </UiCard>
+  </DockerWorkSurface>
 
   <ImagePullModal
     v-model:visible="pullVisible"
@@ -297,6 +299,12 @@ async function submitPrune(_force: boolean, confirm: string) {
 
 .references {
   gap: var(--sp-4);
+}
+
+.table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .mono {

@@ -34,6 +34,7 @@ const index = ref<AppIndexStatus | null>(null)
 const error = ref('')
 const indexError = ref('')
 const loading = ref(true)
+const loadedOnce = ref(false)
 const indexLoading = ref(false)
 const refreshing = ref(false)
 const busy = ref('')
@@ -79,7 +80,7 @@ function describe(e: unknown): string {
 }
 
 async function loadApps() {
-  if (apps.value.length === 0) loading.value = true
+  if (!loadedOnce.value) loading.value = true
   try {
     apps.value = await listApps()
     error.value = ''
@@ -87,6 +88,7 @@ async function loadApps() {
     error.value = describe(e)
   } finally {
     loading.value = false
+    loadedOnce.value = true
   }
 }
 
@@ -191,11 +193,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PageShell>
+  <PageShell fill>
     <PageHeader
+      class="store-header"
       compact
       title="应用商店"
-      description="静态包由面板托管；签名索引可热更新，安装与升级复用后台 job。"
+      description="安装、升级和运行面板托管的应用；升级失败会保留旧版本，操作可审计。"
     >
       <template #extra>
         <UiButton :loading="loading" @click="loadApps">刷新应用</UiButton>
@@ -210,29 +213,38 @@ onUnmounted(() => {
         </UiButton>
       </template>
     </PageHeader>
-
-    <UiSkeleton v-if="indexLoading && !index" :animation="true" />
+    <UiSkeleton v-if="indexLoading && !index" class="store-fixed" :animation="true" />
     <IndexStatusBar v-else-if="index" :status="index" />
 
-    <UiAlert v-if="indexError" type="error" title="索引状态读取失败">
+    <UiAlert v-if="indexError" class="store-alert" type="error" title="索引状态读取失败">
       {{ indexError }}
       <template #action>
         <UiButton size="small" :loading="indexLoading" @click="loadIndex">重试</UiButton>
       </template>
     </UiAlert>
 
-    <UiAlert v-else-if="error && apps.length" type="error" title="应用操作失败">
+    <UiAlert
+      v-else-if="error && apps.length"
+      class="store-alert"
+      type="error"
+      title="应用操作失败"
+    >
       {{ error }}
       <template #action>
         <UiButton size="small" @click="loadApps">重新读取</UiButton>
       </template>
     </UiAlert>
 
-    <UiAlert v-else-if="!isAdmin" type="info" title="索引状态仅管理员可见">
+    <UiAlert v-else-if="!isAdmin" class="store-alert" type="info" title="索引状态仅管理员可见">
       当前账号可以查看和操作本地应用清单；签名索引配置与刷新不向非管理员开放。
     </UiAlert>
 
-    <UiAlert v-else-if="index && !index.configured" type="warning" title="签名索引尚未配置">
+    <UiAlert
+      v-else-if="index && !index.configured"
+      class="store-alert"
+      type="warning"
+      title="签名索引尚未配置"
+    >
       <p>
         当前使用本地清单。要启用热更新，请在面板环境设置
         <code>SAOPANEL_APPSTORE_INDEX_URL</code> 与
@@ -242,71 +254,78 @@ onUnmounted(() => {
         生产环境只接受 HTTPS；索引和每个 manifest 都会校验大小、签名与 sha256。
       </p>
     </UiAlert>
-
-    <AppStoreFilters
-      v-if="apps.length"
-      v-model:filter="filter"
-      v-model:search="search"
-      :counts="counts"
-      :shown="filteredApps.length"
-    />
-
-    <UiSkeleton v-if="loading && apps.length === 0" :animation="true" />
-
-    <EmptyState
-      v-else-if="apps.length === 0 && error"
-      kind="error"
-      title="应用清单读取失败"
-      :reason="error"
-      next="检查面板与节点状态后重试；已有卡片不会被清空。"
-      cta="重新读取"
-      :busy="loading"
-      @action="loadApps"
-    />
-
-    <EmptyState
-      v-else-if="apps.length === 0"
-      title="当前索引没有可用应用"
-      reason="本地清单为空，或签名索引还没有生成可用的应用记录。"
-      next="管理员可以刷新签名索引，或检查面板内置清单。"
-    >
-      <template #actions>
-        <UiButton
-          v-if="isAdmin && index?.configured"
-          type="primary"
-          :loading="refreshing"
-          @click="refreshSignedIndex"
-        >
-          刷新签名索引
-        </UiButton>
-        <UiButton v-else :loading="loading" @click="loadApps">重新读取</UiButton>
-      </template>
-    </EmptyState>
-
-    <EmptyState
-      v-else-if="filteredApps.length === 0"
-      kind="filtered"
-      title="没有匹配的应用"
-      reason="当前搜索词或分类没有匹配记录。"
-      next="清除筛选后查看完整应用目录。"
-      cta="清除筛选"
-      @action="clearFilters"
-    />
-
-    <div v-else class="app-grid">
-      <AppStoreCard
-        v-for="app in filteredApps"
-        :key="app.id"
-        :app="app"
-        :busy="busy === app.id"
-        @install="ask('install', $event)"
-        @upgrade="ask('upgrade', $event)"
-        @uninstall="ask('uninstall', $event)"
-        @start="run('start', $event)"
-        @stop="run('stop', $event)"
-        @cancel="run('cancel', $event)"
-        @details="openDetails"
+    <div class="store-body">
+      <AppStoreFilters
+        class="store-filters"
+        v-model:filter="filter"
+        v-model:search="search"
+        :counts="counts"
+        :shown="filteredApps.length"
+        :disabled="apps.length === 0"
       />
+
+      <div
+        class="store-content"
+        :class="{ 'is-empty': !loading && (apps.length === 0 || filteredApps.length === 0) }"
+      >
+        <UiSkeleton v-if="loading && apps.length === 0" :animation="true" />
+
+        <EmptyState
+          v-else-if="apps.length === 0 && error"
+          kind="error"
+          title="应用清单读取失败"
+          :reason="error"
+          next="检查面板与节点状态后重试；已有卡片不会被清空。"
+          cta="重新读取"
+          :busy="loading"
+          @action="loadApps"
+        />
+
+        <EmptyState
+          v-else-if="apps.length === 0"
+          title="当前索引没有可用应用"
+          reason="本地清单为空，或签名索引还没有生成可用的应用记录。"
+          next="管理员可以刷新签名索引，或检查面板内置清单。"
+        >
+          <template #actions>
+            <UiButton
+              v-if="isAdmin && index?.configured"
+              type="primary"
+              :loading="refreshing"
+              @click="refreshSignedIndex"
+            >
+              刷新签名索引
+            </UiButton>
+            <UiButton v-else :loading="loading" @click="loadApps">重新读取</UiButton>
+          </template>
+        </EmptyState>
+
+        <EmptyState
+          v-else-if="filteredApps.length === 0"
+          kind="filtered"
+          title="没有匹配的应用"
+          reason="当前搜索词或分类没有匹配记录。"
+          next="清除筛选后查看完整应用目录。"
+          cta="清除筛选"
+          @action="clearFilters"
+        />
+
+        <div v-else class="app-grid">
+          <AppStoreCard
+            v-for="app in filteredApps"
+            :key="app.id"
+            :app="app"
+            :busy="busy === app.id"
+            @install="ask('install', $event)"
+            @upgrade="ask('upgrade', $event)"
+            @uninstall="ask('uninstall', $event)"
+            @start="run('start', $event)"
+            @stop="run('stop', $event)"
+            @cancel="run('cancel', $event)"
+            @details="openDetails"
+          />
+        </div>
+      </div>
     </div>
 
     <AppActionModal
@@ -323,11 +342,47 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.store-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--page-gap);
+  min-height: 0;
+}
+
+.store-header,
+.store-alert,
+.store-fixed,
+.store-filters {
+  flex: 0 0 auto;
+}
+
+.store-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.store-content.is-empty {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.store-content.is-empty > * {
+  width: 100%;
+  max-width: 640px;
+}
+
 .app-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--sp-16);
   align-items: stretch;
+  align-content: start;
+  width: 100%;
 }
 
 .hint {

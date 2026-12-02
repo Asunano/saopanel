@@ -38,9 +38,11 @@ const items = computed<ProtectionItem[]>(() => {
     {
       key: 'ssh',
       label: 'SSH 加固',
-      status: ssh === 'ok' ? '基线正常' : ssh === 'unknown' ? '未知' : '需加固',
+      status: ssh === 'ok' ? '基线正常' : ssh === 'unknown' ? '未审计' : '需加固',
       tone: ssh === 'ok' ? 'success' : ssh === 'unknown' ? 'neutral' : ssh === 'risk' ? 'danger' : 'warning',
-      hint: `${props.baseline.ssh.checks.filter((check) => check.status === 'fail' || check.status === 'warning').length} 项待检查`,
+      hint: props.baseline.ssh.available
+        ? `${props.baseline.ssh.checks.filter((check) => check.status === 'fail' || check.status === 'warning').length} 项待检查`
+        : props.baseline.ssh.reason || 'sshd 配置不可读',
       tab: 'ssh',
     },
     {
@@ -63,7 +65,7 @@ const items = computed<ProtectionItem[]>(() => {
             ? 'warning'
             : 'success',
       hint: disk.path || '根目录水位',
-      tab: 'assets',
+      tab: 'resources',
     },
     {
       key: 'ports',

@@ -12,7 +12,9 @@ import {
   UiCard,
   UiInput,
   UiModal,
+  UiPageTabs,
 } from '../../../components/ui'
+import RedisBackups from './RedisBackups.vue'
 import RedisKeyPane from './RedisKeyPane.vue'
 
 const emit = defineEmits<{ (e: 'changed'): void; (e: 'refresh'): void }>()
@@ -32,6 +34,13 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailOpen = ref(false)
 const narrow = ref(false)
+const pane = ref('detail')
+const backupsOpen = ref(false)
+
+const rightTabs = [
+  { key: 'detail', title: 'Key 详情' },
+  { key: 'backups', title: '备份' },
+]
 
 const page = computed(() => history.value.length + 1)
 const filtered = computed(() => pattern.value.trim() !== '' && pattern.value.trim() !== '*')
@@ -154,6 +163,7 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
         </template>
         <template #end>
           <span class="hint">第 {{ page }} 页 · {{ keys.length }} 个 key</span>
+          <UiButton v-if="narrow" @click="backupsOpen = true">备份</UiButton>
           <UiButton
             :loading="scanLoading"
             @click="emit('refresh')"
@@ -211,13 +221,20 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
     </UiCard>
 
     <UiCard v-if="!narrow" :bordered="false" class="detail-pane">
-      <RedisKeyPane
-        :key-name="selectedKey"
-        :value="detail"
-        :loading="detailLoading"
-        :error="detailError"
-        @deleted="onDeleted"
-      />
+      <UiPageTabs v-model:active-key="pane" :items="rightTabs" aria-label="Redis 右侧面板">
+        <template #tab-detail>
+          <RedisKeyPane
+            :key-name="selectedKey"
+            :value="detail"
+            :loading="detailLoading"
+            :error="detailError"
+            @deleted="onDeleted"
+          />
+        </template>
+        <template #tab-backups>
+          <RedisBackups embedded />
+        </template>
+      </UiPageTabs>
     </UiCard>
   </div>
 
@@ -236,20 +253,60 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
       @deleted="onDeleted"
     />
   </UiModal>
+
+  <UiModal
+    :visible="backupsOpen"
+    title="Redis 备份"
+    :width="900"
+    :footer="false"
+    @cancel="backupsOpen = false"
+  >
+    <RedisBackups embedded />
+  </UiModal>
 </template>
 
 <style scoped>
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 420px;
   gap: var(--sp-16);
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
 }
 
 .keyspace,
 .detail-pane {
+  display: flex;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.keyspace > :deep(*),
+.detail-pane > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.detail-pane :deep(.ui-page-tabs) {
+  height: 100%;
+  min-height: 0;
+}
+
+.detail-pane :deep(.ui-page-tabs-panel) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.detail-pane :deep(.ui-tab-panel) {
+  min-height: 0;
 }
 
 .pattern-field {
@@ -259,8 +316,9 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
 }
 
 .list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   margin-top: var(--sp-12);
-  max-height: 460px;
   overflow: auto;
   border: 1px solid var(--color-border-1);
   border-radius: var(--border-radius-medium);
@@ -298,6 +356,7 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
 
 .pager {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;

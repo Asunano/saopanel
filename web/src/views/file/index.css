@@ -5,6 +5,13 @@
   gap: var(--sp-16);
 }
 
+.roots-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
 .file-tree-pane {
   width: 240px;
   flex: 0 0 240px;

@@ -6,6 +6,7 @@ type CatalogFilter = 'all' | 'installed' | 'update'
 const props = defineProps<{
   counts: { all: number; installed: number; update: number }
   shown: number
+  disabled?: boolean
 }>()
 const filter = defineModel<CatalogFilter>('filter', { required: true })
 const search = defineModel<string>('search', { required: true })
@@ -20,6 +21,7 @@ const search = defineModel<string>('search', { required: true })
           class="chip"
           :class="{ active: filter === 'all' }"
           :aria-pressed="filter === 'all'"
+          :disabled="props.disabled"
           @click="filter = 'all'"
         >
           全部 <span>{{ props.counts.all }}</span>
@@ -29,6 +31,7 @@ const search = defineModel<string>('search', { required: true })
           class="chip"
           :class="{ active: filter === 'installed' }"
           :aria-pressed="filter === 'installed'"
+          :disabled="props.disabled"
           @click="filter = 'installed'"
         >
           已安装 <span>{{ props.counts.installed }}</span>
@@ -38,6 +41,7 @@ const search = defineModel<string>('search', { required: true })
           class="chip"
           :class="{ active: filter === 'update' }"
           :aria-pressed="filter === 'update'"
+          :disabled="props.disabled"
           @click="filter = 'update'"
         >
           可更新 <span>{{ props.counts.update }}</span>
@@ -51,6 +55,7 @@ const search = defineModel<string>('search', { required: true })
         allow-clear
         placeholder="搜索名称、标识或能力"
         aria-label="搜索应用"
+        :disabled="props.disabled"
       />
       <span class="result-count">{{ props.shown }} / {{ props.counts.all }}</span>
     </template>
@@ -86,6 +91,15 @@ const search = defineModel<string>('search', { required: true })
 
 .chip:hover {
   border-color: rgb(var(--primary-6));
+}
+
+.chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.chip:disabled:hover {
+  border-color: var(--color-border-2);
 }
 
 .chip.active {

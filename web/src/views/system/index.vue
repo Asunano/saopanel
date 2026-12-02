@@ -44,7 +44,12 @@ watch(tab, () => {
 
 <template>
   <PageShell>
-    <PageHeader title="系统" description="面板健康、节点快照、systemd 服务与宿主机进程。">
+    <PageHeader
+      title="系统"
+      description="查看面板健康与节点资源，管理 systemd 服务与宿主机进程；写操作需确认。"
+      compact
+      description-collapsible
+    >
       <template #extra>
         <UiButton :disabled="!isAdmin && tab !== 'overview'" @click="refresh">刷新</UiButton>
       </template>

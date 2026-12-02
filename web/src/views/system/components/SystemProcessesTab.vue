@@ -153,6 +153,7 @@ watch(sort, load)
 
 <template>
   <UiCard :bordered="false">
+    <div class="system-fill">
     <Toolbar aria-label="进程工具栏">
       <template #start>
         <span class="hint">PID 1、内核线程、面板与 agent 进程受保护，行内按钮不可用并标记“受保护”。</span>
@@ -261,6 +262,7 @@ watch(sort, load)
         </template>
       </TableFooter>
     </template>
+    </div>
   </UiCard>
 
   <UiTypedConfirm
@@ -299,9 +301,19 @@ watch(sort, load)
 }
 
 .table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+}
+
+.system-fill {
+  display: flex;
+  min-height: calc(100dvh - 330px);
+  flex-direction: column;
+  gap: var(--sp-12);
+  min-width: 0;
 }
 
 .state-cell {
@@ -336,6 +348,10 @@ watch(sort, load)
 }
 
 @media (max-width: 720px) {
+  .system-fill {
+    min-height: 0;
+  }
+
   .toolbar-filters {
     width: 100%;
     justify-content: flex-start;

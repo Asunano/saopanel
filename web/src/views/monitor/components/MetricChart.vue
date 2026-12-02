@@ -154,6 +154,7 @@ function tone(series: MetricSeries): StatusTone {
 .metric-chart {
   display: flex;
   min-width: 0;
+  min-height: 140px;
   flex: 1;
   flex-direction: column;
   gap: var(--sp-4);
@@ -162,13 +163,15 @@ function tone(series: MetricSeries): StatusTone {
 .plot-wrap {
   position: relative;
   min-width: 0;
+  min-height: 0;
   flex: 1;
 }
 
 .plot {
   display: block;
   width: 100%;
-  height: 180px;
+  height: 100%;
+  min-height: 120px;
   overflow: visible;
 }
 

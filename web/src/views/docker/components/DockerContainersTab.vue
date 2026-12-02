@@ -7,22 +7,25 @@ import {
   type DockerContainer,
 } from '../../../api/docker'
 import {
+  EmptyState,
   StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
   UiInput,
   UiSelect,
   toast,
 } from '../../../components/ui'
+import ContainerCard from './ContainerCard.vue'
 import ContainerInspectModal from './ContainerInspectModal.vue'
 import ContainerLogsModal from './ContainerLogsModal.vue'
 import ContainerMoreModal from './ContainerMoreModal.vue'
 import ContainerStatsModal from './ContainerStatsModal.vue'
 import ContainerTable from './ContainerTable.vue'
+import ContainerViewToggle from './ContainerViewToggle.vue'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerWorkSurface from './DockerWorkSurface.vue'
 import { useContainerList } from '../useContainerList'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
@@ -41,6 +44,7 @@ const {
 } = useContainerList()
 const actionError = ref('')
 const busyId = ref('')
+const view = ref<'table' | 'cards'>(readView())
 
 const moreVisible = ref(false)
 const moreTarget = ref<DockerContainer | null>(null)
@@ -60,6 +64,23 @@ const filterOptions = [
   { label: '运行中', value: 'running' },
   { label: '已停止', value: 'stopped' },
 ]
+
+function readView(): 'table' | 'cards' {
+  try {
+    return window.localStorage.getItem('saopanel.docker.view') === 'cards' ? 'cards' : 'table'
+  } catch {
+    return 'table'
+  }
+}
+
+function setView(next: 'table' | 'cards') {
+  view.value = next
+  try {
+    window.localStorage.setItem('saopanel.docker.view', next)
+  } catch {
+    // A blocked storage API must not prevent switching views.
+  }
+}
 
 function isRunning(container: DockerContainer): boolean {
   return (
@@ -163,7 +184,7 @@ async function submitRemove(force: boolean, typedValue: string) {
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <DockerWorkSurface>
     <Toolbar aria-label="容器工具栏">
       <template #start>
         <StatusTag tone="success" :text="`运行中 ${runningCount}`" dot />
@@ -179,6 +200,7 @@ async function submitRemove(force: boolean, typedValue: string) {
         <div class="filter-field">
           <UiSelect v-model="stateFilter" :options="filterOptions" />
         </div>
+        <ContainerViewToggle :model-value="view" @update:model-value="setView" />
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
       </template>
     </Toolbar>
@@ -197,17 +219,53 @@ async function submitRemove(force: boolean, typedValue: string) {
       </template>
     </UiAlert>
 
-    <ContainerTable
-      :containers="containers"
-      :loading="loading"
-      :busy-id="busyId"
-      :filtered="Boolean(search.trim() || stateFilter !== 'all')"
-      @inspect="openInspect"
-      @logs="openLogs"
-      @more="openMore"
-      @lifecycle="lifecycle"
-      @reset="resetFilters"
-    />
+    <div v-if="view === 'table'" class="table-scroll">
+      <ContainerTable
+        :containers="containers"
+        :loading="loading"
+        :busy-id="busyId"
+        :filtered="Boolean(search.trim() || stateFilter !== 'all')"
+        @inspect="openInspect"
+        @logs="openLogs"
+        @more="openMore"
+        @lifecycle="lifecycle"
+        @reset="resetFilters"
+      />
+    </div>
+
+    <div v-else class="cards-scroll">
+      <div v-if="containers.length" class="container-grid">
+        <ContainerCard
+          v-for="container in containers"
+          :key="container.id"
+          :container="container"
+          :busy="busyId === container.id"
+          @inspect="openInspect"
+          @logs="openLogs"
+          @more="openMore"
+          @lifecycle="lifecycle"
+        />
+      </div>
+      <EmptyState
+        v-else
+        :kind="search.trim() || stateFilter !== 'all' ? 'filtered' : 'empty'"
+        :title="
+          search.trim() || stateFilter !== 'all' ? '没有匹配的容器' : '还没有容器'
+        "
+        :reason="
+          search.trim() || stateFilter !== 'all'
+            ? '当前搜索或状态筛选下没有容器。'
+            : 'Docker daemon 可用，但本机还没有容器。'
+        "
+        :next="
+          search.trim() || stateFilter !== 'all'
+            ? '清除筛选后重新加载。'
+            : '启动容器后刷新列表。'
+        "
+        :cta="search.trim() || stateFilter !== 'all' ? '清除筛选' : '刷新'"
+        @action="resetFilters"
+      />
+    </div>
 
     <TableFooter :total="total" :shown="containers.length" displayed-only>
       <template #summary>
@@ -217,7 +275,7 @@ async function submitRemove(force: boolean, typedValue: string) {
         </UiButton>
       </template>
     </TableFooter>
-  </UiCard>
+  </DockerWorkSurface>
 
   <ContainerMoreModal
     v-model:visible="moreVisible"
@@ -259,6 +317,23 @@ async function submitRemove(force: boolean, typedValue: string) {
   width: 280px;
 }
 
+.table-scroll,
+.cards-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cards-scroll {
+  padding: var(--sp-4);
+}
+
+.container-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--sp-12);
+}
+
 .filter-field {
   flex: 0 0 132px;
   width: 132px;
@@ -278,6 +353,10 @@ async function submitRemove(force: boolean, typedValue: string) {
 
   .filter-field {
     flex: 1 1 100%;
+  }
+
+  .container-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

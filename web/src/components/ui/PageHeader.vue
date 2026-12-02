@@ -22,25 +22,26 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
   <header class="page-header" :class="{ 'is-compact': compact }">
     <div class="page-header-text">
       <h1 class="page-header-title">{{ title }}</h1>
-      <p
-        v-if="description"
-        :id="descriptionId"
-        class="page-header-desc"
-        :class="{ 'is-open': open }"
-        :title="compact && !open ? description : undefined"
-      >
-        {{ description }}
-      </p>
-      <button
-        v-if="compact && descriptionCollapsible && description"
-        type="button"
-        class="page-header-toggle"
-        :aria-expanded="open"
-        :aria-controls="descriptionId"
-        @click="open = !open"
-      >
-        {{ open ? '收起说明' : '展开说明' }}
-      </button>
+      <div v-if="description" class="page-header-desc-row">
+        <p
+          :id="descriptionId"
+          class="page-header-desc"
+          :class="{ 'is-open': open }"
+          :title="compact && !open ? description : undefined"
+        >
+          {{ description }}
+        </p>
+        <button
+          v-if="compact && descriptionCollapsible"
+          type="button"
+          class="page-header-toggle"
+          :aria-expanded="open"
+          :aria-controls="descriptionId"
+          @click="open = !open"
+        >
+          {{ open ? '收起说明' : '展开说明' }}
+        </button>
+      </div>
     </div>
     <div v-if="$slots.extra" class="page-header-extra">
       <slot name="extra" />
@@ -60,7 +61,6 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
 .page-header-text {
   flex: 1 1 240px;
   min-width: 0;
-  max-width: 960px;
 }
 
 .page-header-title {
@@ -73,8 +73,17 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
   white-space: nowrap;
 }
 
+.page-header-desc-row {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+}
+
 .page-header-desc {
-  margin: var(--sp-4) 0 0;
+  min-width: 0;
+  margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
   line-height: 1.4;
@@ -97,9 +106,15 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
   font-size: var(--fs-page);
 }
 
-.page-header.is-compact .page-header-desc {
-  min-width: 0;
+.page-header.is-compact .page-header-desc-row {
   flex: 1 1 240px;
+  align-items: baseline;
+  margin-top: 0;
+}
+
+.page-header.is-compact .page-header-desc {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -118,6 +133,7 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
   color: rgb(var(--primary-6));
   font: inherit;
   font-size: var(--fs-hint);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -153,6 +169,10 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
 
   .page-header.is-compact .page-header-text {
     display: block;
+  }
+
+  .page-header.is-compact .page-header-desc-row {
+    display: flex;
   }
 }
 </style>

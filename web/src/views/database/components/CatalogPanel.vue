@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
+  EmptyState,
   UiAlert,
   UiButton,
   UiCard,
@@ -138,14 +139,28 @@ watch(
         <UiButton size="small" type="primary" @click="openCreate">创建数据库</UiButton>
         <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
       </div>
-      <div v-if="!loading && !catalog.length" class="empty">暂无数据库</div>
+      <EmptyState
+        v-if="!loading && !catalog.length"
+        kind="empty"
+        title="暂无数据库"
+        reason="当前服务器还没有业务数据库。"
+        next="创建数据库后，可以在这里继续授权账号。"
+        cta="创建数据库"
+        @action="openCreate"
+      />
       <div v-for="d in catalog" :key="d.name" class="db">
         <span class="name">{{ d.name }} <UiTag v-if="d.current" size="small" color="green">当前源</UiTag></span>
         <span class="meta">{{ size(d.size_bytes) }}</span>
         <UiButton size="small" status="danger" :disabled="d.current" @click="openDrop(d.name)">删除</UiButton>
       </div>
     </UiCard>
-    <div v-else-if="supported" class="empty">开启管理后，这里会列出目标服务器上的数据库。</div>
+    <EmptyState
+      v-else-if="supported"
+      kind="empty"
+      title="管理未开启"
+      reason="开启管理后，这里会列出目标服务器上的数据库。"
+      next="管理凭据只用于建库、删库与备份，不会显示在页面上。"
+    />
 
     <UiModal :visible="createOpen" title="创建数据库" :width="480" :footer="false" @cancel="createOpen = false">
       <UiInput v-model="newDbName" placeholder="数据库名" autocomplete="off" />
@@ -225,8 +240,7 @@ watch(
   overflow-wrap: anywhere;
 }
 
-.meta,
-.empty {
+.meta {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

@@ -64,10 +64,15 @@ test('the list shows type, latest result and a readable failure', () => {
   assert.match(page, /CronHistoryModal/)
 })
 
-test('rows keep three actions and destructive delete needs a typed confirmation', () => {
+test('rows use RowActions with run first, overflow actions and typed delete', () => {
   const page = read('src/views/cron/index.vue')
-  assert.match(page, /:scroll-x="1116"/)
-  assert.match(page, /@click="openMore\(record\)"/)
+  assert.match(page, /const scrollX = computed\(\(\) => \(compact\.value \? 256 : 1060\)\)/)
+  assert.match(page, /:scroll-x="scrollX"/)
+  assert.match(page, /<RowActions/)
+  assert.match(page, /:actions="rowActions\(record\)"/)
+  assert.match(page, /:max-visible="1"/)
+  assert.match(page, /@action="onRowAction\(record, \$event\)"/)
+  assert.doesNotMatch(page, /@click="openMore\(record\)"/)
   assert.doesNotMatch(page, /@click="startEdit\(record\)"/)
   assert.doesNotMatch(page, /@click="remove\(record\)"/)
   assert.match(page, /<UiTypedConfirm/)

@@ -13,7 +13,7 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 test('ListPage gives tables a readable floor inside a local scroller', () => {
   const page = read('src/components/ui/ListPage.vue')
-  assert.match(page, /<div class="list-table-scroll">[\s\S]*<UiTable/)
+  assert.match(page, /<div[^>]*class="list-table-scroll"[^>]*>[\s\S]*<UiTable/)
   assert.match(page, /\.list-table-scroll\s*\{[\s\S]*?overflow-x:\s*auto;/)
   assert.match(page, /scrollX\?: number/)
   assert.match(page, /:scroll="\{ x: '100%', minWidth: scrollX \}"/)

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FileEntry } from '../../api/file'
-import { PageHeader, PageShell, UiAlert, toast } from '../../components/ui'
+import { EmptyState, PageHeader, PageShell, UiAlert, UiButton, toast } from '../../components/ui'
 import { session } from '../../state'
 import FileCompressModal from './components/FileCompressModal.vue'
 import FileDeleteModal from './components/FileDeleteModal.vue'
@@ -15,9 +15,11 @@ import FileTable from './components/FileTable.vue'
 import FileTree from './components/FileTree.vue'
 import FileToolbar from './components/FileToolbar.vue'
 import FileTrashModal from './components/FileTrashModal.vue'
+import FileWorkspaceTabs from './components/FileWorkspaceTabs.vue'
 import PathDialog from './components/PathDialog.vue'
 import { useFileBrowser, type PathDialogKind } from './useFileBrowser'
 import { useFileTrash } from './useFileTrash'
+import { useFileWorkspaceTabs } from './useFileWorkspaceTabs'
 import './index.css'
 
 const isAdmin = computed(() => session.user?.role === 'admin')
@@ -54,6 +56,7 @@ const {
   selected,
 } = browser
 const trash = useFileTrash(() => browser.refresh())
+const workspaceTabs = useFileWorkspaceTabs(currentDir, roots, currentRoot, navigateTo)
 const dialogOpen = ref(false)
 const editorOpen = ref(false)
 const deleteOpen = ref(false)
@@ -72,7 +75,6 @@ onMounted(() => {
     initialSync = false
   })
 })
-
 watch(currentDir, (dir) => {
   if (!dir) return
   searchRoot.value = dir
@@ -80,7 +82,6 @@ watch(currentDir, (dir) => {
   const update = { query: { ...route.query, path: dir } }
   void (initialSync ? router.replace(update) : router.push(update))
 })
-
 watch(
   () => route.query.path,
   (value) => {
@@ -95,7 +96,6 @@ watch(
     void browser.load(path)
   },
 )
-
 function navigateTo(path: string) {
   if (path === currentDir.value && route.query.path === path) return
   void browser.load(path)
@@ -203,17 +203,15 @@ function onSaved() {
 
 <template>
   <PageShell fill>
-    <PageHeader
-      compact
-      title="文件"
-      description="浏览、预览、编辑面板允许范围内的文件；写操作经审批与快照，可审计、可回溯。"
-    />
+    <PageHeader compact title="文件" description="浏览、预览、编辑面板允许范围内的文件；写操作经审批与快照，可审计、可回溯。" />
 
     <UiAlert v-if="!isAdmin" type="warning" title="仅管理员可用">
       文件管理只对管理员开放；当前账号不会发起任何文件请求。
     </UiAlert>
 
     <template v-else>
+      <FileWorkspaceTabs v-if="workspaceTabs.tabs.value.length" :tabs="workspaceTabs.tabs.value" :active="currentDir"
+        @select="navigateTo" @close="workspaceTabs.close" @add="workspaceTabs.openRoot" />
       <div class="file-workspace">
         <aside class="file-tree-pane" aria-label="目录树">
           <FileTree :roots="roots" :current-dir="currentDir" @select="navigateTo" />
@@ -261,10 +259,16 @@ function onSaved() {
           </section>
 
           <UiAlert v-if="rootsError" type="error" title="无法读取允许访问的目录">
-            {{ rootsError }}
+            <div class="roots-error">
+              <span>{{ rootsError }}</span>
+              <UiButton size="small" @click="browser.retryRoots()">重新读取目录</UiButton>
+            </div>
           </UiAlert>
           <UiAlert v-else-if="rootsLoaded && roots.length === 0 && !rootsError" type="warning">
-            安全策略没有配置可浏览的目录；请在 panel.yaml 的 policy 段落添加 managed/workspace 根目录。
+            <div class="roots-error">
+              <span>安全策略没有配置可浏览的目录，请检查 panel.yaml 的 policy 段落。</span>
+              <UiButton size="small" @click="browser.retryRoots()">重新读取目录</UiButton>
+            </div>
           </UiAlert>
 
           <section class="file-list-panel" :aria-label="searchResult || searchError ? '搜索结果' : '文件列表'">
@@ -283,9 +287,24 @@ function onSaved() {
                 @clear="browser.clearSearch()"
               />
               <template v-else>
-                <UiAlert v-if="error" type="error" title="读取目录失败">{{ error }}</UiAlert>
+                <UiAlert v-if="error && entries.length" type="error" title="读取目录失败">
+                  {{ error }}
+                </UiAlert>
+                <EmptyState
+                  v-else-if="error"
+                  kind="error"
+                  title="读取目录失败"
+                  :reason="error"
+                  next="检查目录是否存在以及面板进程是否有权限，然后重试。"
+                >
+                  <template #actions>
+                    <UiButton type="primary" @click="browser.refresh()">重试</UiButton>
+                  </template>
+                </EmptyState>
                 <FileTable
+                  v-else
                   :entries="entries"
+                  :unavailable="!!rootsError || (rootsLoaded && roots.length === 0)"
                   :loading="loading"
                   :writable="writable"
                   :busy="busy"
@@ -302,6 +321,7 @@ function onSaved() {
                   @extract="openExtract"
                   @upload-request="requestUpload"
                   @mkdir-request="openDialog('mkdir', null)"
+                  @compress="compressOpen = true"
                 />
               </template>
             </div>

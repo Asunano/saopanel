@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
@@ -26,6 +26,50 @@ const {
   afterModelSettings, openHistoryDrawer, openContextDrawer, closeDrawers, actOnBanner,
 } = useAiChatPage()
 
+const panel = ref<HTMLElement | null>(null)
+const panelWidth = ref(0)
+const viewportWidth = ref(typeof window === 'undefined' ? 1920 : window.innerWidth)
+const showHistoryPane = computed(
+  () => viewportWidth.value > 1440 && panelWidth.value >= 1200,
+)
+const showContextPane = computed(
+  () => viewportWidth.value > 1200 && panelWidth.value >= 1000,
+)
+let resizeObserver: ResizeObserver | null = null
+
+function measurePanel() {
+  if (panel.value) panelWidth.value = panel.value.clientWidth
+}
+
+function onResize() {
+  viewportWidth.value = window.innerWidth
+  measurePanel()
+}
+
+onMounted(() => {
+  window.addEventListener('resize', onResize)
+  measurePanel()
+  if (!panel.value || typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver((entries) => {
+    panelWidth.value = entries[0]?.contentRect.width ?? 0
+  })
+  resizeObserver.observe(panel.value)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
+watch(showHistoryPane, (visible) => {
+  if (visible) showHistory.value = false
+})
+
+watch(showContextPane, (visible) => {
+  if (visible) showContext.value = false
+})
+
 watch(
   () => nodeState.epoch,
   () => {
@@ -46,15 +90,19 @@ watch(
 </script>
 
 <template>
-  <section class="chat-panel">
+  <section ref="panel" class="chat-panel">
     <header class="chat-toolbar">
       <div class="chat-facts">
         <span class="fact"><span class="fact-label">模型</span>{{ modelLabel }}</span>
         <span class="fact"><span class="fact-label">执行节点</span>{{ nodeLabel }}</span>
       </div>
       <div class="chat-actions">
-        <UiButton class="history-toggle" size="small" @click="openHistoryDrawer">历史</UiButton>
-        <UiButton class="context-toggle" size="small" @click="openContextDrawer">上下文</UiButton>
+        <UiButton v-if="!showHistoryPane" size="small" @click="openHistoryDrawer">
+          历史
+        </UiButton>
+        <UiButton v-if="!showContextPane" size="small" @click="openContextDrawer">
+          上下文
+        </UiButton>
         <UiButton size="small" :disabled="!currentProvider" @click="showSettings = true">
           参数
         </UiButton>
@@ -73,8 +121,15 @@ watch(
 
     <div class="chat-body">
       <p class="sr-status" aria-live="polite">{{ liveStatus }}</p>
-      <div class="chat-main">
+      <div
+        class="chat-main"
+        :class="{
+          'has-history': showHistoryPane,
+          'has-context': showContextPane,
+        }"
+      >
         <HistoryPanel
+          v-if="showHistoryPane"
           :conversations="history.conversations.value"
           :active-id="history.activeId.value"
           :loading="history.loading.value"
@@ -98,6 +153,7 @@ watch(
           @pick="fill"
         />
         <ChatContextPanel
+          v-if="showContextPane"
           class="context-column"
           :model="headerModel"
           :node="nodeLabel"

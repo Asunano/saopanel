@@ -125,11 +125,21 @@ defineExpose({
 <style scoped>
 .tail-card {
   display: flex;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.tail-card > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
 }
 
 .tail-head {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -146,8 +156,8 @@ defineExpose({
 
 .tail {
   display: flex;
-  height: max(360px, 45vh);
-  max-height: 560px;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   overflow-x: auto;
   overflow-y: auto;
@@ -170,6 +180,8 @@ defineExpose({
 }
 
 .hint {
+  flex: 0 0 auto;
+  margin: var(--sp-8) 0 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

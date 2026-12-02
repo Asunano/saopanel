@@ -137,6 +137,7 @@ onMounted(reload)
 <template>
   <div class="insights">
     <ChartCard
+      class="insight-chart"
       :title="chartTitle"
       :legend="legend"
       :ranges="ranges"
@@ -227,7 +228,13 @@ onMounted(reload)
   grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
   align-items: stretch;
   gap: var(--sp-16);
+  height: 100%;
   min-width: 0;
+}
+
+.insight-chart {
+  height: 100%;
+  min-height: 260px;
 }
 
 .mode-tabs {
@@ -260,7 +267,18 @@ onMounted(reload)
 }
 
 .event-card {
+  display: flex;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.event-card > :deep(*) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .event-head {
@@ -290,10 +308,13 @@ onMounted(reload)
 
 .event-list {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: var(--sp-8);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -333,7 +354,7 @@ onMounted(reload)
   white-space: nowrap;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1500px) {
   .insights {
     grid-template-columns: minmax(0, 1fr);
   }

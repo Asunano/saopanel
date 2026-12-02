@@ -15,34 +15,17 @@ import { session } from '../../state'
 import EntrancePanel from '../EntrancePanel.vue'
 import SecurityAssets from './components/SecurityAssets.vue'
 import SecurityAudit from './components/SecurityAudit.vue'
+import SecurityBaselineChecks from './components/SecurityBaselineChecks.vue'
+import SecurityFindings from './components/SecurityFindings.vue'
 import SecurityFirewall from './components/SecurityFirewall.vue'
 import SecurityFirewallRules from './components/SecurityFirewallRules.vue'
 import SecurityOverview from './components/SecurityOverview.vue'
 import SecurityPorts from './components/SecurityPorts.vue'
 import SecuritySessions from './components/SecuritySessions.vue'
 import SecuritySSH from './components/SecuritySSH.vue'
+import SecuritySubTabs from './components/SecuritySubTabs.vue'
 import SecurityWhitelist from './components/SecurityWhitelist.vue'
-
-const TABS = [
-  { key: 'overview', title: '总览' },
-  { key: 'ssh', title: 'SSH 加固' },
-  { key: 'firewall', title: '防火墙' },
-  { key: 'whitelist', title: 'IP 白名单' },
-  { key: 'sessions', title: '登录与会话' },
-  { key: 'audit', title: '审计' },
-  { key: 'ports', title: '端口' },
-  { key: 'assets', title: '证书与资源' },
-  { key: 'entrance', title: '入口门禁' },
-]
-const VALID_TABS = new Set(TABS.map((item) => item.key))
-type TabTone = 'neutral' | 'success' | 'warning' | 'danger'
-interface TabItem {
-  key: string
-  title: string
-  badge?: string
-  tone?: TabTone
-  hint?: string
-}
+import { LEGACY, VALID, groupItems, subsOf, subItemsFor } from './categories'
 
 const route = useRoute()
 const router = useRouter()
@@ -55,74 +38,46 @@ const error = ref('')
 const refreshedAt = ref('')
 const entranceEnabled = ref<boolean | null>(null)
 
-const tabs = computed<TabItem[]>(() => {
-  const baseline = data.value
-  if (!baseline) return TABS
-  const highRisks = baseline.findings.filter((finding) => finding.severity === 'high').length
-  const sshIssues = baseline.ssh.available
-    ? baseline.ssh.checks.filter((check) => check.status === 'fail' || check.status === 'warning').length
-    : 0
-  const certIssues = baseline.certificates.expired + baseline.certificates.expiring
-  const firewallTone: TabTone =
-    baseline.firewall.protection === 'active'
-      ? 'success'
-      : baseline.firewall.protection === 'inactive'
-        ? 'warning'
-        : 'neutral'
-  const entranceTone: TabTone =
-    entranceEnabled.value === null ? 'neutral' : entranceEnabled.value ? 'success' : 'warning'
-  const badges: Record<string, Partial<TabItem>> = {
-    overview: {
-      badge: highRisks ? String(highRisks) : baseline.overall === 'unknown' ? '未知' : '正常',
-      tone: highRisks ? 'danger' : baseline.overall === 'unknown' ? 'neutral' : 'success',
-      hint: highRisks ? `${highRisks} 个高风险项` : '没有高风险项',
-    },
-    ssh: {
-      badge: !baseline.ssh.available ? '未审计' : sshIssues ? String(sshIssues) : '通过',
-      tone: !baseline.ssh.available ? 'neutral' : sshIssues ? 'danger' : 'success',
-    },
-    firewall: {
-      badge:
-        baseline.firewall.protection === 'active'
-          ? '已启用'
-          : baseline.firewall.protection === 'inactive'
-            ? '未启用'
-            : '未知',
-      tone: firewallTone,
-    },
-    ports: { badge: String(baseline.ports.count), tone: 'neutral' },
-    assets: {
-      badge: certIssues ? String(certIssues) : '正常',
-      tone: certIssues ? (baseline.certificates.expired ? 'danger' : 'warning') : 'success',
-    },
-    entrance: {
-      badge:
-        entranceEnabled.value === null ? '待查看' : entranceEnabled.value ? '已开启' : '已关闭',
-      tone: entranceTone,
-    },
-  }
-  return TABS.map((item) => ({ ...item, ...(badges[item.key] ?? {}) }))
-})
+const groups = computed(() => groupItems(data.value))
+const subItems = computed(() => subItemsFor(tab.value, data.value))
 
 const tab = computed({
   get: () => {
     const key = String(route.query.tab ?? '')
-    return VALID_TABS.has(key) ? key : 'overview'
+    return VALID.has(key) ? key : 'overview'
   },
   set: (key: string) => {
     const query = { ...route.query }
     if (key === 'overview') delete query.tab
     else query.tab = key
+    const first = subsOf(key)[0]
+    if (first) query.sub = first.key
+    else delete query.sub
     void router.replace({ query })
   },
 })
 
-function openTab(key: string) {
-  tab.value = key
-}
+const sub = computed({
+  get: () => {
+    const items = subsOf(tab.value)
+    if (items.length === 0) return ''
+    const key = String(route.query.sub ?? '')
+    return items.some((item) => item.key === key) ? key : items[0].key
+  },
+  set: (key: string) => {
+    void router.replace({ query: { ...route.query, sub: key } })
+  },
+})
 
-function scrollToTop() {
-  document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'auto' })
+function openTarget(key: string) {
+  const target = LEGACY[key]
+  if (!target) return
+  const query = { ...route.query }
+  if (target.tab === 'overview') delete query.tab
+  else query.tab = target.tab
+  if (target.sub) query.sub = target.sub
+  else delete query.sub
+  void router.replace({ query })
 }
 
 async function load() {
@@ -155,8 +110,41 @@ watch(
   { immediate: true },
 )
 
-watch(tab, () => {
-  void nextTick(scrollToTop)
+watch(
+  () => route.query.tab,
+  () => {
+    const raw = String(route.query.tab ?? '')
+    const legacy = LEGACY[raw]
+    if (legacy && !route.query.sub) {
+      const query = { ...route.query }
+      if (legacy.tab === 'overview') delete query.tab
+      else query.tab = legacy.tab
+      if (legacy.sub) query.sub = legacy.sub
+      else delete query.sub
+      void router.replace({ query })
+      return
+    }
+    if (VALID.has(raw)) {
+      const items = subsOf(raw)
+      const current = String(route.query.sub ?? '')
+      if (items.length && !items.some((item) => item.key === current)) {
+        void router.replace({ query: { ...route.query, sub: items[0].key } })
+      }
+      return
+    }
+    if (!legacy) return
+    const query = { ...route.query }
+    if (legacy.tab === 'overview') delete query.tab
+    else query.tab = legacy.tab
+    if (legacy.sub) query.sub = legacy.sub
+    else delete query.sub
+    void router.replace({ query })
+  },
+  { immediate: true },
+)
+
+watch([tab, sub], () => {
+  void nextTick(() => document.getElementById('main-content')?.scrollTo({ top: 0 }))
 })
 </script>
 
@@ -164,12 +152,12 @@ watch(tab, () => {
   <PageShell>
     <PageHeader
       title="安全"
-      description="按分类检查基线、SSH 加固、防火墙、白名单、登录会话与审计；写操作先预演再确认。"
+      description="按分类检查访问控制、边界防护、证书资产与审计事件；高风险项先处理，写操作先预演再确认。"
       compact
       description-collapsible
     >
       <template #extra>
-        <span v-if="refreshedAt" class="hint">{{ refreshedAt }}</span>
+        <span v-if="refreshedAt" class="hint">基线刷新 {{ refreshedAt }}</span>
         <UiButton v-if="isAdmin" :loading="refreshing" @click="load">刷新</UiButton>
       </template>
     </PageHeader>
@@ -195,52 +183,80 @@ watch(tab, () => {
         </template>
       </UiAlert>
 
-      <UiPageTabs
-        v-else-if="data"
-        v-model:active-key="tab"
-        :items="tabs"
-        aria-label="安全分类"
-      >
+      <UiPageTabs v-else-if="data" v-model:active-key="tab" :items="groups" aria-label="安全分类">
         <template #tab-overview>
           <SecurityOverview
             :baseline="data"
             :refreshing="refreshing"
             @refresh="load"
-            @open-tab="openTab"
+            @open-tab="openTarget"
           />
         </template>
 
-        <template #tab-ssh>
-          <SecuritySSH :ssh="data.ssh" @applied="load" />
+        <template #tab-access>
+          <div class="group-body">
+            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="访问控制分类" />
+            <template v-if="sub === 'entrance'">
+              <EntrancePanel embedded @status="entranceEnabled = $event" />
+            </template>
+            <SecuritySSH
+              v-else-if="sub === 'ssh'"
+              :ssh="data.ssh"
+              :audit="false"
+              @applied="load"
+            />
+            <SecurityWhitelist v-else-if="sub === 'whitelist'" class="security-fill" />
+            <SecuritySessions v-else :baseline="data" class="security-fill" />
+          </div>
         </template>
 
-        <template #tab-firewall>
-          <SecurityFirewall :firewall="data.firewall" />
-          <SecurityFirewallRules />
-        </template>
-
-        <template #tab-ports>
-          <SecurityPorts :ports="data.ports" />
+        <template #tab-edge>
+          <div class="group-body">
+            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="边界防护分类" />
+            <template v-if="sub === 'firewall'">
+              <SecurityFirewall :firewall="data.firewall" />
+              <SecurityFirewallRules />
+            </template>
+            <SecurityPorts v-else :ports="data.ports" class="security-fill" />
+          </div>
         </template>
 
         <template #tab-assets>
-          <SecurityAssets :baseline="data" />
-        </template>
-
-        <template #tab-entrance>
-          <EntrancePanel embedded @status="entranceEnabled = $event" />
-        </template>
-
-        <template #tab-whitelist>
-          <SecurityWhitelist />
-        </template>
-
-        <template #tab-sessions>
-          <SecuritySessions />
+          <div class="group-body">
+            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="证书资产分类" />
+            <SecurityAssets
+              :baseline="data"
+              :section="sub === 'resources' ? 'resources' : 'certs'"
+              class="security-fill"
+            />
+          </div>
         </template>
 
         <template #tab-audit>
-          <SecurityAudit />
+          <div class="group-body">
+            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="审计事件分类" />
+            <SecurityFindings
+              v-if="sub === 'findings'"
+              class="security-fill"
+              :findings="data.findings"
+              :overall="data.overall"
+            />
+            <SecurityAudit v-else class="security-fill" />
+          </div>
+        </template>
+
+        <template #tab-hardening>
+          <div class="group-body">
+            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="系统加固分类" />
+            <SecurityBaselineChecks
+              v-if="sub === 'baseline'"
+              :baseline="data"
+              :refreshing="refreshing"
+              class="security-fill"
+              @refresh="load"
+            />
+            <SecuritySSH v-else :ssh="data.ssh" :hardening="false" class="security-fill" />
+          </div>
         </template>
       </UiPageTabs>
     </template>
@@ -251,5 +267,22 @@ watch(tab, () => {
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-16);
+  min-width: 0;
+}
+
+.security-fill {
+  min-height: calc(100dvh - 330px);
+}
+
+@media (max-width: 720px) {
+  .security-fill {
+    min-height: 0;
+  }
 }
 </style>

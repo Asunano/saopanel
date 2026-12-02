@@ -2,9 +2,23 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { SecurityBaseline } from '../../../api/security'
-import { StatusTag, UiAlert, UiCard, UiDescriptions, UiProgress, type StatusTone } from '../../../components/ui'
+import {
+  EmptyState,
+  StatusTag,
+  UiAlert,
+  UiCard,
+  UiDescriptions,
+  UiProgress,
+  type StatusTone,
+} from '../../../components/ui'
 
-const props = defineProps<{ baseline: SecurityBaseline }>()
+const props = withDefaults(
+  defineProps<{ baseline: SecurityBaseline; section?: 'all' | 'certs' | 'resources' }>(),
+  { section: 'all' },
+)
+
+const showCerts = computed(() => props.section !== 'resources')
+const showResources = computed(() => props.section !== 'certs')
 
 const diskRows = computed(() => {
   const disk = props.baseline.disk
@@ -36,43 +50,51 @@ function severityTone(value: string): StatusTone {
   return 'neutral'
 }
 
-function twoFactorText(value: string): string {
-  if (value === 'enabled') return '已启用'
-  if (value === 'disabled') return '未启用'
-  if (value === 'not_enabled') return '尚未实现'
-  return '未知'
-}
-
 function formatDate(value?: string): string {
   if (!value) return '无到期时间'
   const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('zh-CN', { hour12: false })
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 </script>
 
 <template>
-  <UiCard :bordered="false" title="证书与资源">
-    <div class="asset-grid card-grid">
-      <section>
-        <h3>证书</h3>
+  <UiCard
+    :bordered="false"
+    :title="section === 'certs' ? '证书' : section === 'resources' ? '磁盘与资源' : '证书与资源'"
+  >
+    <div class="asset-stack">
+      <section v-if="showCerts">
+        <div class="section-head">
+          <h3>网站证书</h3>
+          <RouterLink class="asset-link" to="/site">管理网站证书</RouterLink>
+        </div>
         <UiAlert v-if="!baseline.certificates.available" type="warning">
           {{ baseline.certificates.reason }}
         </UiAlert>
-        <div v-else-if="baseline.certificates.items.length === 0" class="hint">没有证书记录</div>
+        <EmptyState
+          v-else-if="baseline.certificates.items.length === 0"
+          title="没有证书记录"
+          reason="当前站点没有可读取的 TLS 证书。"
+          next="在网站详情中上传或签发证书后，这里会显示到期时间。"
+        />
         <div v-else class="cert-list">
           <div v-for="item in baseline.certificates.items" :key="item.site_id" class="cert-row">
-            <span class="mono">{{ item.domain }}</span>
+            <span class="mono cert-domain">{{ item.domain }}</span>
             <StatusTag :tone="severityTone(item.severity)" :text="`${item.days_left} 天`" dot />
             <span class="hint">{{ formatDate(item.not_after) }}</span>
           </div>
         </div>
-        <RouterLink class="asset-link" to="/site">管理网站证书</RouterLink>
       </section>
 
-      <section>
-        <h3>磁盘水位</h3>
+      <section v-if="showResources">
+        <div class="section-head">
+          <h3>磁盘水位</h3>
+          <StatusTag
+            v-if="baseline.disk.available"
+            :tone="severityTone(baseline.disk.severity)"
+            :text="`${baseline.disk.used_pct.toFixed(1)}%`"
+          />
+        </div>
         <UiAlert v-if="!baseline.disk.available" type="warning">
           {{ baseline.disk.reason }}
         </UiAlert>
@@ -85,30 +107,31 @@ function formatDate(value?: string): string {
           <UiDescriptions :data="diskRows" :column="{ xs: 1, sm: 1, md: 1, lg: 1, xl: 1, xxl: 1 }" />
         </template>
       </section>
-
-      <section>
-        <h3>两步验证</h3>
-        <StatusTag
-          :tone="baseline.two_factor.enabled ? 'success' : baseline.two_factor.available ? 'warning' : 'neutral'"
-          :text="twoFactorText(baseline.two_factor.state)"
-        />
-        <p class="hint">{{ baseline.two_factor.reason || '登录表没有可识别的两步验证开关。' }}</p>
-        <p class="hint mono">用户 {{ baseline.two_factor.users_enabled }} 个已开启</p>
-        <RouterLink class="asset-link" to="/settings?tab=account">打开账户安全</RouterLink>
-      </section>
     </div>
   </UiCard>
 </template>
 
 <style scoped>
-.asset-grid {
-  display: grid;
-  gap: var(--sp-16);
+.asset-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-24);
+  min-width: 0;
 }
 
-.asset-grid h3 {
-  margin: 0 0 var(--sp-8);
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.section-head h3 {
+  margin: 0;
   font-size: var(--fs-body);
+  font-weight: 600;
 }
 
 .cert-list {
@@ -122,6 +145,15 @@ function formatDate(value?: string): string {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+}
+
+.cert-domain {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
 }
 
 .disk-head {
@@ -132,8 +164,6 @@ function formatDate(value?: string): string {
 }
 
 .asset-link {
-  display: inline-flex;
-  margin-top: var(--sp-12);
   color: rgb(var(--primary-6));
   font-size: var(--fs-hint);
   text-decoration: none;
@@ -141,6 +171,10 @@ function formatDate(value?: string): string {
 
 .asset-link:hover {
   text-decoration: underline;
+}
+
+.mono {
+  font-family: var(--font-family-code);
 }
 
 .hint {

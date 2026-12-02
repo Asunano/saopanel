@@ -2,10 +2,11 @@
 // One server's databases: catalog, create and destructive drop. The parent
 // closes this panel before opening a new server, so a load always belongs to
 // the server in the props.
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
   RowActions,
+  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
@@ -41,12 +42,23 @@ const deleteConfirm = ref('')
 const deleting = ref(false)
 const backupTarget = ref<ManagedDatabase | null>(null)
 
-const columns = [
+const desktopColumns = [
   { title: '数据库', dataIndex: 'name', slotName: 'name', width: 240 },
+  { title: '状态', dataIndex: 'state', slotName: 'state', width: 110 },
   { title: '字符集', dataIndex: 'charset', slotName: 'charset', width: 120 },
   { title: '大小', dataIndex: 'size_bytes', slotName: 'size', width: 120 },
   { title: '操作', slotName: 'actions', width: 132, fixed: 'right' as const },
 ]
+const mobileColumns = [
+  { title: '数据库', dataIndex: 'name', slotName: 'name', width: 140 },
+  { title: '状态', dataIndex: 'state', slotName: 'state', width: 78 },
+  { title: '操作', slotName: 'actions', width: 108, fixed: 'right' as const },
+]
+
+const compact = ref(false)
+let media: MediaQueryList | null = null
+const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 326 : 720))
 
 const manageable = computed(
   () =>
@@ -144,6 +156,22 @@ function charsetFor(server: DatabaseServer): string {
   return server.engine === 'postgres' ? 'UTF8' : 'utf8mb4'
 }
 
+function stateLabel(state: string): string {
+  if (state === 'ready' || state === 'online' || state === 'running') return '可用'
+  if (state === 'stale') return '目录过期'
+  return state || '未知'
+}
+
+function stateTone(state: string): 'success' | 'warning' | 'neutral' {
+  if (state === 'ready' || state === 'online' || state === 'running') return 'success'
+  if (state === 'stale') return 'warning'
+  return 'neutral'
+}
+
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
+}
+
 function size(bytes: number): string {
   if (!bytes) return '0 B'
   if (bytes < 1024) return `${bytes} B`
@@ -153,6 +181,12 @@ function size(bytes: number): string {
 }
 
 watch(() => props.server.id, load, { immediate: true })
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 </script>
 
 <template>
@@ -182,12 +216,15 @@ watch(() => props.server.id, load, { immediate: true })
         :loading="loading"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: '100%', minWidth: 620 }"
+        :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
       >
         <template #name="{ record }">
           <strong class="mono">{{ record.name }}</strong>
+        </template>
+        <template #state="{ record }">
+          <StatusTag :tone="stateTone(record.state)" :text="stateLabel(record.state)" dot />
         </template>
         <template #charset="{ record }">{{ record.charset || charsetFor(server) }}</template>
         <template #size="{ record }">{{ size(record.size_bytes) }}</template>

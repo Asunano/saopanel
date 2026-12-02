@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import {
+  EmptyState,
   UiAlert,
   UiButton,
   UiCard,
@@ -163,7 +164,16 @@ onMounted(refresh)
         <UiButton :loading="loading" @click="refresh">刷新</UiButton>
       </div>
 
-      <div v-if="!loading && !backups.length" class="empty">暂无备份</div>
+      <EmptyState
+        v-if="!loading && !backups.length"
+        kind="empty"
+        title="暂无备份"
+        reason="这个数据库还没有面板创建的备份文件。"
+        next="创建备份后，可以在这里恢复、克隆或删除。"
+        :cta="source.management_enabled ? '创建备份' : ''"
+        :busy="busy === 'backup'"
+        @action="create('backup')"
+      />
       <div v-else class="list">
         <div v-for="b in backups" :key="b.name" class="item">
           <div class="main">
@@ -315,14 +325,9 @@ onMounted(refresh)
   min-width: 0;
 }
 
-.meta,
-.empty {
+.meta {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.empty {
-  padding: var(--sp-16) 0;
 }
 
 .target {

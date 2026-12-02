@@ -10,6 +10,22 @@ import { toast } from '../../../components/ui'
 
 type SectionKey = 'access' | 'tls' | 'docker'
 
+export interface AccessNetworkForm {
+  log_level: string
+  http_port: string
+  allowed_ips: string
+  trusted_proxies: string
+  require_2fa_on_public: boolean
+  tls_enabled: boolean
+  tls_listen: string
+  tls_self_signed: boolean
+  tls_cert_file: string
+  tls_key_file: string
+  docker_enabled: boolean
+  docker_allowed_containers: string
+  docker_allow_all: boolean
+}
+
 export const logLevelOptions = [
   { label: 'debug', value: 'debug' },
   { label: 'info（默认）', value: 'info' },
@@ -18,7 +34,7 @@ export const logLevelOptions = [
 ]
 
 export function useAccessNetwork() {
-  const form = reactive({
+  const form = reactive<AccessNetworkForm>({
     log_level: 'info',
     http_port: '8080',
     allowed_ips: '',

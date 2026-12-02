@@ -70,7 +70,10 @@ watch(() => props.site.id, load)
       <UiTag v-if="phpApp" :color="phpApp.state === 'running' ? 'green' : 'gray'" size="small">
         {{ phpApp.name }} {{ phpApp.installed_version || phpApp.version }}
       </UiTag>
-      <span class="hint">PHP 站点使用共享 8.3 FPM pool；socket 由 php-fpm 应用创建，面板不写 pool 文件。</span>
+      <span v-if="site.runtime === 'php'" class="hint">
+        PHP 站点使用共享 {{ site.php_version || '—' }} FPM pool；socket 由 php-fpm 应用创建，面板不写 pool 文件。
+      </span>
+      <span v-else class="hint">站点运行时由 nginx 直接处理；需要 PHP 或反向代理时在编辑向导中切换。</span>
     </div>
   </div>
 </template>

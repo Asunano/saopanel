@@ -314,9 +314,7 @@ html body[arco-theme='dark'] {
   align-items: center;
   gap: var(--sp-12);
   width: 100%;
-  max-width: var(--page-max);
   height: 100%;
-  margin: 0 auto;
   padding: 0 var(--sp-24);
 }
 
@@ -530,6 +528,39 @@ body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
 /* One table density for every Arco table that goes through UiTable. The
    selector intentionally stops at HTML elements: Arco's own class names stay
    out of the shared stylesheet. */
+.ui-page-tabs-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  place-items: center;
+  transform: translateY(-50%);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-round);
+  background: var(--color-bg-popup);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--fs-section);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ui-page-tabs-nav:hover {
+  border-color: rgb(var(--primary-6));
+  color: rgb(var(--primary-6));
+}
+
+.ui-page-tabs-nav.is-left {
+  left: var(--sp-4);
+}
+
+.ui-page-tabs-nav.is-right {
+  right: var(--sp-4);
+}
+
 .ui-table.ui-table table {
   font-size: var(--table-font);
 }

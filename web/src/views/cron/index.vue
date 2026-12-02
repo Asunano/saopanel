@@ -1,17 +1,23 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   EmptyState,
   ListPage,
+  RowActions,
   StatusTag,
+  Toolbar,
   UiButton,
+  UiInput,
   UiSwitch,
   UiTypedConfirm,
 } from '../../components/ui'
 import {
-  columns,
+  columns as desktopColumns,
+  mobileColumns,
   durationText,
   nextWhen,
   statusText,
+  statusShort,
   statusTone,
   taskSummary,
   typeLabel,
@@ -21,7 +27,6 @@ import {
 import { useCronPage } from './useCronPage'
 import CronFilters from './CronFilters.vue'
 import CronHistoryModal from './CronHistoryModal.vue'
-import CronMoreModal from './CronMoreModal.vue'
 import CronTaskModal from './CronTaskModal.vue'
 import RootGateModal from './RootGateModal.vue'
 
@@ -40,7 +45,6 @@ const {
   editing,
   editingTask,
   historyTask,
-  moreTask,
   removeTarget,
   removeOpen,
   removeError,
@@ -50,11 +54,9 @@ const {
   pagedTasks,
   refresh,
   startCreate,
+  startEdit,
   onSaved,
   toggle,
-  openMore,
-  historyFromMore,
-  editFromMore,
   askRemove,
   remove,
   runNow,
@@ -63,8 +65,45 @@ const {
   emptyAction,
 } = useCronPage()
 
-function removeFromMore() {
-  if (moreTask.value) askRemove(moreTask.value)
+const compact = ref(false)
+let media: MediaQueryList | null = null
+
+const tableColumns = computed(() => (compact.value ? mobileColumns : desktopColumns))
+const scrollX = computed(() => (compact.value ? 256 : 1060))
+const typeCounts = computed(() => ({
+  all: tasks.value.length,
+  shell: tasks.value.filter((task) => task.type === 'shell').length,
+  backup: tasks.value.filter((task) => task.type === 'backup').length,
+  url: tasks.value.filter((task) => task.type === 'url').length,
+  log: tasks.value.filter((task) => task.type === 'log').length,
+}))
+
+function syncNarrow(event?: MediaQueryListEvent) {
+  compact.value = event ? event.matches : Boolean(media?.matches)
+}
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 720px)')
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+})
+
+onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
+
+function rowActions(record: (typeof tasks.value)[number]) {
+  return [
+    { key: 'run', label: busy.value === record.id ? '运行中…' : '运行', disabled: busy.value === record.id },
+    { key: 'history', label: '运行历史' },
+    { key: 'edit', label: '编辑任务' },
+    { key: 'remove', label: '删除任务', danger: true, dividerBefore: true },
+  ]
+}
+
+function onRowAction(record: (typeof tasks.value)[number], key: string) {
+  if (key === 'run') runNow(record)
+  else if (key === 'history') historyTask.value = record
+  else if (key === 'edit') startEdit(record)
+  else if (key === 'remove') askRemove(record)
 }
 </script>
 
@@ -72,34 +111,52 @@ function removeFromMore() {
   <ListPage
     title="计划任务"
     description="Shell、目录备份、URL 检查与日志清理；内置调度不依赖 crond。"
-    :columns="columns"
+    :columns="tableColumns"
     :data="pagedTasks"
     :loading="loading"
     :error="error"
     row-key="id"
-    :scroll-x="1116"
+    :scroll-x="scrollX"
     :total="filteredTasks.length"
     :page="page"
     :page-size="pageSize"
     @page-change="page = $event"
     @page-size-change="pageSize = $event; page = 1"
   >
-    <template #toolbar-start>
-      <UiButton type="primary" @click="startCreate">新建任务</UiButton>
-    </template>
-
-    <template #toolbar-end>
-      <CronFilters
-        v-model:type-filter="typeFilter"
-        v-model:search="search"
-        :refreshing="refreshing"
-        @refresh="refresh"
-      />
+    <template #toolbar>
+      <div class="cron-toolbar">
+        <CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" />
+        <Toolbar aria-label="计划任务工具栏">
+          <template #start>
+            <UiButton type="primary" @click="startCreate">新建任务</UiButton>
+          </template>
+          <template #context>
+            <span class="hint">
+              {{ filteredTasks.length }} / {{ tasks.length }} 条任务
+              <template v-if="typeFilter !== 'all'"> · {{ typeLabel(typeFilter) }}</template>
+            </span>
+          </template>
+          <template #end>
+            <UiInput
+              v-model="search"
+              class="search"
+              allow-clear
+              placeholder="搜索任务名或命令"
+              aria-label="搜索计划任务"
+            />
+            <UiButton :loading="refreshing" @click="refresh">刷新</UiButton>
+          </template>
+        </Toolbar>
+      </div>
     </template>
 
     <template #name="{ record }">
       <div class="task">
         <strong>{{ record.name || record.id }}</strong>
+        <div v-if="compact" class="mobile-tags">
+          <StatusTag :tone="typeTone(record.type)" :text="typeLabel(record.type)" />
+          <StatusTag v-if="record.run_as === 'root'" tone="danger" text="root" />
+        </div>
         <code class="cmd" :title="taskSummary(record)">{{ taskSummary(record) }}</code>
       </div>
     </template>
@@ -120,11 +177,11 @@ function removeFromMore() {
         <StatusTag
           v-if="record.last_status"
           :tone="statusTone(record.last_status)"
-          :text="statusText[record.last_status] ?? record.last_status"
+          :text="compact ? statusShort(record.last_status) : statusText[record.last_status] ?? record.last_status"
           dot
         />
         <span v-else>—</span>
-        <span v-if="record.last_duration_ms" class="duration">
+        <span v-if="record.last_duration_ms && !compact" class="duration">
           {{ durationText(record.last_duration_ms) }}
         </span>
         <span v-if="record.last_error" class="error-text" :title="record.last_error">
@@ -150,10 +207,11 @@ function removeFromMore() {
 
     <template #actions="{ record }">
       <div class="actions">
-        <UiButton size="mini" :loading="busy === record.id" @click="runNow(record)">
-          运行
-        </UiButton>
-        <UiButton size="mini" @click="openMore(record)">更多</UiButton>
+        <RowActions
+          :actions="rowActions(record)"
+          :max-visible="1"
+          @action="onRowAction(record, $event)"
+        />
       </div>
     </template>
 
@@ -179,14 +237,6 @@ function removeFromMore() {
 
   <CronHistoryModal :task="historyTask" @close="historyTask = null" />
 
-  <CronMoreModal
-    :task="moreTask"
-    @close="moreTask = null"
-    @history="historyFromMore"
-    @edit="editFromMore"
-    @remove="removeFromMore"
-  />
-
   <UiTypedConfirm
     v-model:visible="removeOpen"
     title="删除计划任务"
@@ -209,6 +259,14 @@ function removeFromMore() {
 </template>
 
 <style scoped>
+.cron-toolbar {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
 .task {
   display: flex;
   min-width: 0;
@@ -254,8 +312,24 @@ function removeFromMore() {
 
 .actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-4);
   padding-left: var(--sp-8);
+}
+
+.mobile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+.search {
+  width: 220px;
+}
+
+@media (max-width: 720px) {
+  .search {
+    width: 100%;
+  }
 }
 </style>

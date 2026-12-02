@@ -60,7 +60,7 @@ watch(
 </script>
 
 <template>
-  <UiCard :bordered="false" title="查询与错误聚合">
+  <UiCard class="query-card" :bordered="false" title="查询与错误聚合">
     <div class="query-bar">
       <label class="field">
         <span class="hint">起始时间（可选）</span>
@@ -81,33 +81,50 @@ watch(
       文件源的 since 使用 RFC3339；journal 源使用 journalctl 接受的时间格式。单次最多 2000 行。
     </p>
 
-    <UiAlert v-if="error" type="error" title="查询失败">{{ error }}</UiAlert>
+    <div class="query-scroll">
+      <UiAlert v-if="error" type="error" title="查询失败">{{ error }}</UiAlert>
 
-    <section v-if="result" class="section">
-      <h4>结果 <span class="hint">{{ result.count }} 行</span></h4>
-      <UiEmpty v-if="!result.lines.length" description="没有匹配的日志行" />
-      <div v-else class="query-lines">
-        <code v-for="(line, index) in result.lines" :key="index">{{ line }}</code>
-      </div>
-    </section>
+      <section v-if="result" class="section">
+        <h4>结果 <span class="hint">{{ result.count }} 行</span></h4>
+        <UiEmpty v-if="!result.lines.length" description="没有匹配的日志行" />
+        <div v-else class="query-lines">
+          <code v-for="(line, index) in result.lines" :key="index">{{ line }}</code>
+        </div>
+      </section>
 
-    <section v-if="buckets.length" class="section">
-      <h4>错误聚合 <span class="hint">{{ buckets.length }} 组</span></h4>
-      <div class="buckets">
-        <div v-for="bucket in buckets" :key="bucket.fingerprint" class="bucket">
-          <StatusTag tone="danger" :text="`${bucket.count} 次`" />
-          <div class="bucket-body">
-            <code class="sample">{{ bucket.sample }}</code>
-            <span class="hint fingerprint">{{ bucket.fingerprint }}</span>
+      <section v-if="buckets.length" class="section">
+        <h4>错误聚合 <span class="hint">{{ buckets.length }} 组</span></h4>
+        <div class="buckets">
+          <div v-for="bucket in buckets" :key="bucket.fingerprint" class="bucket">
+            <StatusTag tone="danger" :text="`${bucket.count} 次`" />
+            <div class="bucket-body">
+              <code class="sample">{{ bucket.sample }}</code>
+              <span class="hint fingerprint">{{ bucket.fingerprint }}</span>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </UiCard>
 </template>
 
 <style scoped>
+.query-card {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.query-card > :deep(*:last-child) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
 .query-bar {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -132,6 +149,12 @@ watch(
 .section {
   min-width: 0;
   margin-top: var(--sp-12);
+}
+
+.query-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .section h4 {

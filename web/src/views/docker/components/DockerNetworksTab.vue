@@ -9,12 +9,12 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
   UiInput,
   UiTable,
   UiTag,
 } from '../../../components/ui'
 import { shortID } from '../format'
+import DockerWorkSurface from './DockerWorkSurface.vue'
 import { usePagedList } from '../usePagedList'
 
 const {
@@ -51,7 +51,7 @@ function clearSearch() {
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <DockerWorkSurface>
     <Toolbar aria-label="网络工具栏">
       <template #start>
         <UiTag size="small">{{ networks.length }} / {{ total }} 个网络</UiTag>
@@ -78,16 +78,17 @@ function clearSearch() {
       </template>
     </UiAlert>
 
-    <UiTable
-      :columns="columns"
-      :data="networks"
-      :loading="loading"
-      :pagination="false"
-      :bordered="false"
-      :scroll="{ x: 970 }"
-      row-key="id"
-      stripe
-    >
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="networks"
+        :loading="loading"
+        :pagination="false"
+        :bordered="false"
+        :scroll="{ x: 970 }"
+        row-key="id"
+        stripe
+      >
       <template #empty>
         <EmptyState
           :kind="search.trim() ? 'filtered' : 'empty'"
@@ -128,7 +129,8 @@ function clearSearch() {
         </div>
         <span v-else class="hint">没有容器连接</span>
       </template>
-    </UiTable>
+      </UiTable>
+    </div>
 
     <TableFooter :total="total" :shown="networks.length" displayed-only>
       <template #summary>
@@ -138,7 +140,7 @@ function clearSearch() {
         </UiButton>
       </template>
     </TableFooter>
-  </UiCard>
+  </DockerWorkSurface>
 </template>
 
 <style scoped>
@@ -151,6 +153,12 @@ function clearSearch() {
 
 .search {
   width: 300px;
+}
+
+.table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .name {

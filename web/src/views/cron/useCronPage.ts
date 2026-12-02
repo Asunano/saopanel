@@ -235,6 +235,7 @@ export function useCronPage() {
     pagedTasks,
     refresh,
     startCreate,
+    startEdit,
     onSaved,
     toggle,
     openMore,

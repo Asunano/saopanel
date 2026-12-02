@@ -18,6 +18,8 @@ import {
   toast,
 } from '../../../components/ui'
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
 const backups = ref<RedisBackup[]>([])
 const loading = ref(false)
 const creating = ref(false)
@@ -97,7 +99,10 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <component
+    :is="props.embedded ? 'section' : UiCard"
+    v-bind="props.embedded ? { class: 'backups-embedded' } : { bordered: false }"
+  >
     <Toolbar aria-label="Redis 备份工具栏">
       <template #start>
         <UiButton type="primary" :loading="creating" @click="create">创建一致性备份</UiButton>
@@ -159,10 +164,18 @@ onMounted(load)
       :shown="backups.length"
       displayed-only
     />
-  </UiCard>
+  </component>
 </template>
 
 <style scoped>
+.backups-embedded {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
 .table-scroll {
   overflow-x: auto;
   overscroll-behavior-x: contain;

@@ -3,6 +3,7 @@
 // are hidden unless the server is writable and has a working admin credential.
 import { computed, ref, watch } from 'vue'
 import {
+  EmptyState,
   RowActions,
   StatusTag,
   Toolbar,
@@ -179,7 +180,15 @@ watch(() => props.server.id, load, { immediate: true })
           </span>
         </div>
       </div>
-      <div v-else class="empty">服务器上还没有可显示的账号。</div>
+      <EmptyState
+        v-else
+        kind="empty"
+        title="服务器上还没有可显示的账号"
+        reason="当前实例没有业务账号，或账号列表不可读。"
+        next="创建账号后，可以在同一页授权、改密或删除。"
+        :cta="manageable ? '创建账号' : ''"
+        @action="createOpen = true"
+      />
     </template>
   </div>
 
@@ -301,5 +310,16 @@ watch(() => props.server.id, load, { immediate: true })
 .actions {
   justify-content: flex-end;
   margin-top: var(--sp-16);
+}
+
+@media (max-width: 720px) {
+  .row-item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .row-item > :nth-child(2),
+  .row-item > :nth-child(3) {
+    display: none;
+  }
 }
 </style>

@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { SecurityBaseline, Severity } from '../../../api/security'
-import { StatusTag, UiButton, UiCard, type StatusTone } from '../../../components/ui'
+import type { SecurityBaseline, SecurityFinding, Severity } from '../../../api/security'
+import {
+  EmptyState,
+  StatusTag,
+  UiButton,
+  UiCard,
+  type StatusTone,
+} from '../../../components/ui'
 import ProtectionGrid from './ProtectionGrid.vue'
-import SecurityFindings from './SecurityFindings.vue'
 
 const props = defineProps<{ baseline: SecurityBaseline; refreshing?: boolean }>()
 const emit = defineEmits<{
@@ -26,86 +31,47 @@ const overallTone = computed<StatusTone>(() => {
 
 const counts = computed(() => {
   const findings = props.baseline.findings
-  return ([
-    { severity: 'high', label: '高风险', tone: 'danger' },
-    { severity: 'medium', label: '中风险', tone: 'warning' },
-    { severity: 'low', label: '低风险', tone: 'info' },
-    { severity: 'info', label: '提示', tone: 'neutral' },
-  ] as { severity: Severity; label: string; tone: StatusTone }[]).map((item) => ({
+  return (
+    [
+      { severity: 'high', label: '高风险', tone: 'danger' },
+      { severity: 'medium', label: '中风险', tone: 'warning' },
+      { severity: 'low', label: '低风险', tone: 'info' },
+      { severity: 'info', label: '提示', tone: 'neutral' },
+    ] as { severity: Severity; label: string; tone: StatusTone }[]
+  ).map((item) => ({
     ...item,
     value: findings.filter((finding) => finding.severity === item.severity).length,
   }))
 })
 
-interface NextStep {
-  key: string
-  title: string
-  hint: string
-  tab?: string
-  focus?: boolean
+const rank: Record<string, number> = { high: 0, medium: 1, low: 2, info: 3 }
+const labels: Record<string, string> = {
+  high: '高风险',
+  medium: '中风险',
+  low: '低风险',
+  info: '提示',
 }
+const recent = computed(() =>
+  [...props.baseline.findings]
+    .sort((a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9))
+    .slice(0, 5),
+)
 
-const nextSteps = computed<NextStep[]>(() => {
-  const steps: NextStep[] = []
-  const high = props.baseline.findings.filter((finding) => finding.severity === 'high')
-  const certIssues = props.baseline.certificates.expired + props.baseline.certificates.expiring
-  if (high.length) {
-    steps.push({
-      key: 'findings',
-      title: `优先处理 ${high.length} 个高风险发现`,
-      hint: high[0]?.title || '展开下方风险列表查看详情。',
-      focus: true,
-    })
-  }
-  if (props.baseline.firewall.protection !== 'active') {
-    steps.push({
-      key: 'firewall',
-      title: '防火墙未启用或状态未知',
-      hint: '先确认后端可用，再添加受管规则。',
-      tab: 'firewall',
-    })
-  }
-  if (props.baseline.ssh.overall !== 'ok') {
-    steps.push({
-      key: 'ssh',
-      title: 'SSH 基线需要复核',
-      hint: '检查 root 登录、密码认证与公钥前置条件。',
-      tab: 'ssh',
-    })
-  }
-  if (certIssues > 0) {
-    steps.push({
-      key: 'certs',
-      title: `${certIssues} 张证书已过期或临近到期`,
-      hint: '在证书与资源分区查看到期时间。',
-      tab: 'assets',
-    })
-  }
-  if (!steps.length) {
-    steps.push({
-      key: 'steady',
-      title: '当前没有阻断性风险',
-      hint: '保持基线刷新，并在变更后重新检查。',
-      tab: 'ssh',
-    })
-  }
-  return steps.slice(0, 3)
-})
+function tone(value: string): StatusTone {
+  if (value === 'high') return 'danger'
+  if (value === 'medium') return 'warning'
+  if (value === 'low') return 'info'
+  return 'neutral'
+}
 
 function generatedAt(value: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-function focusFindings() {
-  document.getElementById('security-findings')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+function rowKey(finding: SecurityFinding): string {
+  return `${finding.code}-${finding.source}-${finding.title}`
 }
-
-function runStep(step: NextStep) {
-  if (step.tab) emit('open-tab', step.tab)
-  else focusFindings()
-}
-
 </script>
 
 <template>
@@ -114,7 +80,7 @@ function runStep(step: NextStep) {
       <div class="card-head">
         <div>
           <h2>风险计数</h2>
-          <p class="hint">按当前基线发现项统计，不使用推断评分。</p>
+          <p class="hint">上次扫描 {{ generatedAt(baseline.generated_at) }}；不使用推断评分。</p>
         </div>
         <StatusTag :tone="overallTone" :text="overallText[baseline.overall] ?? baseline.overall" dot />
       </div>
@@ -124,43 +90,40 @@ function runStep(step: NextStep) {
           <StatusTag :tone="item.tone" :text="item.label" />
         </div>
       </div>
-      <p class="hint risk-note">
-        共 {{ baseline.findings.length }} 项发现；不可读的采集源会显示“未知”，不会被当作正常。
-      </p>
+      <div class="risk-foot">
+        <p class="hint risk-note">
+          共 {{ baseline.findings.length }} 项发现；不可读的采集源显示“未知”，不会被当作正常。
+        </p>
+        <UiButton type="primary" :loading="refreshing" @click="emit('refresh')">刷新基线</UiButton>
+      </div>
     </UiCard>
 
     <ProtectionGrid :baseline="baseline" @open-tab="emit('open-tab', $event)" />
   </section>
 
-  <UiCard class="next-card" :bordered="false">
-    <div class="next-head">
-      <div>
-        <h2>下一步</h2>
-        <p class="hint">上次扫描 {{ generatedAt(baseline.generated_at) }}</p>
-      </div>
-      <UiButton type="primary" :loading="refreshing" @click="emit('refresh')">
-        刷新基线
-      </UiButton>
-    </div>
-    <div class="next-list">
-      <article v-for="step in nextSteps" :key="step.key" class="next-item">
-        <div>
-          <strong>{{ step.title }}</strong>
-          <p class="hint">{{ step.hint }}</p>
+  <UiCard :bordered="false" title="最近安全事件">
+    <template #extra>
+      <UiButton size="small" @click="emit('open-tab', 'findings')">查看全部发现</UiButton>
+    </template>
+    <EmptyState
+      v-if="recent.length === 0"
+      title="没有需要列出的风险"
+      reason="当前采集源返回的发现项为空。"
+      next="刷新基线以确认最新状态。"
+      cta="刷新基线"
+      @action="emit('refresh')"
+    />
+    <div v-else class="event-list">
+      <article v-for="item in recent" :key="rowKey(item)" class="event-row">
+        <StatusTag :tone="tone(item.severity)" :text="labels[item.severity] ?? item.severity" />
+        <div class="event-main">
+          <strong>{{ item.title }}</strong>
+          <span class="hint">{{ item.detail }}</span>
         </div>
-        <UiButton size="small" @click="runStep(step)">
-          {{ step.focus ? '查看风险' : '去处理' }}
-        </UiButton>
+        <span class="event-source mono">{{ item.source }}</span>
       </article>
     </div>
   </UiCard>
-
-  <SecurityFindings
-    id="security-findings"
-    :key="baseline.generated_at"
-    :findings="baseline.findings"
-    :overall="baseline.overall"
-  />
 </template>
 
 <style scoped>
@@ -177,7 +140,7 @@ function runStep(step: NextStep) {
 }
 
 .card-head,
-.next-head {
+.risk-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -185,8 +148,7 @@ function runStep(step: NextStep) {
   gap: var(--sp-8);
 }
 
-.card-head h2,
-.next-head h2 {
+.card-head h2 {
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-section);
   font-weight: 600;
@@ -217,39 +179,48 @@ function runStep(step: NextStep) {
   line-height: 1.1;
 }
 
-.risk-note {
-  margin: var(--sp-12) 0 0;
-}
-
-.next-head {
+.risk-foot {
   align-items: center;
-}
-
-.next-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-8);
   margin-top: var(--sp-12);
 }
 
-.next-item {
+.risk-note {
+  margin: 0;
+}
+
+.event-list {
   display: flex;
-  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.event-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
   gap: var(--sp-8);
   padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
 }
 
-.next-item strong {
-  display: block;
-  margin-bottom: var(--sp-4);
+.event-main {
+  display: flex;
+  flex: 1 1 320px;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
 }
 
-.next-item p {
-  margin: 0;
+.event-source {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-family-code);
 }
 
 .hint {
@@ -259,12 +230,6 @@ function runStep(step: NextStep) {
 
 @media (max-width: 1200px) {
   .overview-top {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 900px) {
-  .next-list {
     grid-template-columns: minmax(0, 1fr);
   }
 }

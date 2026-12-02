@@ -11,7 +11,6 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiCard,
   UiEmpty,
   UiInput,
   UiTag,
@@ -19,6 +18,7 @@ import {
 } from '../../../components/ui'
 import { containerState } from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerWorkSurface from './DockerWorkSurface.vue'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
 const projects = ref<DockerComposeProject[]>([])
@@ -114,7 +114,7 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false">
+  <DockerWorkSurface>
     <Toolbar aria-label="Compose 工具栏">
       <template #start>
         <span class="hint">{{ filtered.length }} 个项目已加载</span>
@@ -152,14 +152,15 @@ onMounted(load)
       {{ resultText(lastResult) }}
     </UiAlert>
 
-    <UiEmpty v-if="!loading && !error && !filtered.length" description="没有识别到 Compose 项目">
-      <p class="hint">
-        只有带 com.docker.compose.project 标签的容器会被识别；这里不读取 compose.yaml。
-      </p>
-    </UiEmpty>
+    <div class="surface-scroll">
+      <UiEmpty v-if="!loading && !error && !filtered.length" description="没有识别到 Compose 项目">
+        <p class="hint">
+          只有带 com.docker.compose.project 标签的容器会被识别；这里不读取 compose.yaml。
+        </p>
+      </UiEmpty>
 
-    <div v-else class="projects">
-      <article v-for="project in filtered" :key="project.name" class="project">
+      <div v-else class="projects">
+        <article v-for="project in filtered" :key="project.name" class="project">
         <div class="project-head">
           <div class="project-title">
             <div class="name-row">
@@ -206,9 +207,10 @@ onMounted(load)
             <span class="mono">{{ member.name }}</span>
           </li>
         </ul>
-      </article>
+        </article>
+      </div>
     </div>
-  </UiCard>
+  </DockerWorkSurface>
 
   <DockerConfirmModal
     v-model:visible="confirmVisible"
@@ -244,6 +246,12 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
+}
+
+.surface-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .project {

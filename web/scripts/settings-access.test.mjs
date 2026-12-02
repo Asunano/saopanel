@@ -35,7 +35,14 @@ test('settings page exposes an admin-only access category', () => {
 })
 
 test('access form covers allowlist, proxies, 2FA, TLS and Docker', () => {
-  const card = read('src/views/settings/components/AccessNetworkCard.vue')
+  const card = [
+    'src/views/settings/components/AccessNetworkCard.vue',
+    'src/views/settings/components/AccessSourcesCard.vue',
+    'src/views/settings/components/PanelHttpsCard.vue',
+    'src/views/settings/components/DockerAccessCard.vue',
+  ]
+    .map(read)
+    .join('\n')
   for (const text of [
     '允许的来源 IP / CIDR',
     '受信反向代理',
@@ -55,7 +62,14 @@ test('access form covers allowlist, proxies, 2FA, TLS and Docker', () => {
 })
 
 test('empty allowlist is explained as unrestricted and saving says restart', () => {
-  const card = read('src/views/settings/components/AccessNetworkCard.vue')
+  const card = [
+    'src/views/settings/components/AccessNetworkCard.vue',
+    'src/views/settings/components/AccessSourcesCard.vue',
+    'src/views/settings/components/PanelHttpsCard.vue',
+    'src/views/settings/components/DockerAccessCard.vue',
+  ]
+    .map(read)
+    .join('\n')
   assert.match(card, /允许来源为空：不限制访问/)
   assert.match(card, /空列表不是“拒绝所有”/)
   assert.match(card, /重启面板后生效/)
@@ -63,6 +77,23 @@ test('empty allowlist is explained as unrestricted and saving says restart', () 
   assert.match(card, /不会立即锁死当前会话/)
   assert.doesNotMatch(card, /location\.reload/)
   assert.doesNotMatch(card, /restartPanel|systemctl restart/)
+})
+
+test('the access tab is split into sources, HTTPS and Docker surfaces', () => {
+  const container = read('src/views/settings/components/AccessNetworkCard.vue')
+  assert.match(container, /AccessSourcesCard/)
+  assert.match(container, /PanelHttpsCard/)
+  assert.match(container, /DockerAccessCard/)
+  assert.doesNotMatch(container, /v-model="form\.allowed_ips"/)
+})
+
+test('settings warns before leaving with unsaved sections', () => {
+  const index = read('src/views/settings/index.vue')
+  assert.match(index, /provideSettingsDirtyRegistry/)
+  assert.match(index, /router\.beforeEach/)
+  assert.match(index, /beforeunload/)
+  assert.match(index, /放弃修改并离开/)
+  assert.match(index, /SettingsAside/)
 })
 
 test('settings backend rejects unknown fields and audits the write', () => {

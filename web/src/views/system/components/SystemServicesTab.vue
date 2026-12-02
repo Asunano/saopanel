@@ -166,6 +166,7 @@ watch(state, load)
 
 <template>
   <UiCard :bordered="false">
+    <div class="system-fill">
     <Toolbar aria-label="服务工具栏">
       <template #start>
         <StatusTag
@@ -304,6 +305,7 @@ watch(state, load)
         </template>
       </TableFooter>
     </template>
+    </div>
   </UiCard>
 
   <UiModal v-model:visible="moreOpen" :title="moreTarget?.name" :footer="false" :width="520">

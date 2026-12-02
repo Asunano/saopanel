@@ -80,8 +80,6 @@ watch(() => props.refreshKey, refresh)
       <div class="panel-head">
         <UiTag :color="healthColour" size="small">{{ healthStatus }}</UiTag>
         <span class="hint">数据来自 /api/health · 最后刷新 {{ refreshedAt || '—' }}</span>
-        <span class="spacer" />
-        <UiButton size="small" :loading="refreshing" @click="refresh">刷新</UiButton>
       </div>
       <UiDescriptions
         :data="panelFacts"

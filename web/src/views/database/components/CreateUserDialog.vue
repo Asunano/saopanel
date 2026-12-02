@@ -25,6 +25,7 @@ import {
   type DatabaseSource,
 } from '../../../api/database'
 import { randomPassword } from './password'
+import MaskedSecret from './MaskedSecret.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -167,17 +168,6 @@ async function submit() {
   }
 }
 
-async function copyPassword() {
-  const value = created.value?.password
-  if (!value) return
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.success('密码已复制')
-  } catch {
-    toast.error('浏览器不允许写剪贴板，请手动选中复制')
-  }
-}
-
 function close() {
   if (busy.value) return
   emit('update:visible', false)
@@ -200,10 +190,7 @@ watch(
         账号 {{ created.account.user }}<span v-if="created.account.host">@{{ created.account.host }}</span>
         已创建。密码只在这一次显示，关掉对话框就取不回来了。
       </UiAlert>
-      <div class="secret">
-        <code>{{ created.password }}</code>
-        <UiButton size="small" @click="copyPassword">复制</UiButton>
-      </div>
+      <MaskedSecret :value="created.password" />
       <p v-if="created.failed.length" class="hint warn">
         这些库授权失败：{{ created.failed.join('、') }}。账号本身可用，可稍后在列表里单独授权。
       </p>
@@ -310,8 +297,7 @@ watch(
 }
 
 .row,
-.actions,
-.secret {
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -321,20 +307,6 @@ watch(
 .actions {
   justify-content: flex-end;
   margin-top: var(--sp-16);
-}
-
-.secret {
-  margin-top: var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
-}
-
-.secret code {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--fs-body);
 }
 
 .hint {

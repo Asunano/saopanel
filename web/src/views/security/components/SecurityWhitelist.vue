@@ -1,92 +1,44 @@
 <script setup lang="ts">
-// The security view owns the source-address allowlist. It reads the same
-// panel settings endpoint as the settings page so there is still one schema,
-// but this surface only edits the two network lists; every other field is
-// echoed back unchanged when saving.
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ApiError } from '../../../api'
+// Read-only view. The only writer for panel settings is Settings → 访问与网络;
+// echoing the whole settings object from a second page could roll back TLS,
+// Docker or log-level changes made in another tab.
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { getPanelSettings, type PanelSettingsResponse } from '../../../api/settings'
 import {
-  getPanelSettings,
-  savePanelSettings,
-  type PanelSettingsResponse,
-} from '../../../api/settings'
-import {
+  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
-  UiForm,
-  UiFormItem,
   UiSkeleton,
-  UiTag,
-  UiTextarea,
-  toast,
+  reportError,
 } from '../../../components/ui'
 
+const router = useRouter()
 const loading = ref(true)
-const saving = ref(false)
 const error = ref('')
 const response = ref<PanelSettingsResponse | null>(null)
-const form = reactive({ allowed_ips: '', trusted_proxies: '' })
 
-const allowedCount = computed(() => splitLines(form.allowed_ips).length)
-const proxyCount = computed(() => splitLines(form.trusted_proxies).length)
+const allowed = computed(() => response.value?.allowed_ips ?? [])
+const proxies = computed(() => response.value?.trusted_proxies ?? [])
 const currentIP = computed(() => response.value?.current_client_ip ?? '')
-const configPath = computed(() => response.value?.config_path ?? '')
-
-function splitLines(value: string): string[] {
-  return value
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
-function apply(view: PanelSettingsResponse) {
-  response.value = view
-  form.allowed_ips = view.allowed_ips.join('\n')
-  form.trusted_proxies = view.trusted_proxies.join('\n')
-}
-
-function messageOf(e: unknown): string {
-  if (e instanceof ApiError && e.status === 403) return '只有管理员可以修改来源白名单'
-  if (e instanceof ApiError && e.status === 422) return e.message
-  return e instanceof Error ? e.message : '请求失败'
-}
+const configPath = computed(() => response.value?.config_path ?? 'panel.yaml')
 
 async function load() {
   loading.value = true
   try {
-    apply(await getPanelSettings())
+    response.value = await getPanelSettings()
     error.value = ''
   } catch (e) {
-    error.value = messageOf(e)
+    response.value = null
+    error.value = reportError(e, '读取来源白名单失败')
   } finally {
     loading.value = false
   }
 }
 
-async function save() {
-  const view = response.value
-  if (!view || saving.value) return
-  saving.value = true
-  error.value = ''
-  try {
-    const next = await savePanelSettings({
-      log_level: view.log_level,
-      http_port: view.http_port,
-      allowed_ips: splitLines(form.allowed_ips),
-      trusted_proxies: splitLines(form.trusted_proxies),
-      require_2fa_on_public: view.require_2fa_on_public,
-      panel_tls: view.panel_tls,
-      docker: view.docker,
-    })
-    apply(next)
-    toast.success('来源白名单已保存，重启面板后生效')
-  } catch (e) {
-    error.value = messageOf(e)
-    toast.error(error.value)
-  } finally {
-    saving.value = false
-  }
+function openSettings() {
+  void router.push({ path: '/settings', query: { tab: 'access' } })
 }
 
 onMounted(load)
@@ -95,12 +47,13 @@ onMounted(load)
 <template>
   <UiCard :bordered="false" title="IP 白名单与受信代理">
     <template #extra>
-      <UiTag :color="currentIP ? 'blue' : 'gray'" size="small">
-        当前 IP：{{ currentIP || '未知' }}
-      </UiTag>
+      <StatusTag
+        :tone="allowed.length ? 'success' : 'warning'"
+        :text="allowed.length ? `${allowed.length} 条规则` : '不限制来源'"
+      />
     </template>
 
-    <UiAlert v-if="error" type="error" title="读取或保存失败">
+    <UiAlert v-if="error" type="error" title="读取失败">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重新读取</UiButton>
@@ -109,74 +62,117 @@ onMounted(load)
 
     <UiSkeleton v-if="loading && !response" :animation="true" />
 
-    <template v-else-if="response">
-      <p class="hint">
-        配置来自 <span class="mono">{{ configPath || 'panel.yaml' }}</span>。
-        修改后需要重启面板；本页只改两张列表，其他设置保持原值。
-      </p>
-
-      <UiAlert v-if="allowedCount === 0" type="warning" title="白名单为空：不限制来源">
-        空列表表示接受所有来源，不是默认拒绝。请至少保留运行面板的管理网络，或依赖入口门禁与两步验证。
+    <div v-else-if="response" class="whitelist-body">
+      <UiAlert v-if="allowed.length === 0" type="warning" title="白名单为空：不限制来源">
+        空列表表示接受所有来源，不是默认拒绝。请确认入口门禁与两步验证已经开启。
       </UiAlert>
 
-      <UiForm :model="form" layout="vertical" :disabled="saving" class="whitelist-form">
-        <UiFormItem
-          label="允许来源 IP / CIDR"
-          extra="每行一项，支持 IPv4 和 IPv6。127.0.0.1 与 ::1 始终放行，作为本机救援路径。"
-        >
-          <UiTextarea
-            v-model="form.allowed_ips"
-            :auto-size="{ minRows: 5, maxRows: 12 }"
-            placeholder="203.0.113.0/24&#10;2001:db8::/32"
-          />
-          <p class="hint">当前 {{ allowedCount }} 条规则</p>
-        </UiFormItem>
+      <div class="fact-row">
+        <span class="fact-label">当前 IP</span>
+        <span class="mono">{{ currentIP || '未知' }}</span>
+      </div>
+      <div class="fact-row">
+        <span class="fact-label">配置文件</span>
+        <span class="mono">{{ configPath }}</span>
+      </div>
 
-        <UiFormItem
-          label="受信反向代理"
-          extra="只有这里列出的代理才能提供 X-Forwarded-For。留空表示不信任任何代理头。"
-        >
-          <UiTextarea
-            v-model="form.trusted_proxies"
-            :auto-size="{ minRows: 3, maxRows: 10 }"
-            placeholder="127.0.0.1/32&#10;::1/128"
-          />
-          <p class="hint">当前 {{ proxyCount }} 条代理</p>
-        </UiFormItem>
-
-        <div class="actions">
-          <UiButton :disabled="saving" @click="load">放弃修改</UiButton>
-          <UiButton type="primary" :loading="saving" @click="save">保存白名单</UiButton>
+      <section class="list-block">
+        <div class="block-head">
+          <h3>允许来源</h3>
+          <span class="hint">127.0.0.1 与 ::1 始终放行，作为本机救援路径。</span>
         </div>
-      </UiForm>
-    </template>
+        <div v-if="allowed.length" class="chips">
+          <span v-for="item in allowed" :key="item" class="chip mono">{{ item }}</span>
+        </div>
+        <p v-else class="hint">未设置来源限制。</p>
+      </section>
+
+      <section class="list-block">
+        <div class="block-head">
+          <h3>受信反向代理</h3>
+          <span class="hint">只有这些地址可以携带 X-Forwarded-For。</span>
+        </div>
+        <div v-if="proxies.length" class="chips">
+          <span v-for="item in proxies" :key="item" class="chip mono">{{ item }}</span>
+        </div>
+        <p v-else class="hint">不信任任何代理头。</p>
+      </section>
+
+      <UiAlert type="info" title="本页只读">
+        修改白名单会重建面板的访问控制配置。请到“设置 → 访问与网络”保存，避免把其他设置回写成旧值。
+        <template #action>
+          <UiButton type="primary" size="small" @click="openSettings">前往设置</UiButton>
+        </template>
+      </UiAlert>
+    </div>
   </UiCard>
 </template>
 
 <style scoped>
-.whitelist-form {
+.whitelist-body {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-8);
-  margin-top: var(--sp-16);
+  gap: var(--sp-16);
+  min-width: 0;
 }
 
-.actions {
+.fact-row {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: baseline;
+  justify-content: space-between;
   gap: var(--sp-8);
-  padding-top: var(--sp-8);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-2);
 }
 
-.hint {
-  margin: var(--sp-4) 0 0;
+.fact-label {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.list-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-8);
+}
+
+.block-head h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+.chip {
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-small);
+  background: var(--color-fill-1);
+  font-size: var(--fs-hint);
   overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-family-code);
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
 }
 </style>
