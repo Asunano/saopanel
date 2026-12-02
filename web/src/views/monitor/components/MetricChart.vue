@@ -190,7 +190,7 @@ function tone(series: MetricSeries): StatusTone {
 .metric-chart {
   display: flex;
   min-width: 0;
-  min-height: 140px;
+  min-height: var(--size-140);
   flex: 1;
   flex-direction: column;
   gap: var(--sp-4);
@@ -211,7 +211,7 @@ function tone(series: MetricSeries): StatusTone {
   flex-direction: column;
   justify-content: space-between;
   color: var(--color-text-3);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1;
   text-align: right;
@@ -228,7 +228,7 @@ function tone(series: MetricSeries): StatusTone {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 120px;
+  min-height: var(--size-120);
   overflow: visible;
 }
 
@@ -282,17 +282,17 @@ function tone(series: MetricSeries): StatusTone {
 .tooltip {
   position: absolute;
   top: var(--sp-8);
-  z-index: 2;
+  z-index: var(--z-local);
   display: flex;
   width: max-content;
-  max-width: 240px;
+  max-width: var(--size-240);
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-8);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-bg-popup);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-tooltip);
   font-size: var(--fs-hint);
   pointer-events: none;
   transform: translateX(-50%);
@@ -310,7 +310,7 @@ function tone(series: MetricSeries): StatusTone {
 }
 
 .tooltip-row strong {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-weight: 500;
 }
 
@@ -353,7 +353,7 @@ function tone(series: MetricSeries): StatusTone {
 
 @media (max-width: 720px) {
   .plot {
-    height: 160px;
+    height: var(--size-160);
   }
 
   .y-axis {

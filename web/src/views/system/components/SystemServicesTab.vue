@@ -192,7 +192,7 @@ function syncNarrow() {
 </script>
 
 <template>
-  <UiCard :bordered="false" class="system-surface">
+  <UiCard :bordered="false" class="system-surface" flush fill>
     <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="服务工具栏">
       <template #start>

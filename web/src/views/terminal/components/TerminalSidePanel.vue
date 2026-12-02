@@ -120,7 +120,7 @@ const tabs = [
 .mono {
   overflow: hidden;
   color: var(--color-text-3);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;

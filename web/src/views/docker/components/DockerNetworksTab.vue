@@ -175,7 +175,7 @@ function clearSearch() {
 }
 
 .search {
-  width: 300px;
+  width: var(--size-300);
 }
 
 .table-scroll {
@@ -190,7 +190,7 @@ function clearSearch() {
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

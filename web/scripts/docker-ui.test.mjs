@@ -209,7 +209,7 @@ test('select widths use stable wrappers', () => {
   )
   assert.match(
     logs,
-    /\.tail-field \{\s*flex: 0 0 160px;\s*width: 160px;\s*max-width: 100%;/,
+    /\.tail-field \{\s*flex: 0 0 var\(--size-160\);\s*width: var\(--size-160\);\s*max-width: 100%;/,
   )
   assert.doesNotMatch(logs, /<UiSelect[^>]*class="tail"/)
 })

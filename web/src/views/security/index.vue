@@ -146,9 +146,10 @@ watch(
 watch([tab, sub], () => {
   void nextTick(() => {
     document.getElementById('main-content')?.scrollTo({ top: 0 })
-    document
-      .querySelector<HTMLElement>('.security-page .ui-page-tabs-panel:not([hidden])')
-      ?.scrollTo({ top: 0 })
+    const pane = Array.from(
+      document.querySelectorAll<HTMLElement>('.security-page .security-tab'),
+    ).find((section) => !section.closest('[hidden]'))
+    pane?.scrollTo({ top: 0 })
   })
 })
 </script>
@@ -187,80 +188,99 @@ watch([tab, sub], () => {
         </template>
       </UiAlert>
 
-      <UiPageTabs v-else-if="data" v-model:active-key="tab" :items="groups" aria-label="安全分类">
+      <UiPageTabs
+        v-else-if="data"
+        v-model:active-key="tab"
+        :items="groups"
+        class="security-tabs"
+        fill
+        aria-label="安全分类"
+      >
         <template #tab-overview>
-          <SecurityOverview
-            :baseline="data"
-            :refreshing="refreshing"
-            @refresh="load"
-            @open-tab="openTarget"
-          />
+          <div class="security-tab">
+            <SecurityOverview
+              :baseline="data"
+              :refreshing="refreshing"
+              @refresh="load"
+              @open-tab="openTarget"
+            />
+          </div>
         </template>
 
         <template #tab-access>
-          <div class="group-body">
-            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="访问控制分类" />
-            <template v-if="sub === 'entrance'">
-              <EntrancePanel embedded @status="entranceEnabled = $event" />
-            </template>
-            <SecuritySSH
-              v-else-if="sub === 'ssh'"
-              class="security-fill"
-              :ssh="data.ssh"
-              :audit="false"
-              @applied="load"
-            />
-            <SecurityWhitelist v-else-if="sub === 'whitelist'" class="security-fill" />
-            <SecuritySessions v-else :baseline="data" class="security-fill" />
+          <div class="security-tab">
+            <div class="group-body">
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="访问控制分类" />
+              <template v-if="sub === 'entrance'">
+                <EntrancePanel embedded @status="entranceEnabled = $event" />
+              </template>
+              <SecuritySSH
+                v-else-if="sub === 'ssh'"
+                class="security-fill"
+                :ssh="data.ssh"
+                :audit="false"
+                @applied="load"
+              />
+              <SecurityWhitelist v-else-if="sub === 'whitelist'" class="security-fill" />
+              <SecuritySessions v-else :baseline="data" class="security-fill" />
+            </div>
           </div>
         </template>
 
         <template #tab-edge>
-          <div class="group-body">
-            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="边界防护分类" />
-            <template v-if="sub === 'firewall'">
-              <SecurityFirewall :firewall="data.firewall" />
-              <SecurityFirewallRules />
-            </template>
-            <SecurityPorts v-else :ports="data.ports" class="security-fill" />
+          <div class="security-tab">
+            <div class="group-body">
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="边界防护分类" />
+              <template v-if="sub === 'firewall'">
+                <SecurityFirewall :firewall="data.firewall" />
+                <SecurityFirewallRules />
+              </template>
+              <SecurityPorts v-else :ports="data.ports" class="security-fill" />
+            </div>
           </div>
         </template>
 
         <template #tab-assets>
-          <div class="group-body">
-            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="证书资产分类" />
-            <SecurityAssets
-              :baseline="data"
-              :section="sub === 'resources' ? 'resources' : 'certs'"
-              class="security-fill"
-            />
+          <div class="security-tab">
+            <div class="group-body">
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="证书资产分类" />
+              <SecurityAssets
+                :baseline="data"
+                :section="sub === 'resources' ? 'resources' : 'certs'"
+                class="security-fill"
+              />
+            </div>
           </div>
         </template>
 
         <template #tab-audit>
-          <div class="group-body">
-            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="审计事件分类" />
-            <SecurityFindings
-              v-if="sub === 'findings'"
-              class="security-fill"
-              :findings="data.findings"
-              :overall="data.overall"
-            />
-            <SecurityAudit v-else class="security-fill" />
+          <div class="security-tab">
+            <div class="group-body">
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="审计事件分类" />
+              <SecurityFindings
+                v-if="sub === 'findings'"
+                class="security-fill"
+                :findings="data.findings"
+                :overall="data.overall"
+              />
+              <SecurityAudit v-else class="security-fill" />
+            </div>
           </div>
         </template>
 
         <template #tab-hardening>
-          <div class="group-body">
-            <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="系统加固分类" />
-            <SecurityBaselineChecks
-              v-if="sub === 'baseline'"
-              :baseline="data"
-              :refreshing="refreshing"
-              class="security-fill"
-              @refresh="load"
-            />
-            <SecuritySSH v-else :ssh="data.ssh" :hardening="false" class="security-fill" />
+          <div class="security-tab">
+            <div class="group-body">
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="系统加固分类" />
+              <SecurityBaselineChecks
+                v-if="sub === 'baseline'"
+                :baseline="data"
+                :refreshing="refreshing"
+                class="security-fill"
+                @refresh="load"
+              />
+              <SecuritySSH v-else :ssh="data.ssh" :hardening="false" class="security-fill" />
+            </div>
           </div>
         </template>
       </UiPageTabs>
@@ -276,29 +296,24 @@ watch([tab, sub], () => {
   overflow: hidden;
 }
 
-.security-page :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
+/* The categories sit one step tighter than the shared rhythm. This lands on
+   the wrapper's own root, so it is a page decision, not a reach inside. */
+.security-page .security-tabs {
   gap: var(--sp-12);
 }
 
-.security-page :deep(.ui-page-tabs-panel) {
+/* Each category supplies its own content; this surface is what scrolls, so the
+   strip and the panel above stay put. */
+.security-tab {
   display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--sp-16);
+  min-width: 0;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-.security-page :deep(.ui-page-tabs-panel[hidden]) {
-  display: none;
-}
-
-.security-page :deep(.ui-tab-panel) {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
 }
 
 .hint {
@@ -325,7 +340,7 @@ watch([tab, sub], () => {
     height: 100%;
   }
 
-  .security-page :deep(.ui-page-tabs-panel) {
+  .security-tab {
     padding-bottom: var(--sp-16);
   }
 

@@ -224,7 +224,7 @@ defineExpose({ scrollToEnd })
   overflow-y: auto;
   padding: var(--sp-16);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
 }
 
@@ -305,7 +305,7 @@ defineExpose({ scrollToEnd })
 @media (max-width: 720px) {
   .thread {
     padding: var(--sp-12);
-    border-radius: var(--sp-8);
+    border-radius: var(--border-radius-large);
   }
 }
 </style>

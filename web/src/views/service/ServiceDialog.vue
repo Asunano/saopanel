@@ -299,12 +299,12 @@ async function run(op: Op, app: AppView) {
 .service {
   display: flex;
   gap: var(--sp-16);
-  min-height: 300px;
+  min-height: var(--size-300);
 }
 
 .service-nav {
   flex: none;
-  width: 120px;
+  width: var(--size-120);
   border-right: 1px solid var(--color-border-2);
   padding-right: var(--sp-8);
 }

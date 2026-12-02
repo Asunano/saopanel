@@ -159,15 +159,15 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + var(--sp-8));
   right: 0;
-  z-index: 70;
+  z-index: var(--z-topmenu);
   display: flex;
-  min-width: 200px;
+  min-width: var(--size-200);
   flex-direction: column;
   padding: var(--sp-4);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-bg-popup);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-menu);
 }
 
 .qa-item {

@@ -336,7 +336,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 }
 
 .search {
-  width: 220px;
+  width: var(--size-220);
 }
 
 @media (max-width: 720px) {
@@ -347,7 +347,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
   .search {
     min-width: 0;
     width: auto;
-    flex: 1 1 160px;
+    flex: 1 1 var(--size-160);
   }
 }
 </style>

@@ -138,7 +138,7 @@ function remove() {
   gap: var(--sp-12);
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
 }
 

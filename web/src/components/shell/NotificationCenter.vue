@@ -83,7 +83,7 @@ function go(path: string): void {
     <div class="nc-summary">
       <span><strong>{{ runningJobs.length }}</strong> 运行中</span>
       <span><strong>{{ openAlertCount }}</strong> 未关闭告警</span>
-      <UiButton size="mini" :loading="refreshing" @click="refresh">刷新</UiButton>
+      <UiButton class="nc-refresh" size="mini" :loading="refreshing" @click="refresh">刷新</UiButton>
     </div>
 
     <UiAlert v-if="error" type="error" :closable="false" class="nc-error">
@@ -215,7 +215,7 @@ function go(path: string): void {
   font-variant-numeric: tabular-nums;
 }
 
-.nc-summary :deep(.ui-button) {
+.nc-refresh {
   margin-left: auto;
 }
 

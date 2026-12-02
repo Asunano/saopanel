@@ -3,6 +3,8 @@
 // wrapper owns the roving focus, lazy mounting and the URL-facing item shape.
 // The header is a real tablist rather than a shrinking control, so a phone
 // scrolls the categories instead of truncating the last one.
+// `fill` stretches the strip and the active panel; `panels` can be switched off
+// for a strip that only filters a list drawn below it.
 import {
   computed,
   nextTick,
@@ -30,8 +32,11 @@ const props = withDefaults(
     items: PageTab[]
     activeKey: string
     ariaLabel?: string
+    fill?: boolean
+    panels?: boolean
+    sticky?: boolean
   }>(),
-  { ariaLabel: '页面分类' },
+  { ariaLabel: '页面分类', fill: false, panels: true, sticky: false },
 )
 const emit = defineEmits<{ (e: 'update:activeKey', key: string): void }>()
 
@@ -153,7 +158,7 @@ watch(
 </script>
 
 <template>
-  <div class="ui-page-tabs">
+  <div class="ui-page-tabs" :class="{ 'is-fill': fill, 'is-sticky': sticky }">
     <div class="ui-page-tabs-head">
       <div
         class="ui-page-tabs-scroll"
@@ -187,7 +192,7 @@ watch(
             :class="{ 'is-active': item.key === active }"
             :data-tab-key="item.key"
             :aria-selected="item.key === active"
-            :aria-controls="panelID(item.key)"
+            :aria-controls="panels ? panelID(item.key) : undefined"
             :tabindex="item.key === active ? 0 : -1"
             :disabled="item.disabled"
             :title="item.hint"
@@ -218,7 +223,7 @@ watch(
     </div>
 
     <div
-      v-for="item in items"
+      v-for="item in panels ? items : []"
       v-show="item.key === active"
       :id="panelID(item.key)"
       :key="`panel-${item.key}`"
@@ -345,7 +350,7 @@ watch(
   opacity: 0.5;
 }
 
-.ui-page-tab-badge { min-width: 18px; min-height: 18px; padding: 0 var(--sp-4); font-weight: 500; }
+.ui-page-tab-badge { min-width: var(--size-18); min-height: var(--size-18); padding: 0 var(--sp-4); font-weight: 500; }
 
 .ui-page-tabs-extra {
   display: flex;
@@ -356,22 +361,21 @@ watch(
 }
 
 .ui-page-tabs-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  outline: none;
+  display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; outline: none;
 }
 
-.ui-tab-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--sp-16);
-  min-width: 0;
-  min-height: 0;
-}
+.ui-tab-panel { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--sp-16); min-width: 0; min-height: 0; }
+
+/* 页签位于页面自己的头部之下时，styles.css 的 .page-shell > .ui-page-tabs 粘性规则命中不了，
+   由组件代为声明，页面因此不必 :deep 进来。 */
+.ui-page-tabs.is-sticky > .ui-page-tabs-head { position: sticky; top: 0; z-index: var(--z-tabs); background: var(--color-bg-1); }
+
+.ui-page-tabs > .ui-page-tabs-panel[hidden] { display: none; }
+
+/* fill: 页签条/面板/插槽内容成为一条 flex 链条，页面用 fill 而不是 :deep 复述三级。 */
+.ui-page-tabs.is-fill { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.ui-page-tabs.is-fill > .ui-page-tabs-panel { display: flex; flex: 1 1 auto; min-height: 0; }
+.ui-page-tabs.is-fill > .ui-page-tabs-panel > .ui-tab-panel { flex: 1 1 auto; min-width: 0; min-height: 0; }
 
 @media (max-width: 720px) {
   .ui-page-tabs-head {

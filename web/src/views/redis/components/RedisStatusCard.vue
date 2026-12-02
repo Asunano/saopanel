@@ -111,7 +111,7 @@ const memoryTone = computed(() => {
 }
 
 .identity {
-  min-width: 220px;
+  min-width: var(--size-220);
 }
 
 .metrics {
@@ -133,15 +133,15 @@ const memoryTone = computed(() => {
 }
 
 .memory {
-  min-width: 200px;
-  flex: 1 1 220px;
+  min-width: var(--size-200);
+  flex: 1 1 var(--size-220);
 }
 
 .memory-bar {
   width: 100%;
-  min-width: 120px;
+  min-width: var(--size-120);
   height: var(--sp-8);
-  flex: 1 1 140px;
+  flex: 1 1 var(--size-140);
   overflow: hidden;
   border: 0;
   border-radius: var(--border-radius-round);
@@ -174,7 +174,7 @@ const memoryTone = computed(() => {
 }
 
 .more-grid code {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

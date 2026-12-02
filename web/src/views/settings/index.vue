@@ -139,7 +139,13 @@ watch(() => route.hash, applyHashTab)
 
     <div class="settings-workspace">
       <div class="settings-main">
-        <UiPageTabs v-model:active-key="activeTab" :items="tabs" aria-label="设置分类">
+        <UiPageTabs
+          v-model:active-key="activeTab"
+          :items="tabs"
+          class="settings-tabs"
+          sticky
+          aria-label="设置分类"
+        >
           <template #tab-panel>
             <div class="panel-columns">
               <PanelInfoCard :health="health" :loading="healthLoading" />
@@ -248,16 +254,9 @@ watch(() => route.hash, applyHashTab)
   min-width: 0;
 }
 
-.settings-main :deep(.ui-page-tabs) {
-  min-width: 0;
+/* The settings workspace sits one step tighter than the shared rhythm. */
+.settings-main .settings-tabs {
   gap: var(--sp-12);
-}
-
-.settings-main :deep(.ui-page-tabs-head) {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  background: var(--color-bg-1);
 }
 
 .settings-aside-wrap {

@@ -66,7 +66,7 @@ onBeforeUnmount(() => {
 .drawer-root {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-drawer);
 }
 
 .drawer-scrim {
@@ -85,12 +85,12 @@ onBeforeUnmount(() => {
   right: 0;
   bottom: 0;
   display: flex;
-  width: min(420px, 92vw);
+  width: min(var(--size-420), 92vw);
   min-width: 0;
   flex-direction: column;
   border-left: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-drawer);
   outline: none;
 }
 

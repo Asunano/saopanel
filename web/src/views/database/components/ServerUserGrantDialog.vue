@@ -264,7 +264,7 @@ watch(database, () => {
 
 .toolbar > *:first-child {
   flex: 1;
-  min-width: 180px;
+  min-width: var(--size-180);
 }
 
 .field,

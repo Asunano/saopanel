@@ -21,7 +21,7 @@ const emit = defineEmits<{ open: [] }>()
 <style scoped>
 .topbar-search {
   display: inline-flex;
-  max-width: 260px;
+  max-width: var(--size-260);
   min-height: var(--control-height-sm);
   align-items: center;
   gap: var(--sp-8);

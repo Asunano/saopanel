@@ -29,7 +29,7 @@
   gap: var(--sp-4);
   min-width: 0;
   padding: var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
@@ -110,12 +110,12 @@
   gap: var(--sp-4) var(--sp-12);
   min-width: 0;
   padding: var(--sp-8) var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -144,6 +144,6 @@
   }
 
   .object-select {
-    flex: 1 1 140px;
+    flex: 1 1 var(--size-140);
   }
 }

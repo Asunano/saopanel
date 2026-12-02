@@ -75,7 +75,7 @@ function onKeydown(event: KeyboardEvent) {
 .sub-tabs {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: var(--z-tabs);
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4);

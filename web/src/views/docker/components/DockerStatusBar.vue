@@ -52,7 +52,7 @@ const state = computed(() => {
   gap: var(--sp-12) var(--sp-24);
   padding: var(--sp-12) var(--sp-16);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
 }
 
@@ -64,14 +64,14 @@ const state = computed(() => {
 }
 
 .identity {
-  min-width: 260px;
+  min-width: var(--size-260);
 }
 
 .pulse {
-  width: 8px;
-  height: 8px;
+  width: var(--sp-8);
+  height: var(--sp-8);
   flex: 0 0 8px;
-  border-radius: 50%;
+  border-radius: var(--border-radius-circle);
   background: var(--color-text-4);
 }
 
@@ -89,7 +89,7 @@ const state = computed(() => {
 
 .version {
   color: var(--color-text-2);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
@@ -106,7 +106,7 @@ const state = computed(() => {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

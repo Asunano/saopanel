@@ -184,7 +184,7 @@ onMounted(reload)
       </template>
     </ChartCard>
 
-    <UiCard class="event-card" :bordered="false">
+    <UiCard class="event-card" :bordered="false" fill>
       <div class="event-head">
         <div>
           <h2>最近事件</h2>
@@ -234,7 +234,7 @@ onMounted(reload)
 
 .insight-chart {
   height: 100%;
-  min-height: 260px;
+  min-height: var(--size-260);
 }
 
 .mode-tabs {
@@ -272,13 +272,6 @@ onMounted(reload)
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-}
-
-.event-card > :deep(*) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
 }
 
 .event-head {

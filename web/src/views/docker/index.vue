@@ -198,6 +198,7 @@ watch(tab, () => {
           <UiPageTabs
             v-model:active-key="tab"
             :items="tabItems"
+            fill
             aria-label="Docker 分类"
           >
           <template #tab-overview>
@@ -234,25 +235,6 @@ watch(tab, () => {
   min-height: 0;
 }
 
-.docker-fill :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.docker-fill :deep(.ui-page-tabs-panel) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.docker-fill :deep(.ui-tab-panel) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
 .setup {
   margin-top: var(--sp-16);
 }
@@ -269,9 +251,9 @@ watch(tab, () => {
   padding: var(--sp-12);
   overflow-x: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1.6;
 }

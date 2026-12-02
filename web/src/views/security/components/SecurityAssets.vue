@@ -152,7 +152,7 @@ function formatDate(value?: string): string {
 }
 
 .cert-domain {
-  flex: 1 1 240px;
+  flex: 1 1 var(--size-240);
   overflow-wrap: anywhere;
 }
 
@@ -174,7 +174,7 @@ function formatDate(value?: string): string {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

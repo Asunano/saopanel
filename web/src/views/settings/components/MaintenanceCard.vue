@@ -183,7 +183,7 @@ onMounted(load)
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
   padding: var(--sp-8) var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
@@ -206,7 +206,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   word-break: break-all;
 }
 
@@ -214,7 +214,7 @@ onMounted(load)
   margin: 0;
   padding: var(--sp-12);
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
   font-size: var(--fs-hint);
   white-space: pre-wrap;

@@ -78,7 +78,7 @@ defineExpose({
 </script>
 
 <template>
-  <UiCard class="tail-card" :bordered="false">
+  <UiCard class="tail-card" :bordered="false" fill>
     <div class="tail-head">
       <div>
         <h2>实时日志</h2>
@@ -136,13 +136,6 @@ defineExpose({
   flex-direction: column;
 }
 
-.tail-card > :deep(*) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
 .tail-head {
   flex: 0 0 auto;
   display: flex;
@@ -176,7 +169,7 @@ defineExpose({
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

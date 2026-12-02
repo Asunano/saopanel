@@ -70,7 +70,7 @@ watch(visible, (open) => {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

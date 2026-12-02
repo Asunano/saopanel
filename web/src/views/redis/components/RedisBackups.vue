@@ -189,7 +189,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   overflow-wrap: anywhere;
 }

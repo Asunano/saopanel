@@ -173,11 +173,11 @@ watch(() => props.site.version, load)
 }
 
 .diff {
-  max-height: 420px;
+  max-height: var(--size-420);
   overflow: auto;
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

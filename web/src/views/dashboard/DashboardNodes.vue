@@ -159,11 +159,11 @@ watch(status, () => {
 
 <style scoped>
 .node-search {
-  width: 280px;
+  width: var(--size-280);
 }
 
 .node-status {
-  width: 140px;
+  width: var(--size-140);
 }
 
 .node-table-scroll {
@@ -197,6 +197,9 @@ watch(status, () => {
   color: rgb(var(--primary-6));
 }
 
+/* Arco paints a row's background on each cell, not on the tr, and its only
+   hook is the class name already passed through :row-class. A scoped block
+   cannot paint a cell the table component renders, so this piercing stays. */
 :deep(.node-row-active > td) {
   background: var(--color-fill-1);
 }

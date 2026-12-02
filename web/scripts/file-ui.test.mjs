@@ -334,7 +334,9 @@ test('table scrolls inside its card on narrow screens', () => {
   assert.match(table, /class="file-drop"/)
   assert.match(table, /class="file-table-scroll"/)
   assert.match(table, /:scroll="\{ x: '100%', minWidth: 1060 \}"/)
-  assert.match(table, /\.file-table-scroll :deep\(table\) \{\s*min-width: 960px;/)
+  // The column floor is the table's own scroll prop: Arco writes it inline on
+  // the <table>, so a scoped :deep(table) min-width could only restate it.
+  assert.doesNotMatch(table, /:deep\(table\)/)
   assert.match(table, /overflow-x: auto/)
   assert.match(table, /overflow-wrap: anywhere/)
   assert.match(table, /white-space: normal/)
@@ -345,7 +347,7 @@ test('file toolbar constrains the root picker and hides a redundant root crumb',
   const toolbar = read('src/views/file/components/FileToolbar.vue')
   assert.match(toolbar, /class="roots-wrap"/)
   assert.match(toolbar, /<nav v-if="breadcrumbs\.length > 1"/)
-  assert.match(toolbar, /\.roots-wrap \{\s*width: 280px;/)
+  assert.match(toolbar, /\.roots-wrap \{\s*width: var\(--size-280\);/)
 })
 
 test('file workbench is one surface with a collapsible phone tree', () => {
@@ -372,6 +374,7 @@ test('file workbench is one surface with a collapsible phone tree', () => {
 test('trash sheet scrolls on narrow screens and warns that purge is permanent', () => {
   const modal = read('src/views/file/components/FileTrashModal.vue')
   assert.match(modal, /:scroll="\{ x: '100%', minWidth: 1030 \}"/)
+  assert.doesNotMatch(modal, /:deep\(table\)/)
   assert.match(modal, /彻底删除不可恢复/)
   assert.match(modal, /都会永久移除数据/)
   assert.match(modal, /slotName: 'path'/)

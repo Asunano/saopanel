@@ -148,7 +148,7 @@ async function copy(code: string) {
   min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
 }
 
 .table {
@@ -181,7 +181,7 @@ async function copy(code: string) {
 
 .code {
   border: 1px solid var(--color-border-2);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   overflow: hidden;
 }
 
@@ -203,16 +203,16 @@ async function copy(code: string) {
   margin: 0;
   padding: var(--sp-12);
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1.5;
 }
 
 code {
   padding: 0 var(--sp-4);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-2);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

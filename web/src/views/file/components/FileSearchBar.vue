@@ -45,7 +45,7 @@ const emit = defineEmits<{
 }
 
 .query {
-  width: 180px;
+  width: var(--size-180);
   max-width: 100%;
 }
 

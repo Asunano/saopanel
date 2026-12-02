@@ -147,7 +147,7 @@ function toggle(entry: FileEntry, checked: boolean) {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .actions {

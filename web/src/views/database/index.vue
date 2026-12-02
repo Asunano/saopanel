@@ -83,6 +83,7 @@ onMounted(loadPhpMyAdminStatus)
     <UiPageTabs
       v-model:active-key="view"
       :items="tabs.map((tab) => (tab.key === 'sources' ? { ...tab, badge: sourceCount } : tab))"
+      fill
       aria-label="数据库视图"
     >
       <template #tab-servers>
@@ -106,27 +107,6 @@ onMounted(loadPhpMyAdminStatus)
   overflow: hidden;
 }
 
-.database-page :deep(.ui-page-tabs) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.database-page :deep(.ui-page-tabs-panel) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.database-page :deep(.ui-tab-panel) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -137,11 +117,5 @@ onMounted(loadPhpMyAdminStatus)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-@media (max-width: 720px) {
-  .database-page :deep(.ui-page-tabs-head) {
-    margin-bottom: 0;
-  }
 }
 </style>

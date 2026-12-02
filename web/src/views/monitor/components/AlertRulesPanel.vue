@@ -298,7 +298,7 @@ watch(() => props.refreshKey, load)
 
 <style scoped>
 .rule-search {
-  width: 260px;
+  width: var(--size-260);
   max-width: 100%;
 }
 
@@ -315,7 +315,7 @@ watch(() => props.refreshKey, load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

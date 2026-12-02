@@ -52,7 +52,7 @@ function close() {
 }
 
 .preview pre {
-  max-height: 480px;
+  max-height: var(--size-480);
   overflow: auto;
   margin: 0;
   padding: var(--sp-12);

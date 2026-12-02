@@ -136,7 +136,7 @@ function typeLabel(value: string): string {
 
 .value {
   margin: 0;
-  max-height: 260px;
+  max-height: var(--size-260);
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -175,7 +175,7 @@ function typeLabel(value: string): string {
 .member {
   padding: var(--sp-4) var(--sp-8);
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
   overflow-wrap: anywhere;
 }
 
@@ -190,11 +190,11 @@ function typeLabel(value: string): string {
   gap: var(--sp-4);
   padding: var(--sp-8);
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

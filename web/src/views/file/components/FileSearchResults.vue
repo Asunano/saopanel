@@ -69,7 +69,7 @@ const emit = defineEmits<{
 }
 
 .path {
-  flex: 1 1 240px;
+  flex: 1 1 var(--size-240);
   min-width: 0;
   padding: 0;
   border: 0;
@@ -87,7 +87,7 @@ const emit = defineEmits<{
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

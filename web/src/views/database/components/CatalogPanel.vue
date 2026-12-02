@@ -212,7 +212,7 @@ watch(
 .next {
   padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 

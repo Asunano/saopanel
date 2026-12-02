@@ -153,7 +153,7 @@ function onNavKeydown(event: KeyboardEvent) {
       <UiDescriptions :data="items" :column="factColumns" />
     </UiCard>
 
-    <UiCard class="detail-surface" :bordered="false">
+    <UiCard class="detail-surface" :bordered="false" flush fill>
       <div v-if="hasTabs" class="detail-split">
         <div class="detail-nav-wrap" :class="{ 'can-right': navCanRight }">
           <nav
@@ -221,14 +221,6 @@ function onNavKeydown(event: KeyboardEvent) {
   overflow: hidden;
 }
 
-.detail-surface > :deep(*) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0;
-}
-
 .detail-split {
   display: flex;
   flex: 1 1 auto;
@@ -263,7 +255,7 @@ function onNavKeydown(event: KeyboardEvent) {
   position: absolute;
   top: 50%;
   right: var(--sp-4);
-  z-index: 1;
+  z-index: var(--z-raised);
   display: grid;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
@@ -277,7 +269,7 @@ function onNavKeydown(event: KeyboardEvent) {
   font-size: var(--fs-section);
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-raised);
 }
 
 .detail-nav-more:hover {

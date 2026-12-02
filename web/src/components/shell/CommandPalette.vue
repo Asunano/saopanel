@@ -190,7 +190,7 @@ function run(command: PaletteCommand): void {
 .cp-root {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--z-palette);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -207,13 +207,13 @@ function run(command: PaletteCommand): void {
   position: relative;
   display: flex;
   width: min(640px, 100%);
-  max-height: min(72vh, 560px);
+  max-height: min(72vh, var(--size-560));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
   background: var(--color-bg-popup);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-overlay);
 }
 
 .cp-search {

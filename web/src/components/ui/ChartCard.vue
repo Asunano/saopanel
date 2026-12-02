@@ -33,6 +33,10 @@ const props = withDefaults(
     emptyReason?: string
     emptyNext?: string
     refreshable?: boolean
+    // fill lets a parent grid row own the plotting height instead of the
+    // canvas keeping its --size-200 floor; MonitorHistoryTab used to lower that
+    // floor by piercing into the canvas from the page.
+    fill?: boolean
   }>(),
   {
     description: '',
@@ -46,6 +50,7 @@ const props = withDefaults(
     emptyReason: '',
     emptyNext: '',
     refreshable: true,
+    fill: false,
   },
 )
 
@@ -100,7 +105,10 @@ const failed = computed(() => !!props.error)
       </slot>
     </div>
 
-    <div class="ui-chart-canvas" :class="{ 'is-empty': loading || empty || failed }">
+    <div
+      class="ui-chart-canvas"
+      :class="{ 'is-empty': loading || empty || failed, 'is-fill': fill }"
+    >
       <UiSkeleton v-if="loading" :animation="true" />
       <slot v-else-if="!empty && !failed" />
       <slot v-else-if="$slots.empty" name="empty" />
@@ -252,7 +260,7 @@ const failed = computed(() => !!props.error)
 
 .ui-chart-canvas {
   display: flex;
-  min-height: 200px;
+  min-height: var(--size-200);
   flex: 1;
   flex-direction: column;
   justify-content: center;
@@ -260,10 +268,15 @@ const failed = computed(() => !!props.error)
   min-width: 0;
 }
 
-.ui-chart-canvas > :deep(svg),
-.ui-chart-canvas > :deep(canvas) {
+.ui-chart-canvas > :slotted(svg),
+.ui-chart-canvas > :slotted(canvas) {
   width: 100%;
   height: 100%;
+}
+
+/* Opt-in: a chart placed in a fixed-height grid row drops the plotting floor. */
+.ui-chart-canvas.is-fill {
+  min-height: 0;
 }
 
 @media (max-width: 720px) {

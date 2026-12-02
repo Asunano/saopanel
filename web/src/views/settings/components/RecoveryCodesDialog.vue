@@ -139,9 +139,9 @@ function messageOf(e: unknown): string {
 .codes code {
   padding: var(--sp-4) var(--sp-8);
   border: 1px solid var(--color-border-2);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .actions {

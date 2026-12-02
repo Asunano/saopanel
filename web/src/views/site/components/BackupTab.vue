@@ -383,7 +383,7 @@ watch(() => props.site.id, load)
 .db-risk {
   display: inline-block;
   margin-right: var(--sp-8);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 .dialog {
   gap: var(--sp-12);

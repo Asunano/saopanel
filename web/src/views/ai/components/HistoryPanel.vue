@@ -36,12 +36,12 @@ const emit = defineEmits<{
 <style scoped>
 .history-pane {
   display: flex;
-  flex: 0 0 240px;
-  width: 240px;
+  flex: 0 0 var(--size-240);
+  width: var(--size-240);
   min-height: 0;
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
 }
 

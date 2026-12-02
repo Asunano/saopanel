@@ -96,16 +96,6 @@ onMounted(loadStatus)
   min-height: 0;
 }
 
-.redis-workspace > :deep(*) {
-  min-width: 0;
-  min-height: 0;
-}
-
-.redis-workspace :deep(.workspace) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
 .hint {
   margin: 0;
   color: var(--color-text-3);
@@ -125,7 +115,7 @@ onMounted(loadStatus)
   .redis-workspace {
     flex: 0 0 auto;
     height: 70dvh;
-    min-height: 480px;
+    min-height: var(--size-480);
   }
 }
 </style>

@@ -271,7 +271,7 @@ onMounted(loadRules)
 .rule {
   padding: var(--sp-8);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
 }
 
 .steps {
@@ -284,7 +284,7 @@ onMounted(loadRules)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

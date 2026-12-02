@@ -62,14 +62,14 @@ const subtab = computed({
   gap: var(--sp-4);
   padding: var(--sp-4);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
 .subtab {
   padding: var(--sp-8) var(--sp-16);
   border: 0;
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
   background: transparent;
   color: var(--color-text-2);
   font: inherit;
@@ -84,6 +84,6 @@ const subtab = computed({
 .subtab.active {
   background: var(--color-bg-2);
   color: rgb(var(--primary-6));
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  box-shadow: var(--shadow-card);
 }
 </style>

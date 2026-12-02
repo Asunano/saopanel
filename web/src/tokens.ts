@@ -7,6 +7,18 @@
 // value by construction, not by convention.
 
 export const SPACE = [4, 8, 12, 16, 24, 32] as const
+
+// The panel ships no webfont: no @font-face, no .woff in the bundle, and the
+// CSP forbids a CDN. Both stacks therefore name fonts the host already has, so
+// the first paint and the finished page use the same typeface on every OS.
+//
+// Arco's own reset asks for "Inter" first. That name is never downloaded here,
+// which means machines that happen to have Inter installed render text
+// differently from machines that do not — hence the explicit override below.
+export const FONT_SANS =
+  "system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Helvetica Neue', Arial, sans-serif"
+export const FONT_MONO =
+  "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 export const FONT = {
   metric: 28,
   hero: 24,
@@ -32,6 +44,53 @@ export const DENSITY = {
   pageTabsHeight: 52,
 } as const
 export const SCROLLBAR = { size: 8, radius: 4 } as const
+
+// Geometry that repeats is a decision, not data: a width or height used three
+// times or more becomes one of these, so "220px" cannot drift to "224px" in one
+// page. Values are the ones the panel already used — this scale is a snapshot,
+// not an aspiration.
+export const SIZE = [18, 64, 120, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360, 420, 480, 560] as const
+
+// The stacking ladder. Every value here already existed in the stylesheets; the
+// names make a new z-index a decision about the layer it joins, and keep the
+// whole ladder readable in one file. Collapsing the near-duplicates (5/6,
+// 30/31, 60/70) needs a stacking-context audit and is deliberately not done.
+export const Z = {
+  raised: 1,
+  local: 2,
+  sticky: 3,
+  tabs: 5,
+  lift: 20,
+  popover: 30,
+  popoverTop: 31,
+  scrim: 40,
+  sider: 50,
+  drawer: 60,
+  topmenu: 70,
+  console: 80,
+  skip: 100,
+  menu: 1000,
+  appDrawer: 1100,
+  palette: 1200,
+} as const
+
+// Six elevations plus two state rings. A shadow is no longer a number a page
+// invents: a floating surface picks a rung, and dark mode re-points the rungs in
+// styles.css instead of every component carrying its own rgba.
+export const SHADOW = {
+  card: '0 1px 2px rgba(0, 0, 0, 0.04)',
+  cardHover: '0 10px 28px rgba(0, 0, 0, 0.08)',
+  raised: '0 2px 8px rgba(0, 0, 0, 0.12)',
+  tooltip: '0 8px 24px rgba(0, 0, 0, 0.14)',
+  menu: '0 10px 28px rgba(0, 0, 0, 0.12)',
+  overlay: '0 18px 48px rgba(0, 0, 0, 0.18)',
+  // The auth card is the only surface that sits alone on an empty page, so it
+  // takes the overlay geometry with a quarter of the density.
+  overlaySoft: '0 18px 48px rgba(0, 0, 0, 0.08)',
+  drawer: '-8px 0 28px rgba(0, 0, 0, 0.14)',
+  focusRing: '0 0 0 3px rgba(var(--primary-6), 0.18)',
+  statusRing: '0 0 0 4px rgba(var(--success-6), 0.14)',
+} as const
 
 export type Space = (typeof SPACE)[number]
 
@@ -66,4 +125,24 @@ export function applyTokens(): void {
   style.setProperty('--topbar-h', `${LAYOUT.topbar}px`)
   style.setProperty('--scrollbar-size', `${SCROLLBAR.size}px`)
   style.setProperty('--scrollbar-radius', `${SCROLLBAR.radius}px`)
+  // Arco publishes small/medium/large (2/4/8) and circle (50%) but no pill
+  // radius, and fifteen call sites spell `var(--border-radius-round)`. Without
+  // this line that substitution is invalid, so status tags render as rectangles
+  // and the 4px status dot renders as a square.
+  style.setProperty('--border-radius-round', '999px')
+  // One sans stack for the whole panel and one monospace stack for keys, paths,
+  // logs and fingerprints (fifteen files had private copies of each).
+  style.setProperty('--font-sans', FONT_SANS)
+  style.setProperty('--font-mono', FONT_MONO)
+  for (const value of SIZE) style.setProperty(`--size-${value}`, `${value}px`)
+  for (const [name, value] of Object.entries(Z)) {
+    style.setProperty(`--z-${camelToKebab(name)}`, String(value))
+  }
+  for (const [name, value] of Object.entries(SHADOW)) {
+    style.setProperty(`--shadow-${camelToKebab(name)}`, value)
+  }
+}
+
+function camelToKebab(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 }

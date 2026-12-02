@@ -12,12 +12,15 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 test('redis page keeps a full-height workspace wrapper', () => {
   const page = read('src/views/redis/index.vue')
+  const workspace = read('src/views/redis/components/RedisKeyWorkspace.vue')
 
   assert.match(page, /<PageShell fill class="redis-page">/)
   assert.match(page, /<div class="redis-workspace">/)
   assert.match(page, /<RedisKeyWorkspace/)
   assert.match(page, /\.redis-workspace \{[\s\S]*?display: flex;[\s\S]*?min-height: 0;/)
-  assert.match(page, /\.redis-workspace :deep\(\.workspace\)/)
+  // The child owns its fill rules, so the page never pierces into .workspace.
+  assert.doesNotMatch(page, /:deep\(/)
+  assert.match(workspace, /\.workspace \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/)
   assert.match(page, /@media \(max-width: 720px\)/)
 })
 

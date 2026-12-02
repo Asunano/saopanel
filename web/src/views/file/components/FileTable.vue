@@ -276,10 +276,6 @@ const columns = [
   overflow-x: auto;
 }
 
-.file-table-scroll :deep(table) {
-  min-width: 960px;
-}
-
 .file-list-area {
   display: flex;
   min-height: 0;
@@ -320,7 +316,7 @@ const columns = [
 
 .name {
   display: inline-flex;
-  max-width: 360px;
+  max-width: var(--size-360);
   align-items: center;
   gap: var(--sp-8);
   padding: 0;
@@ -343,7 +339,7 @@ const columns = [
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
@@ -361,7 +357,7 @@ const columns = [
 .drop-overlay {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: var(--z-local);
   display: flex;
   align-items: center;
   justify-content: center;

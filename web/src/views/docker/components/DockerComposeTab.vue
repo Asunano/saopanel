@@ -239,7 +239,7 @@ onMounted(load)
 }
 
 .search {
-  width: 300px;
+  width: var(--size-300);
 }
 
 .projects {
@@ -257,7 +257,7 @@ onMounted(load)
 .project {
   padding: var(--sp-16);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
 }
 
@@ -268,7 +268,7 @@ onMounted(load)
 
 .project-title {
   min-width: 0;
-  flex: 1 1 420px;
+  flex: 1 1 var(--size-420);
   flex-direction: column;
   gap: var(--sp-4);
 }
@@ -299,14 +299,14 @@ onMounted(load)
 }
 
 .service {
-  min-width: 120px;
+  min-width: var(--size-120);
   color: var(--color-text-2);
   font-size: var(--fs-hint);
 }
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

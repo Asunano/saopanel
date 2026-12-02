@@ -12,12 +12,23 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 test('database page is one full-height top tab workspace', () => {
   const page = read('src/views/database/index.vue')
+  const tabs = read('src/components/ui/UiPageTabs.vue')
 
   assert.match(page, /<PageShell v-else fill class="database-page">/)
-  assert.match(page, /<UiPageTabs/)
-  assert.match(page, /\.database-page :deep\(\.ui-page-tabs\)/)
-  assert.match(page, /display: flex;[\s\S]*?min-height: 0;[\s\S]*?flex-direction: column;/)
-  assert.match(page, /\.database-page :deep\(\.ui-tab-panel\)/)
+  assert.match(page, /<UiPageTabs\b[^<]*\bfill\b/)
+  // The old page reached into the wrapper's classes to build the flex chain.
+  // The chain now lives behind the `fill` prop, so the page only opts in and
+  // the component keeps the three levels that make it work.
+  assert.match(tabs, /\.ui-page-tabs\.is-fill\s*\{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/)
+  assert.match(
+    tabs,
+    /\.ui-page-tabs\.is-fill > \.ui-page-tabs-panel\s*\{[\s\S]*?display: flex;[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/,
+  )
+  assert.match(
+    tabs,
+    /\.ui-page-tabs\.is-fill > \.ui-page-tabs-panel > \.ui-tab-panel\s*\{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-width: 0;[\s\S]*?min-height: 0;/,
+  )
+  assert.doesNotMatch(page, /:deep\(\.ui-page-tabs|:deep\(\.ui-tab-panel/)
   assert.match(page, /服务器数据库/)
   assert.match(page, /外部只读源/)
 })

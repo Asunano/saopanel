@@ -10,6 +10,7 @@ import {
 } from '../../../api/monitor'
 import {
   ChartCard,
+  EmptyState,
   StatusTag,
   UiAlert,
   UiButton,
@@ -137,68 +138,83 @@ watch(selectedID, () => void loadHistory())
 
 <template>
   <div class="monitor-overview">
-    <UiAlert v-if="error" type="error" title="监控概览读取失败">
-      {{ error }}
-      <template #action>
-        <UiButton size="small" @click="refresh">重试</UiButton>
-      </template>
-    </UiAlert>
-
-    <UiCard :bordered="false">
-      <UiDescriptions :data="summary" :column="{ xs: 2, sm: 2, md: 3, lg: 3, xl: 6, xxl: 6 }" />
-    </UiCard>
-
-    <div v-if="nodes.length" class="node-switcher" role="list" aria-label="节点">
-      <span class="switcher-label">节点</span>
-      <button
-        v-for="node in nodes"
-        :key="node.id"
-        type="button"
-        role="listitem"
-        class="node-chip"
-        :class="{ active: selected?.id === node.id }"
-        @click="selectedID = node.id"
-      >
-        <strong>{{ node.name }}</strong>
-        <StatusTag
-          :tone="node.status === 'online' ? 'success' : 'neutral'"
-          :text="node.status === 'online' ? '在线' : '离线'"
-          dot
-        />
-        <span class="hint">CPU {{ nodeCPU(node) }}</span>
-        <span class="hint">内存 {{ node.snapshot ? percent(node.snapshot.mem.used_pct) : '—' }}</span>
-        <span class="hint">心跳 {{ ago(node.last_seen_sec) }}</span>
-      </button>
-    </div>
-    <UiCard v-else-if="!loading && !error" :bordered="false">
-      <UiEmpty description="还没有节点接入">
-        agent 启动后主动连接面板，节点出现后这里会显示实时指标。
-      </UiEmpty>
-    </UiCard>
-
-    <UiCard v-if="selected" class="snapshot-card" :bordered="false" title="节点快照">
-      <SnapshotMetrics :node="selected" :loading="loading" />
-    </UiCard>
-
-    <ChartCard
-      v-if="selected"
-      class="overview-trend"
-      title="最近 1 小时负载"
-      :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
-      :loading="historyLoading"
-      :empty="!historyLoading && !history?.points.length"
-      :error="history?.points.length ? '' : historyError"
-      empty-title="最近一小时还没有采样"
-      empty-reason="监控采样每 60 秒写入一次；刚接入的节点需要等待一个周期。"
-      empty-next="稍后刷新，或切换到历史页查看更长时间范围。"
-      :refreshable="false"
-    >
-      <MetricChart
-        :points="history?.points ?? []"
-        :series="loadSeries"
-        aria-label="最近一小时平均负载"
+    <!-- A failed first read has nothing to show, so the tab answers with one
+         centred state instead of a banner above an otherwise blank page. -->
+    <div v-if="error && !nodes.length" class="overview-error">
+      <EmptyState
+        kind="error"
+        title="监控概览读取失败"
+        :reason="error"
+        next="确认节点已接入、面板日志没有 5xx 后重试。"
+        cta="重试"
+        :busy="loading"
+        @action="refresh"
       />
-    </ChartCard>
+    </div>
+    <template v-else>
+      <UiAlert v-if="error" type="error" title="监控概览读取失败">
+        {{ error }}
+        <template #action>
+          <UiButton size="small" @click="refresh">重试</UiButton>
+        </template>
+      </UiAlert>
+
+      <UiCard :bordered="false">
+        <UiDescriptions :data="summary" :column="{ xs: 2, sm: 2, md: 3, lg: 3, xl: 6, xxl: 6 }" />
+      </UiCard>
+
+      <div v-if="nodes.length" class="node-switcher" role="list" aria-label="节点">
+        <span class="switcher-label">节点</span>
+        <button
+          v-for="node in nodes"
+          :key="node.id"
+          type="button"
+          role="listitem"
+          class="node-chip"
+          :class="{ active: selected?.id === node.id }"
+          @click="selectedID = node.id"
+        >
+          <strong>{{ node.name }}</strong>
+          <StatusTag
+            :tone="node.status === 'online' ? 'success' : 'neutral'"
+            :text="node.status === 'online' ? '在线' : '离线'"
+            dot
+          />
+          <span class="hint">CPU {{ nodeCPU(node) }}</span>
+          <span class="hint">内存 {{ node.snapshot ? percent(node.snapshot.mem.used_pct) : '—' }}</span>
+          <span class="hint">心跳 {{ ago(node.last_seen_sec) }}</span>
+        </button>
+      </div>
+      <UiCard v-else-if="!loading" :bordered="false">
+        <UiEmpty description="还没有节点接入">
+          agent 启动后主动连接面板，节点出现后这里会显示实时指标。
+        </UiEmpty>
+      </UiCard>
+
+      <UiCard v-if="selected" class="snapshot-card" :bordered="false" title="节点快照">
+        <SnapshotMetrics :node="selected" :loading="loading" />
+      </UiCard>
+
+      <ChartCard
+        v-if="selected"
+        class="overview-trend"
+        title="最近 1 小时负载"
+        :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
+        :loading="historyLoading"
+        :empty="!historyLoading && !history?.points.length"
+        :error="history?.points.length ? '' : historyError"
+        empty-title="最近一小时还没有采样"
+        empty-reason="监控采样每 60 秒写入一次；刚接入的节点需要等待一个周期。"
+        empty-next="稍后刷新，或切换到历史页查看更长时间范围。"
+        :refreshable="false"
+      >
+        <MetricChart
+          :points="history?.points ?? []"
+          :series="loadSeries"
+          aria-label="最近一小时平均负载"
+        />
+      </ChartCard>
+    </template>
   </div>
 </template>
 
@@ -215,6 +231,16 @@ watch(selectedID, () => void loadHistory())
 
 .monitor-overview > * {
   flex: 0 0 auto;
+}
+
+/* The error state owns the tab's height, so a failed read does not leave the
+   panel as a banner above several hundred pixels of nothing. */
+.monitor-overview > .overview-error {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
 }
 
 .node-switcher {
@@ -262,7 +288,7 @@ watch(selectedID, () => void loadHistory())
 
 .overview-trend {
   flex: 1 1 auto;
-  min-height: 260px;
+  min-height: var(--size-260);
 }
 
 .hint {

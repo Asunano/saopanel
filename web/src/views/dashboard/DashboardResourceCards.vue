@@ -146,8 +146,8 @@ function dash(percent: number): string {
 .kpi-ring {
   position: relative;
   display: grid;
-  width: 64px;
-  height: 64px;
+  width: var(--size-64);
+  height: var(--size-64);
   flex: 0 0 64px;
   place-items: center;
   color: rgb(var(--success-6));

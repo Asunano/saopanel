@@ -244,7 +244,7 @@ function rowKey(finding: SecurityFinding): string {
 
 .event-main {
   display: flex;
-  flex: 1 1 320px;
+  flex: 1 1 var(--size-320);
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
@@ -257,7 +257,7 @@ function rowKey(finding: SecurityFinding): string {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

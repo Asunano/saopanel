@@ -124,7 +124,7 @@ function toggle(entry: FileEntry, checked: boolean) {
 }
 
 .card-meta code {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .card-actions {

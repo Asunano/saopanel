@@ -162,7 +162,7 @@ onMounted(load)
 
 .session-main {
   display: flex;
-  flex: 1 1 320px;
+  flex: 1 1 var(--size-320);
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
@@ -183,7 +183,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

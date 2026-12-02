@@ -166,7 +166,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

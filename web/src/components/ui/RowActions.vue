@@ -256,16 +256,16 @@ onBeforeUnmount(() => {
 
 .ui-row-menu {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-menu);
   display: flex;
-  width: 200px;
+  width: var(--size-200);
   max-width: calc(100vw - var(--sp-16));
   flex-direction: column;
   padding: var(--sp-4);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-bg-popup);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-tooltip);
 }
 
 .ui-row-menu-item {

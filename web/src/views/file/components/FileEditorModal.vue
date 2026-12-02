@@ -172,7 +172,7 @@ function discard() {
 
 .mono,
 .editor {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
@@ -187,10 +187,10 @@ function discard() {
 
 .editor {
   width: 100%;
-  min-height: 360px;
+  min-height: var(--size-360);
   padding: var(--sp-8);
   border: 1px solid var(--color-border-2);
-  border-radius: 2px;
+  border-radius: var(--border-radius-small);
   line-height: 1.5;
   resize: vertical;
 }

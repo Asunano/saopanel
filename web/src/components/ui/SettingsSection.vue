@@ -15,6 +15,9 @@ const props = withDefaults(
     saveLabel?: string
     discardLabel?: string
     showFooter?: boolean
+    // headerTone marks a header as a risk boundary and tints it; it replaces
+    // the page-level piercing of the section head that DockerAccessCard needed.
+    headerTone?: 'danger'
   }>(),
   {
     description: '',
@@ -36,7 +39,7 @@ const emit = defineEmits<{
 
 <template>
   <section class="ui-settings-section">
-    <header class="ui-settings-head">
+    <header class="ui-settings-head" :class="{ 'is-danger': headerTone === 'danger' }">
       <div>
         <h2 class="ui-settings-title">{{ title }}</h2>
         <p v-if="description" class="ui-settings-desc">{{ description }}</p>
@@ -90,6 +93,10 @@ const emit = defineEmits<{
   gap: var(--sp-12);
   padding: var(--sp-16);
   border-bottom: 1px solid var(--color-border-2);
+}
+
+.ui-settings-head.is-danger {
+  background: rgba(var(--danger-6), 0.04);
 }
 
 .ui-settings-title {

@@ -116,65 +116,71 @@ watch(
     </UiAlert>
 
     <template v-else>
-      <UiPageTabs v-model:active-key="activeTab" :items="TABS" aria-label="日志分类">
+      <UiPageTabs v-model:active-key="activeTab" :items="TABS" fill aria-label="日志分类">
         <template #tab-view>
-          <div class="log-view">
-            <UiAlert v-if="error && sources.length" type="error" title="日志源读取失败">
-              {{ error }}
-              <template #action>
-                <UiButton size="small" @click="loadSources">重试</UiButton>
-              </template>
-            </UiAlert>
-            <UiSkeleton v-if="loading && !loaded && !sources.length" :animation="true" />
-            <EmptyState
-              v-else-if="!sources.length"
-              class="logs-empty"
-              :kind="error ? 'error' : 'empty'"
-              :title="error ? '日志源不可用' : '还没有日志源'"
-              :reason="error || '站点尚未产生访问或错误日志。'"
-              :next="error ? '检查日志模块状态后重试。' : '站点产生日志后，它会自动出现在顶部选择器中。'"
-              cta="刷新日志源"
-              :busy="loading"
-              @action="loadSources"
-            />
-            <template v-else>
-              <LogSourceBar v-model="selected"
-                :sources="sources"
-                :loading="loading"
-                :filter="filter"
-                :tail-state="tailState.state"
-                @update:filter="filter = $event"
-                @refresh="loadSources"
-                @toggle-pause="togglePause"
-                @reconnect="tailRef?.reconnect()"
+          <div class="logs-tab">
+            <div class="log-view">
+              <UiAlert v-if="error && sources.length" type="error" title="日志源读取失败">
+                {{ error }}
+                <template #action>
+                  <UiButton size="small" @click="loadSources">重试</UiButton>
+                </template>
+              </UiAlert>
+              <UiSkeleton v-if="loading && !loaded && !sources.length" :animation="true" />
+              <EmptyState
+                v-else-if="!sources.length"
+                class="logs-empty"
+                :kind="error ? 'error' : 'empty'"
+                :title="error ? '日志源不可用' : '还没有日志源'"
+                :reason="error || '站点尚未产生访问或错误日志。'"
+                :next="error ? '检查日志模块状态后重试。' : '站点产生日志后，它会自动出现在顶部选择器中。'"
+                cta="刷新日志源"
+                :busy="loading"
+                @action="loadSources"
               />
-
-              <div class="log-workspace">
-                <LogTailPanel :key="`tail-${selected}`"
-                  ref="tailRef"
-                  :source="current"
+              <template v-else>
+                <LogSourceBar v-model="selected"
+                  :sources="sources"
+                  :loading="loading"
                   :filter="filter"
-                  @state="onTailState"
+                  :tail-state="tailState.state"
+                  @update:filter="filter = $event"
+                  @refresh="loadSources"
+                  @toggle-pause="togglePause"
+                  @reconnect="tailRef?.reconnect()"
                 />
-                <div class="log-side" :class="{ 'is-query-only': !isAccess }">
-                  <LogSummaryPanel v-if="isAccess" :source="current" />
-                  <div v-else-if="current" class="log-note">
-                    <StatusTag tone="neutral" text="查询模式" />
-                    <span class="hint">当前源没有访问摘要，右侧显示查询与错误聚合。</span>
+
+                <div class="log-workspace">
+                  <LogTailPanel :key="`tail-${selected}`"
+                    ref="tailRef"
+                    :source="current"
+                    :filter="filter"
+                    @state="onTailState"
+                  />
+                  <div class="log-side" :class="{ 'is-query-only': !isAccess }">
+                    <LogSummaryPanel v-if="isAccess" :source="current" />
+                    <div v-else-if="current" class="log-note">
+                      <StatusTag tone="neutral" text="查询模式" />
+                      <span class="hint">当前源没有访问摘要，右侧显示查询与错误聚合。</span>
+                    </div>
+                    <LogQueryPanel :key="`query-${selected}`" :source="current" />
                   </div>
-                  <LogQueryPanel :key="`query-${selected}`" :source="current" />
                 </div>
-              </div>
-            </template>
+              </template>
+            </div>
           </div>
         </template>
 
         <template #tab-archive>
-          <LifecyclePanel />
+          <div class="logs-tab">
+            <LifecyclePanel />
+          </div>
         </template>
 
         <template #tab-audit>
-          <AuditPanel />
+          <div class="logs-tab">
+            <AuditPanel />
+          </div>
         </template>
       </UiPageTabs>
     </template>
@@ -182,20 +188,13 @@ watch(
 </template>
 
 <style scoped>
-.logs-page :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.logs-page :deep(.ui-page-tabs-panel) {
+/* The tab body scrolls inside the page-level strip; the panel keeps its own
+   internal scroll, so only the archive/audit lists move here. */
+.logs-tab {
   display: flex;
   flex: 1 1 auto;
-  min-height: 0;
-}
-
-.logs-page :deep(.ui-tab-panel) {
-  display: flex;
-  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--sp-16);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -259,8 +258,8 @@ watch(
   }
 
   .log-workspace > * {
-    height: 420px;
-    min-height: 420px;
+    height: var(--size-420);
+    min-height: var(--size-420);
   }
 
   .log-side {

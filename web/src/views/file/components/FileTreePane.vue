@@ -28,7 +28,12 @@ const emit = defineEmits<{
       <UiButton class="tree-close" size="small" @click="emit('close')">关闭</UiButton>
     </header>
     <div class="file-tree-scroll">
-      <FileTree :roots="roots" :current-dir="currentDir" @select="emit('select', $event)" />
+      <FileTree
+        class="file-tree-fill"
+        :roots="roots"
+        :current-dir="currentDir"
+        @select="emit('select', $event)"
+      />
     </div>
   </aside>
 </template>
@@ -65,7 +70,9 @@ const emit = defineEmits<{
   overflow: hidden;
 }
 
-.file-tree-scroll :deep(.tree) {
+/* FileTree's own root carries the scrolling, so the pane only has to let it
+   grow; the class is passed in instead of reaching for its .tree class. */
+.file-tree-fill {
   min-height: 0;
   flex: 1;
 }
@@ -83,7 +90,7 @@ const emit = defineEmits<{
   .tree-backdrop {
     position: absolute;
     inset: 0;
-    z-index: 30;
+    z-index: var(--z-popover);
     display: block;
     padding: 0;
     border: 0;
@@ -94,12 +101,12 @@ const emit = defineEmits<{
   .file-tree-pane {
     position: absolute;
     inset: 0 auto 0 0;
-    z-index: 31;
+    z-index: var(--z-popover-top);
     display: none;
-    width: min(320px, 86vw);
+    width: min(var(--size-320), 86vw);
     flex-basis: auto;
     border-right: 1px solid var(--color-border-2);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-overlay);
   }
 
   .file-tree-pane.is-open {

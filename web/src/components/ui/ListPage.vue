@@ -205,11 +205,12 @@ const tableSlots = computed(() => {
       </template>
     </PageHeader>
 
-    <UiError v-if="error">{{ error }}</UiError>
+    <!-- Rows on screen keep the banner; a first read that failed answers inside the card. -->
+    <UiError v-if="error && data.length">{{ error }}</UiError>
 
     <slot v-if="$slots.before" name="before" />
 
-    <UiCard class="list-surface" :bordered="false">
+    <UiCard class="list-surface" :bordered="false" flush fill>
       <div class="list-body">
         <div
           v-if="$slots['toolbar-start'] || $slots['toolbar-context'] || $slots['toolbar-end']"
@@ -232,7 +233,14 @@ const tableSlots = computed(() => {
         </div>
 
         <div v-if="isEmpty" class="list-empty">
-          <slot name="empty">
+          <EmptyState
+            v-if="error"
+            kind="error"
+            title="列表读取失败"
+            :reason="error"
+            next="确认面板日志没有 5xx、节点在线后再试一次。"
+          />
+          <slot v-else name="empty">
             <EmptyState
               :title="emptyTitle"
               :reason="emptyReason"
@@ -310,16 +318,6 @@ const tableSlots = computed(() => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
-}
-
-/* Deep targeting clears the card body padding without naming a library class;
-   the inner .list-body then owns the one padding every list shares. */
-.list-surface > :deep(*) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0;
 }
 
 .list-body {

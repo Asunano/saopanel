@@ -347,7 +347,7 @@ defineExpose({ reload: refresh, apply })
 }
 
 .search {
-  width: 220px;
+  width: var(--size-220);
 }
 
 .name {
@@ -371,7 +371,7 @@ defineExpose({ reload: refresh, apply })
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

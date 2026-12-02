@@ -224,6 +224,7 @@ watch(() => props.refreshKey, load)
     <div v-else class="history-grid">
       <ChartCard
         class="history-chart full"
+        fill
         title="平均负载"
         description="1 / 5 / 15 分钟系统负载共用同一时间范围"
         :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
@@ -233,6 +234,7 @@ watch(() => props.refreshKey, load)
       </ChartCard>
       <ChartCard
         class="history-chart"
+        fill
         title="CPU 使用率"
         :legend="[{ label: 'CPU', tone: 'info' }]"
         :refreshable="false"
@@ -241,6 +243,7 @@ watch(() => props.refreshKey, load)
       </ChartCard>
       <ChartCard
         class="history-chart"
+        fill
         title="内存使用率"
         :legend="[{ label: '内存', tone: 'success' }]"
         :refreshable="false"
@@ -249,6 +252,7 @@ watch(() => props.refreshKey, load)
       </ChartCard>
       <ChartCard
         class="history-chart"
+        fill
         title="根盘使用率"
         :legend="[{ label: '根盘', tone: 'warning' }]"
         :refreshable="false"
@@ -257,6 +261,7 @@ watch(() => props.refreshKey, load)
       </ChartCard>
       <ChartCard
         class="history-chart"
+        fill
         title="网络吞吐"
         :legend="[
           { label: '下行', tone: 'info' },
@@ -285,7 +290,7 @@ watch(() => props.refreshKey, load)
 
 .node-field {
   display: flex;
-  width: 300px;
+  width: var(--size-300);
   max-width: 100%;
   align-items: center;
   gap: var(--sp-8);
@@ -355,10 +360,6 @@ watch(() => props.refreshKey, load)
 
 .history-chart {
   height: 100%;
-  min-height: 0;
-}
-
-.history-chart :deep(.ui-chart-canvas) {
   min-height: 0;
 }
 

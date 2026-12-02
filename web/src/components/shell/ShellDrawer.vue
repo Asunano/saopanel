@@ -60,7 +60,7 @@ useShellOverlay({
 .shell-drawer-root {
   position: fixed;
   inset: 0;
-  z-index: 1100;
+  z-index: var(--z-app-drawer);
 }
 
 .shell-drawer-scrim {
@@ -75,11 +75,11 @@ useShellOverlay({
   right: 0;
   bottom: 0;
   display: flex;
-  width: min(420px, 100vw);
+  width: min(var(--size-420), 100vw);
   flex-direction: column;
   border-left: 1px solid var(--color-border-2);
   background: var(--color-bg-popup);
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-drawer);
 }
 
 .shell-drawer-head,

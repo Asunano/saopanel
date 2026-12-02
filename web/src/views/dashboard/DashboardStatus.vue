@@ -70,7 +70,7 @@ const copy = computed(() => {
 }
 
 .host-name {
-  max-width: 220px;
+  max-width: var(--size-220);
   overflow: hidden;
   font-size: var(--fs-body);
   font-weight: 600;
@@ -95,8 +95,8 @@ const copy = computed(() => {
 }
 
 .host-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--sp-8);
+  height: var(--sp-8);
   flex: 0 0 8px;
   border-radius: var(--border-radius-round);
   background: var(--color-text-3);
@@ -104,7 +104,7 @@ const copy = computed(() => {
 
 .host-dot.live {
   background: rgb(var(--success-6));
-  box-shadow: 0 0 0 4px rgba(var(--success-6), 0.14);
+  box-shadow: var(--shadow-status-ring);
 }
 
 .host-dot.offline {
@@ -112,7 +112,7 @@ const copy = computed(() => {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 @media (max-width: 1280px) {
@@ -127,7 +127,7 @@ const copy = computed(() => {
   }
 
   .host-name {
-    max-width: 150px;
+    max-width: var(--size-150);
   }
 
   .host-panel + .host-meta {

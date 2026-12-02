@@ -17,8 +17,15 @@ html {
   box-sizing: border-box;
 }
 
-body {
+/* `html body`, not `body`: Arco's reset is injected per component and lands
+   after this file, so an equally specific rule would lose the cascade. */
+html body {
   margin: 0;
+  /* Arco's reset asks for "Inter" first, a webfont this panel never ships.
+     Without this rule the app would render Inter on machines that happen to
+     have it installed and a fallback everywhere else, so the same panel would
+     look different per host. Everything here is a font the OS already has. */
+  font-family: var(--font-sans);
   background: var(--color-fill-2);
   background-image: radial-gradient(
     1100px 420px at 78% -180px,
@@ -99,7 +106,7 @@ html body[arco-theme='dark'] {
   position: fixed;
   top: var(--sp-8);
   left: var(--sp-8);
-  z-index: 100;
+  z-index: var(--z-skip);
   transform: translateY(-200%);
   padding: var(--sp-8) var(--sp-12);
   border-radius: var(--border-radius-medium);
@@ -115,7 +122,7 @@ html body[arco-theme='dark'] {
 
 .skip-link:focus-visible {
   border: 1px solid var(--color-border-2);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-menu);
 }
 
 .sider {
@@ -156,9 +163,9 @@ html body[arco-theme='dark'] {
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: var(--sp-24);
+  height: var(--sp-24);
+  flex: 0 0 var(--sp-24);
   border-radius: var(--border-radius-small);
   background: rgb(var(--primary-6));
   color: #fff;
@@ -369,22 +376,6 @@ html body[arco-theme='dark'] {
 
 /* ---------- auth ---------- */
 
-.auth {
-  display: grid;
-  min-height: 100%;
-  place-items: center;
-  padding: var(--sp-24);
-  background: var(--color-bg-2);
-}
-
-.auth-card {
-  width: 360px;
-}
-
-.auth-card .brand {
-  margin-bottom: var(--sp-8);
-}
-
 .form-alert {
   margin-bottom: var(--sp-16);
 }
@@ -443,7 +434,7 @@ html body[arco-theme='dark'] {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 /* Opt-in for numeric table columns; body already inherits tabular-nums, this
@@ -503,7 +494,7 @@ html body[arco-theme='dark'] {
 .page-shell > .ui-page-tabs .ui-page-tabs-head {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: var(--z-sticky);
   margin-inline: calc(-1 * var(--page-inline-padding, var(--page-padding)));
   padding-inline: var(--page-inline-padding, var(--page-padding));
   background: var(--color-fill-2);
@@ -520,25 +511,22 @@ html body[arco-theme='dark'] {
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-card);
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease,
     transform 0.18s ease;
 }
 
-body[arco-theme='dark'] .ui-card.ui-card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+body[arco-theme='dark'] {
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.42);
 }
 
 .ui-card.ui-card-hover:hover {
   border-color: rgba(var(--primary-6), 0.38);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-card-hover);
   transform: translateY(-1px);
-}
-
-body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
 }
 
 /* One table density for every Arco table that goes through UiTable. The
@@ -547,7 +535,7 @@ body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
 .ui-page-tabs-nav {
   position: absolute;
   top: 50%;
-  z-index: 2;
+  z-index: var(--z-local);
   display: grid;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
@@ -556,7 +544,7 @@ body[arco-theme='dark'] .ui-card.ui-card-hover:hover {
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-round);
   background: var(--color-bg-popup);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-raised);
   color: var(--color-text-2);
   font: inherit;
   font-size: var(--fs-section);
@@ -621,7 +609,7 @@ html body [role='tab']:focus:not(:focus-visible) {
 button.ui-button.ui-button:focus-visible {
   outline: 2px solid rgba(var(--primary-6), 0.9);
   outline-offset: 2px;
-  box-shadow: 0 0 0 3px rgba(var(--primary-6), 0.18);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 /* ---------- responsive ---------- */
@@ -629,7 +617,7 @@ button.ui-button.ui-button:focus-visible {
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-scrim);
   margin: 0;
   padding: 0;
   border: 0;
@@ -642,7 +630,7 @@ button.ui-button.ui-button:focus-visible {
   .sider.rail {
     position: fixed;
     inset: 0 auto 0 0;
-    z-index: 50;
+    z-index: var(--z-sider);
     width: var(--sider-w);
     flex-basis: var(--sider-w);
     transform: translateX(-100%);

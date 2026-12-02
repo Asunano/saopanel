@@ -19,6 +19,10 @@ test('site page is header + runtime tabs + one toolbar + one table', () => {
   assert.match(panel, /description="管理站点、证书与备份"/)
   assert.match(panel, /<template #extra>[\s\S]*?nginx-status/)
   assert.match(panel, /<template #before>[\s\S]*?<UiPageTabs/)
+  // The strip filters the table below it; it must not reach into the wrapper to
+  // hide panels it does not use.
+  assert.match(panel, /:panels="false"/)
+  assert.doesNotMatch(panel, /:deep\(\.ui-page-tabs|:deep\(\.ui-tab-panel/)
   assert.match(panel, /<template #toolbar-start>[\s\S]*?新建站点[\s\S]*?回收站/)
   assert.doesNotMatch(panel, /<Toolbar/)
 })

@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--sp-4);
   min-height: var(--control-height-sm);
-  max-width: 260px;
+  max-width: var(--size-260);
   padding: var(--sp-4) var(--sp-8);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
@@ -194,17 +194,17 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + var(--sp-8));
   right: 0;
-  z-index: 30;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
-  min-width: 240px;
-  max-height: 320px;
+  min-width: var(--size-240);
+  max-height: var(--size-320);
   overflow-y: auto;
   padding: var(--sp-4);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-bg-popup);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .node-option {
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .node-chip {
-    max-width: 150px;
+    max-width: var(--size-150);
   }
 }
 </style>

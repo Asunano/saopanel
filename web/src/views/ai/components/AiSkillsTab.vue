@@ -199,7 +199,7 @@ onMounted(load)
   padding: var(--sp-8);
   border-radius: var(--border-radius-small);
   background: var(--color-fill-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   overflow-x: auto;
   white-space: pre-wrap;

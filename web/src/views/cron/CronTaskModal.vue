@@ -265,7 +265,7 @@ async function submit(): Promise<boolean> {
   flex-direction: column;
   gap: var(--sp-8);
   border: 1px solid rgb(var(--danger-6));
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
   padding: var(--sp-12);
   font-size: var(--fs-hint);
 }

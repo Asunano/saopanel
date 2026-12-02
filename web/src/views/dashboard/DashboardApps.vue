@@ -131,7 +131,7 @@ watch(() => props.refreshKey, () => void load())
 </script>
 
 <template>
-  <UiCard class="apps-card" :bordered="false">
+  <UiCard class="apps-card" :bordered="false" fill>
     <div class="apps-head">
       <div>
         <h2>已安装软件</h2>
@@ -172,7 +172,7 @@ watch(() => props.refreshKey, () => void load())
           </RouterLink>
           <span class="app-version" :title="`版本 ${version(app)}`">v{{ version(app) }}</span>
         </div>
-        <StatusTag :tone="tone(app)" :text="label(app)" dot />
+        <StatusTag class="app-status" :tone="tone(app)" :text="label(app)" dot />
         <p v-if="app.summary" class="app-summary" :title="app.summary">
           {{ app.summary }}
         </p>
@@ -216,13 +216,6 @@ watch(() => props.refreshKey, () => void load())
   height: 100%;
   min-width: 0;
   flex-direction: column;
-}
-
-.apps-card > :deep(*) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
 }
 
 .apps-head {
@@ -331,7 +324,7 @@ watch(() => props.refreshKey, () => void load())
   white-space: nowrap;
 }
 
-.app-item :deep(.ui-status-tag) {
+.app-status {
   grid-area: status;
 }
 

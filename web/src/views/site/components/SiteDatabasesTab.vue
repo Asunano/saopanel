@@ -189,7 +189,7 @@ watch(() => props.site.id, load)
 
 .table {
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
 }
 
 .row-item {
@@ -215,7 +215,7 @@ watch(() => props.site.id, load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   overflow-wrap: anywhere;
 }

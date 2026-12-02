@@ -69,7 +69,7 @@ withDefaults(
 .ui-settings-control {
   display: flex;
   min-width: 0;
-  max-width: 480px;
+  max-width: var(--size-480);
   flex-direction: column;
   gap: var(--sp-8);
 }

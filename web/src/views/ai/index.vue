@@ -44,7 +44,6 @@ watch(tab, () => {
   <PageShell
     :fill="tab === 'chat'"
     class="ai-page"
-    :class="{ 'is-chat': tab === 'chat' }"
   >
     <PageHeader
       title="AI助手"
@@ -52,7 +51,12 @@ watch(tab, () => {
       compact
     />
 
-    <UiPageTabs v-model:active-key="tab" :items="TABS" aria-label="AI 分类">
+    <UiPageTabs
+      v-model:active-key="tab"
+      :items="TABS"
+      :fill="tab === 'chat'"
+      aria-label="AI 分类"
+    >
       <template #tab-chat>
         <AiChatTab />
       </template>
@@ -71,22 +75,3 @@ watch(tab, () => {
     </UiPageTabs>
   </PageShell>
 </template>
-
-<style scoped>
-.ai-page.is-chat :deep(.ui-page-tabs) {
-  flex: 1;
-  min-height: 0;
-}
-
-.ai-page.is-chat :deep(.ui-page-tabs-panel) {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.ai-page.is-chat :deep(.ui-tab-panel) {
-  flex: 1;
-  min-height: 0;
-}
-</style>

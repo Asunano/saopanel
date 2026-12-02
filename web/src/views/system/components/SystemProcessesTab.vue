@@ -167,7 +167,7 @@ function syncNarrow() {
 </script>
 
 <template>
-  <UiCard :bordered="false" class="system-surface">
+  <UiCard :bordered="false" class="system-surface" flush fill>
     <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="进程工具栏">
       <template #start>
@@ -304,14 +304,14 @@ function syncNarrow() {
 
 <style scoped>
 .process-search {
-  width: 260px;
+  width: var(--size-260);
   flex: 0 0 260px;
 }
 
 .process-sort {
   display: flex;
   min-width: 0;
-  width: 150px;
+  width: var(--size-150);
   flex: 0 0 150px;
 }
 
@@ -357,7 +357,7 @@ function syncNarrow() {
   max-width: 100%;
   overflow: hidden;
   color: var(--color-text-2);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -368,7 +368,7 @@ function syncNarrow() {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

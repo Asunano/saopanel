@@ -348,7 +348,7 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
   flex-direction: column;
   overflow: auto;
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
 }
 
 .item {
@@ -369,7 +369,7 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
 
 .mono,
 .target {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

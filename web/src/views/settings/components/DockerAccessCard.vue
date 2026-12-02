@@ -28,6 +28,7 @@ const emit = defineEmits<{
     class="docker-access-section"
     title="Docker 容器访问"
     description="Docker socket 等同 root 权限；默认关闭，保存后重启生效。"
+    header-tone="danger"
     :dirty="dirty"
     :saving="saving"
     :error="error"
@@ -89,9 +90,5 @@ const emit = defineEmits<{
 
 .docker-access-section {
   border-color: rgba(var(--danger-6), 0.22);
-}
-
-.docker-access-section :deep(.ui-settings-head) {
-  background: rgba(var(--danger-6), 0.04);
 }
 </style>

@@ -228,7 +228,7 @@ function isRunning(container: DockerContainer): boolean {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

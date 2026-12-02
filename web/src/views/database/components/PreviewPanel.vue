@@ -87,6 +87,6 @@ watch(() => props.sourceId, () => {
 }
 
 .table-select {
-  width: 240px;
+  width: var(--size-240);
 }
 </style>

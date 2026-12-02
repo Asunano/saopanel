@@ -225,7 +225,7 @@ const failed = computed(() => props.plan?.state === 'failed')
   justify-content: space-between;
   padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
@@ -254,12 +254,12 @@ const failed = computed(() => props.plan?.state === 'failed')
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  max-height: 220px;
+  max-height: var(--size-220);
   margin: 0;
   padding: var(--sp-12);
   overflow: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
   font-size: var(--fs-hint);
   white-space: pre;
@@ -271,7 +271,7 @@ const failed = computed(() => props.plan?.state === 'failed')
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

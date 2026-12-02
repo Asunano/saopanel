@@ -292,7 +292,7 @@ onMounted(async () => {
   gap: var(--sp-12);
   padding: var(--sp-16);
   border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-1);
 }
 
@@ -305,7 +305,7 @@ onMounted(async () => {
 
 .copy-input {
   flex: 1;
-  min-width: 240px;
+  min-width: var(--size-240);
 }
 
 .codes {
@@ -318,8 +318,8 @@ onMounted(async () => {
 .codes code {
   padding: var(--sp-4) var(--sp-8);
   border: 1px solid var(--color-border-2);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 </style>

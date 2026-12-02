@@ -51,7 +51,7 @@ function text(value: string): string {
 .backend {
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 

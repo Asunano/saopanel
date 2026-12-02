@@ -40,14 +40,14 @@ async function copy() {
   margin-top: var(--sp-12);
   padding: var(--sp-8) var(--sp-12);
   border: 1px solid var(--color-border-1);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
 }
 
 code {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-body);
 }
 </style>

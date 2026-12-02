@@ -112,7 +112,7 @@ function onFilter(value: string) {
 <style scoped>
 .source-select {
   display: flex;
-  width: 300px;
+  width: var(--size-300);
   max-width: 100%;
   align-items: center;
   gap: var(--sp-8);
@@ -126,7 +126,7 @@ function onFilter(value: string) {
 }
 
 .tail-filter {
-  width: 140px;
+  width: var(--size-140);
 }
 
 .source-picker,
@@ -142,10 +142,10 @@ function onFilter(value: string) {
 }
 
 .detail {
-  max-width: 260px;
+  max-width: var(--size-260);
   overflow: hidden;
   color: var(--color-text-3);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -159,13 +159,13 @@ function onFilter(value: string) {
 @media (max-width: 900px) {
   .source-select {
     width: auto;
-    flex: 1 1 220px;
+    flex: 1 1 var(--size-220);
   }
 
   .tail-filter {
     width: auto;
-    min-width: 140px;
-    flex: 1 1 140px;
+    min-width: var(--size-140);
+    flex: 1 1 var(--size-140);
   }
 
   .detail {

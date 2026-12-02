@@ -16,6 +16,7 @@ import {
   type RowActionItem,
 } from '../../../components/ui'
 import type { NginxState, Site, SiteExtra } from '../../../api/site'
+import SiteName from './SiteName.vue'
 import {
   nginxStateLabel,
   nginxStateShortLabel,
@@ -75,10 +76,11 @@ const desktopColumns = [
 ]
 
 // On a phone the row keeps the two answers an operator acts on: what the
-// site is and whether nginx has it. Everything else remains in 详情.
+// site is and whether nginx has it. The state tag moves into the name cell
+// instead of taking a 90px column of its own — at 390px a third column
+// squeezes the domain until it has to wrap inside a label.
 const mobileColumns = [
-  { title: '站点', dataIndex: 'name', slotName: 'name', width: 120 },
-  { title: '状态', dataIndex: 'runtime', slotName: 'state', width: 90 },
+  { title: '站点', dataIndex: 'name', slotName: 'name', width: 200 },
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 96 },
 ]
 
@@ -129,6 +131,8 @@ const selectedSummary = computed(() => {
   return `${keys.slice(0, 3).join('、')} 等 ${keys.length} 个`
 })
 
+// Arco's table cell breaks words anywhere (word-break: break-all); SiteName
+// keeps the dots as the only break opportunities on a narrow row.
 function rowActions(site: Site): RowActionItem[] {
   return [
     { key: 'settings', label: '设置' },
@@ -188,6 +192,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         <UiPageTabs
           :items="runtimeItems"
           :active-key="runtime"
+          :panels="false"
           aria-label="站点运行时分类"
           @update:active-key="emit('update:runtime', $event)"
         />
@@ -231,8 +236,13 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     <template #name="{ record }">
       <div class="site">
         <div class="site-title">
-          <strong>{{ record.name || record.id }}</strong>
+          <SiteName :name="record.name || record.id" />
           <UiTag v-if="record.category" size="small" color="gray">{{ record.category }}</UiTag>
+          <StatusTag
+            v-if="compact"
+            :tone="record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral'"
+            :text="nginxStateShortLabel(record.nginx_state)"
+          />
         </div>
         <code
           v-if="record.domains.length && !compact"
@@ -245,15 +255,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     </template>
 
     <template #state="{ record }">
-      <div v-if="compact" class="tags">
-        <span :title="nginxStateLabel(record.nginx_state)">
-          <StatusTag
-            :tone="record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral'"
-            :text="nginxStateShortLabel(record.nginx_state)"
-          />
-        </span>
-      </div>
-      <div v-else class="tags">
+      <div class="tags">
         <span class="runtime">{{ runtimeLabel(record.runtime) }}</span>
         <StatusTag
           :tone="record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral'"
@@ -264,7 +266,8 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     </template>
 
     <template #root="{ record }">
-      <code class="path" :title="record.root">{{ record.root }}</code>
+      <code v-if="record.root" class="path" :title="record.root">{{ record.root }}</code>
+      <span v-else class="path is-empty" title="反向代理站点没有根目录">—</span>
     </template>
 
     <template #backup="{ record }">
@@ -300,14 +303,6 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 .nginx-status,
 .site-runtime {
   min-width: 0;
-}
-
-.site-runtime :deep(.ui-page-tabs) {
-  gap: 0;
-}
-
-.site-runtime :deep(.ui-page-tabs-panel) {
-  display: none;
 }
 
 .site {
@@ -346,6 +341,11 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
   vertical-align: bottom;
 }
 
+.path.is-empty {
+  font-family: inherit;
+  color: var(--color-text-3);
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;
@@ -364,12 +364,12 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 }
 
 .search {
-  width: 220px;
+  width: var(--size-220);
 }
 
 @media (max-width: 720px) {
   .search {
-    flex: 1 1 160px;
+    flex: 1 1 var(--size-160);
     width: auto;
   }
 }

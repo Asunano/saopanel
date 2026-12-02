@@ -231,7 +231,7 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
   max-width: 100%;
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
 }
 
@@ -273,7 +273,7 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
 .result {
   margin: 0;
   padding: var(--sp-8);
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   font-size: var(--fs-hint);
   line-height: 1.5;
   white-space: pre-wrap;

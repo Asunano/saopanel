@@ -289,6 +289,6 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 </style>

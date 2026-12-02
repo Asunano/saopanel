@@ -124,8 +124,8 @@ watch(() => props.server.id, load, { immediate: true })
 }
 
 .selector {
-  flex: 0 1 320px;
-  width: 320px;
+  flex: 0 1 var(--size-320);
+  width: var(--size-320);
   max-width: 100%;
 }
 
@@ -141,7 +141,7 @@ watch(() => props.server.id, load, { immediate: true })
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

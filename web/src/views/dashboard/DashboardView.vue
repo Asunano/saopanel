@@ -170,7 +170,7 @@ watch(() => nodeState.epoch, () => {
       </UiEmpty>
     </UiCard>
 
-    <UiPageTabs v-else v-model:active-key="tab" :items="tabs" aria-label="概览分类">
+    <UiPageTabs v-else v-model:active-key="tab" :items="tabs" fill aria-label="概览分类">
       <template #extra>
         <DashboardStatus
           :primary="primary"
@@ -183,57 +183,54 @@ watch(() => nodeState.epoch, () => {
       </template>
 
       <template #tab-overview>
-        <div class="dashboard-overview">
-          <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
-          <UiCard v-else-if="nodes.length" :bordered="false">
-            <EmptyState
-              title="等待主机指标"
-              reason="节点已连接，但首份快照尚未到达。"
-              next="快照通常在一个上报周期内到达；也可以先查看节点与接入。"
-            />
-          </UiCard>
+        <div class="dashboard-tab">
+          <div class="dashboard-overview">
+            <DashboardResourceCards v-if="primary?.snapshot" :snapshot="primary.snapshot" />
+            <UiCard v-else-if="nodes.length" :bordered="false">
+              <EmptyState
+                title="等待主机指标"
+                reason="节点已连接，但首份快照尚未到达。"
+                next="快照通常在一个上报周期内到达；也可以先查看节点与接入。"
+              />
+            </UiCard>
 
-          <AssetOverview :refresh-key="dataRefresh" />
+            <AssetOverview :refresh-key="dataRefresh" />
 
-          <div class="dashboard-split">
-            <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
-            <DashboardInsight
-              v-if="primary"
-              :node-id="primary.id"
-              :is-admin="isAdmin"
-              :refresh-key="dataRefresh"
-            />
+            <div class="dashboard-split">
+              <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
+              <DashboardInsight
+                v-if="primary"
+                :node-id="primary.id"
+                :is-admin="isAdmin"
+                :refresh-key="dataRefresh"
+              />
+            </div>
           </div>
         </div>
       </template>
 
       <template #tab-nodes>
-        <DashboardNodes
-          :nodes="nodes"
-          :loading="loading || refreshing"
-          :selected-id="nodeState.nodeId"
-          @select="selectNode"
-        />
+        <div class="dashboard-tab">
+          <DashboardNodes
+            :nodes="nodes"
+            :loading="loading || refreshing"
+            :selected-id="nodeState.nodeId"
+            @select="selectNode"
+          />
+        </div>
       </template>
     </UiPageTabs>
   </PageShell>
 </template>
 
 <style scoped>
-.dashboard-page :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.dashboard-page :deep(.ui-page-tabs-panel) {
+/* The tabs own the stretch; this page owns only the scroll surface and the
+   rhythm between the cards it puts in a tab. */
+.dashboard-tab {
   display: flex;
   flex: 1 1 auto;
-  min-height: 0;
-}
-
-.dashboard-page :deep(.ui-tab-panel) {
-  display: flex;
-  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--sp-16);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -252,7 +249,7 @@ watch(() => nodeState.epoch, () => {
 .dashboard-split {
   display: grid;
   min-width: 0;
-  min-height: 320px;
+  min-height: var(--size-320);
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;

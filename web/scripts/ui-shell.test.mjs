@@ -100,6 +100,32 @@ test('UiPageTabs supports count/status badges and scrolls instead of wrapping', 
   )
 })
 
+test('UiPageTabs owns the full-height chain and can render as a category strip', () => {
+  const tabs = read('src/components/ui/UiPageTabs.vue')
+  assert.match(tabs, /fill\?: boolean/)
+  assert.match(tabs, /panels\?: boolean/)
+  // A page that does not opt in must render exactly as before.
+  assert.match(tabs, /fill: false/)
+  assert.match(tabs, /panels: true/)
+  assert.match(tabs, /:class="\{ 'is-fill': fill, 'is-sticky': sticky \}"/)
+  assert.match(tabs, /sticky\?: boolean/)
+  assert.match(tabs, /\.ui-page-tabs\.is-sticky > \.ui-page-tabs-head\s*\{[^}]*position: sticky/)
+  assert.match(
+    tabs,
+    /\.ui-page-tabs\.is-fill\s*\{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/,
+  )
+  assert.match(
+    tabs,
+    /\.ui-page-tabs\.is-fill > \.ui-page-tabs-panel\s*\{[\s\S]*?display: flex;[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/,
+  )
+  assert.match(
+    tabs,
+    /\.ui-page-tabs\.is-fill > \.ui-page-tabs-panel > \.ui-tab-panel\s*\{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-width: 0;[\s\S]*?min-height: 0;/,
+  )
+  assert.match(tabs, /\.ui-page-tabs-panel\[hidden\]\s*\{\s*display: none;/)
+  assert.match(tabs, /v-for="item in panels \? items : \[\]"/)
+})
+
 test('security page is split into six URL-backed top categories', () => {
   const security = read('src/views/security/index.vue')
   const categories = read('src/views/security/categories.ts')
@@ -144,13 +170,18 @@ test('dashboard uses top categories, compact node context and URL-backed node vi
   assert.match(dashboard, /Promise\.allSettled/)
 })
 
-test('auth pages use the shared split layout and keep the form narrow', () => {
+test('auth pages are one centred card with no marketing panel', () => {
   const auth = read('src/components/ui/AuthLayout.vue')
   const login = read('src/views/LoginView.vue')
   const setup = read('src/views/SetupView.vue')
   assert.match(auth, /<slot name="footer" \/>/)
-  assert.match(auth, /grid-template-columns: minmax\(0, 1\.08fr\) minmax\(420px, 0\.92fr\)/)
-  assert.match(auth, /@media \(max-width: 960px\)/)
+  // One column, one card: the split hero was removed, so nothing may reintroduce
+  // a grid or an aside in this frame.
+  assert.doesNotMatch(auth, /grid-template-columns/)
+  assert.doesNotMatch(auth, /<aside/)
+  assert.match(auth, /\.auth-layout \{[\s\S]*?align-items: center;[\s\S]*?justify-content: center;/)
+  assert.match(auth, /\.auth-main \{[\s\S]*?max-width: 460px;/)
+  assert.match(auth, /@media \(max-width: 480px\)/)
   assert.match(login, /<AuthLayout/)
   assert.match(login, /aria-live="polite"/)
   assert.match(setup, /<AuthLayout/)

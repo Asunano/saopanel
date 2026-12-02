@@ -79,7 +79,7 @@ function pick(kind: 'edit' | 'rename' | 'copy' | 'move' | 'delete' | 'permission
 
 .mono {
   min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

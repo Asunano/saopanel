@@ -234,7 +234,7 @@ onMounted(load)
 .chart {
   display: block;
   width: 100%;
-  min-width: 560px;
+  min-width: var(--size-560);
   height: auto;
 }
 
@@ -283,7 +283,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .coverage-list {
@@ -301,9 +301,9 @@ onMounted(load)
 }
 
 .coverage-track {
-  height: 8px;
+  height: var(--sp-8);
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--border-radius-round);
   background: var(--color-fill-2);
 }
 

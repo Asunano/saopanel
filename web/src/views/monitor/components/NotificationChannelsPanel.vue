@@ -214,13 +214,13 @@ watch(() => props.refreshKey, load)
   gap: var(--sp-12);
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
 .channel-main {
   display: flex;
-  flex: 1 1 320px;
+  flex: 1 1 var(--size-320);
   flex-direction: column;
   gap: var(--sp-4);
   min-width: 0;
@@ -236,7 +236,7 @@ watch(() => props.refreshKey, load)
 .url {
   overflow: hidden;
   color: var(--color-text-3);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;

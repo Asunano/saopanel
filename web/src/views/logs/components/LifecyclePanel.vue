@@ -258,7 +258,7 @@ onMounted(load)
   gap: var(--sp-12);
   padding: var(--sp-16);
   border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border-radius: var(--border-radius-large);
   background: var(--color-bg-2);
 }
 
@@ -294,7 +294,7 @@ onMounted(load)
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
@@ -346,12 +346,12 @@ onMounted(load)
   justify-content: space-between;
   gap: var(--sp-4) var(--sp-12);
   padding: var(--sp-8) var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   word-break: break-all;
 }
 

@@ -178,7 +178,7 @@ function pick(event: Event) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
@@ -220,20 +220,20 @@ function pick(event: Event) {
   position: absolute;
   top: calc(100% + var(--sp-8));
   left: 0;
-  z-index: 30;
+  z-index: var(--z-popover);
   display: flex;
-  width: min(560px, calc(100vw - var(--sp-32)));
+  width: min(var(--size-560), calc(100vw - var(--sp-32)));
   flex-direction: column;
   gap: var(--sp-8);
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-bg-popup);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-menu);
 }
 
 .roots-wrap {
-  width: 280px;
+  width: var(--size-280);
   max-width: 100%;
 }
 
@@ -255,8 +255,8 @@ function pick(event: Event) {
 
 .search-slot {
   min-width: 0;
-  flex: 1 1 220px;
-  max-width: 420px;
+  flex: 1 1 var(--size-220);
+  max-width: var(--size-420);
 }
 
 .view-toggle {
@@ -303,7 +303,7 @@ function pick(event: Event) {
 }
 
 .upload-name {
-  flex: 0 1 220px;
+  flex: 0 1 var(--size-220);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

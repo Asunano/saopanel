@@ -195,7 +195,7 @@ function isRunning(container: DockerContainer): boolean {
 }
 
 .fact dd.mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .ports {
@@ -222,7 +222,7 @@ function isRunning(container: DockerContainer): boolean {
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 </style>

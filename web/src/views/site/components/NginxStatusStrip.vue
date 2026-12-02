@@ -82,6 +82,6 @@ const errorText = computed(() => {
 }
 
 .strip-body code {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 </style>

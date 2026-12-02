@@ -1,6 +1,6 @@
 .service-search {
-  width: 240px;
-  flex: 0 0 240px;
+  width: var(--size-240);
+  flex: 0 0 var(--size-240);
 }
 
 .service-filter {
@@ -52,7 +52,7 @@
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .block {

@@ -214,14 +214,14 @@ watch(
 }
 
 .command {
-  max-height: 120px;
+  max-height: var(--size-120);
   margin: 0;
   padding: var(--sp-12);
   overflow: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -229,7 +229,7 @@ watch(
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

@@ -99,7 +99,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .runtime-count {
-  min-width: 18px;
+  min-width: var(--size-18);
   padding: 0 var(--sp-4);
   border-radius: var(--border-radius-round);
   background: var(--color-fill-2);

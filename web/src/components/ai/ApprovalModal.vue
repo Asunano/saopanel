@@ -129,7 +129,7 @@ const prettyArgs = computed(() => {
   padding: var(--sp-8);
   max-height: 40vh;
   overflow: auto;
-  border-radius: 4px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-2);
   font-size: var(--fs-hint);
   line-height: 1.5;

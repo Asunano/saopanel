@@ -210,14 +210,14 @@ onBeforeUnmount(closeStream)
 .tail {
   display: flex;
   flex-direction: column;
-  min-height: 220px;
-  max-height: 420px;
+  min-height: var(--size-220);
+  max-height: var(--size-420);
   overflow: auto;
   padding: var(--sp-8);
   background: var(--color-fill-1);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   white-space: pre-wrap;
 }

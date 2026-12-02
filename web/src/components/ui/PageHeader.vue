@@ -60,7 +60,7 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
 }
 
 .page-header-text {
-  flex: 1 1 240px;
+  flex: 1 1 var(--size-240);
   min-width: 0;
 }
 
@@ -108,7 +108,7 @@ const descriptionId = `page-header-desc-${useId().replace(/[^a-zA-Z0-9_-]/g, '')
 }
 
 .page-header.is-compact .page-header-desc-row {
-  flex: 1 1 240px;
+  flex: 1 1 var(--size-240);
   align-items: baseline;
   margin-top: 0;
 }

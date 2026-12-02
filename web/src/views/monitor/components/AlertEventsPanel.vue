@@ -262,7 +262,7 @@ watch(() => props.refreshKey, load)
 
 <style scoped>
 .status-filter {
-  width: 150px;
+  width: var(--size-150);
 }
 
 .severity-filter {
@@ -270,7 +270,7 @@ watch(() => props.refreshKey, load)
 }
 
 .event-search {
-  width: 240px;
+  width: var(--size-240);
   max-width: 100%;
 }
 
@@ -287,7 +287,7 @@ watch(() => props.refreshKey, load)
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .block {

@@ -326,7 +326,7 @@ async function submitRemove(force: boolean, typedValue: string) {
 }
 
 .search {
-  width: 280px;
+  width: var(--size-280);
 }
 
 .table-scroll,

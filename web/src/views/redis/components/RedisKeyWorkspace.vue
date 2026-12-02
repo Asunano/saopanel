@@ -145,7 +145,7 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
 
 <template>
   <div class="workspace">
-    <UiCard :bordered="false" class="keyspace">
+    <UiCard :bordered="false" class="keyspace" fill>
       <Toolbar aria-label="Keyspace 工具栏">
         <template #start>
           <div class="pattern-field">
@@ -220,19 +220,23 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
       </footer>
     </UiCard>
 
-    <UiCard v-if="!narrow" :bordered="false" class="detail-pane">
-      <UiPageTabs v-model:active-key="pane" :items="rightTabs" aria-label="Redis 右侧面板">
+    <UiCard v-if="!narrow" :bordered="false" class="detail-pane" fill>
+      <UiPageTabs v-model:active-key="pane" :items="rightTabs" fill aria-label="Redis 右侧面板">
         <template #tab-detail>
-          <RedisKeyPane
-            :key-name="selectedKey"
-            :value="detail"
-            :loading="detailLoading"
-            :error="detailError"
-            @deleted="onDeleted"
-          />
+          <div class="redis-tab">
+            <RedisKeyPane
+              :key-name="selectedKey"
+              :value="detail"
+              :loading="detailLoading"
+              :error="detailError"
+              @deleted="onDeleted"
+            />
+          </div>
         </template>
         <template #tab-backups>
-          <RedisBackups embedded />
+          <div class="redis-tab">
+            <RedisBackups embedded />
+          </div>
         </template>
       </UiPageTabs>
     </UiCard>
@@ -268,6 +272,9 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
 <style scoped>
 .workspace {
   display: grid;
+  /* The page puts this surface in a flex column, so the workspace owns the
+     fill rules itself instead of redis/index.vue piercing in with :deep. */
+  flex: 1 1 auto;
   height: 100%;
   min-height: 0;
   grid-template-columns: minmax(0, 1fr) 420px;
@@ -286,32 +293,19 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
   overflow: hidden;
 }
 
-.keyspace > :deep(*),
-.detail-pane > :deep(*) {
+.redis-tab {
   display: flex;
   flex: 1 1 auto;
-  min-height: 0;
   flex-direction: column;
-}
-
-.detail-pane :deep(.ui-page-tabs) {
-  height: 100%;
-  min-height: 0;
-}
-
-.detail-pane :deep(.ui-page-tabs-panel) {
-  flex: 1 1 auto;
+  gap: var(--sp-16);
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
 
-.detail-pane :deep(.ui-tab-panel) {
-  min-height: 0;
-}
-
 .pattern-field {
-  flex: 0 1 320px;
-  width: 320px;
+  flex: 0 1 var(--size-320);
+  width: var(--size-320);
   max-width: 100%;
 }
 
@@ -369,7 +363,7 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   overflow-wrap: anywhere;
 }

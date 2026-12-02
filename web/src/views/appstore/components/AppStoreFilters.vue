@@ -109,7 +109,7 @@ const search = defineModel<string>('search', { required: true })
 }
 
 .search {
-  width: 260px;
+  width: var(--size-260);
   max-width: 100%;
 }
 

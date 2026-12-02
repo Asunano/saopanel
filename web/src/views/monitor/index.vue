@@ -54,38 +54,34 @@ watch(tab, () => {
       历史指标、告警规则和通知渠道只对管理员开放；当前账号不会发起监控请求。
     </UiAlert>
 
-    <UiPageTabs v-else v-model:active-key="tab" :items="tabs" aria-label="监控分类">
+    <UiPageTabs v-else v-model:active-key="tab" :items="tabs" fill aria-label="监控分类">
       <template #tab-overview>
-        <MonitorOverviewTab :refresh-key="refreshKey" />
+        <div class="monitor-tab">
+          <MonitorOverviewTab :refresh-key="refreshKey" />
+        </div>
       </template>
       <template #tab-history>
-        <MonitorHistoryTab :refresh-key="refreshKey" />
+        <div class="monitor-tab">
+          <MonitorHistoryTab :refresh-key="refreshKey" />
+        </div>
       </template>
       <template #tab-alerts>
-        <MonitorAlertsTab :refresh-key="refreshKey" />
+        <div class="monitor-tab">
+          <MonitorAlertsTab :refresh-key="refreshKey" />
+        </div>
       </template>
     </UiPageTabs>
   </PageShell>
 </template>
 
 <style scoped>
-.monitor-page :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.monitor-page :deep(.ui-page-tabs-panel) {
+.monitor-tab {
   display: flex;
   flex: 1 1 auto;
-  min-height: 0;
-}
-
-.monitor-page :deep(.ui-tab-panel) {
-  display: flex;
-  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--sp-16);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
-
 </style>

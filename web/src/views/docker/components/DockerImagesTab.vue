@@ -317,7 +317,7 @@ async function submitPrune(_force: boolean, confirm: string) {
 }
 
 .search {
-  width: 300px;
+  width: var(--size-300);
 }
 
 .references {
@@ -331,7 +331,7 @@ async function submitPrune(_force: boolean, confirm: string) {
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 

@@ -80,7 +80,7 @@ watch(
 </script>
 
 <template>
-  <UiCard class="summary-card" :bordered="false" title="访问摘要">
+  <UiCard class="summary-card" :bordered="false" title="访问摘要" fill>
     <div class="toolbar">
       <span class="hint">窗口</span>
       <div class="window-select">
@@ -170,13 +170,6 @@ watch(
 .summary-card {
   display: flex;
   height: 100%;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.summary-card > :deep(*:last-child) {
-  display: flex;
-  flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
 }
@@ -287,7 +280,7 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hour-count {
@@ -296,7 +289,7 @@ watch(
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

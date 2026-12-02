@@ -40,9 +40,10 @@ function refresh() {
 watch(tab, () => {
   void nextTick(() => {
     document.getElementById('main-content')?.scrollTo({ top: 0 })
-    document
-      .querySelector<HTMLElement>('.system-page .ui-page-tabs-panel:not([hidden])')
-      ?.scrollTo({ top: 0 })
+    const pane = Array.from(
+      document.querySelectorAll<HTMLElement>('.system-page .system-tab'),
+    ).find((section) => !section.closest('[hidden]'))
+    pane?.scrollTo({ top: 0 })
   })
 })
 </script>
@@ -63,15 +64,21 @@ watch(tab, () => {
       当前账号可以查看面板健康与节点快照；服务启停和进程结束不会发起请求。
     </UiAlert>
 
-    <UiPageTabs v-model:active-key="tab" :items="tabs" aria-label="系统分类">
+    <UiPageTabs v-model:active-key="tab" :items="tabs" class="system-tabs" fill aria-label="系统分类">
       <template #tab-overview>
-        <SystemOverviewTab :refresh-key="refreshKey" :admin="isAdmin" />
+        <div class="system-tab">
+          <SystemOverviewTab :refresh-key="refreshKey" :admin="isAdmin" />
+        </div>
       </template>
       <template #tab-services>
-        <SystemServicesTab v-if="isAdmin" :refresh-key="refreshKey" />
+        <div class="system-tab">
+          <SystemServicesTab v-if="isAdmin" :refresh-key="refreshKey" />
+        </div>
       </template>
       <template #tab-processes>
-        <SystemProcessesTab v-if="isAdmin" :refresh-key="refreshKey" />
+        <div class="system-tab">
+          <SystemProcessesTab v-if="isAdmin" :refresh-key="refreshKey" />
+        </div>
       </template>
     </UiPageTabs>
   </PageShell>
@@ -85,33 +92,26 @@ watch(tab, () => {
   overflow: hidden;
 }
 
-.system-page :deep(.ui-page-tabs) {
-  flex: 1 1 auto;
-  min-height: 0;
+/* The categories sit one step tighter than the shared rhythm; the page owns the
+   scroll surface so a tab body can be taller than the viewport. */
+.system-page .system-tabs {
   gap: var(--sp-12);
 }
 
-.system-page :deep(.ui-page-tabs-panel) {
+.system-tab {
   display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--sp-16);
+  min-width: 0;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.system-page :deep(.ui-page-tabs-panel[hidden]) {
-  display: none;
-}
-
-.system-page :deep(.ui-tab-panel) {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-}
-
 @media (max-width: 720px) {
-  .system-page :deep(.ui-page-tabs-panel) {
+  .system-tab {
     padding-bottom: var(--sp-16);
   }
 }

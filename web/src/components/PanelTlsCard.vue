@@ -120,9 +120,9 @@ const example = `panel_tls:
   margin: var(--sp-8) 0 0;
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-4);
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   white-space: pre-wrap;
 }

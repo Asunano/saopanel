@@ -178,7 +178,7 @@ function relativeTime(ms: number): string {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-4);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   transition: background-color 0.15s;
 }
 

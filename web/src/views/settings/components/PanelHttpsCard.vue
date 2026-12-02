@@ -96,6 +96,6 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 }
 
 code {
-  font-family: var(--font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono);
 }
 </style>

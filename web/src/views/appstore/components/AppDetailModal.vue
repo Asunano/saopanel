@@ -169,7 +169,7 @@ const installed = computed(() => !!props.app && props.app.state !== 'not_install
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .section {

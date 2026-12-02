@@ -105,5 +105,5 @@ test('cron keeps type filters and page actions in one compact toolbar', () => {
   assert.match(filters, /overflow-x: auto/)
   assert.match(filters, /flex-wrap: nowrap|white-space: nowrap/)
   assert.match(page, /class="hint cron-count"/)
-  assert.match(page, /@media \(max-width: 720px\)[\s\S]*?flex: 1 1 160px/)
+  assert.match(page, /@media \(max-width: 720px\)[\s\S]*?flex: 1 1 var\(--size-160\)/)
 })

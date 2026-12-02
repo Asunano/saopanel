@@ -36,6 +36,9 @@ function walk(dir) {
 }
 
 const violations = []
+// Geometry is collected first and judged after every file is read: a value is a
+// mistake only when it repeats, which one file cannot know.
+const geometry = []
 
 function report(file, line, rule, message) {
   violations.push({ file: relative(ROOT, file), line, rule, message })
@@ -78,6 +81,7 @@ function scriptBlock(text) {
 
 const files = walk(SRC)
 const SPACING_PROP = /^(padding|margin)(-(top|right|bottom|left))?$|^gap$|^(row|column)-gap$/
+const GEOMETRY_PROP = /^(width|height|min-width|min-height|max-width|max-height|flex|flex-basis)$/
 
 for (const file of files) {
   const text = readFileSync(file, 'utf8')
@@ -126,9 +130,78 @@ for (const file of files) {
   // 6 — spacing and font sizes come from tokens.ts, nowhere else. Declarations
   // are matched after a block or statement boundary so a one-line rule is held
   // to the same budget as a formatted one.
+  //
+  // The same loop holds two closed sets to their tokens: a radius is 2/4/8/pill
+  // (a literal 6px used to exist and made a fifth corner), and a font family is
+  // the system sans, the system mono, or `inherit` — never a literal stack, so
+  // no page can quietly reintroduce a webfont the panel does not ship.
   for (const block of styles) {
     for (const decl of block.css.matchAll(/(?:^|[{;])\s*([a-z-]+)\s*:\s*([^;}]+)/g)) {
       const [, prop, value] = decl
+      // decl.index sits on the ; or { before the property, so every report in
+      // this loop would point one line early. Anchor on the property name instead.
+      const declLine = lineOf(text, block.start + decl.index + decl[0].indexOf(prop))
+      if (prop === 'border-radius') {
+        for (const part of value.split(/\s+/).filter(Boolean)) {
+          if (part === '0' || part === 'inherit') continue
+          if (/^var\(--(border-radius-[a-z]+|scrollbar-radius)\)$/.test(part)) continue
+          report(
+            file,
+            declLine,
+            'off-token',
+            `border-radius: ${part} is not a token (allowed: --border-radius-small/medium/large/round/circle, --scrollbar-radius, 0)`,
+          )
+        }
+        continue
+      }
+      if (prop === 'font-family') {
+        const ok = /^var\(--font-(sans|mono)\)$/.test(value.trim()) || value.trim() === 'inherit'
+        if (!ok) {
+          report(
+            file,
+            declLine,
+            'off-token',
+            'font-family must be var(--font-sans), var(--font-mono) or inherit — the panel ships no webfont',
+          )
+        }
+        continue
+      }
+      if (prop === 'z-index') {
+        if (value.trim() !== 'auto' && !/^var\(--z-[a-z-]+\)$/.test(value.trim())) {
+          report(
+            file,
+            declLine,
+            'off-token',
+            `z-index: ${value.trim()} — pick a rung of the --z-* ladder in tokens.ts`,
+          )
+        }
+        continue
+      }
+      if (prop === 'box-shadow') {
+        const v = value.trim()
+        // `inset` shadows are state markers (tab underline, modal nav), not
+        // elevation, and `none` clears an inherited rung.
+        const ok = v === 'none' || v.startsWith('inset') || /^var\(--shadow-[a-z-]+\)$/.test(v)
+        if (!ok) {
+          report(
+            file,
+            declLine,
+            'off-token',
+            'box-shadow must be none, an inset marker, or a var(--shadow-*) rung',
+          )
+        }
+        continue
+      }
+      if (GEOMETRY_PROP.test(prop)) {
+        // A flex basis carries the same decision as a width, so the repetition
+        // count is shared: a value that repeats is a size, not a taste.
+        for (const px of value.matchAll(/(\d+)px/g)) {
+          const size = Number(px[1])
+          if (size <= 2) continue
+          geometry.push({ file, line: declLine, prop, value: size })
+        }
+        continue
+      }
       if (!SPACING_PROP.test(prop) && prop !== 'font-size') continue
       const allowed = prop === 'font-size' ? FONT : SPACE
       for (const px of value.matchAll(/(\d+(?:\.\d+)?)px/g)) {
@@ -136,7 +209,7 @@ for (const file of files) {
         if (size === 0 || allowed.has(size)) continue
         report(
           file,
-          lineOf(text, block.start + decl.index),
+          declLine,
           'off-token',
           `${prop}: ${size}px is not a token (allowed: ${[...allowed].join('/')})`,
         )
@@ -172,6 +245,25 @@ for (const file of files) {
       report(file, lineOf(text, tag.index), 'arco-tag', `Arco tag ${tag[0].trim()} outside components/ui`)
     }
   }
+}
+
+// A geometry literal is fine once or twice; the third time it is a decision
+// that belongs in tokens.ts, because that is the point where two pages start
+// drifting apart by four pixels.
+const seen = new Map()
+const SPACE_SET = new Set(SPACE)
+for (const item of geometry) seen.set(item.value, (seen.get(item.value) ?? 0) + 1)
+for (const item of geometry) {
+  // 1px and 2px are hairlines and focus rings, not layout decisions.
+  if (item.value <= 2) continue
+  if ((seen.get(item.value) ?? 0) < 3) continue
+  const hint = SPACE_SET.has(item.value) ? `var(--sp-${item.value})` : `var(--size-${item.value})`
+  report(
+    item.file,
+    item.line,
+    'off-token',
+    `${item.prop}: ${item.value}px repeats ${seen.get(item.value)} times — use ${hint} or an existing token`,
+  )
 }
 
 // A dependency that survives in package.json is worse than an import that does

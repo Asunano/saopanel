@@ -71,7 +71,7 @@ async function copyAll() {
 .text {
   min-width: 0;
   padding: var(--sp-8) var(--sp-12);
-  border-radius: 8px;
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-2);
   color: var(--color-text-1);
   font-size: var(--fs-body);

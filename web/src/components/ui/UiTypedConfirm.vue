@@ -90,6 +90,6 @@ function submit() {
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 </style>

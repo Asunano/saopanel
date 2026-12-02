@@ -123,7 +123,7 @@ watch(
 
 .chevron {
   display: grid;
-  width: 18px;
+  width: var(--size-18);
   height: 24px;
   flex: 0 0 18px;
   place-items: center;

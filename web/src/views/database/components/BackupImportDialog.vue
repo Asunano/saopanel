@@ -91,7 +91,7 @@ defineExpose({ open })
 }
 
 .target {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

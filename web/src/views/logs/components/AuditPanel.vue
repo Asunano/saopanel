@@ -222,12 +222,12 @@ onMounted(() => load(1))
 
 <style scoped>
 .range-wrap {
-  width: 200px;
+  width: var(--size-200);
   max-width: 100%;
 }
 
 .filter-input {
-  width: 240px;
+  width: var(--size-240);
 }
 
 .hint {
@@ -236,7 +236,7 @@ onMounted(() => load(1))
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .target {
@@ -260,7 +260,7 @@ onMounted(() => load(1))
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-8) var(--sp-12);
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }
 
@@ -275,11 +275,11 @@ onMounted(() => load(1))
 }
 
 .json {
-  max-height: 320px;
+  max-height: var(--size-320);
   margin: 0;
   padding: var(--sp-12);
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
   font-size: var(--fs-hint);
   white-space: pre-wrap;

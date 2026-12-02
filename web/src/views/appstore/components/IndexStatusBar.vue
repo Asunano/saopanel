@@ -83,11 +83,11 @@ function dateText(raw: string): string {
 }
 
 .source {
-  max-width: 420px;
+  max-width: var(--size-420);
 }
 
 .mono {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

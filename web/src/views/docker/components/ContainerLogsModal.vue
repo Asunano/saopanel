@@ -130,24 +130,24 @@ watch(
 }
 
 .tail-field {
-  flex: 0 0 160px;
-  width: 160px;
+  flex: 0 0 var(--size-160);
+  width: var(--size-160);
   max-width: 100%;
 }
 
 .log-shell {
-  min-height: 240px;
+  min-height: var(--size-240);
   max-height: 56vh;
   overflow: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
 .log-shell pre {
   margin: 0;
   padding: var(--sp-12);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1.6;
   white-space: pre-wrap;

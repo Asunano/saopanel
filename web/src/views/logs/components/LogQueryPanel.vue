@@ -60,7 +60,7 @@ watch(
 </script>
 
 <template>
-  <UiCard class="query-card" :bordered="false" title="查询与错误聚合">
+  <UiCard class="query-card" :bordered="false" title="查询与错误聚合" fill>
     <div class="query-bar">
       <label class="field">
         <span class="hint">起始时间（可选）</span>
@@ -116,13 +116,6 @@ watch(
   flex-direction: column;
 }
 
-.query-card > :deep(*:last-child) {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  flex-direction: column;
-}
-
 .query-bar {
   flex: 0 0 auto;
   display: flex;
@@ -139,11 +132,11 @@ watch(
 }
 
 .since-input {
-  width: 240px;
+  width: var(--size-240);
 }
 
 .lines-input {
-  width: 120px;
+  width: var(--size-120);
 }
 
 .section {
@@ -168,13 +161,13 @@ watch(
 .query-lines {
   display: flex;
   flex-direction: column;
-  max-height: 360px;
+  max-height: var(--size-360);
   overflow: auto;
   padding: var(--sp-8);
   background: var(--color-fill-1);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
@@ -206,14 +199,14 @@ watch(
 }
 
 .sample {
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-all;
 }
 
 .fingerprint {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
 }
 
 .hint {

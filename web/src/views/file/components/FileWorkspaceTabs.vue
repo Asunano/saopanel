@@ -90,7 +90,7 @@ const emit = defineEmits<{
   flex: 0 0 auto;
   align-items: center;
   gap: var(--sp-4);
-  max-width: 240px;
+  max-width: var(--size-240);
   border: 1px solid transparent;
   border-radius: var(--border-radius-small);
   background: var(--color-fill-1);
@@ -155,7 +155,7 @@ const emit = defineEmits<{
   }
 
   .workspace-tab {
-    max-width: 180px;
+    max-width: var(--size-180);
   }
 }
 </style>

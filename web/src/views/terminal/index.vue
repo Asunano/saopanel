@@ -174,7 +174,7 @@ async function toggleFullscreen() {
 }
 
 .risk-hint {
-  flex: 1 1 240px;
+  flex: 1 1 var(--size-240);
   color: var(--color-text-3);
 }
 
@@ -257,7 +257,7 @@ async function toggleFullscreen() {
   padding: var(--sp-12);
   overflow: auto;
   color: #e6edf3;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-body);
   line-height: 1.45;
   white-space: pre-wrap;
@@ -277,9 +277,9 @@ async function toggleFullscreen() {
 }
 
 .terminal-side {
-  width: 320px;
+  width: var(--size-320);
   min-height: 0;
-  flex: 0 0 320px;
+  flex: 0 0 var(--size-320);
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--sp-12);
@@ -300,7 +300,7 @@ async function toggleFullscreen() {
 .terminal-drawer {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-console);
   display: flex;
   align-items: stretch;
   justify-content: flex-end;
@@ -317,14 +317,14 @@ async function toggleFullscreen() {
 
 .drawer-panel {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: flex;
   width: min(380px, 100%);
   height: 100%;
   flex-direction: column;
   border-left: 1px solid var(--color-border-2);
   background: var(--color-bg-1);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-overlay);
 }
 
 .drawer-head {

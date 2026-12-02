@@ -37,7 +37,7 @@ const current = computed(() => Math.min(3, Math.max(1, props.active || 1)))
   margin: 0;
   padding: var(--sp-4);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
   list-style: none;
 }
@@ -48,7 +48,7 @@ const current = computed(() => Math.min(3, Math.max(1, props.active || 1)))
   align-items: flex-start;
   gap: var(--sp-8);
   padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   color: var(--color-text-3);
 }
 

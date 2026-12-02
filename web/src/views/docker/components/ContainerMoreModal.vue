@@ -83,7 +83,7 @@ function isRunning(container: DockerContainer): boolean {
   margin-bottom: var(--sp-16);
   padding: var(--sp-12);
   border: 1px solid var(--color-border-2);
-  border-radius: var(--sp-8);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
@@ -108,7 +108,7 @@ function isRunning(container: DockerContainer): boolean {
 
 .mono {
   overflow-wrap: anywhere;
-  font-family: var(--font-family-code);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
