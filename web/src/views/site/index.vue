@@ -14,9 +14,7 @@ import {
   type SiteExtra,
 } from '../../api/site'
 import CreateWizard from './components/CreateWizard.vue'
-import NginxStatusStrip from './components/NginxStatusStrip.vue'
 import SiteListPanel from './components/SiteListPanel.vue'
-import SiteStatsStrip from './components/SiteStatsStrip.vue'
 import SiteTrashDialog from './components/SiteTrashDialog.vue'
 import { useSiteBatch } from './components/useBatch'
 import SiteDetail from './detail.vue'
@@ -218,6 +216,7 @@ onMounted(refresh)
     :runtime="runtimeFilter"
     :search="search"
     :runtime-counts="runtimeCounts"
+    :nginx="nginx"
     :busy="busy || (batchBusy ? 'batch' : '')"
     @update:runtime="runtimeFilter = $event"
     @update:search="search = $event"
@@ -233,16 +232,7 @@ onMounted(refresh)
     @clear-filters="resetFilters"
     @batch-probe="batchProbe"
     @batch-archive="batchArchive"
-  >
-    <template #before>
-      <div class="site-top">
-        <SiteStatsStrip v-if="sites.length" :sites="sites" :extras="extras" />
-        <div class="banner">
-          <NginxStatusStrip :nginx="nginx" :conf-dir="confDir" :web-root="webRoot" />
-        </div>
-      </div>
-    </template>
-  </SiteListPanel>
+  />
 
   <CreateWizard
     v-model:visible="wizardOpen"
@@ -260,28 +250,3 @@ onMounted(refresh)
     @purged="refresh"
   />
 </template>
-
-<style scoped>
-.site-top {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-12);
-}
-
-.banner {
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 720px) {
-  .banner {
-    flex: 1 1 100%;
-  }
-}
-</style>

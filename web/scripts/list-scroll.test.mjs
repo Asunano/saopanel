@@ -25,8 +25,11 @@ test('database engine chips wrap on narrow screens', () => {
   assert.match(page, /\.chips\s*\{[\s\S]*?flex-wrap:\s*wrap;/)
 })
 
-test('site nginx banner can break long package paths on a phone', () => {
+test('site list keeps runtime categories outside the table card', () => {
   const page = read('src/views/site/index.vue')
-  assert.match(page, /\.banner\s*\{[\s\S]*?overflow-wrap:\s*anywhere;/)
-  assert.match(page, /@media \(max-width: 720px\) \{[\s\S]*?\.banner\s*\{[\s\S]*?flex:\s*1 1 100%;/)
+  const panel = read('src/views/site/components/SiteListPanel.vue')
+  assert.doesNotMatch(page, /SiteStatsStrip|NginxStatusStrip/)
+  assert.match(panel, /<template #before>[\s\S]*?<UiPageTabs/)
+  assert.match(panel, /<template #toolbar-start>/)
+  assert.doesNotMatch(panel, /<Toolbar/)
 })

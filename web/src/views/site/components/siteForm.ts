@@ -1,0 +1,176 @@
+import type { Site, SiteRuntime } from '../../../api/site'
+
+export interface SiteFormState {
+  id: string
+  name: string
+  domainsText: string
+  runtime: SiteRuntime
+  root: string
+  phpVersion: string
+  upstream: string
+  templateVersion: string
+}
+
+export type SiteFormField =
+  | 'id'
+  | 'domains'
+  | 'runtime'
+  | 'root'
+  | 'phpVersion'
+  | 'upstream'
+  | 'templateVersion'
+
+export type SiteFormErrors = Partial<Record<SiteFormField, string>>
+
+export const RUNTIME_OPTIONS: ReadonlyArray<{
+  value: SiteRuntime
+  label: string
+  hint: string
+}> = [
+  { value: 'static', label: '静态', hint: '直接返回根目录中的文件' },
+  { value: 'php', label: 'PHP', hint: '交给 PHP-FPM 执行' },
+  { value: 'proxy', label: '反向代理', hint: '转发到已有服务' },
+]
+
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/
+const DOMAIN_PATTERN =
+  /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+const ROOT_PATTERN = /^\/[A-Za-z0-9._/-]*$/
+const PHP_VERSION_PATTERN = /^\d+\.\d+$/
+const UPSTREAM_HOST_PORT_PATTERN = /^[A-Za-z0-9._-]+:\d{1,5}$/
+const UPSTREAM_UNIX_PATTERN = /^unix:\/[A-Za-z0-9._/-]+$/
+
+export function newSiteForm(): SiteFormState {
+  return {
+    id: '',
+    name: '',
+    domainsText: '',
+    runtime: 'static',
+    root: '',
+    phpVersion: '8.3',
+    upstream: '',
+    templateVersion: '2',
+  }
+}
+
+export function formFromSite(site: Site): SiteFormState {
+  return {
+    id: site.id,
+    name: site.name ?? '',
+    domainsText: (site.domains ?? []).join('\n'),
+    runtime: site.runtime ?? 'static',
+    root: site.root ?? '',
+    phpVersion: site.php_version ?? '8.3',
+    upstream: site.upstream ?? '',
+    templateVersion: String(site.template_version || 2),
+  }
+}
+
+export function parseDomains(text: string): string[] {
+  const domains = text
+    .split(/[\s,]+/)
+    .map((value) => value.trim().toLowerCase().replace(/\.$/, ''))
+    .filter(Boolean)
+  return [...new Set(domains)]
+}
+
+export function slugifySiteId(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 32)
+    .replace(/^-+|-+$/g, '')
+  return slug || 'site'
+}
+
+export function nextSiteId(source: string, taken: ReadonlySet<string>): string {
+  const base = slugifySiteId(source)
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`
+    const head = base.slice(0, Math.max(1, 32 - suffix.length)).replace(/-+$/g, '') || 'site'
+    const candidate = `${head}${suffix}`.slice(0, 32)
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+export function defaultRoot(webRoot: string, id: string): string {
+  return `${webRoot.replace(/\/+$/, '')}/${id || 'site'}`
+}
+
+export function validateSiteForm(
+  form: SiteFormState,
+  options: { webRoot: string },
+): SiteFormErrors {
+  const errors: SiteFormErrors = {}
+  const id = form.id.trim()
+  if (!id) errors.id = '站点标识不能为空'
+  else if (!ID_PATTERN.test(id)) errors.id = '使用 1-32 位小写字母、数字或连字符'
+
+  const domains = parseDomains(form.domainsText)
+  if (!domains.length) {
+    errors.domains = '至少填写一个域名'
+  } else if (domains.length > 16) {
+    errors.domains = '每个站点最多 16 个域名'
+  } else {
+    const invalid = domains.find((domain) => domain.length > 253 || !DOMAIN_PATTERN.test(domain))
+    if (invalid) errors.domains = `${invalid} 不是有效域名（仅支持 ASCII）`
+  }
+
+  if (form.runtime === 'php' && !PHP_VERSION_PATTERN.test(form.phpVersion.trim())) {
+    errors.phpVersion = 'PHP 版本格式应类似 8.3'
+  }
+
+  if (form.runtime === 'proxy') {
+    const upstream = form.upstream.trim()
+    if (!upstream) errors.upstream = '反向代理需要上游地址'
+    else if (
+      !UPSTREAM_HOST_PORT_PATTERN.test(upstream) &&
+      !UPSTREAM_UNIX_PATTERN.test(upstream)
+    ) {
+      errors.upstream = '只接受 host:port 或 unix:/path'
+    }
+  }
+
+  const version = Number(form.templateVersion)
+  if (!form.templateVersion.trim() || !Number.isInteger(version) || version < 1) {
+    errors.templateVersion = '模板版本需为正整数'
+  }
+
+  const root = form.root.trim()
+  if (root) {
+    const base = options.webRoot.replace(/\/+$/, '')
+    if (!ROOT_PATTERN.test(root)) {
+      errors.root = '根目录必须是绝对路径，且不能包含空格或特殊字符'
+    } else if (root.includes('..')) {
+      errors.root = '根目录不能包含 ..'
+    } else if (base && root === base) {
+      errors.root = '根目录不能是站点根目录本身'
+    } else if (base && !root.startsWith(`${base}/`)) {
+      errors.root = `根目录必须位于 ${base} 下`
+    }
+  }
+
+  return errors
+}
+
+export function payloadFromForm(form: SiteFormState, base?: Site | null): Partial<Site> {
+  const runtime = form.runtime
+  const payload: Partial<Site> = {
+    ...(base ?? {}),
+    id: form.id.trim(),
+    name: form.name.trim(),
+    domains: parseDomains(form.domainsText),
+    root: form.root.trim(),
+    runtime,
+    template: runtime,
+    template_version: Number(form.templateVersion) || 2,
+    listen: 80,
+    php_version: '',
+    upstream: '',
+  }
+  if (runtime === 'php') payload.php_version = form.phpVersion.trim()
+  if (runtime === 'proxy') payload.upstream = form.upstream.trim()
+  return payload
+}

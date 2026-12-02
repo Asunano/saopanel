@@ -1,0 +1,1 @@
+import"./index-BMwSSw-P.js";import{S as n}from"./index-BRfr5HoE.js";import{d as c,o as i,c as p,Y as t,Z as r,$ as _,B as l,w as m,q as f}from"./index-pW4V3Kln.js";const k=c({inheritAttrs:!1,__name:"UiSelect",setup(d){return(e,u)=>{const o=n;return i(),p(o,t(r(e.$attrs)),_({_:2},[l(e.$slots,(S,s)=>({name:s,fn:m(a=>[f(e.$slots,s,t(r(a??{})))])}))]),1040)}}});export{k as _};

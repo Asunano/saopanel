@@ -33,6 +33,18 @@ export function nginxStateLabel(state?: string): string {
   return nginxStateText[(state ?? '') as NginxSiteState] ?? '未知'
 }
 
+const nginxStateShortText: Record<NginxSiteState, string> = {
+  managed: '已加载',
+  unmanaged: '冲突',
+  missing: '未加载',
+  '': '未知',
+}
+
+/** Phone cells have room for the state, not the explanation; title carries it. */
+export function nginxStateShortLabel(state?: string): string {
+  return nginxStateShortText[(state ?? '') as NginxSiteState] ?? '未知'
+}
+
 type CellTone = 'success' | 'warning' | 'danger' | 'neutral' | 'info'
 
 /** The list's backup aggregate; absent extras mean the panel has no answer. */
