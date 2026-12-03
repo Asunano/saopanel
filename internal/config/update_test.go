@@ -21,7 +21,7 @@ func TestUpdateDefaults(t *testing.T) {
 		got.URL != DefaultUpdateURL || got.IntervalHours != DefaultUpdateIntervalHours {
 		t.Fatalf("defaults = %+v", got)
 	}
-	if u := got.ResolveUpdateURL(); u != "https://get.saopanel.com/stable/versions.json" {
+	if u := got.ResolveUpdateURL(); u != "https://github.com/Asunano/saopanel/releases/latest/download/versions.json" {
 		t.Fatalf("resolved url = %q", u)
 	}
 }
@@ -61,7 +61,7 @@ func TestUpdateEnvOverrides(t *testing.T) {
 func TestUpdateValidation(t *testing.T) {
 	valid := UpdateSettings{
 		Enabled: true, Channel: "beta",
-		URL:    "https://get.saopanel.com/beta/versions.json",
+		URL:    "https://github.com/Asunano/saopanel/releases/latest/download/versions.json",
 		PubKey: "", IntervalHours: 24,
 	}
 	if err := ValidateUpdateSettings(valid); err != nil {
@@ -87,7 +87,7 @@ func TestUpdatePubKeyEncodings(t *testing.T) {
 	for _, kind := range []string{"raw", "der", "pem", "b64pem"} {
 		in := UpdateSettings{
 			Enabled: true, Channel: "stable",
-			URL:    "https://get.saopanel.com/stable/versions.json",
+			URL:    "https://github.com/Asunano/saopanel/releases/latest/download/versions.json",
 			PubKey: writePubKey(t, kind), IntervalHours: 24,
 		}
 		if err := ValidateUpdateSettings(in); err != nil {
@@ -100,7 +100,7 @@ func TestSaveUpdateSettingsPreservesOtherKeys(t *testing.T) {
 	path := writeTemp(t, "# keep me\ndata_dir: /srv/saopanel\nupdate:\n  # keep the interval note\n  interval_hours: 6\n")
 	err := SaveUpdateSettings(path, UpdateSettings{
 		Enabled: false, Channel: "beta",
-		URL:    "https://get.saopanel.com/beta/versions.json",
+		URL:    "https://github.com/Asunano/saopanel/releases/latest/download/versions.json",
 		PubKey: "", IntervalHours: 6,
 	})
 	if err != nil {
@@ -121,7 +121,7 @@ func TestSaveUpdateSettingsPreservesOtherKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := cfg.ResolvedUpdate()
-	if got.Enabled || got.Channel != "beta" || got.URL != "https://get.saopanel.com/beta/versions.json" {
+	if got.Enabled || got.Channel != "beta" || got.URL != "https://github.com/Asunano/saopanel/releases/latest/download/versions.json" {
 		t.Fatalf("saved = %+v", got)
 	}
 }

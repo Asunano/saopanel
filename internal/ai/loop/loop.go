@@ -28,6 +28,9 @@ import (
 // Stream event names.
 const (
 	EventDelta      = "delta"
+	// EventReasoning carries thinking deltas. The client renders them inside a
+	// collapsed block, so they never enter the answer text.
+	EventReasoning = "reasoning"
 	EventToolCall   = "tool_call"
 	EventToolResult = "tool_result"
 	EventApproval   = "approval_required"

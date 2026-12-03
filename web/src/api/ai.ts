@@ -118,6 +118,9 @@ export function approve(approvalId: string, decision: 'approve' | 'deny', signal
 
 export interface Provider {
   id: string
+  /** Channel that owns the endpoint and key; models group under it. */
+  channel_id?: string
+  channel_name?: string
   kind: string
   base_url: string
   model: string
@@ -149,6 +152,140 @@ export interface ProviderInput {
   reasoning_effort?: string
   context_tokens?: number
   max_output_tokens?: number
+}
+
+// ---------------------------------------------------------------------------
+// Channels and models. A channel is one endpoint + one key; the models behind
+// it are rows under that channel, so adding five models asks for the key once.
+// ---------------------------------------------------------------------------
+
+export interface AiModel {
+  id: string
+  channel_id: string
+  model: string
+  display_name: string
+  enabled: boolean
+  thinking: 'auto' | 'on' | 'off'
+  reasoning_effort: string
+  context_tokens: number
+  max_output_tokens: number
+}
+
+export interface AiChannel {
+  id: string
+  name: string
+  kind: string
+  base_url: string
+  /** Masked: "sk-****1234" or "" for a keyless channel. */
+  key: string
+  key_last4: string
+  base_url_valid: boolean
+  models: AiModel[]
+}
+
+export interface ChannelInput {
+  id?: string
+  name: string
+  kind: string
+  base_url: string
+  /** Plaintext on the wire only; empty keeps the stored key. */
+  key?: string
+}
+
+export interface ChannelModelInput {
+  model: string
+  display_name?: string
+}
+
+export interface ModelPatch {
+  display_name?: string
+  enabled?: boolean
+  thinking?: AiModel['thinking']
+  reasoning_effort?: string
+  context_tokens?: number
+  max_output_tokens?: number
+}
+
+export async function listChannels(): Promise<{ channels: AiChannel[]; active_model_id: string }> {
+  const body = await json<{ channels?: AiChannel[]; active_model_id?: string }>(
+    await fetch('/api/ai/channels', { credentials: 'same-origin' }),
+  )
+  return { channels: body.channels ?? [], active_model_id: body.active_model_id ?? '' }
+}
+
+export async function saveChannel(input: ChannelInput): Promise<AiChannel> {
+  const body = await json<{ channel: AiChannel }>(
+    await fetch('/api/ai/channels', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.channel
+}
+
+export async function deleteChannel(id: string): Promise<void> {
+  await json<{ ok: boolean }>(
+    await fetch(`/api/ai/channels/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    }),
+  )
+}
+
+/** List the upstream models. `id` reads the saved key; the draft form uses `key`. */
+export async function fetchChannelModels(input: {
+  id?: string
+  kind?: string
+  base_url?: string
+  key?: string
+}): Promise<string[]> {
+  const body = await json<{ models?: string[] }>(
+    await fetch('/api/ai/channels/models', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  )
+  return body.models ?? []
+}
+
+export async function addChannelModels(
+  channelId: string,
+  models: ChannelModelInput[],
+): Promise<AiChannel> {
+  const body = await json<{ channel: AiChannel }>(
+    await fetch(`/api/ai/channels/${encodeURIComponent(channelId)}/models`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ models }),
+    }),
+  )
+  return body.channel
+}
+
+export async function updateModel(id: string, patch: ModelPatch): Promise<AiModel> {
+  const body = await json<{ model: AiModel }>(
+    await fetch(`/api/ai/models/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  )
+  return body.model
+}
+
+export async function deleteModel(id: string): Promise<void> {
+  await json<{ ok: boolean }>(
+    await fetch(`/api/ai/models/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    }),
+  )
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -219,7 +356,9 @@ export async function testProvider(input: ProviderTestInput): Promise<ProviderTe
 
 export interface ConversationItem {
   id: number
-  role: 'user' | 'assistant' | 'tool'
+  role: 'user' | 'assistant' | 'tool' | 'reasoning'
+  startedAt?: number
+  endedAt?: number
   text: string
   cardId?: string
   callId?: string

@@ -30,6 +30,10 @@ type Item struct {
 	ID            int    `json:"id"`
 	Role          string `json:"role"`
 	Text          string `json:"text"`
+	// Reasoning items: wall-clock bounds used to render "用时 N 秒" after a
+	// reload. Other roles leave them zero.
+	StartedAt int64 `json:"startedAt,omitempty"`
+	EndedAt   int64 `json:"endedAt,omitempty"`
 	CardID        string `json:"cardId,omitempty"`
 	CallID        string `json:"callId,omitempty"`
 	Name          string `json:"name,omitempty"`

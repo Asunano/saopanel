@@ -234,7 +234,7 @@ bash scripts/verify-release.sh --pubkey "$PUBKEY" \
 ## 尚未在真机验证
 
 签名发布链路已做本地自动化测试；尚未使用生产密钥发布、未在真实公网镜像验证，
-`get.saopanel.com` 也未上线。arm64/armv7 只做 ELF/build-info 格式校验，未实跑/
+GitHub Releases 是默认发布源；独立镜像需显式设置 `RELEASE_BASE_URL`。arm64/armv7 只做 ELF/build-info 格式校验，未实跑/
 未在本机 qemu smoke。`systemd-cgtop`、1C1G 计时和 **24h soak 仍未完成**；不把
 短时测试结果写成 24h 通过。降级门禁和离线验签目前也只有临时目录自动化测试，
 未在真实发布镜像、生产 key 或真实 HTTPS 升级路径上验证。详见 `docs/evidence/M0-6.md` §7。

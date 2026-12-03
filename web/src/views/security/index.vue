@@ -12,7 +12,7 @@ import {
   reportError,
 } from '../../components/ui'
 import { session } from '../../state'
-import EntrancePanel from '../EntrancePanel.vue'
+import SecurityEntrance from './components/SecurityEntrance.vue'
 import SecurityAssets from './components/SecurityAssets.vue'
 import SecurityAudit from './components/SecurityAudit.vue'
 import SecurityBaselineChecks from './components/SecurityBaselineChecks.vue'
@@ -36,7 +36,6 @@ const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
 const refreshedAt = ref('')
-const entranceEnabled = ref<boolean | null>(null)
 
 const groups = computed(() => groupItems(data.value))
 const subItems = computed(() => subItemsFor(tab.value, data.value))
@@ -212,7 +211,7 @@ watch([tab, sub], () => {
             <div class="group-body">
               <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="访问控制分类" />
               <template v-if="sub === 'entrance'">
-                <EntrancePanel embedded @status="entranceEnabled = $event" />
+                <SecurityEntrance />
               </template>
               <SecuritySSH
                 v-else-if="sub === 'ssh'"

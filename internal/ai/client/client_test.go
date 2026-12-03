@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -149,5 +150,74 @@ func TestToolCallIsAssembledFromFragments(t *testing.T) {
 	}
 	if res.FinishReason != "tool_calls" {
 		t.Fatalf("finish = %q", res.FinishReason)
+	}
+}
+
+// TestReasoningIsSeparatedFromTheAnswer: DeepSeek streams reasoning_content
+// before content; the two must not be concatenated, and the reasoning count as
+// a visible delta so a retry cannot replay it silently.
+func TestReasoningIsSeparatedFromTheAnswer(t *testing.T) {
+	srv := newSSE(t,
+		`{"choices":[{"delta":{"reasoning_content":"先看"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"日志"}}]}`,
+		`{"choices":[{"delta":{"content":"结论"}}]}`,
+		`[DONE]`,
+	)
+	var reasoning, answer strings.Builder
+	res, err := New().Stream(context.Background(), testReq(srv.URL), Callbacks{
+		OnReasoning: func(s string) { reasoning.WriteString(s) },
+		OnDelta:     func(s string) { answer.WriteString(s) },
+	})
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if reasoning.String() != "先看日志" || res.Reasoning != "先看日志" {
+		t.Fatalf("reasoning = %q / %q", reasoning.String(), res.Reasoning)
+	}
+	if answer.String() != "结论" || res.Content != "结论" {
+		t.Fatalf("answer = %q / %q", answer.String(), res.Content)
+	}
+	if res.Deltas != 3 {
+		t.Fatalf("visible deltas = %d, want 3 (2 reasoning + 1 answer)", res.Deltas)
+	}
+}
+
+// TestReasoningFieldSpelling: some gateways spell the field "reasoning".
+func TestReasoningFieldSpelling(t *testing.T) {
+	srv := newSSE(t,
+		`{"choices":[{"delta":{"reasoning":"想一下"}}]}`,
+		`{"choices":[{"delta":{"content":"好"}}]}`,
+		`[DONE]`,
+	)
+	var got strings.Builder
+	if _, err := New().Stream(context.Background(), testReq(srv.URL), Callbacks{
+		OnReasoning: func(s string) { got.WriteString(s) },
+	}); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if got.String() != "想一下" {
+		t.Fatalf("reasoning = %q", got.String())
+	}
+}
+
+// TestAssistantMessageEchoesReasoning: DeepSeek rejects a follow-up tool request
+// whose assistant message dropped thinking, so the field must reach the wire.
+func TestAssistantMessageEchoesReasoning(t *testing.T) {
+	raw, err := json.Marshal(Message{
+		Role: "assistant", Content: "", ReasoningContent: "thinking",
+		ToolCalls: []MessageToolCall{{ID: "c1", Type: "function"}},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"reasoning_content":"thinking"`) {
+		t.Fatalf("body = %s", raw)
+	}
+	empty, err := json.Marshal(Message{Role: "assistant", Content: "x"})
+	if err != nil {
+		t.Fatalf("marshal empty: %v", err)
+	}
+	if strings.Contains(string(empty), "reasoning_content") {
+		t.Fatalf("empty reasoning should be omitted: %s", empty)
 	}
 }

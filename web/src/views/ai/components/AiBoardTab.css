@@ -57,6 +57,18 @@
   margin-bottom: var(--sp-4);
 }
 
+/* Three tall illustrations said nothing; one line per empty column keeps the
+   board usable at a glance and leaves the completed column in view. */
+.board-empty {
+  margin: 0;
+  padding: var(--sp-12);
+  border: 1px dashed var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-align: center;
+}
+
 .doc-card {
   display: flex;
   flex-direction: column;

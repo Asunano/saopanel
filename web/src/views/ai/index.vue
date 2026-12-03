@@ -1,31 +1,42 @@
 <script setup lang="ts">
-// AI has five distinct jobs. Keeping them in one chat column made the board,
-// scenario switches and cost controls invisible; page tabs give each job a
-// full-width surface while the URL still restores the operator's place.
+// AI has five distinct jobs plus its own configuration. Keeping them in one
+// chat column made the board, scenario switches and cost controls invisible;
+// page tabs give each job a full-width surface while the URL still restores
+// the operator's place.
 import { computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PageHeader, PageShell, UiPageTabs } from '../../components/ui'
+import { session } from '../../state'
 import AiAutomationTab from './components/AiAutomationTab.vue'
+import AiModelSettingsCard from './components/AiModelSettingsCard.vue'
 import AiBoardTab from './components/AiBoardTab.vue'
 import AiChatTab from './components/AiChatTab.vue'
 import AiSkillsTab from './components/AiSkillsTab.vue'
 import AiStatsTab from './components/AiStatsTab.vue'
 
-const TABS = [
+// Model configuration belongs to the assistant it configures, not to the
+// panel-wide settings page: the same Key, Base URL and reasoning parameters are
+// what this page's turns use. The tab is admin-only because /api/ai/* is
+// (internal/api/router.go, moduleAdminOnly).
+type AiTab = { key: string; title: string; adminOnly?: boolean }
+const TABS: AiTab[] = [
   { key: 'chat', title: '对话' },
   { key: 'board', title: '任务看板' },
   { key: 'skills', title: '技能' },
   { key: 'stats', title: '观测' },
   { key: 'automation', title: '自动化' },
+  { key: 'models', title: '模型', adminOnly: true },
 ]
-const valid = new Set(TABS.map((tab) => tab.key))
+const isAdmin = computed(() => session.user?.role === 'admin')
+const tabs = computed(() => TABS.filter((tab) => !tab.adminOnly || isAdmin.value))
+const valid = computed(() => new Set(tabs.value.map((tab) => tab.key)))
 const route = useRoute()
 const router = useRouter()
 
 const tab = computed({
   get: () => {
     const key = String(route.query.tab ?? '')
-    return valid.has(key) ? key : 'chat'
+    return valid.value.has(key) ? key : 'chat'
   },
   set: (key: string) => {
     const query = { ...route.query }
@@ -53,7 +64,7 @@ watch(tab, () => {
 
     <UiPageTabs
       v-model:active-key="tab"
-      :items="TABS"
+      :items="tabs"
       :fill="tab === 'chat'"
       aria-label="AI 分类"
     >
@@ -71,6 +82,9 @@ watch(tab, () => {
       </template>
       <template #tab-automation>
         <AiAutomationTab />
+      </template>
+      <template #tab-models>
+        <AiModelSettingsCard />
       </template>
     </UiPageTabs>
   </PageShell>

@@ -1,5 +1,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { reportError } from '../../components/ui'
+import { updateModel, type Provider } from '../../api/ai'
 import { useChatStream } from '../../composables/useChatStream'
 import { useAiHistory } from '../../composables/useAiHistory'
 import { useAiProviders } from '../../composables/useAiProviders'
@@ -7,8 +9,9 @@ import { currentNode, nodeState } from '../../composables/useNodeContext'
 import { offlineBannerFor } from './offline'
 
 export function useAiChatPage() {
-  const { providerState, providerMessage, ready, currentProvider, refreshProviders } =
-    useAiProviders()
+  const {
+    providers, providerState, providerMessage, ready, currentProvider, refreshProviders,
+  } = useAiProviders()
   const chat = useChatStream(() => currentProvider.value?.id ?? '')
   const history = useAiHistory()
   const router = useRouter()
@@ -17,8 +20,6 @@ export function useAiChatPage() {
   const showSettings = ref(false)
   const draft = ref('')
   const thread = ref<{ scrollToEnd: (force?: boolean) => void } | null>(null)
-  const draftInput = ref<{ $el?: HTMLTextAreaElement; focus?: () => void } | null>(null)
-  const composing = ref(false)
   const historyModalWidth = computed(() =>
     typeof window !== 'undefined' && window.innerWidth < 520 ? '92vw' : 420,
   )
@@ -67,10 +68,10 @@ export function useAiChatPage() {
     }
   })
   const placeholder = computed(() => {
-    if (!ready.value) return '先在设置里配一个模型'
+    if (!ready.value) return '先在「模型」里配一个模型'
     if (chat.state.value === 'waiting_approval') return '等待你确认上面的写操作…'
     if (chat.busy.value) return '正在回答，可以随时停止'
-    return '描述问题，或让 AI 去查…'
+    return modelLabel.value ? `给 ${modelLabel.value} 发送消息` : '描述问题，或让 AI 去查…'
   })
 
   watch(
@@ -103,20 +104,45 @@ export function useAiChatPage() {
     thread.value?.scrollToEnd(true)
   }
 
+  // Fill only; focusing is the composer's job (it owns the textarea).
   function fill(example: string) {
     draft.value = example
-    nextTick(() => {
-      const input = draftInput.value
-      const target = input?.$el ?? (input as unknown as HTMLTextAreaElement | null)
-      target?.focus()
-    })
   }
 
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || event.shiftKey) return
-    if (event.isComposing || composing.value) return
-    event.preventDefault()
-    void submit()
+  // Thinking and effort are per-model settings; the composer edits them in
+  // place, so the change applies to the next turn without opening a dialog.
+  async function setThinking(value: 'auto' | 'on' | 'off') {
+    const provider = currentProvider.value
+    if (!provider) return
+    try {
+      await updateModel(provider.id, { thinking: value })
+      await refreshProviders()
+    } catch (e) {
+      reportError(e, '更新思考模式失败')
+    }
+  }
+
+  async function setEffort(value: string) {
+    const provider = currentProvider.value
+    if (!provider) return
+    try {
+      await updateModel(provider.id, { reasoning_effort: value })
+      await refreshProviders()
+    } catch (e) {
+      reportError(e, '更新思考强度失败')
+    }
+  }
+
+  // Switching the model is a write to the single-enabled rule: the server
+  // disables the other models, then the header and the next turn follow.
+  async function selectModel(provider: Provider) {
+    if (provider.id === currentProvider.value?.id) return
+    try {
+      await updateModel(provider.id, { enabled: true })
+      await refreshProviders()
+    } catch (e) {
+      reportError(e, '切换模型失败')
+    }
   }
 
   async function newChat() {
@@ -163,7 +189,7 @@ export function useAiChatPage() {
   }
 
   function goSettings() {
-    void router.push('/settings#ai')
+    void router.push({ path: '/ai', query: { tab: 'models' } })
   }
 
   function goLogin() {
@@ -211,10 +237,12 @@ export function useAiChatPage() {
 
   return {
     chat, history, router, showHistory, showContext, showSettings, draft, thread,
-    draftInput, composing, historyModalWidth, needsSetup, headerModel, modelLabel,
+    historyModalWidth, needsSetup, headerModel, modelLabel,
     nodeLabel, visibleBanner, bannerActionLabel, latestTools, liveStatus, placeholder,
-    providerState, providerMessage, ready, currentProvider, submit, fill, onKeydown,
-    newChat, openHistory, removeHistory, decide, stopChat, goSettings, goLogin,
-    afterModelSettings, openHistoryDrawer, openContextDrawer, closeDrawers, actOnBanner,
+    providerState, providerMessage, ready, providers, currentProvider, submit, fill,
+    selectModel, setThinking, setEffort, newChat, openHistory, removeHistory, decide,
+    stopChat, goSettings,
+    goLogin, afterModelSettings, openHistoryDrawer, openContextDrawer, closeDrawers,
+    actOnBanner,
   }
 }

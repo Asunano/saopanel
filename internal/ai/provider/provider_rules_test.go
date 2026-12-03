@@ -133,20 +133,16 @@ func TestAnthropicOnlyDisableExisting(t *testing.T) {
 		t.Fatalf("new anthropic row: err = %v", err)
 	}
 	now := h.svc.now().UTC().UnixMilli()
-	if _, err := h.svc.db.Exec(`INSERT INTO ai_providers
-		(id, kind, base_url, model, key_cipher, key_last4, enabled, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		"aip_old_anthropic", KindAnthropic, "https://api.anthropic.com", "claude", "", "", 1, now, now); err != nil {
-		t.Fatalf("seed legacy anthropic: %v", err)
-	}
+	seedLegacyRow(t, h, "aich_old_anthropic", "aim_old_anthropic",
+		KindAnthropic, "https://api.anthropic.com", "claude", now)
 	if _, err := h.svc.Save(context.Background(), Save{
-		ID: "aip_old_anthropic", Kind: KindAnthropic,
+		ID: "aim_old_anthropic", Kind: KindAnthropic,
 		BaseURL: "https://api.anthropic.com", Model: "claude",
 	}); err == nil || !errors.Is(err, ErrKindUnsupported) {
 		t.Fatalf("enabling legacy anthropic: err = %v", err)
 	}
 	if _, err := h.svc.Save(context.Background(), Save{
-		ID: "aip_old_anthropic", Kind: KindAnthropic,
+		ID: "aim_old_anthropic", Kind: KindAnthropic,
 		BaseURL: "https://api.anthropic.com", Model: "claude", Enabled: boolPtr(false),
 	}); err != nil {
 		t.Fatalf("disabling legacy anthropic: %v", err)
@@ -160,15 +156,11 @@ func boolPtr(b bool) *bool { return &b }
 func TestLegacyBaseURLCanOnlyDisable(t *testing.T) {
 	h := newHarness(t)
 	now := h.svc.now().UTC().UnixMilli()
-	if _, err := h.svc.db.Exec(`INSERT INTO ai_providers
-		(id, kind, base_url, model, key_cipher, key_last4, enabled, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		"aip_legacy_bare", KindOpenAI, "https://api.openai.com", "gpt-4o", "", "", 1, now, now); err != nil {
-		t.Fatalf("seed legacy row: %v", err)
-	}
+	seedLegacyRow(t, h, "aich_legacy_bare", "aim_legacy_bare",
+		KindOpenAI, "https://api.openai.com", "gpt-4o", now)
 	on := true
 	_, err := h.svc.Save(context.Background(), Save{
-		ID: "aip_legacy_bare", Kind: KindOpenAI,
+		ID: "aim_legacy_bare", Kind: KindOpenAI,
 		BaseURL: "https://api.openai.com", Model: "gpt-4o", Enabled: &on,
 	})
 	if !errors.Is(err, endpoint.ErrInvalid) {
@@ -176,13 +168,13 @@ func TestLegacyBaseURLCanOnlyDisable(t *testing.T) {
 	}
 	off := false
 	saved, err := h.svc.Save(context.Background(), Save{
-		ID: "aip_legacy_bare", Kind: KindOpenAI,
+		ID: "aim_legacy_bare", Kind: KindOpenAI,
 		BaseURL: "https://api.openai.com", Model: "gpt-4o", Enabled: &off,
 	})
 	if err != nil {
 		t.Fatalf("disabling a legacy row: %v", err)
 	}
-	if saved.ID != "aip_legacy_bare" || saved.Enabled || saved.BaseURLValid {
+	if saved.ID != "aim_legacy_bare" || saved.Enabled || saved.BaseURLValid {
 		t.Fatalf("legacy row after disable = %+v", saved)
 	}
 }
@@ -192,12 +184,8 @@ func TestLegacyBaseURLCanOnlyDisable(t *testing.T) {
 func TestTrailingSlashLegacyRowIsClosedInPlace(t *testing.T) {
 	h := newHarness(t)
 	now := h.svc.now().UTC().UnixMilli()
-	if _, err := h.svc.db.Exec(`INSERT INTO ai_providers
-		(id, kind, base_url, model, key_cipher, key_last4, enabled, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		"aip_slash", KindOpenAI, "https://api.example.com/v1/", "gpt-4o", "", "", 1, now, now); err != nil {
-		t.Fatalf("seed slash row: %v", err)
-	}
+	seedLegacyRow(t, h, "aich_slash", "aim_slash",
+		KindOpenAI, "https://api.example.com/v1/", "gpt-4o", now)
 	off := false
 	saved, err := h.svc.Save(context.Background(), Save{
 		Kind: KindOpenAI, BaseURL: "https://api.example.com/v1", Model: "gpt-4o", Enabled: &off,
@@ -205,11 +193,30 @@ func TestTrailingSlashLegacyRowIsClosedInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("close slash row: %v", err)
 	}
-	if saved.ID != "aip_slash" || saved.Enabled {
+	if saved.ID != "aim_slash" || saved.Enabled {
 		t.Fatalf("saved = %+v, want the original id disabled", saved)
 	}
 	list, err := h.svc.List(context.Background())
 	if err != nil || len(list) != 1 {
 		t.Fatalf("rows = %+v, %v; want exactly one", list, err)
+	}
+}
+
+
+// seedLegacyRow writes the two new tables the way the 0040 migration does: one
+// channel per endpoint, one model under it. The old ai_providers table is no
+// longer read, so a legacy-row test seeds these instead.
+func seedLegacyRow(t *testing.T, h *harness, channelID, modelID, kind, baseURL, model string, now int64) {
+	t.Helper()
+	if _, err := h.svc.db.Exec(`INSERT INTO ai_channels
+		(id, name, kind, base_url, key_cipher, key_last4, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?)`, channelID, "", kind, baseURL, "", "", now, now); err != nil {
+		t.Fatalf("seed channel: %v", err)
+	}
+	if _, err := h.svc.db.Exec(`INSERT INTO ai_models
+		(id, channel_id, model, display_name, enabled, thinking, reasoning_effort,
+		 context_tokens, max_output_tokens, created_at, updated_at)
+		VALUES (?,?,?,'',1,'auto','',0,0,?,?)`, modelID, channelID, model, now, now); err != nil {
+		t.Fatalf("seed model: %v", err)
 	}
 }

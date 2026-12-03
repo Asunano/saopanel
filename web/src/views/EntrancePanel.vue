@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PageHeader, PageShell } from '../components/ui'
-import EntranceSettings from './security/components/EntranceSettings.vue'
+import EntranceGateCard from '../components/EntranceGateCard.vue'
 
 // Standalone module route: keep the page frame. Embedded callers use
 // <EntrancePanel embedded /> so the security tab owns the only PageShell.
@@ -9,7 +9,7 @@ const emit = defineEmits<{ (e: 'status', enabled: boolean): void }>()
 </script>
 
 <template>
-  <EntranceSettings v-if="embedded" @status="emit('status', $event)" />
+  <EntranceGateCard v-if="embedded" @status="emit('status', $event)" />
   <PageShell v-else>
     <PageHeader
       title="入口门禁"
@@ -17,6 +17,6 @@ const emit = defineEmits<{ (e: 'status', enabled: boolean): void }>()
       compact
       description-collapsible
     />
-    <EntranceSettings />
+    <EntranceGateCard />
   </PageShell>
 </template>

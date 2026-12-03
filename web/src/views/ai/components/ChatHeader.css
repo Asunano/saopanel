@@ -1,0 +1,105 @@
+.chat-head {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  min-width: 0;
+  min-height: var(--control-height-sm);
+}
+
+.left,
+.right {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.more-wrap {
+  position: relative;
+}
+
+.node-chip {
+  max-width: var(--size-260);
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-label {
+  margin-right: var(--sp-4);
+}
+
+.more {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-1);
+  color: var(--color-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.more:hover {
+  border-color: rgba(var(--primary-6), 0.4);
+}
+
+.more-menu {
+  position: absolute;
+  top: calc(100% + var(--sp-4));
+  right: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  width: var(--size-180);
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-popup);
+  box-shadow: var(--shadow-menu);
+}
+
+.menu-item {
+  width: 100%;
+  padding: var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+  background: transparent;
+  color: var(--color-text-1);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--color-fill-2);
+}
+
+@media (max-width: 720px) {
+  .chat-head {
+    gap: var(--sp-4);
+  }
+
+  /* One row on a phone: the node (truncated) and the two actions. History moves
+     into the overflow menu. */
+  .history-btn {
+    display: none;
+  }
+
+  .node-chip {
+    max-width: var(--size-120);
+  }
+
+  .right {
+    gap: var(--sp-4);
+  }
+}

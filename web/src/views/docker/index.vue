@@ -17,6 +17,7 @@ import {
   UiTag,
 } from '../../components/ui'
 import { session } from '../../state'
+import DockerAccessSettings from './components/DockerAccessSettings.vue'
 import DockerComposeTab from './components/DockerComposeTab.vue'
 import DockerContainersTab from './components/DockerContainersTab.vue'
 import DockerImagesTab from './components/DockerImagesTab.vue'
@@ -40,6 +41,7 @@ const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
 const networkCount = ref<number | null>(null)
+const accessVisible = ref(false)
 
 const tab = computed({
   get: () => {
@@ -122,6 +124,7 @@ watch(tab, () => {
       description-collapsible
     >
       <template #extra>
+        <UiButton v-if="isAdmin" @click="accessVisible = true">访问设置</UiButton>
         <UiButton v-if="isAdmin" :loading="refreshing" @click="loadStatus">
           刷新状态
         </UiButton>
@@ -156,13 +159,20 @@ watch(tab, () => {
             <p v-if="status.reason" class="hint">{{ status.reason }}</p>
           </UiAlert>
           <div class="setup">
-            <p class="step-title">1. 修改 panel.yaml</p>
+            <p class="step-title">1. 打开「访问设置」开启（推荐）</p>
+            <p class="hint">
+              开启、白名单与“允许所有容器”都在弹窗里保存，无需手改配置；保存后重启面板。
+            </p>
+            <div class="setup-actions">
+              <UiButton type="primary" @click="accessVisible = true">打开访问设置</UiButton>
+            </div>
+            <p class="step-title">2. 或者直接修改 panel.yaml</p>
             <pre class="code"><code>docker:
   enabled: true
   socket: /var/run/docker.sock
   allowed_containers: ["web-*", "db"]
   allow_all_containers: false</code></pre>
-            <p class="step-title">2. 可用环境变量覆盖</p>
+            <p class="step-title">3. 可用环境变量覆盖</p>
             <div class="tags">
               <UiTag size="small">SAOPANEL_DOCKER_ENABLED</UiTag>
               <UiTag size="small">SAOPANEL_DOCKER_SOCKET</UiTag>
@@ -225,6 +235,8 @@ watch(tab, () => {
       </template>
     </template>
   </PageShell>
+
+  <DockerAccessSettings v-model:visible="accessVisible" @saved="loadStatus" />
 </template>
 
 <style scoped>
@@ -237,6 +249,10 @@ watch(tab, () => {
 
 .setup {
   margin-top: var(--sp-16);
+}
+
+.setup-actions {
+  margin: var(--sp-12) 0 var(--sp-16);
 }
 
 .step-title {

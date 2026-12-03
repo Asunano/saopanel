@@ -592,6 +592,27 @@ html body [role='tab']:focus-visible {
   outline-offset: 2px;
 }
 
+/* A wrapped control owns its border, so it must own the ring too. Arco renders
+   the real <input> inside a bordered wrapper and reserves a suffix slot for the
+   clear/lock/eye buttons, which leaves the inner field off-centre: a ring on it
+   sits 13px from the left edge and ~40px from the right one, and reads as a
+   misplaced box (worst on <input type=password>). Paint the ring on the wrapper
+   instead and drop the inner one. Element selectors only — lint-web keeps
+   component-library class names out of this file — and :has() is behind
+   @supports so a browser without it keeps the previous, still-visible ring. */
+@supports selector(:has(*)) {
+  html body :is(span, div):has(> input:not(:disabled):focus-visible),
+  html body :is(span, div):has(> textarea:not(:disabled):focus-visible) {
+    outline: 2px solid rgba(var(--primary-6), 0.9);
+    outline-offset: 2px;
+  }
+
+  html body :is(span, div) > input:not(:disabled):focus-visible,
+  html body :is(span, div) > textarea:not(:disabled):focus-visible {
+    outline: none;
+  }
+}
+
 /* Pointer focus keeps the browser's default ring out of the way; only
    :focus-visible (keyboard / assistive tech) gets the primary outline. */
 html body a[href]:focus:not(:focus-visible),

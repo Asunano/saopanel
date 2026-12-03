@@ -4,13 +4,15 @@
 // still following a stream.
 
 import { computed, nextTick, ref, watch } from 'vue'
-import { StatusTag, UiButton, UiSkeleton } from '../../../components/ui'
+import { UiButton, UiSkeleton } from '../../../components/ui'
 import ChatMessage from '../../../components/ai/ChatMessage.vue'
 import ToolCallCard from '../../../components/ai/ToolCallCard.vue'
 import { parseToolFailure, type ToolFailure } from '../../../components/ai/toolErrors'
 import SetupGuide from './SetupGuide.vue'
 import ChatEmpty from './ChatEmpty.vue'
+import ReasoningBlock from './ReasoningBlock.vue'
 import type { ChatItem, ChatState } from '../../../composables/useChatStream'
+import type { ConversationSummary } from '../../../api/ai'
 import type { ProviderState } from '../offline'
 
 const props = defineProps<{
@@ -21,6 +23,8 @@ const props = defineProps<{
   needsSetup: boolean
   providerState: ProviderState
   providerMessage: string
+  recent: ConversationSummary[]
+  showRecent: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +32,8 @@ const emit = defineEmits<{
   recheck: []
   login: []
   pick: [text: string]
+  'open-history': [id: string]
+  history: []
 }>()
 
 interface RunFailure {
@@ -44,44 +50,65 @@ interface RunGroup {
 
 type Row =
   | { kind: 'run'; run: RunGroup }
+  | { kind: 'reasoning'; item: ChatItem }
   | { kind: 'item'; item: ChatItem }
 
 const openRuns = ref<Record<string, boolean>>({})
 
-// Consecutive tool cards become one collapsed run summary. The answer itself
-// stays a normal message below it, so a 16-step inspection does not push the
-// conclusion off the screen with 16 raw cards.
+// One turn = one tool run and one reasoning block. The model may narrate
+// between tool rounds; folding every tool of the turn into the first run row is
+// what stops a 12-tool inspection from printing 12 separate summaries. The same
+// merge keeps reasoning to a single folded row whose preview follows the stream.
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
-  for (let i = 0; i < props.items.length; i += 1) {
-    const item = props.items[i]
-    if (item.role !== 'tool') {
+  let run: RunGroup | null = null
+  let reasoning: ChatItem | null = null
+  for (const item of props.items) {
+    if (item.role === 'user') {
+      run = null
+      reasoning = null
       out.push({ kind: 'item', item })
       continue
     }
-    const tools = [item]
-    while (i + 1 < props.items.length && props.items[i + 1].role === 'tool') {
-      i += 1
-      tools.push(props.items[i])
+    if (item.role === 'reasoning') {
+      if (reasoning) {
+        reasoning.text += '\n' + item.text
+        if (item.endedAt) reasoning.endedAt = item.endedAt
+      } else {
+        reasoning = { ...item }
+        out.push({ kind: 'reasoning', item: reasoning })
+      }
+      continue
     }
-    const failures = tools
+    if (item.role === 'tool') {
+      if (!run) {
+        run = { key: `turn-${item.id}`, tools: [], failures: [], running: false }
+        out.push({ kind: 'run', run })
+      }
+      run.tools.push(item)
+      continue
+    }
+    out.push({ kind: 'item', item })
+  }
+  for (const row of out) {
+    if (row.kind !== 'run') continue
+    row.run.failures = row.run.tools
       .filter((tool) => tool.status === 'failed')
       .map((tool) => ({ tool, error: parseToolFailure(tool.text) }))
-    out.push({
-      kind: 'run',
-      run: {
-        key: `run-${tools[0].id}`,
-        tools,
-        failures,
-        running: tools.some((tool) => tool.status === 'running' || tool.status === 'proposed'),
-      },
-    })
+    row.run.running = row.run.tools.some(
+      (tool) => tool.status === 'running' || tool.status === 'proposed',
+    )
   }
   return out
 })
 
 function rowKey(row: Row): string {
-  return row.kind === 'run' ? row.run.key : `item-${row.item.id}`
+  if (row.kind === 'run') return row.run.key
+  return `${row.kind}-${row.item.id}`
+}
+
+function latestToolName(run: RunGroup): string {
+  return run.tools[run.tools.length - 1]?.name ?? ''
 }
 
 function isRunOpen(run: RunGroup): boolean {
@@ -143,27 +170,33 @@ defineExpose({ scrollToEnd })
         @login="emit('login')"
       />
 
-      <ChatEmpty v-if="ready && items.length === 0" @pick="emit('pick', $event)" />
+      <ChatEmpty
+        v-if="ready && items.length === 0"
+        :recent="recent"
+        :show-recent="showRecent"
+        @pick="emit('pick', $event)"
+        @open-history="emit('open-history', $event)"
+        @history="emit('history')"
+      />
 
       <template v-for="entry in rows" :key="rowKey(entry)">
         <div v-if="entry.kind === 'run'" class="run-group">
-          <div class="run-head">
-            <UiButton
-              size="mini"
-              type="text"
-              :aria-expanded="isRunOpen(entry.run)"
-              @click="toggleRun(entry.run)"
-            >
-              {{ isRunOpen(entry.run) ? '收起' : '展开' }}运行情况
-            </UiButton>
-            <StatusTag tone="neutral" :text="`${entry.run.tools.length} 个工具`" />
-            <StatusTag
-              v-if="entry.run.failures.length"
-              tone="danger"
-              :text="`${entry.run.failures.length} 个失败`"
-            />
-            <StatusTag v-if="entry.run.running" tone="info" text="执行中" dot />
-          </div>
+          <button
+            type="button"
+            class="run-line"
+            :aria-expanded="isRunOpen(entry.run)"
+            @click="toggleRun(entry.run)"
+          >
+            <span class="chev" :class="{ open: isRunOpen(entry.run) }" aria-hidden="true">▸</span>
+            <span class="run-title">{{ entry.run.running ? '正在执行' : '执行过程' }}</span>
+            <span class="run-count">{{ entry.run.tools.length }} 个工具</span>
+            <span v-if="entry.run.running" class="run-latest">{{ latestToolName(entry.run) }}</span>
+            <span v-else-if="entry.run.failures.length" class="run-failed">
+              {{ entry.run.failures.length }} 个失败
+            </span>
+            <span v-else class="run-done">完成</span>
+            <span v-if="entry.run.running" class="run-typing" aria-hidden="true"><i /><i /><i /></span>
+          </button>
           <p v-if="!isRunOpen(entry.run) && entry.run.failures.length" class="run-failure-summary">
             <span class="failure-type">失败原因</span>
             <span>{{ failureSummary(entry.run) }}</span>
@@ -182,6 +215,10 @@ defineExpose({ scrollToEnd })
             />
           </div>
         </div>
+        <ReasoningBlock
+          v-else-if="entry.kind === 'reasoning'"
+          :item="entry.item"
+        />
         <ChatMessage
           v-else-if="entry.item.text.trim()"
           :role="entry.item.role === 'user' ? 'user' : 'assistant'"
@@ -195,7 +232,9 @@ defineExpose({ scrollToEnd })
         <UiSkeleton :animation="true" />
         <UiSkeleton :animation="true" />
       </div>
-      <span v-else-if="state === 'streaming'" class="cursor">▍</span>
+      <span v-else-if="state === 'streaming'" class="typing" aria-hidden="true">
+        <i /><i /><i />
+      </span>
     </div>
 
     <div v-if="!atBottom" class="jump">
@@ -204,108 +243,4 @@ defineExpose({ scrollToEnd })
   </div>
 </template>
 
-<style scoped>
-.thread-wrap {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.thread {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  gap: var(--sp-12);
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
-}
-
-.thread > * {
-  width: 100%;
-  max-width: 880px;
-  margin-inline: auto;
-}
-
-.run-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  width: 100%;
-  min-width: 0;
-}
-
-.run-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.run-failure-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-8);
-  margin: 0;
-  font-size: var(--fs-hint);
-  line-height: 1.5;
-}
-
-.failure-type {
-  color: rgb(var(--danger-6));
-  font-weight: 500;
-}
-
-.run-tools {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  width: 100%;
-  min-width: 0;
-}
-
-.stopped {
-  margin: 0;
-  font-size: var(--fs-hint);
-  color: var(--color-text-3);
-}
-
-.cursor {
-  align-self: flex-start;
-  color: var(--color-text-3);
-  animation: blink 1s step-end infinite;
-}
-
-.pending {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.jump {
-  position: absolute;
-  right: var(--sp-16);
-  bottom: var(--sp-16);
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@media (max-width: 720px) {
-  .thread {
-    padding: var(--sp-12);
-    border-radius: var(--border-radius-large);
-  }
-}
-</style>
+<style scoped src="./ChatThread.css"></style>

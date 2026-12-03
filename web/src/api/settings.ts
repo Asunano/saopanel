@@ -35,6 +35,28 @@ export interface PanelSettingsResponse extends PanelSettings {
 
 export type PanelSettingsUpdate = PanelSettings
 
+// toPanelSettingsUpdate turns a response (which also carries config_path and
+// the caller's IP) into the document PUT /api/settings/panel expects. The whole
+// document is replaced, so every section this helper does not copy would be
+// silently reset; both the access form and the Docker access form use it.
+export function toPanelSettingsUpdate(
+  view: PanelSettingsResponse | PanelSettings,
+): PanelSettingsUpdate {
+  return {
+    log_level: view.log_level || 'info',
+    http_port: view.http_port,
+    allowed_ips: [...view.allowed_ips],
+    trusted_proxies: [...view.trusted_proxies],
+    require_2fa_on_public: view.require_2fa_on_public,
+    panel_tls: { ...view.panel_tls },
+    docker: {
+      enabled: view.docker.enabled,
+      allowed_containers: [...view.docker.allowed_containers],
+      allow_all_containers: view.docker.allow_all_containers,
+    },
+  }
+}
+
 export function getPanelSettings(): Promise<PanelSettingsResponse> {
   return request<PanelSettingsResponse>('/api/settings/panel')
 }

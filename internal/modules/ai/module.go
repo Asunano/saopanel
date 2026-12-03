@@ -42,11 +42,12 @@ type Deps struct {
 	// panel built without the AI database layer still run; the history routes
 	// answer 503 rather than panicking when it is nil.
 	History *aihist.Store
-	// Store is the test seam for the settings page's provider routes. It is
-	// nil in production, where the routes use Providers. The field is separate
-	// because the orchestrator in cmd/saopanel still needs the concrete service
-	// (Secret is deliberately not on ProviderStore).
-	Store   ProviderStore
+	// Store is the test seam for the legacy provider routes. It is nil in
+	// production, where the routes use Providers.
+	Store ProviderStore
+	// Channels is the test seam for the channel/model routes. Nil in
+	// production: those routes use Providers, which implements ChannelStore.
+	Channels ChannelStore
 	Policy  *policy.Policy
 	Streams *sse.Hub
 	Logger  *slog.Logger
@@ -181,6 +182,14 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("PUT /providers", m.handleProviderSave)
 	mux.HandleFunc("POST /providers/test", m.handleProviderTest)
 	mux.HandleFunc("DELETE /providers/{id}", m.handleProviderDelete)
+	// Channels own the credential; models hang under them.
+	mux.HandleFunc("GET /channels", m.handleChannelsList)
+	mux.HandleFunc("PUT /channels", m.handleChannelSave)
+	mux.HandleFunc("DELETE /channels/{id}", m.handleChannelDelete)
+	mux.HandleFunc("POST /channels/models", m.handleChannelModelFetch)
+	mux.HandleFunc("PUT /channels/{id}/models", m.handleChannelModelsAdd)
+	mux.HandleFunc("PUT /models/{id}", m.handleModelUpdate)
+	mux.HandleFunc("DELETE /models/{id}", m.handleModelDelete)
 	// Durable transcript routes. The loop still owns execution state; these
 	// endpoints only list, reopen and remove what the browser showed.
 	mux.HandleFunc("GET /conversations", m.handleConversationsList)

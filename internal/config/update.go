@@ -23,9 +23,11 @@ import (
 )
 
 const (
-	// DefaultUpdateURL is the signed channel feed. {channel} is replaced with
-	// stable or beta; an explicit empty url disables checking.
-	DefaultUpdateURL = "https://get.saopanel.com/{channel}/versions.json"
+	// DefaultUpdateURL is the signed feed published with every GitHub release.
+	// {channel} is still substituted for custom feeds; the default has no
+	// channel directory because GitHub assets are flat. An explicit empty url
+	// disables checking.
+	DefaultUpdateURL = "https://github.com/Asunano/saopanel/releases/latest/download/versions.json"
 	// DefaultUpdateIntervalHours is the documented daily check.
 	DefaultUpdateIntervalHours = 24
 )

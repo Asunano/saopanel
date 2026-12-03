@@ -45,10 +45,14 @@ func (e *Error) Error() string { return e.Code + ": " + e.Msg }
 // assistant/tool half of a function-calling exchange a real message rather than
 // text that a strict provider would reject.
 type Message struct {
-	Role       string            `json:"role"`
-	Content    string            `json:"content"`
-	ToolCalls  []MessageToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string            `json:"tool_call_id,omitempty"`
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	// ReasoningContent is the assistant's thinking for this message. DeepSeek
+	// requires it back on the next request when the message also carries tool
+	// calls; providers that do not know the field ignore it.
+	ReasoningContent string            `json:"reasoning_content,omitempty"`
+	ToolCalls        []MessageToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
 }
 
 // MessageToolCall is one call inside an assistant message.
@@ -105,6 +109,9 @@ type Usage struct {
 // Result is what a completed stream produced.
 type Result struct {
 	Content      string
+	// Reasoning is the accumulated thinking stream, already forwarded through
+	// Callbacks.OnReasoning. It is kept here for the assistant history echo.
+	Reasoning    string
 	FinishReason string
 	Usage        Usage
 	ToolCalls    []ToolCall
@@ -129,6 +136,10 @@ type Request struct {
 // Callbacks receives the stream as it arrives. Both are optional.
 type Callbacks struct {
 	OnDelta func(text string)
+	// OnReasoning receives thinking deltas (reasoning_content, or reasoning on
+	// gateways that spell it that way). It is optional; a nil callback still
+	// accumulates Result.Reasoning.
+	OnReasoning func(text string)
 }
 
 // Client is reusable and safe for concurrent use.
@@ -175,8 +186,10 @@ type toolFunction struct {
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+			Reasoning        string `json:"reasoning"`
+			ToolCalls        []struct {
 				Index    int    `json:"index"`
 				ID       string `json:"id"`
 				Function struct {

@@ -162,7 +162,7 @@ func normalizeHistoryItems(items []aihist.Item) ([]aihist.Item, error) {
 	out := make([]aihist.Item, 0, len(items))
 	for _, item := range items {
 		switch item.Role {
-		case "user", "assistant", "tool":
+		case "user", "assistant", "tool", "reasoning":
 		default:
 			return nil, errors.New("transcript item has an unknown role")
 		}

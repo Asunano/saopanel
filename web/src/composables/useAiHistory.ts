@@ -65,6 +65,8 @@ async function save(sessionId: string, items: ChatItem[], model: string, provide
         id: item.id,
         role: item.role,
         text: item.text,
+        startedAt: item.startedAt,
+        endedAt: item.endedAt,
         cardId: item.cardId,
         callId: item.callId,
         name: item.name,

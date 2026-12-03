@@ -32,7 +32,11 @@ const (
 // BaseURLValid is computed from BaseURL on every read, never stored: an old row
 // cannot pretend to be usable because a flag was written once.
 type Provider struct {
+	// ID is the model id. ChannelID/ChannelName say where the credential and
+	// endpoint live: one channel serves many models (see ai_channels).
 	ID           string `json:"id"`
+	ChannelID    string `json:"channel_id"`
+	ChannelName  string `json:"channel_name,omitempty"`
 	Kind         string `json:"kind"`
 	BaseURL      string `json:"base_url"`
 	Model        string `json:"model"`
@@ -45,6 +49,55 @@ type Provider struct {
 	ReasoningEffort string `json:"reasoning_effort"`
 	ContextTokens   int64  `json:"context_tokens"`
 	MaxOutputTokens int64  `json:"max_output_tokens"`
+}
+
+// Channel is one endpoint + credential. Models are the names it serves; the
+// key lives here, not on every model, so adding five models asks for it once.
+type Channel struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	BaseURL      string  `json:"base_url"`
+	KeyLast4     string  `json:"key_last4"`
+	Masked       string  `json:"key"` // "sk-****1234" or "" for a keyless channel
+	BaseURLValid bool    `json:"base_url_valid"`
+	Models       []Model `json:"models"`
+}
+
+// Model is one model name behind a channel. Enabled is exclusive: the chat path
+// resolves the single enabled model (same rule the old schema enforced).
+type Model struct {
+	ID              string `json:"id"`
+	ChannelID       string `json:"channel_id"`
+	Model           string `json:"model"`
+	DisplayName     string `json:"display_name"`
+	Enabled         bool   `json:"enabled"`
+	Thinking        string `json:"thinking"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	ContextTokens   int64  `json:"context_tokens"`
+	MaxOutputTokens int64  `json:"max_output_tokens"`
+}
+
+// ChannelSave creates or updates a channel. Key is plaintext on the wire only;
+// empty keeps the stored one, which is how "edit the endpoint" avoids re-entry.
+type ChannelSave struct {
+	ID      string
+	Name    string
+	Kind    string
+	BaseURL string
+	Key     string
+}
+
+// ModelSave adds or updates models under a channel. Settings nil preserves the
+// stored knobs; Enabled nil preserves the stored flag unless the caller enables.
+type ModelSave struct {
+	ID        string
+	ChannelID string
+	Model     string
+	// DisplayName nil keeps the stored name; a pointer to "" clears it.
+	DisplayName *string
+	Enabled     *bool
+	Settings    *SettingsPatch
 }
 
 // SettingsPatch changes only the fields a caller names. A nil patch preserves
@@ -157,6 +210,22 @@ func validate(in Save) error {
 	return nil
 }
 
+func newModelID() string {
+	return newIDWithPrefix("aim_")
+}
+
+func newChannelID() string {
+	return newIDWithPrefix("aich_")
+}
+
+func newIDWithPrefix(prefix string) string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return prefix + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	return prefix + hex.EncodeToString(b[:])
+}
+
 func newID() string {
 	var b [6]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -178,7 +247,7 @@ func emitSaved(ctx context.Context, p Provider, rawKey string) {
 	audit.Emit(ctx, audit.Event{
 		Event: "ai.provider_saved", Module: "ai",
 		Extra: map[string]any{
-			"provider_id": p.ID, "kind": p.Kind, "model": p.Model,
+			"provider_id": p.ID, "channel_id": p.ChannelID, "kind": p.Kind, "model": p.Model,
 			"key_last4": p.KeyLast4, "key": rawKey, // redacted by the sink
 		},
 	})

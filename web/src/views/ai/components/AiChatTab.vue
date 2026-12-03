@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {
-  UiAlert,
-  UiButton,
-  UiPopconfirm,
-  UiTextarea,
-  toast,
-} from '../../../components/ui'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { UiAlert, UiButton, toast } from '../../../components/ui'
 import ApprovalModal from '../../../components/ai/ApprovalModal.vue'
 import ChatThread from './ChatThread.vue'
+import ChatHeader from './ChatHeader.vue'
+import ChatComposer from './ChatComposer.vue'
 import HistoryPanel from './HistoryPanel.vue'
 import HistoryList from './HistoryList.vue'
 import ChatDrawer from './ChatDrawer.vue'
@@ -18,23 +14,23 @@ import { useAiChatPage } from '../useAiChatPage'
 import { nodeState } from '../../../composables/useNodeContext'
 
 const {
-  chat, history, showHistory, showContext, showSettings, draft, thread, draftInput,
-  composing, needsSetup, headerModel, modelLabel, nodeLabel, visibleBanner,
+  chat, history, showHistory, showContext, showSettings, draft, thread,
+  needsSetup, headerModel, modelLabel, nodeLabel, visibleBanner,
   bannerActionLabel, latestTools, liveStatus, placeholder, providerState,
-  providerMessage, ready, currentProvider, submit, fill, onKeydown, newChat,
-  openHistory, removeHistory, decide, stopChat, goSettings, goLogin,
+  providerMessage, ready, providers, currentProvider, submit, fill, selectModel,
+  setThinking, setEffort, newChat, openHistory, removeHistory, decide, stopChat,
+  goSettings, goLogin,
   afterModelSettings, openHistoryDrawer, openContextDrawer, closeDrawers, actOnBanner,
 } = useAiChatPage()
 
 const panel = ref<HTMLElement | null>(null)
+const composer = ref<InstanceType<typeof ChatComposer> | null>(null)
 const panelWidth = ref(0)
 const viewportWidth = ref(typeof window === 'undefined' ? 1920 : window.innerWidth)
 const showHistoryPane = computed(
-  () => viewportWidth.value > 1440 && panelWidth.value >= 1200,
+  () => viewportWidth.value > 1360 && panelWidth.value >= 1100,
 )
-const showContextPane = computed(
-  () => viewportWidth.value > 1200 && panelWidth.value >= 1000,
-)
+const recent = computed(() => history.conversations.value.slice(0, 3))
 let resizeObserver: ResizeObserver | null = null
 
 function measurePanel() {
@@ -66,10 +62,6 @@ watch(showHistoryPane, (visible) => {
   if (visible) showHistory.value = false
 })
 
-watch(showContextPane, (visible) => {
-  if (visible) showContext.value = false
-})
-
 watch(
   () => nodeState.epoch,
   () => {
@@ -87,47 +79,25 @@ watch(
     }
   },
 )
+
+// The empty state fills the prompt; focus is the composer's job, so a tap puts
+// the cursor at the end of the text instead of leaving it on a button.
+function pickPrompt(text: string) {
+  fill(text)
+  void nextTick(() => composer.value?.focus())
+}
+
+function openConversation(id: string) {
+  void openHistory(id)
+  void nextTick(() => composer.value?.focus())
+}
 </script>
 
 <template>
   <section ref="panel" class="chat-panel">
-    <header class="chat-toolbar">
-      <div class="chat-facts">
-        <span class="fact"><span class="fact-label">模型</span>{{ modelLabel }}</span>
-        <span class="fact"><span class="fact-label">执行节点</span>{{ nodeLabel }}</span>
-      </div>
-      <div class="chat-actions">
-        <UiButton v-if="!showHistoryPane" size="small" @click="openHistoryDrawer">
-          历史
-        </UiButton>
-        <UiButton v-if="!showContextPane" size="small" @click="openContextDrawer">
-          上下文
-        </UiButton>
-        <UiButton size="small" :disabled="!currentProvider" @click="showSettings = true">
-          参数
-        </UiButton>
-        <UiPopconfirm
-          v-if="chat.items.value.length"
-          content="清空当前对话，开始新会话？"
-          @ok="newChat"
-        >
-          <UiButton size="small" :disabled="chat.busy.value">新对话</UiButton>
-        </UiPopconfirm>
-        <UiButton v-else size="small" :disabled="chat.busy.value" @click="newChat">
-          新对话
-        </UiButton>
-      </div>
-    </header>
-
     <div class="chat-body">
       <p class="sr-status" aria-live="polite">{{ liveStatus }}</p>
-      <div
-        class="chat-main"
-        :class="{
-          'has-history': showHistoryPane,
-          'has-context': showContextPane,
-        }"
-      >
+      <div class="chat-main" :class="{ 'has-history': showHistoryPane }">
         <HistoryPanel
           v-if="showHistoryPane"
           :conversations="history.conversations.value"
@@ -138,78 +108,67 @@ watch(
           @remove="removeHistory"
           @new-chat="newChat"
         />
-        <ChatThread
-          ref="thread"
-          :items="chat.items.value"
-          :state="chat.state.value"
-          :stopped="chat.stopped.value"
-          :ready="ready"
-          :needs-setup="needsSetup"
-          :provider-state="providerState"
-          :provider-message="providerMessage"
-          @settings="goSettings"
-          @recheck="afterModelSettings"
-          @login="goLogin"
-          @pick="fill"
-        />
-        <ChatContextPanel
-          v-if="showContextPane"
-          class="context-column"
-          :model="headerModel"
-          :node="nodeLabel"
-          :pending="chat.pending.value"
-          :tools="latestTools"
-        />
-      </div>
+        <div class="chat-column">
+          <ChatHeader
+            :node="nodeLabel"
+            :busy="chat.busy.value"
+            @history="openHistoryDrawer"
+            @context="openContextDrawer"
+            @new-chat="newChat"
+            @manage-models="goSettings"
+          />
+          <ChatThread
+            ref="thread"
+            :items="chat.items.value"
+            :state="chat.state.value"
+            :stopped="chat.stopped.value"
+            :ready="ready"
+            :needs-setup="needsSetup"
+            :provider-state="providerState"
+            :provider-message="providerMessage"
+            :recent="recent"
+            :show-recent="!showHistoryPane"
+            @settings="goSettings"
+            @recheck="afterModelSettings"
+            @login="goLogin"
+            @pick="pickPrompt"
+            @open-history="openConversation"
+            @history="openHistoryDrawer"
+          />
 
-      <div v-if="visibleBanner" class="chat-alert">
-        <UiAlert
-          :type="visibleBanner.kind === 'settings' ? 'warning' : 'error'"
-          :title="visibleBanner.title"
-        >
-          {{ visibleBanner.message }}
-          <template v-if="bannerActionLabel" #action>
-            <UiButton size="small" @click="actOnBanner">{{ bannerActionLabel }}</UiButton>
-          </template>
-        </UiAlert>
-      </div>
-
-      <div class="composer">
-        <p v-if="chat.pending.value?.tool" class="approval-hint">
-          AI 正在等待你批准 <code>{{ chat.pending.value.tool }}</code>
-        </p>
-        <UiTextarea
-          ref="draftInput"
-          v-model="draft"
-          aria-label="消息内容"
-          allow-clear
-          :placeholder="placeholder"
-          :disabled="!ready || chat.state.value === 'waiting_approval'"
-          :auto-size="{ minRows: 2, maxRows: 6 }"
-          @keydown="onKeydown"
-          @compositionstart="composing = true"
-          @compositionend="composing = false"
-        />
-        <div class="buttons">
-          <span class="hint">Enter 发送 · Shift+Enter 换行</span>
-          <div class="send-group">
-            <UiButton
-              v-if="chat.busy.value"
-              status="danger"
-              aria-label="停止回答"
-              @click="stopChat"
+          <div v-if="visibleBanner" class="chat-alert">
+            <UiAlert
+              :type="visibleBanner.kind === 'settings' ? 'warning' : 'error'"
+              :title="visibleBanner.title"
             >
-              停止
-            </UiButton>
-            <UiButton
-              type="primary"
-              :disabled="!ready || !chat.canSend.value || !draft.trim()"
-              aria-label="发送消息"
-              @click="submit"
-            >
-              发送
-            </UiButton>
+              {{ visibleBanner.message }}
+              <template v-if="bannerActionLabel" #action>
+                <UiButton size="small" @click="actOnBanner">{{ bannerActionLabel }}</UiButton>
+              </template>
+            </UiAlert>
           </div>
+
+          <ChatComposer
+            ref="composer"
+            v-model="draft"
+            :ready="ready"
+            :busy="chat.busy.value"
+            :can-send="chat.canSend.value"
+            :placeholder="placeholder"
+            :approval-tool="chat.pending.value?.tool ?? ''"
+            :providers="providers"
+            :current-id="currentProvider?.id ?? ''"
+            :model-label="modelLabel"
+            :thinking="currentProvider?.thinking ?? 'auto'"
+            :effort="currentProvider?.reasoning_effort ?? ''"
+            @submit="submit"
+            @stop="stopChat"
+            @select="selectModel"
+            @thinking="setThinking"
+            @effort="setEffort"
+            @more="showSettings = true"
+            @manage="goSettings"
+          />
         </div>
       </div>
     </div>
@@ -238,7 +197,7 @@ watch(
 
     <ModelSettingsModal
       :visible="showSettings"
-      :provider="currentProvider"
+      :model="currentProvider"
       @update:visible="showSettings = $event"
       @saved="afterModelSettings"
     />

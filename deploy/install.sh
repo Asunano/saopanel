@@ -35,9 +35,19 @@ INSTALLER_VERSION="0.3.0"
 #
 # The two layouts are tried as a set (latest + signature, package + SHA256SUMS
 # + signature), never mixed, so a file from one origin cannot be paired with a
-# signature from another.
-BASE_URL="${SAOPANEL_BASE_URL:-https://get.saopanel.com}"
+# signature from another. A published installer also carries the root it was
+# built for (BUILTIN_RELEASE_BASE_URL). A GitHub asset and the mirror use the
+# same flat/channel layouts, so either origin works without special cases.
+# BUILTIN_RELEASE_BASE_URL is baked into a published install.sh by
+# scripts/release.sh, so the script downloads packages from the release it came
+# from (a GitHub asset or the mirror), not from a different origin. Keep this
+# assignment on one line: that is the injection point.
+BUILTIN_RELEASE_BASE_URL="${SAOPANEL_BUILTIN_RELEASE_BASE_URL:-}"
+
+BASE_URL="${SAOPANEL_BASE_URL:-${BUILTIN_RELEASE_BASE_URL:-https://github.com/Asunano/saopanel/releases/latest/download}}"
 BASE_URL=${BASE_URL%/}
+BASE_URL_EXPLICIT=false
+[ -n "${SAOPANEL_BASE_URL:-}" ] && BASE_URL_EXPLICIT=true
 
 # A pinned Ed25519 public key makes release metadata verification mandatory.
 # Accepted forms are base64 of the raw 32-byte key, SubjectPublicKeyInfo DER, or
@@ -143,8 +153,10 @@ PURGE=false
 FORCE_CLEAN=false
 AGENT_SERVER=""
 PRINT_UNIT=""
+VERBOSE=false
 
 WORK=""
+RUN_LOG=""
 # CONFIG_CHANGED is set when this run actually rewrote panel.yaml (a first
 # install, or entrance_ensure filling in missing keys). A config change needs a
 # restart even when the binary did not change, otherwise --no-secret would
@@ -163,15 +175,36 @@ step() { printf '\n==> %s\n' "$*"; }
 
 # run: execute, or print in dry-run. The plan must be readable, so dry-run
 # prints the exact argv instead of a paraphrase.
+#
+# Interactive installs hide per-command output: it is captured and shown only
+# when the command fails, or streamed live with --verbose. Steps and key facts
+# still print, so the operator sees progress without a wall of systemctl noise.
 run() {
 	if $DRY_RUN; then
 		printf '    [dry-run] %s\n' "$*"
 		return 0
 	fi
-	"$@"
+	if $VERBOSE; then
+		"$@"
+		return $?
+	fi
+	if [ -z "$RUN_LOG" ]; then
+		RUN_LOG=$(mktemp "${TMPDIR:-/tmp}/saopanel-install.XXXXXX.log") ||
+			die "cannot create a log file for command output"
+	fi
+	if "$@" >>"$RUN_LOG" 2>&1; then
+		return 0
+	fi
+	printf 'error: command failed: %s\n' "$*" >&2
+	printf '       last output:\n' >&2
+	tail -n 40 "$RUN_LOG" | sed 's/^/       /' >&2
+	exit 1
 }
 
 cleanup() {
+	if [ -n "$RUN_LOG" ] && [ -f "$RUN_LOG" ]; then
+		rm -f "$RUN_LOG"
+	fi
 	if [ -n "$WORK" ] && [ -d "$WORK" ]; then
 		rm -rf "$WORK"
 	fi
@@ -209,6 +242,7 @@ usage: sudo bash install.sh [options]
   --allow-downgrade     allow a downgrade within the same major version
   --force-downgrade     allow a cross-major downgrade; prints an irreversible
                         data warning and does not make the data reversible
+  --verbose             stream every command (default: steps and key facts only)
   --dry-run             print every action, write nothing
   --print-unit <panel|agent>
                         print the profile's reference unit content and exit
@@ -493,7 +527,7 @@ while [ $# -gt 0 ]; do
 	--data) need_value "$@"; ROOT=$2; shift ;;
 	--data=*) ROOT=${1#*=} ;;
 	--force-clean) FORCE_CLEAN=true ;;
-	--base-url) need_value "$@"; BASE_URL=$2; shift ;;
+	--base-url) need_value "$@"; BASE_URL=$2; BASE_URL_EXPLICIT=true; shift ;;
 	--base-url=*) BASE_URL=${1#*=} ;;
 	--channel) need_value "$@"; CHANNEL=$2; shift ;;
 	--channel=*) CHANNEL=${1#*=} ;;
@@ -562,6 +596,11 @@ esac
 case "$BASE_URL" in
 *[[:space:]]*) die "--base-url/SAOPANEL_BASE_URL must not contain whitespace" ;;
 esac
+
+# GitHub Releases is the default origin; a mirror is opt-in with --base-url or
+# SAOPANEL_BASE_URL. There is deliberately no silent second origin: the script
+# installs the release it was downloaded from.
+BASES=("$BASE_URL")
 
 if [ -n "$RELEASE_PUBKEY_FILE" ]; then
 	[ -z "$RELEASE_PUBKEY_EXPLICIT" ] ||
@@ -1049,6 +1088,49 @@ verify_offline_metadata() {
 	fi
 }
 
+has_fetch() {
+	command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1
+}
+
+# fetch_to downloads one file. curl is preferred (TLS floor, redirect policy);
+# wget keeps minimal images working, which is why Baota's script accepts either.
+# A non-zero return means "this base does not have it"; the caller moves on.
+fetch_to() {
+	local url=$1 out=$2
+	case "$url" in
+	https://*) ;;
+	http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
+		http://'[::1]' | http://'[::1]'[:/]*) ;;
+	*) return 1 ;;
+	esac
+	if command -v curl >/dev/null 2>&1; then
+		local args=(-fsSL --tlsv1.2 --connect-timeout 10 --retry 2 --retry-delay 2)
+		case "$url" in
+		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
+			http://'[::1]' | http://'[::1]'[:/]*) ;;
+		*) args+=(--proto '=https' --proto-redir '=https') ;;
+		esac
+		[ -n "$PROXY" ] && args+=(--proxy "$PROXY")
+		args+=(-o "$out")
+		curl "${args[@]}" "$url"
+		return
+	fi
+	if command -v wget >/dev/null 2>&1; then
+		local wargs=(-q --timeout=10 --tries=2 -O "$out")
+		case "$url" in
+		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
+			http://'[::1]' | http://'[::1]'[:/]*) ;;
+		*) wargs+=(--https-only) ;;
+		esac
+		if [ -n "$PROXY" ]; then
+			wargs+=(-e use_proxy=yes -e "https_proxy=$PROXY" -e "http_proxy=$PROXY")
+		fi
+		wget "${wargs[@]}" "$url"
+		return
+	fi
+	return 1
+}
+
 fetch_package() {
 	if $DRY_RUN; then
 		WORK="/tmp/saopanel-install.XXXXXX"
@@ -1070,6 +1152,9 @@ fetch_package() {
 		else
 			note "[dry-run] would check the target version against the installed version after resolving it"
 		fi
+		if [ -z "$OFFLINE_PKG" ]; then
+			note "[dry-run] package roots: ${BASES[*]}"
+		fi
 		note "[dry-run] would verify the checksum and unpack into a temp dir, then copy only our own files"
 		return 0
 	fi
@@ -1085,90 +1170,75 @@ fetch_package() {
 		offline_resolve "$OFFLINE_PKG"
 		verify_offline_metadata
 	else
-		command -v curl >/dev/null 2>&1 || die "curl is required for a network install (or use --offline)"
+		has_fetch || die "curl or wget is required for a network install (or use --offline)"
 		if [ -n "$RELEASE_PUBKEY" ]; then
 			prepare_release_pubkey
 		else
 			warn_unverified "latest.txt and SHA256SUMS are not signature-verified"
 		fi
-		# Keep -o last: it takes the next argument as its filename, so appending
-		# another option after it would make curl write the body to stdout and
-		# treat that option as the output path.
-		local curl_args=(-fsSL --tlsv1.2
-			--connect-timeout 10 --retry 2 --retry-delay 2)
-		# Production release roots are HTTPS-only. A loopback HTTP root exists
-		# for the repeatable flat-asset tests and is opt-in by literal address.
-		case "$BASE_URL" in
-		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
-			http://'[::1]' | http://'[::1]'[:/]*) ;;
-		*) curl_args+=(--proto '=https' --proto-redir '=https') ;;
-		esac
-		if [ -n "$PROXY" ]; then
-			curl_args+=(--proxy "$PROXY")
-		fi
-		curl_args+=(-o)
 
 		if [ "$WANT_VERSION" = "latest" ]; then
 			latest="$WORK/latest.txt"
 			latest_sig="${latest}.sig"
 			latest_ok=false
-			# Try the generic channel directory first, then the flat GitHub
-			# Release layout. latest.txt and its signature come from the same
-			# base; a bad signature is fatal and never retried against another
-			# base (only a missing file triggers the next layout).
-			for base in "$BASE_URL/$CHANNEL" "$BASE_URL"; do
-				rm -f "$latest" "$latest_sig"
-				if ! curl "${curl_args[@]}" "$latest" "$base/latest.txt" 2>/dev/null; then
-					continue
-				fi
-				if [ -n "$RELEASE_PUBKEY" ]; then
-					if ! curl "${curl_args[@]}" "$latest_sig" "$base/latest.txt.sig" 2>/dev/null; then
-						rm -f "$latest" "$latest_sig"
+			# Try every origin, in the channel layout first and the flat release
+			# layout second. latest.txt and its signature come from the same base;
+			# a bad signature is fatal and is never retried against another origin.
+			for root in "${BASES[@]}"; do
+				for base in "$root/$CHANNEL" "$root"; do
+					rm -f "$latest" "$latest_sig"
+					if ! fetch_to "$base/latest.txt" "$latest" 2>/dev/null; then
 						continue
 					fi
-					# Signature first: never parse a version pointer before
-					# its detached signature has been accepted.
-					verify_release_signature "$latest" "$latest_sig" "latest.txt"
-				fi
-				note "resolved: $base/latest.txt"
-				latest_ok=true
-				break
+					if [ -n "$RELEASE_PUBKEY" ]; then
+						if ! fetch_to "$base/latest.txt.sig" "$latest_sig" 2>/dev/null; then
+							rm -f "$latest" "$latest_sig"
+							continue
+						fi
+						verify_release_signature "$latest" "$latest_sig" "latest.txt"
+					fi
+					note "resolved: $base/latest.txt"
+					latest_ok=true
+					break 2
+				done
 			done
 			$latest_ok ||
-				die "cannot resolve latest.txt under $BASE_URL/$CHANNEL/ or $BASE_URL/ (a pinned key also requires latest.txt.sig)"
+				die "cannot resolve latest.txt under ${BASES[*]} (a pinned key also requires latest.txt.sig)"
 			WANT_VERSION=$(tr -d '[:space:]' <"$latest")
-			[ -n "$WANT_VERSION" ] || die "empty version from latest.txt under $BASE_URL"
+			[ -n "$WANT_VERSION" ] || die "empty version from latest.txt"
 			validate_release_version "$WANT_VERSION"
 		fi
 
 		name="saopanel_${WANT_VERSION}_linux_${ARCH}.tar.gz"
+		note "download: $name (from ${BASES[*]})"
 		TGZ="$WORK/$name"
 		sums="$WORK/SHA256SUMS"
 		pkg_ok=false
-		# Package and SHA256SUMS are a pair: both come from one base. The
-		# signature is checked before the package hash is trusted. A missing
-		# signature moves on to the next layout; a bad signature or a hash
-		# mismatch is fatal.
-		for base in "$BASE_URL/$CHANNEL" "$BASE_URL"; do
-			rm -f "$TGZ" "$sums" "${sums}.sig"
-			if ! curl "${curl_args[@]}" "$TGZ" "$base/$name" 2>/dev/null; then
-				continue
-			fi
-			if ! curl "${curl_args[@]}" "$sums" "$base/SHA256SUMS" 2>/dev/null; then
-				continue
-			fi
-			if [ -n "$RELEASE_PUBKEY" ]; then
-				if ! curl "${curl_args[@]}" "${sums}.sig" "$base/SHA256SUMS.sig" 2>/dev/null; then
+		# Package and SHA256SUMS are a pair from one base. The signature is
+		# checked before the package hash is trusted; a missing signature moves on
+		# to the next origin, a bad one is fatal.
+		for root in "${BASES[@]}"; do
+			for base in "$root/$CHANNEL" "$root"; do
+				rm -f "$TGZ" "$sums" "${sums}.sig"
+				if ! fetch_to "$base/$name" "$TGZ" 2>/dev/null; then
 					continue
 				fi
-				verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
-			fi
-			note "download: $base/$name"
-			pkg_ok=true
-			break
+				if ! fetch_to "$base/SHA256SUMS" "$sums" 2>/dev/null; then
+					continue
+				fi
+				if [ -n "$RELEASE_PUBKEY" ]; then
+					if ! fetch_to "$base/SHA256SUMS.sig" "${sums}.sig" 2>/dev/null; then
+						continue
+					fi
+					verify_release_signature "$sums" "${sums}.sig" "SHA256SUMS"
+				fi
+				note "download: $base/$name"
+				pkg_ok=true
+				break 2
+			done
 		done
 		$pkg_ok ||
-			die "download failed: $name under $BASE_URL/$CHANNEL/ or $BASE_URL/ (use --proxy or --offline; a pinned key also requires SHA256SUMS.sig)"
+			die "download failed: $name under ${BASES[*]} (use --proxy or --offline; a pinned key also requires SHA256SUMS.sig)"
 		verify_sha256 "$TGZ"
 	fi
 
@@ -2197,6 +2267,25 @@ write_url_file() {
 	note "url file: $file (0600)"
 }
 
+# firewall_advice detects a running host firewall and prints the exact command,
+# but never changes it: the installer's contract is to leave host security
+# policy alone. Baota opens the port for you; this panel asks first.
+firewall_advice() {
+	local cmds=() cmd
+	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
+		cmds+=("ufw allow $PORT/tcp")
+	fi
+	if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state 2>/dev/null | grep -q running; then
+		cmds+=("firewall-cmd --permanent --add-port=$PORT/tcp && firewall-cmd --reload")
+	fi
+	[ "${#cmds[@]}" -gt 0 ] || return 0
+	say ""
+	say "  firewall  : an active firewall was detected; this script did not change it."
+	for cmd in "${cmds[@]}"; do
+		say "              $cmd"
+	done
+}
+
 print_next() {
 	step "12/12 next steps"
 
@@ -2227,7 +2316,8 @@ $access
 
   first run : $first_hint
 
-  manage    : systemctl status $PANEL_SVC
+  manage    : sp                     (menu: status/restart/logs/update/uninstall)
+              systemctl status $PANEL_SVC
               journalctl -u $PANEL_SVC -f
   health    : $BIN_DIR/saopanel healthcheck -addr 127.0.0.1:$PORT
   urls      : $BIN_DIR/saopanel url -config $PANEL_CONFIG
@@ -2244,6 +2334,7 @@ $access
               exposing this box to the internet (06 §4.4). The gate cookie is
               marked Secure automatically once the request arrives over HTTPS.
 EOF
+	firewall_advice
 }
 
 # ---- main install path ----------------------------------------------------
@@ -2279,6 +2370,14 @@ install_panel() {
 	if ! $NO_AGENT; then
 		run install -m 0755 "$new_agent" "$BIN_DIR/saopanel-agent"
 	fi
+	# sp is the panel's management command (status/start/stop/update/uninstall).
+	# Older packages do not carry it; the installer still works without it.
+	if [ -f "$WORK/pkg/sp" ]; then
+		run install -m 0755 "$WORK/pkg/sp" "$BIN_DIR/sp"
+		run ln -sfn "$BIN_DIR/sp" /usr/local/bin/sp
+	else
+		note "sp      : not in this package (older release)"
+	fi
 
 	step "5b/12 app manifests"
 	# The package ships its manifests under share/apps; an operator can point at
@@ -2291,6 +2390,11 @@ install_panel() {
 	ensure_web_user
 	ensure_app_accounts
 	ensure_dirs
+	# Keep the installer next to the config so "sp update" / "sp uninstall"
+	# work offline and use the same trust anchor this release was installed with.
+	if [ -f "$WORK/pkg/install.sh" ]; then
+		run install -m 0755 "$WORK/pkg/install.sh" "$ETC_DIR/install.sh"
+	fi
 
 	step "7/12 config"
 	write_config
@@ -2442,6 +2546,7 @@ do_uninstall() {
 
 	run rm -f "$BIN_DIR/saopanel" "$BIN_DIR/saopanel.prev"
 	run rm -f "$BIN_DIR/saopanel-agent" "$BIN_DIR/saopanel-agent.prev"
+	run rm -f "$BIN_DIR/sp" /usr/local/bin/sp
 
 	if $PURGE; then
 		# ${ROOT:?} rather than "$ROOT": an empty value here would make this an
@@ -2474,6 +2579,10 @@ do_uninstall() {
 	say "uninstall finished."
 }
 
+if [ "${SAOPANEL_VERBOSE:-0}" = "1" ]; then
+	VERBOSE=true
+fi
+
 # ---- entry ---------------------------------------------------------------
 # Test-only source seam: tests/release-signature-test.sh sources this file to
 # exercise the real key parser and signature verifier without installing.
@@ -2496,6 +2605,9 @@ fi
 
 say "saopanel installer $INSTALLER_VERSION"
 $DRY_RUN && say "mode: dry run (no writes, no restarts)"
+if ! $VERBOSE && ! $DRY_RUN; then
+	say "output    : steps only; add --verbose to stream every command"
+fi
 
 if $DO_UNINSTALL; then
 	do_uninstall

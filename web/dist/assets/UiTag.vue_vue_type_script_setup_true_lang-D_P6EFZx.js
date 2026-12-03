@@ -1,0 +1,1 @@
+import"./index-Dd6Jfi73.js";import{T as n}from"./index-BsPR9zsL.js";import{d as p,o as i,c as _,X as a,Y as e,Z as c,z as m,w as l,p as f}from"./index-CoEXd5Ij.js";const k=p({inheritAttrs:!1,__name:"UiTag",setup(d){return(r,u)=>{const t=n;return i(),_(t,a(e(r.$attrs)),c({_:2},[m(r.$slots,(g,s)=>({name:s,fn:l(o=>[f(r.$slots,s,a(e(o??{})))])}))]),1040)}}});export{k as _};

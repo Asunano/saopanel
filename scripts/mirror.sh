@@ -13,11 +13,15 @@
 #   dist/mirror/stable/release-manifest.json
 #   dist/mirror/stable/release-pubkey.txt
 #
-# Serve dist/mirror/ over HTTPS and use:
+# Serve dist/mirror/ over HTTPS. RELEASE_BASE_URL is the public root and is
+# baked into install.sh, so it must be the address users will actually reach:
 #
-#   BASE=https://<host>/saopanel
-#   if [ -f /usr/bin/curl ]; then curl -sSO "$BASE/install.sh"; else wget -O install.sh "$BASE/install.sh"; fi
-#   sudo SAOPANEL_BASE_URL="$BASE" SAOPANEL_RELEASE_PUBKEY="<pinned-key>" bash install.sh --tiny
+#   RELEASE_BASE_URL=https://<host>/saopanel \
+#   SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem \
+#   make mirror VERSION=0.1.9
+#
+#   curl -fsSLO https://<host>/saopanel/install.sh
+#   sudo bash install.sh --tiny
 #
 set -euo pipefail
 
@@ -29,6 +33,12 @@ DIST=${DIST:-dist}
 ALLOW_UNSIGNED=${ALLOW_UNSIGNED:-0}
 CHANNEL=${CHANNEL:-stable}
 MIRROR="$DIST/mirror"
+
+# A mirror without its public address would bake the GitHub default into
+# install.sh while serving packages from somewhere else.
+: "${RELEASE_BASE_URL:?mirror: set RELEASE_BASE_URL to the public mirror root, e.g. https://host/saopanel}"
+export RELEASE_BASE_URL
+export INSTALLER_BASE_URL="${INSTALLER_BASE_URL:-$RELEASE_BASE_URL}"
 
 case "$CHANNEL" in
 stable | beta) ;;

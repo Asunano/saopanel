@@ -43,7 +43,7 @@ export function offlineBannerFor(
       code: 'provider_base_url_invalid',
       kind: 'settings',
       title: '模型地址不合规',
-      message: '当前启用的模型地址不带合法的 /v1；到设置里停用它，或删掉后重新添加。',
+      message: '当前启用的模型地址不带合法的 /v1；到「模型」里停用它，或删掉后重新添加。',
       action: 'settings',
     }
   }
@@ -52,7 +52,7 @@ export function offlineBannerFor(
       code: 'provider_not_configured',
       kind: 'settings',
       title: '模型已停用或不可用',
-      message: '当前没有可用的模型，历史消息还在；到设置里启用一个地址合规的模型就能继续。',
+      message: '当前没有可用的模型，历史消息还在；到「模型」里启用一个地址合规的模型就能继续。',
       action: 'settings',
     }
   }
@@ -61,7 +61,7 @@ export function offlineBannerFor(
       code: 'provider_list_failed',
       kind: 'settings',
       title: 'AI 模块未启用',
-      message: '这次没读到模型列表；请先在模块配置里启用 AI，再来设置模型。',
+      message: '这次没读到模型列表；请先在模块配置里启用 AI，再来配置模型。',
       action: 'settings',
     }
   }
@@ -69,8 +69,8 @@ export function offlineBannerFor(
     code: 'provider_list_failed',
     kind: 'error',
     title: '读取模型配置失败',
-    message: '这次没读到模型列表，不能断言 AI 模块没开；请到设置页重试。',
+    message: '这次没读到模型列表，不能断言 AI 模块没开；请在「模型」里重试。',
     action: 'settings',
-    settingsLabel: '去设置重试',
+    settingsLabel: '去模型重试',
   }
 }

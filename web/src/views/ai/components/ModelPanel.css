@@ -1,0 +1,316 @@
+.model-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.model-chip {
+  display: inline-flex;
+  max-width: var(--size-260);
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid transparent;
+  border-radius: var(--border-radius-round);
+  background: transparent;
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--fs-hint);
+  cursor: pointer;
+}
+
+.model-chip:hover {
+  border-color: var(--color-border-2);
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+}
+
+.dot {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  flex: none;
+  border-radius: var(--border-radius-circle);
+  background: var(--color-text-3);
+}
+
+.dot.ok {
+  background: rgb(var(--success-6));
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chev {
+  color: var(--color-text-3);
+}
+
+/* Opens upward: the composer is pinned to the bottom of the pane. */
+.panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--sp-8));
+  z-index: var(--z-popover);
+  display: flex;
+  width: min(var(--size-360), calc(100vw - var(--sp-32)));
+  max-height: var(--size-480);
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow: hidden;
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-popup);
+  box-shadow: var(--shadow-menu);
+}
+
+.panel-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  padding: var(--sp-4) var(--sp-8);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  font-weight: 600;
+}
+
+.panel-hint {
+  color: var(--color-text-3);
+  font-weight: 400;
+}
+
+.groups {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.group-label {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-8);
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item,
+.option,
+.row,
+.back,
+.manage {
+  font: inherit;
+  cursor: pointer;
+}
+
+.item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+  background: transparent;
+  color: var(--color-text-1);
+  text-align: left;
+}
+
+.item:hover,
+.item.active {
+  background: var(--color-fill-2);
+}
+
+.item-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.item-model {
+  overflow: hidden;
+  font-size: var(--fs-hint);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-sub {
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check {
+  color: rgb(var(--primary-6));
+  font-weight: 700;
+}
+
+.switch-hint {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.panel-empty {
+  margin: 0;
+  padding: var(--sp-12) var(--sp-8);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--color-border-2);
+}
+
+.row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  text-align: left;
+}
+
+.row:hover:not(:disabled) {
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+}
+
+.row:disabled {
+  color: var(--color-text-3);
+  cursor: default;
+}
+
+.row-label {
+  flex: none;
+}
+
+.row-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  overflow: hidden;
+  color: var(--color-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-chev {
+  flex: none;
+}
+
+.back {
+  padding: var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  font-weight: 600;
+  text-align: left;
+}
+
+.back:hover {
+  background: var(--color-fill-2);
+}
+
+.option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+  border: 0;
+  border-radius: var(--border-radius-medium);
+  background: transparent;
+  color: var(--color-text-1);
+  font-size: var(--fs-hint);
+  text-align: left;
+}
+
+.option:hover:not(:disabled),
+.option.active {
+  background: var(--color-fill-2);
+}
+
+.option:disabled {
+  color: var(--color-text-3);
+  cursor: default;
+}
+
+.option-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.option-label {
+  font-weight: 600;
+}
+
+.option-hint {
+  color: var(--color-text-3);
+  font-weight: 400;
+}
+
+.note {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-8) var(--sp-8);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+}
+
+.manage {
+  margin-top: var(--sp-4);
+  padding: var(--sp-8);
+  border: 0;
+  border-top: 1px solid var(--color-border-2);
+  background: transparent;
+  color: rgb(var(--primary-6));
+  font-size: var(--fs-hint);
+  text-align: left;
+}
+
+@media (max-width: 720px) {
+  /* The chip sits next to the round send button; shift the panel right by that
+     button's width so a 358px panel still starts inside the viewport. */
+  .panel {
+    right: calc(-1 * var(--control-height));
+    width: calc(100vw - var(--sp-32));
+    /* Leave the conversation visible above the keyboard-sized panel. */
+    max-height: 60vh;
+  }
+}

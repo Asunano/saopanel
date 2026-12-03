@@ -4,7 +4,7 @@
 // instead of hiding it behind a detail click.
 import { computed, onMounted, ref } from 'vue'
 import {
-  UiAlert, UiButton, UiEmpty, UiForm, UiFormItem, UiInput,
+  UiAlert, UiButton, UiForm, UiFormItem, UiInput,
   UiModal, UiSelect, UiSkeleton, UiTextarea, reportError, toast, StatusTag,
 } from '../../../components/ui'
 import {
@@ -157,7 +157,7 @@ onMounted(load)
         </span>
       </button>
 
-      <UiEmpty v-if="!column.items.length" description="暂无任务" />
+      <p v-if="!column.items.length" class="board-empty">暂无任务</p>
     </section>
   </div>
 

@@ -40,7 +40,7 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 
 ### 2. AI 助手：能执行，也能收住
 
-- **BYOK，永久免费**：填自己的 OpenAI 兼容 `base_url`、`key`、`model`；Key 加密落库，日志与 API 只返回掩码。
+- **BYOK，永久免费**：按渠道保存 OpenAI 兼容 `base_url` 与 `key`，一个渠道下可以拉取上游 `/v1/models` 多选添加多个模型，也可以手动填写模型名；Key 加密落库，日志与 API 只返回掩码。
 - **强类型工具与风险分级**：每个能力都是注册过的工具，内部只拼 `argv`，不经过 `sh -c`；`read` 自动放行，`write` / `destructive` 需要审批并输入确认名称；工具清单按真实能力生成，没装 Nginx 时 `site.*` 不会出现。
 - **可回滚的写链路**：白名单检查 → 审批或确认 → 写前快照 → 写后校验；失败自动回滚，审计记录操作与审批人。
 - **会话与扩展**：对话和工具调用可回放；提供文档记忆、任务看板、技能包、统计、每日只读巡检与 webhook，并支持 MCP 出口。
@@ -118,22 +118,35 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 ### 方式一：GitHub Releases（推荐）
 
 ```bash
-curl -fsSL https://github.com/Asunano/saopanel/releases/download/v0.1.8/install.sh | sudo bash
+# 先下载再执行：管道执行在下载中断时会跑半截脚本，也没法传参数
+curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh
+curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh.sha256
+sha256sum -c install.sh.sha256
+sudo bash install.sh --tiny        # 1C1G 用 --tiny；--port 8888 指定端口
+# 默认只显示步骤和关键信息；需要看每条命令加 --verbose
 ```
 
-`install.sh` 内置本次发布的 Ed25519 公钥 `msOYiZh3S30zZsWcpahH9kPLzRQ/pXN7ZONdDFeO6lA=`，会强制验签版本元数据和校验和清单，再按已验签清单校验发布包。签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。
+必须管道时把参数交给 bash，而不是安装器：`curl -fsSL …/install.sh | sudo bash -s -- --tiny`。
+
+发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `2U/bZJl7m/qBHZ0+S2Kum+Nptsqqc0Phv6aG5AyX674=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
+
+安装完成后脚本会打印面板地址（随机端口）和一次性入口路径；没有默认密码，首次访问设置管理员账号。
 
 ### 方式二：自建静态镜像
 
 安装器只依赖一个稳定的 HTTPS 目录。生成签名镜像并上传到任意静态站点后，执行：
 
 ```bash
-# 生成 dist/mirror/ 并上传到 https://<host>/saopanel/；公钥必须从独立可信渠道固定
-SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem make mirror VERSION=0.1.8
+# 生成 dist/mirror/ 并上传到 https://<host>/saopanel/；公钥必须从独立可信渠道固定。
+# RELEASE_BASE_URL 会烘焙进 install.sh，装包时不必再传 SAOPANEL_BASE_URL。
 BASE=https://<host>/saopanel
-PUBKEY='<base64 Ed25519 公钥>'
+RELEASE_BASE_URL="$BASE" \
+SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem \
+make mirror VERSION=0.1.8
 curl -fsSLO "$BASE/install.sh"
-sudo SAOPANEL_BASE_URL="$BASE" bash install.sh --pubkey "$PUBKEY" --tiny
+curl -fsSLO "$BASE/install.sh.sha256"
+sha256sum -c install.sh.sha256
+sudo bash install.sh --pubkey '<base64 Ed25519 公钥>' --tiny
 ```
 
 ### 方式三：Docker Compose
@@ -156,16 +169,30 @@ sudo install -m 0755 bin/saopanel-agent /usr/local/bin/saopanel-agent
 
 再按 [`deploy/systemd/README.md`](deploy/systemd/README.md) 选择 systemd unit。手动安装时请自行创建配置目录、数据目录和服务用户。
 
-### 升级与卸载
+### 安装后管理：sp
+
+安装器会把管理命令 `sp` 装到 `/usr/local/bin/sp`（相当于宝塔的 `bt`）：
+
+```bash
+sp                      # 状态；在终端里打开菜单
+sp status               # 服务、健康与访问地址
+sp start|stop|restart
+sp logs -f              # journalctl -u saopanel -f
+sp update               # 沿用当前配置升级到最新 GitHub Release
+sp uninstall            # 保留数据；sp uninstall --purge 连数据一起删
+sp doctor               # 路径与健康检查
+```
+
+升级/卸载仍然由同一个签名安装器执行；`sp` 只是入口，不另写一套逻辑。
+
+### 升级与卸载（不用 sp 时）
 
 重复执行安装器是幂等升级。以下命令在仓库根目录执行：
 
 ```bash
-# 在线升级：重新解析并验签发布元数据
-PUBKEY='msOYiZh3S30zZsWcpahH9kPLzRQ/pXN7ZONdDFeO6lA='
-sudo bash deploy/install.sh --upgrade \
-  --base-url https://github.com/Asunano/saopanel/releases/latest/download \
-  --pubkey "$PUBKEY" --tiny
+# 在线升级：重新下载 install.sh（它自带下载根地址和公钥）再执行
+curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh
+sudo bash install.sh --upgrade --tiny
 
 # 卸载：保留数据、配置和站点
 sudo bash deploy/install.sh --uninstall
@@ -175,6 +202,8 @@ sudo bash deploy/install.sh --uninstall --purge
 ```
 
 离线升级时把 `--base-url` 换成 `--offline <发布目录>`。降级默认被拒绝；需要时显式使用 `--allow-downgrade` 或 `--force-downgrade`。
+
+> **v0.1.9 公钥轮换**：本版起发布签名为 `2U/bZJl7m/qBHZ0+S2Kum+Nptsqqc0Phv6aG5AyX674=`。从 v0.1.8 升级的现有安装，请先把 `panel.yaml` 的 `update.pubkey` 改为该值（或重新安装），否则更新检查会拒绝 v0.1.9 的签名元数据。
 
 ## 配置与数据目录
 

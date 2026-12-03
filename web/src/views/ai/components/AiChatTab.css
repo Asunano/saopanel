@@ -7,46 +7,12 @@
   gap: var(--sp-12);
 }
 
-.chat-toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  min-width: 0;
-}
-
-.chat-facts,
-.chat-actions {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.fact {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fact-label {
-  margin-right: var(--sp-4);
-  color: var(--color-text-3);
-}
-
 .chat-body {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  gap: var(--sp-8);
 }
 
 .chat-main {
@@ -62,17 +28,28 @@
   grid-template-columns: 240px minmax(0, 1fr);
 }
 
-.chat-main.has-context {
-  grid-template-columns: minmax(0, 1fr) 280px;
-}
-
-.chat-main.has-history.has-context {
-  grid-template-columns: 240px minmax(0, 1fr) 280px;
-}
-
 .chat-main > * {
   min-width: 0;
   min-height: 0;
+}
+
+/* The transcript and the composer share one readable column. At 1440px the
+   page no longer gives half of it away to a context sidebar that only names
+   the model; that panel is a drawer now. */
+.chat-column {
+  display: flex;
+  width: 100%;
+  max-width: 880px;
+  min-width: 0;
+  min-height: 0;
+  margin-inline: auto;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.chat-alert {
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .sr-status {
@@ -84,76 +61,13 @@
   white-space: nowrap;
 }
 
-.chat-alert {
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.composer {
-  display: flex;
-  flex: 0 0 auto;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-8);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
-}
-
-.approval-hint {
-  margin: 0;
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  line-height: 1.5;
-}
-
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.send-group {
-  display: flex;
-  flex: none;
-  gap: var(--sp-8);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
 @media (max-width: 720px) {
   .chat-panel {
     gap: var(--sp-8);
   }
 
-  .chat-toolbar {
-    align-items: flex-start;
-  }
-
-  .chat-facts {
-    flex: 1 1 100%;
-  }
-
-  .chat-actions {
-    flex: 1 1 100%;
-    justify-content: flex-end;
-  }
-
-  .composer {
-    padding: var(--sp-8);
-  }
-
-  .hint {
-    display: none;
-  }
-
-  .buttons {
-    justify-content: flex-end;
+  .chat-column {
+    max-width: none;
+    gap: var(--sp-8);
   }
 }

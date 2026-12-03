@@ -47,8 +47,7 @@ export function useSettingsTabs(items: SettingsTab[]) {
   })
 
   function applyHashTab(hash: string, queryTab: string) {
-    if (hash === '#ai' && !session.twoFactorSetupRequired) setTab('ai')
-    else if (hash === '#2fa') setTab('account')
+    if (hash === '#2fa') setTab('account')
     else if (!available.value.has(queryTab)) setTab(activeTab.value)
   }
 

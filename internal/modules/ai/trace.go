@@ -45,7 +45,7 @@ func (t *turnTrace) observe(event string, payload any) {
 		_ = json.Unmarshal(raw, &m)
 	}
 	switch event {
-	case "delta":
+	case "delta", "reasoning":
 		if t.firstByte.IsZero() && payloadText(m) != "" {
 			t.firstByte = time.Now()
 		}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Model knobs that the OpenAI-compatible request can carry. They are saved on
-// the provider, so they survive reloads and apply to the next model call.
+// the model, so they survive reloads and apply to the next model call.
 import { computed, ref, watch } from 'vue'
 import {
   UiButton,
@@ -12,20 +12,33 @@ import {
   reportError,
   toast,
 } from '../../../components/ui'
-import { AiRequestError, saveProvider, type Provider } from '../../../api/ai'
+import { AiRequestError, updateModel, type AiModel } from '../../../api/ai'
+
+// EditableModel is structural: the settings page passes a model row, the chat
+// header passes the resolved provider (same id, same knobs).
+export interface EditableModel {
+  id: string
+  model: string
+  display_name?: string
+  thinking: 'auto' | 'on' | 'off'
+  reasoning_effort: string
+  context_tokens: number
+  max_output_tokens: number
+}
 
 const props = defineProps<{
   visible: boolean
-  provider: Provider | null
+  model: EditableModel | null
 }>()
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
-  (e: 'saved', provider: Provider): void
+  (e: 'saved', model: AiModel): void
 }>()
 
 const form = ref({
-  thinking: 'auto' as Provider['thinking'],
+  display_name: '',
+  thinking: 'auto' as AiModel['thinking'],
   reasoning_effort: '',
   context_tokens: '0',
   max_output_tokens: '0',
@@ -65,13 +78,14 @@ function text(n: number): string {
 watch(
   () => props.visible,
   (visible) => {
-    if (!visible || !props.provider) return
+    if (!visible || !props.model) return
     busy.value = false
     form.value = {
-      thinking: props.provider.thinking ?? 'auto',
-      reasoning_effort: props.provider.reasoning_effort ?? '',
-      context_tokens: text(props.provider.context_tokens),
-      max_output_tokens: text(props.provider.max_output_tokens),
+      display_name: props.model.display_name ?? '',
+      thinking: props.model.thinking ?? 'auto',
+      reasoning_effort: props.model.reasoning_effort ?? '',
+      context_tokens: text(props.model.context_tokens),
+      max_output_tokens: text(props.model.max_output_tokens),
     }
   },
 )
@@ -85,8 +99,8 @@ function failureText(e: unknown): string {
 }
 
 async function submit() {
-  const provider = props.provider
-  if (!provider || busy.value) return
+  const model = props.model
+  if (!model || busy.value) return
   const contextTokens = Number(form.value.context_tokens || 0)
   const maxOutput = Number(form.value.max_output_tokens || 0)
   if (!Number.isInteger(contextTokens) || contextTokens < 0 || contextTokens > 1_000_000) {
@@ -99,12 +113,8 @@ async function submit() {
   }
   busy.value = true
   try {
-    const saved = await saveProvider({
-      id: provider.id,
-      kind: provider.kind,
-      base_url: provider.base_url,
-      model: provider.model,
-      enabled: provider.enabled,
+    const saved = await updateModel(model.id, {
+      display_name: form.value.display_name.trim(),
       thinking: form.value.thinking,
       reasoning_effort: form.value.reasoning_effort,
       context_tokens: contextTokens,
@@ -129,8 +139,11 @@ async function submit() {
     :mask-closable="false"
     @cancel="close"
   >
-    <p v-if="provider" class="model-line">{{ provider.model }}</p>
+    <p v-if="model" class="model-line">{{ model.model }}</p>
     <UiForm :model="form" layout="vertical">
+      <UiFormItem label="显示名称" extra="只在面板里显示；留空则显示模型名。">
+        <UiInput v-model="form.display_name" placeholder="例如 DeepSeek Chat" maxlength="64" />
+      </UiFormItem>
       <UiFormItem label="思考模式">
         <div class="field">
           <UiSelect v-model="form.thinking" :options="thinkingOptions" />

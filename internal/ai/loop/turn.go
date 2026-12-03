@@ -259,7 +259,8 @@ func (r *Runner) run(ctx context.Context, s *Session, emit Emitter) (TurnResult,
 			}
 		}
 		s.Messages = append(s.Messages, client.Message{
-			Role: "assistant", Content: res.Content, ToolCalls: client.AssistantToolCalls(calls),
+			Role: "assistant", Content: res.Content, ReasoningContent: res.Reasoning,
+			ToolCalls: client.AssistantToolCalls(calls),
 		})
 		startBatch(s, calls)
 		complete, err := r.runBatch(ctx, s, emit)
@@ -284,7 +285,9 @@ func (r *Runner) resolveModel(ctx context.Context, s *Session) error {
 
 // finish ends a turn with an answer.
 func (r *Runner) finish(ctx context.Context, s *Session, res client.Result, emit Emitter) (TurnResult, error) {
-	s.Messages = append(s.Messages, client.Message{Role: "assistant", Content: res.Content})
+	s.Messages = append(s.Messages, client.Message{
+		Role: "assistant", Content: res.Content, ReasoningContent: res.Reasoning,
+	})
 	r.store.Put(s)
 	emit(EventDone, donePayload{
 		FinishReason: res.FinishReason, Usage: res.Usage, Model: s.Model,

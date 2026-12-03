@@ -157,7 +157,10 @@ func (r *Runner) streamOnce(ctx context.Context, s *Session, p providerChoice,
 		Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort,
 		MaxTokens: p.MaxOutputTokens,
 	}
-	cb := client.Callbacks{OnDelta: func(text string) { emit(EventDelta, deltaPayload{Text: text}) }}
+	cb := client.Callbacks{
+		OnDelta:     func(text string) { emit(EventDelta, deltaPayload{Text: text}) },
+		OnReasoning: func(text string) { emit(EventReasoning, deltaPayload{Text: text}) },
+	}
 
 	ctx, cancel := context.WithDeadline(ctx, s.Deadline)
 	defer cancel()

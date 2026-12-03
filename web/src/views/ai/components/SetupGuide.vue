@@ -32,22 +32,22 @@ const emit = defineEmits<{
       <p class="hint">{{ message || '这次没读到模型列表，不能断言 AI 模块没开。' }}</p>
       <div class="guide-actions">
         <UiButton type="primary" @click="emit('recheck')">重试</UiButton>
-        <UiButton @click="emit('settings')">去设置</UiButton>
+        <UiButton @click="emit('settings')">去模型</UiButton>
       </div>
     </template>
     <template v-else-if="state === 'invalid'">
-      <p class="guide-title">模型地址不合规，去设置修正</p>
-      <p class="hint">当前启用的模型 Base URL 不带合法的 /v1，不能对话；停用或删除后重新添加。</p>
+      <p class="guide-title">模型地址不合规，去「模型」修正</p>
+      <p class="hint">当前启用的模型 Base URL 不带合法的 /v1，不能对话；停用或删除后在「模型」里重新添加。</p>
       <div class="guide-actions">
-        <UiButton type="primary" @click="emit('settings')">去设置修正</UiButton>
+        <UiButton type="primary" @click="emit('settings')">去「模型」修正</UiButton>
         <UiButton @click="emit('recheck')">重新检查</UiButton>
       </div>
     </template>
     <template v-else-if="state === 'unavailable'">
       <p class="guide-title">AI 模块未启用或不可用</p>
-      <p class="hint">请先在模块配置里启用 AI，设置页才能读到模型。</p>
+      <p class="hint">请先在模块配置里启用 AI，本页才能读到模型。</p>
       <div class="guide-actions">
-        <UiButton type="primary" @click="emit('settings')">去设置</UiButton>
+        <UiButton type="primary" @click="emit('settings')">去模型</UiButton>
         <UiButton @click="emit('recheck')">重新检查</UiButton>
       </div>
     </template>
@@ -58,7 +58,7 @@ const emit = defineEmits<{
       <p class="guide-title">先配一个模型，再开始对话</p>
       <ol class="guide-list">
         <li>
-          打开「设置 → AI 模型」，填一个 OpenAI 兼容服务的 Base URL（例如
+          打开「AI助手 → 模型」，填一个 OpenAI 兼容服务的 Base URL（例如
           <code>https://api.openai.com/v1</code>）。
         </li>
         <li>填模型名与 API Key；Ollama 可以不填 Key。</li>

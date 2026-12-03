@@ -68,6 +68,21 @@ func applyChunk(out *Result, chunk streamChunk, calls map[int]*ToolCall, cb Call
 			Completion: chunk.Usage.CompletionTokens, Total: chunk.Usage.TotalTokens}
 	}
 	for _, choice := range chunk.Choices {
+		// Thinking first: a provider may send both in one frame, and the UI
+		// renders the reasoning block above the answer.
+		reasoning := choice.Delta.ReasoningContent
+		if reasoning == "" {
+			reasoning = choice.Delta.Reasoning
+		}
+		if reasoning != "" {
+			out.Reasoning += reasoning
+			// Reasoning is visible to the client too, so a retry after it
+			// cannot pretend to be invisible.
+			out.Deltas++
+			if cb.OnReasoning != nil {
+				cb.OnReasoning(reasoning)
+			}
+		}
 		if text := choice.Delta.Content; text != "" {
 			out.Content += text
 			out.Deltas++

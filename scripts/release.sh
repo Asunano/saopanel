@@ -45,11 +45,21 @@ GO=${GO:-go}
 PREBUILT_DIR=${PREBUILT_DIR:-}
 ALLOW_UNSIGNED=${ALLOW_UNSIGNED:-0}
 CHANNEL=${CHANNEL:-stable}
-# channel: <base>/<channel>/<asset> (scripts/mirror.sh, get.saopanel.com)
-# flat:    <base>/<asset>          (GitHub Releases upload assets)
-RELEASE_LAYOUT=${RELEASE_LAYOUT:-channel}
-RELEASE_BASE_URL=${RELEASE_BASE_URL:-https://get.saopanel.com}
-RELEASE_BASE_URL=${RELEASE_BASE_URL%/}
+# GitHub is the default release host. The metadata points at this exact tag
+# (versions.json must keep working after a newer release exists); install.sh
+# points at "latest", so a downloaded installer always upgrades to the newest.
+GITHUB_REPO=${GITHUB_REPO:-Asunano/saopanel}
+# flat: <base>/<asset>          GitHub Releases upload assets (default)
+# channel: <base>/<channel>/<asset>  a mirror built by scripts/mirror.sh
+RELEASE_LAYOUT=${RELEASE_LAYOUT:-flat}
+if [ -z "${RELEASE_BASE_URL:-}" ]; then
+	RELEASE_BASE_URL="https://github.com/$GITHUB_REPO/releases/download/v${VERSION#v}"
+	INSTALLER_BASE_URL=${INSTALLER_BASE_URL:-"https://github.com/$GITHUB_REPO/releases/latest/download"}
+else
+	RELEASE_BASE_URL=${RELEASE_BASE_URL%/}
+	INSTALLER_BASE_URL=${INSTALLER_BASE_URL:-$RELEASE_BASE_URL}
+fi
+INSTALLER_BASE_URL=${INSTALLER_BASE_URL%/}
 RELEASED_AT=${RELEASED_AT:-$BUILD_TIME}
 RELEASE_NOTES=${RELEASE_NOTES:-}
 
@@ -96,14 +106,16 @@ channel | flat) ;;
 	exit 1
 	;;
 esac
-case "$RELEASE_BASE_URL" in
-https://*) ;;
-http://127.0.0.1* | http://localhost*) ;;
-*)
-	echo "release: RELEASE_BASE_URL must be https (loopback http is allowed for tests)" >&2
-	exit 1
-	;;
-esac
+for base in "$RELEASE_BASE_URL" "$INSTALLER_BASE_URL"; do
+	case "$base" in
+	https://*) ;;
+	http://127.0.0.1* | http://localhost*) ;;
+	*)
+		echo "release: release/installer base must be https (loopback http is allowed for tests): $base" >&2
+		exit 1
+		;;
+	esac
+done
 
 signing_key_set=false
 [ -n "${SAOPANEL_RELEASE_SIGNING_KEY:-}" ] && signing_key_set=true
@@ -178,33 +190,59 @@ if $signing_key_set; then
 	}
 fi
 
-# pin_installer rewrites the one BUILTIN_RELEASE_PUBKEY assignment. It fails
-# loudly if the injection point is missing, because silently shipping an
-# installer without the intended trust anchor is worse than failing a release.
+# pin_installer rewrites the two one-line injection points in install.sh:
+#
+#   BUILTIN_RELEASE_BASE_URL  where this installer downloads packages from
+#   BUILTIN_RELEASE_PUBKEY    the trust anchor for signed releases
+#
+# The base is always pinned, so a script fetched from a GitHub release installs
+# that release instead of an unrelated mirror. The key is pinned only for a
+# signed build; an unsigned build keeps the empty assignment and the installer
+# prints its UNSIGNED warning. Missing injection points fail the release.
 pin_installer() {
-	local src=$1 dest=$2 mode=$3
-	if [ -z "$BUILTIN_PUBKEY" ]; then
-		install -m "$mode" "$src" "$dest"
-		return 0
-	fi
-	awk -v key="$BUILTIN_PUBKEY" '
-		/^BUILTIN_RELEASE_PUBKEY=/ {
-			print "BUILTIN_RELEASE_PUBKEY=\"" key "\""
+	local src=$1 dest=$2 mode=$3 staging="$2.stage"
+	awk -v base="$INSTALLER_BASE_URL" '
+		/^BUILTIN_RELEASE_BASE_URL=/ {
+			print "BUILTIN_RELEASE_BASE_URL=\"" base "\""
 			replaced = 1
 			next
 		}
 		{ print }
 		END { if (replaced != 1) exit 3 }
-	' "$src" >"$dest" || {
-		rm -f "$dest"
-		echo "release: install.sh has no BUILTIN_RELEASE_PUBKEY injection point" >&2
+	' "$src" >"$staging" || {
+		rm -f "$staging"
+		echo "release: install.sh has no BUILTIN_RELEASE_BASE_URL injection point" >&2
 		exit 1
 	}
+	if [ -n "$BUILTIN_PUBKEY" ]; then
+		awk -v key="$BUILTIN_PUBKEY" '
+			/^BUILTIN_RELEASE_PUBKEY=/ {
+				print "BUILTIN_RELEASE_PUBKEY=\"" key "\""
+				replaced = 1
+				next
+			}
+			{ print }
+			END { if (replaced != 1) exit 3 }
+		' "$staging" >"$dest" || {
+			rm -f "$staging" "$dest"
+			echo "release: install.sh has no BUILTIN_RELEASE_PUBKEY injection point" >&2
+			exit 1
+		}
+		rm -f "$staging"
+	else
+		mv "$staging" "$dest"
+	fi
 	chmod "$mode" "$dest"
-	grep -qxF "BUILTIN_RELEASE_PUBKEY=\"$BUILTIN_PUBKEY\"" "$dest" || {
-		echo "release: failed to pin the release public key in $dest" >&2
+	grep -qxF "BUILTIN_RELEASE_BASE_URL=\"$INSTALLER_BASE_URL\"" "$dest" || {
+		echo "release: failed to pin the release base URL in $dest" >&2
 		exit 1
 	}
+	if [ -n "$BUILTIN_PUBKEY" ]; then
+		grep -qxF "BUILTIN_RELEASE_PUBKEY=\"$BUILTIN_PUBKEY\"" "$dest" || {
+			echo "release: failed to pin the release public key in $dest" >&2
+			exit 1
+		}
+	fi
 }
 
 goarch_of() {
@@ -333,6 +371,7 @@ for arch in $ARCHES; do
 	fi
 
 	pin_installer deploy/install.sh "$stage/install.sh" 0755
+	install -m 0755 deploy/sp.sh "$stage/sp"
 	install -m 0644 deploy/config.example.yaml "$stage/config.example.yaml"
 	install -m 0644 deploy/systemd/*.service "$stage/systemd/"
 	printf '%s\n' "$VERSION" >"$stage/VERSION"
@@ -341,7 +380,7 @@ for arch in $ARCHES; do
 	# 5th argument for other arches (Go ignores it there, but keep it explicit).
 	name="saopanel_${VERSION}_linux_${arch}.tar.gz"
 	tar -C "$stage" -czf "$DIST/$name" --owner=0 --group=0 --numeric-owner \
-		saopanel saopanel-agent install.sh config.example.yaml VERSION systemd share
+		saopanel saopanel-agent install.sh sp config.example.yaml VERSION systemd share
 	echo "   $DIST/$name"
 done
 

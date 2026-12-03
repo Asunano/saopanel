@@ -18,8 +18,11 @@ type RunOutcome = 'ok' | 'transport_error' | 'server_error'
 
 export interface ChatItem {
   id: number
-  role: 'user' | 'assistant' | 'tool'
+  role: 'user' | 'assistant' | 'tool' | 'reasoning'
   text: string
+  /** reasoning items: when the stream opened and when the answer started. */
+  startedAt?: number
+  endedAt?: number
   // tool cards only
   cardId?: string
   callId?: string
@@ -357,6 +360,9 @@ export function useChatStream(activeProviderId: () => string = () => '') {
 
   function onEvent(event: AiEvent) {
     switch (event.name) {
+      case 'reasoning':
+        onReasoning(String(event.data.text ?? ''))
+        break
       case 'delta':
         onDelta(String(event.data.text ?? ''))
         break
@@ -380,8 +386,42 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     }
   }
 
+  // One thinking block per model call. Deltas append to the open block; the
+  // first answer token, a tool call, or the terminal frame closes it, which is
+  // what gives the header its "用时 N 秒".
+  function onReasoning(text: string) {
+    if (!text) return
+    let item: ChatItem | undefined
+    for (let i = items.value.length - 1; i >= 0; i -= 1) {
+      const candidate = items.value[i]
+      if (candidate.role === 'reasoning' && candidate.endedAt === undefined) {
+        item = candidate
+        break
+      }
+      if (candidate.role === 'user' || candidate.role === 'assistant' || candidate.role === 'tool') break
+    }
+    if (!item) {
+      item = { id: nextId(), role: 'reasoning', text: '', startedAt: Date.now() }
+      push(item)
+    }
+    item.text += text
+    state.value = 'streaming'
+  }
+
+  function closeReasoning() {
+    for (let i = items.value.length - 1; i >= 0; i -= 1) {
+      const item = items.value[i]
+      if (item.role === 'reasoning') {
+        if (item.endedAt === undefined) item.endedAt = Date.now()
+        return
+      }
+      if (item.role === 'user' || item.role === 'assistant' || item.role === 'tool') return
+    }
+  }
+
   function onDelta(text: string) {
     if (!text) return
+    closeReasoning()
     let item = assistantItem()
     if (!item) {
       item = { id: nextId(), role: 'assistant', text: '' }
@@ -392,6 +432,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
   }
 
   function onToolCall(data: Record<string, unknown>) {
+    closeReasoning()
     const risk = String(data.risk ?? 'read')
     const argsBytes = Number(data.args_bytes ?? 0)
     push({
@@ -452,6 +493,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
   }
 
   function onError(data: Record<string, unknown>) {
+    closeReasoning()
     const code = String(data.code ?? 'error')
     const terminal = readTerminalFields(data)
     lastErrorCode = code
@@ -464,6 +506,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
   }
 
   function onDone(data: Record<string, unknown>) {
+    closeReasoning()
     // The session id is what makes turn two a continuation instead of a new
     // conversation. It arrives on done, including on a failed turn.
     const id = String(data.session_id ?? '')

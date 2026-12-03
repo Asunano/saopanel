@@ -17,7 +17,6 @@ import { useSettingsTabs, type SettingsTab } from './useSettingsTabs'
 import { provideSettingsDirtyRegistry } from './useSettingsDirty'
 import AccessNetworkCard from './components/AccessNetworkCard.vue'
 import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
-import AiModelSettingsCard from './components/AiModelSettingsCard.vue'
 import CloudBackupCard from './components/CloudBackupCard.vue'
 import MaintenanceCard from './components/MaintenanceCard.vue'
 import PanelInfoCard from './components/PanelInfoCard.vue'
@@ -29,12 +28,11 @@ import UsersAndKeysCard from './components/UsersAndKeysCard.vue'
 const TABS: SettingsTab[] = [
   { key: 'panel', title: '面板', description: '版本、健康与 HTTPS 摘要' },
   { key: 'account', title: '账户安全', description: '两步验证与登录设备' },
-  { key: 'access', title: '访问与网络', description: '来源、端口、HTTPS 与 Docker' },
+  { key: 'access', title: '访问与网络', description: '来源、入口门禁、端口与 HTTPS' },
   { key: 'users', title: '用户与密钥', description: '角色、API 密钥与权限' },
   { key: 'backup', title: '云备份', description: '远端镜像与保留策略' },
   { key: 'update', title: '更新', description: '签名发布源与升级命令' },
   { key: 'maintenance', title: '维护', description: '面板自备份与恢复' },
-  { key: 'ai', title: 'AI 模型', description: 'Provider、Key 与推理参数' },
 ]
 
 const route = useRoute()
@@ -56,8 +54,17 @@ const dirtyLabels = computed(() =>
 )
 
 function applyHashTab() {
-  if (route.hash === '#ai' && !session.twoFactorSetupRequired) applyTabsHash('#ai', 'ai')
-  else applyTabsHash(route.hash, String(route.query.tab ?? 'panel'))
+  // Model configuration moved to the assistant it configures (/ai?tab=models).
+  // Old bookmarks and the retired links still carry #ai, so send them there
+  // instead of landing on a tab that no longer exists.
+  if (
+    !session.twoFactorSetupRequired &&
+    (route.hash === '#ai' || String(route.query.tab ?? '') === 'ai')
+  ) {
+    void router.replace({ path: '/ai', query: { tab: 'models' }, hash: '' })
+    return
+  }
+  applyTabsHash(route.hash, String(route.query.tab ?? 'panel'))
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -198,10 +205,6 @@ watch(() => route.hash, applyHashTab)
 
           <template #tab-maintenance>
             <MaintenanceCard />
-          </template>
-
-          <template #tab-ai>
-            <AiModelSettingsCard />
           </template>
         </UiPageTabs>
       </div>

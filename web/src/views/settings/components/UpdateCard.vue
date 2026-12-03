@@ -230,7 +230,7 @@ onMounted(load)
         control-id="settings-update-url"
       >
         <template #control>
-          <UiInput id="settings-update-url" v-model="form.url" placeholder="https://get.saopanel.com/{channel}/versions.json" />
+          <UiInput id="settings-update-url" v-model="form.url" placeholder="https://github.com/Asunano/saopanel/releases/latest/download/versions.json" />
         </template>
       </SettingsRow>
       <SettingsRow

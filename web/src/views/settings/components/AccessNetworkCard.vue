@@ -1,24 +1,27 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import EntranceGateCard from '../../../components/EntranceGateCard.vue'
 import {
   UiAlert,
   UiButton,
   UiSkeleton,
-  UiTypedConfirm,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
 import AccessSourcesCard from './AccessSourcesCard.vue'
-import DockerAccessCard from './DockerAccessCard.vue'
 import PanelHttpsCard from './PanelHttpsCard.vue'
 import { useAccessNetwork } from './useAccessNetwork'
 
+// Docker access is not here: it is a module switch and now lives on the Docker
+// page next to the containers it opens (views/docker/DockerAccessSettings.vue).
 const {
   form, loading, loadError, currentIP, configPath, saving, errors, dirty,
-  allowAllConfirm, allowedEmpty, anySaved, load, discard, onAllowAll, confirmAllowAll, save,
+  allowedEmpty, anySaved, load, discard, save,
 } = useAccessNetwork()
 
+const entranceDirty = ref(false)
 useSettingsDirtyFlag('access-sources', '访问来源', 'access', () => dirty.access)
+useSettingsDirtyFlag('access-entrance', '入口门禁', 'access', () => entranceDirty.value)
 useSettingsDirtyFlag('access-tls', '面板 HTTPS', 'access', () => dirty.tls)
-useSettingsDirtyFlag('access-docker', 'Docker 容器访问', 'access', () => dirty.docker)
 </script>
 
 <template>
@@ -57,28 +60,11 @@ useSettingsDirtyFlag('access-docker', 'Docker 容器访问', 'access', () => dir
             @save="save('tls')"
             @discard="discard('tls')"
           />
-          <DockerAccessCard
-            :form="form"
-            :dirty="dirty.docker"
-            :saving="saving.docker"
-            :error="errors.docker"
-            @save="save('docker')"
-            @discard="discard('docker')"
-            @allow-all="onAllowAll"
-          />
         </div>
       </div>
-    </template>
 
-    <UiTypedConfirm
-      v-model:visible="allowAllConfirm"
-      title="允许所有 Docker 容器"
-      expected="允许所有容器"
-      description="开启后容器白名单会被绕过，任何管理员都能操作宿主机上的所有容器。确认仍要开启？"
-      confirm-label="确认开启"
-      danger
-      @confirm="confirmAllowAll"
-    />
+      <EntranceGateCard @update:dirty="entranceDirty = $event" />
+    </template>
   </div>
 </template>
 

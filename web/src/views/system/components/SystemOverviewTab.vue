@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type Health, type NodeView } from '../../../api'
 import { UiAlert, UiButton, UiCard, UiDescriptions, UiTag } from '../../../components/ui'
-import PanelTlsCard from '../../../components/PanelTlsCard.vue'
 import SnapshotMetrics from '../../monitor/components/SnapshotMetrics.vue'
 import { uptimeMS } from '../../monitor/format'
 import AppServiceList from './AppServiceList.vue'
@@ -86,8 +85,6 @@ watch(() => props.refreshKey, refresh)
         :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }"
       />
     </UiCard>
-
-    <PanelTlsCard :health="health" :loading="loading" />
   </div>
 
   <UiCard :bordered="false" title="节点快照">
@@ -139,11 +136,5 @@ watch(() => props.refreshKey, refresh)
 .hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-@media (min-width: 1024px) {
-  .overview-top {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 </style>

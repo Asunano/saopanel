@@ -15,8 +15,8 @@ const props = withDefaults(
     saveLabel?: string
     discardLabel?: string
     showFooter?: boolean
-    // headerTone marks a header as a risk boundary and tints it; it replaces
-    // the page-level piercing of the section head that DockerAccessCard needed.
+    // headerTone marks a header as a risk boundary and tints it, so a section
+    // never has to pierce its own head from the page stylesheet.
     headerTone?: 'danger'
   }>(),
   {

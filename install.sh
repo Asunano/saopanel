@@ -70,12 +70,15 @@ installer options (forwarded to deploy/install.sh):
   --path <segment>      one-time entrance path
   --no-secret           disable the entrance gate
   --data <dir>          data directory
+  --pubkey <base64>     release signing key (forwarded to deploy/install.sh)
+  --pubkey-file <file>  read the same key from a file
   --proxy <url>         proxy for downloads inside the installer
   --no-agent            control plane only
   --agent-only          node agent only
   --upgrade             idempotent upgrade
   --uninstall           remove binaries and units; keep data
   --purge               with --uninstall: also delete data
+  --verbose             stream every command (default: steps and key facts)
   --dry-run             print the plan, change nothing
   -h, --help            this text
 
@@ -144,45 +147,82 @@ TMP=${TMP%/}
 
 fetch() {
 	local url=$1 out=$2
-	command -v curl >/dev/null 2>&1 || die "curl is required for downloads"
-	local args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
-		--connect-timeout 10 --retry 2 --retry-delay 2)
 	case "$url" in
 	https://*) ;;
 	*) die "refusing non-HTTPS download: $url" ;;
 	esac
-	if [ -n "${SAOPANEL_PROXY:-}" ]; then
-		args+=(--proxy "$SAOPANEL_PROXY")
-	fi
-	case "$url" in
-	*github.com*|*githubusercontent.com*)
-		if [ -n "${GITHUB_TOKEN:-}" ]; then
-			args+=(-H "Authorization: token $GITHUB_TOKEN")
+	if command -v curl >/dev/null 2>&1; then
+		local args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
+			--connect-timeout 10 --retry 2 --retry-delay 2)
+		if [ -n "${SAOPANEL_PROXY:-}" ]; then
+			args+=(--proxy "$SAOPANEL_PROXY")
 		fi
-		;;
-	esac
-	curl "${args[@]}" "$url" -o "$out" || die "download failed: $url"
+		case "$url" in
+		*github.com*|*githubusercontent.com*)
+			if [ -n "${GITHUB_TOKEN:-}" ]; then
+				args+=(-H "Authorization: token $GITHUB_TOKEN")
+			fi
+			;;
+		esac
+		curl "${args[@]}" "$url" -o "$out" || die "download failed: $url"
+		return 0
+	fi
+	if command -v wget >/dev/null 2>&1; then
+		local wargs=(-q --https-only --timeout=10 --tries=2 -O "$out")
+		if [ -n "${SAOPANEL_PROXY:-}" ]; then
+			wargs+=(-e use_proxy=yes -e "https_proxy=$SAOPANEL_PROXY" -e "http_proxy=$SAOPANEL_PROXY")
+		fi
+		case "$url" in
+		*github.com*|*githubusercontent.com*)
+			if [ -n "${GITHUB_TOKEN:-}" ]; then
+				wargs+=(--header "Authorization: token $GITHUB_TOKEN")
+			fi
+			;;
+		esac
+		wget "${wargs[@]}" "$url" || die "download failed: $url"
+		return 0
+	fi
+	die "curl or wget is required for downloads"
 }
 
 try_fetch() {
 	local url=$1 out=$2
-	local args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
-		--connect-timeout 10 --retry 1)
 	case "$url" in
 	https://*) ;;
 	*) return 1 ;;
 	esac
-	if [ -n "${SAOPANEL_PROXY:-}" ]; then
-		args+=(--proxy "$SAOPANEL_PROXY")
-	fi
-	case "$url" in
-	*github.com*|*githubusercontent.com*)
-		if [ -n "${GITHUB_TOKEN:-}" ]; then
-			args+=(-H "Authorization: token $GITHUB_TOKEN")
+	if command -v curl >/dev/null 2>&1; then
+		local args=(-fsSL --proto '=https' --proto-redir '=https' --tlsv1.2
+			--connect-timeout 10 --retry 1)
+		if [ -n "${SAOPANEL_PROXY:-}" ]; then
+			args+=(--proxy "$SAOPANEL_PROXY")
 		fi
-		;;
-	esac
-	curl "${args[@]}" "$url" -o "$out" 2>/dev/null
+		case "$url" in
+		*github.com*|*githubusercontent.com*)
+			if [ -n "${GITHUB_TOKEN:-}" ]; then
+				args+=(-H "Authorization: token $GITHUB_TOKEN")
+			fi
+			;;
+		esac
+		curl "${args[@]}" "$url" -o "$out" 2>/dev/null
+		return $?
+	fi
+	if command -v wget >/dev/null 2>&1; then
+		local wargs=(-q --https-only --timeout=10 --tries=1 -O "$out")
+		if [ -n "${SAOPANEL_PROXY:-}" ]; then
+			wargs+=(-e use_proxy=yes -e "https_proxy=$SAOPANEL_PROXY")
+		fi
+		case "$url" in
+		*github.com*|*githubusercontent.com*)
+			if [ -n "${GITHUB_TOKEN:-}" ]; then
+				wargs+=(--header "Authorization: token $GITHUB_TOKEN")
+			fi
+			;;
+		esac
+		wget "${wargs[@]}" "$url" 2>/dev/null
+		return $?
+	fi
+	return 1
 }
 
 sha_of() {

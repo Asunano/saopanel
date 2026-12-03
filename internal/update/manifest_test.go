@@ -12,7 +12,7 @@ func release(version string, arches ...string) Release {
 	for _, arch := range arches {
 		r.Arch[arch] = Asset{
 			SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-			URL:    "https://get.saopanel.com/stable/saopanel_" + version + "_linux_" + arch + ".tar.gz",
+			URL:    "https://example.com/saopanel_" + version + "_linux_" + arch + ".tar.gz",
 		}
 	}
 	return r

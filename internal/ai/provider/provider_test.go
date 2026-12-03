@@ -104,7 +104,8 @@ func TestSaveStoresCiphertext(t *testing.T) {
 	}
 
 	var blob string
-	if err := h.svc.db.QueryRow(`SELECT key_cipher FROM ai_providers WHERE id=?`, saved.ID).Scan(&blob); err != nil {
+	if err := h.svc.db.QueryRow(`SELECT c.key_cipher FROM ai_models m
+		JOIN ai_channels c ON c.id = m.channel_id WHERE m.id=?`, saved.ID).Scan(&blob); err != nil {
 		t.Fatalf("read cipher: %v", err)
 	}
 	if blob == "" || strings.Contains(blob, testKey) || blob == testKey {
