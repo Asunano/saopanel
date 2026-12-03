@@ -99,8 +99,8 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       </template>
     </SettingsRow>
     <SettingsRow
-      label="公网强制两步验证"
-      hint="监听非回环地址时，管理员不启用 TOTP 将只能访问两步验证设置。"
+      label="公网要求两步验证"
+      hint="默认关闭；开启后监听非回环地址时，管理员未启用 TOTP 只能访问两步验证设置。"
     >
       <template #control>
         <UiSwitch v-model="form.require_2fa_on_public" class="setting-switch" />

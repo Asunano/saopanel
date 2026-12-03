@@ -28,9 +28,12 @@ type Security struct {
 	PathEpoch        int    `yaml:"path_epoch"`
 }
 
-// RequireTFAOnPublic reports the effective public-bind policy.
+// RequireTFAOnPublic reports the effective public-bind policy. 2FA is
+// optional by default: TOTP stays available per user, but a public bind no
+// longer blocks a password session until it is enabled. Operators can opt back
+// in with security.require_2fa_on_public: true (or the env override).
 func (c Config) RequireTFAOnPublic() bool {
-	return c.Security.RequireTFAOnPublic == nil || *c.Security.RequireTFAOnPublic
+	return c.Security.RequireTFAOnPublic != nil && *c.Security.RequireTFAOnPublic
 }
 
 // LoginLockDuration returns the effective lockout for auth.NewLimiter. The

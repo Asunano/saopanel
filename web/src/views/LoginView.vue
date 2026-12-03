@@ -24,7 +24,10 @@ const error = ref('')
 const busy = ref(false)
 
 async function finishLogin() {
-  await loadSession()
+  // The login page's initial guard already loaded an anonymous session, so a
+  // plain loadSession() would return the stale "not authenticated" state and
+  // bounce the fresh cookie straight back to /login.
+  await loadSession(true)
   await loadModules(true)
   // A public bind without 2FA creates a restricted session. The only useful
   // destination is the settings page that can finish the setup.

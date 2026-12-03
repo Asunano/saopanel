@@ -1,0 +1,42 @@
+.drawer-close {
+  margin-left: auto;
+}
+
+.rail-toggle {
+  display: inline-grid;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  margin-left: auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--border-radius-small);
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+}
+
+.rail-toggle:hover {
+  background: var(--color-fill-1);
+  color: var(--color-text-1);
+}
+
+.sider.rail .rail-toggle {
+  margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .crumbs {
+    display: none;
+  }
+
+  .topbar-version {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-end {
+    gap: var(--sp-4);
+  }
+}

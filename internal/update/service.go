@@ -28,7 +28,7 @@ var (
 	// ErrRateLimited protects the manual endpoint from being used as a probe.
 	ErrRateLimited = errors.New("update check rate limited")
 	// ErrBusy means another check is already running.
-	ErrBusy = errors.New("update check already running")
+	ErrBusy             = errors.New("update check already running")
 	errNoSettingsLoader = errors.New("no settings loader")
 )
 
@@ -56,11 +56,11 @@ type Service struct {
 	opts Options
 	mu   sync.Mutex
 
-	settings  Settings
-	cache     cacheState
-	checking  bool
+	settings   Settings
+	cache      cacheState
+	checking   bool
 	lastManual time.Time
-	started   atomic.Bool
+	started    atomic.Bool
 }
 
 // New builds the checker and loads the last cached result.
@@ -207,7 +207,7 @@ func applyAnalysis(out *Status, a Analysis) {
 		out.Error = analysisError(a.Reason)
 	}
 	if a.Available {
-		out.UpgradeCommand = fmt.Sprintf("bash install.sh --upgrade --version %s", a.Latest)
+		out.UpgradeCommand = fmt.Sprintf("sudo sp update --version %s", a.Latest)
 	}
 }
 

@@ -247,6 +247,7 @@ usage: sudo bash install.sh [options]
                         data warning and does not make the data reversible
   --verbose             stream every command (default: steps and key facts only)
   --no-clear            keep the install log instead of clearing before the summary
+                        (SAOPANEL_LANG=en prints the English summary)
   --dry-run             print every action, write nothing
   --print-unit <panel|agent>
                         print the profile's reference unit content and exit
@@ -1609,6 +1610,58 @@ entrance_ensure() {
 	note "entrance: /$ENTRANCE_PATH (panel.yaml)"
 }
 
+update_pubkey_ensure() {
+	local path=$1 key=$2 tmp
+	[ -n "$key" ] || return 0
+	# An unsigned build has no key; leave the operator's file alone.
+	if awk -v key="$key" '
+		BEGIN { in_update = 0; found = 0 }
+		/^update:[[:space:]]*$/ { in_update = 1; next }
+		in_update && /^[^[:space:]#]/ { in_update = 0 }
+		in_update && /^[[:space:]]+pubkey:/ {
+			v = $0
+			sub(/^[[:space:]]+pubkey:[[:space:]]*/, "", v)
+			gsub(/["\047]/, "", v)
+			if (v == key) found = 1
+		}
+		END { exit(found ? 0 : 1) }
+	' "$path"; then
+		return 0
+	fi
+	tmp=$(mktemp) || die "cannot create a temporary config file"
+	awk -v key="$key" '
+		BEGIN { in_update = 0; inserted = 0 }
+		function emit_pubkey() {
+			print "  pubkey: \"" key "\""
+			inserted = 1
+		}
+		/^update:[[:space:]]*$/ {
+			print
+			in_update = 1
+			if (!inserted) emit_pubkey()
+			next
+		}
+		in_update && /^[^[:space:]#]/ { in_update = 0 }
+		in_update && /^[[:space:]]+pubkey:/ { next }
+		{ print }
+		END {
+			if (!inserted) {
+				print ""
+				print "update:"
+				print "  enabled: true"
+				print "  channel: stable"
+				emit_pubkey()
+			}
+		}
+	' "$path" >"$tmp" || {
+		rm -f "$tmp"
+		die "cannot update update.pubkey in $path"
+	}
+	write_file "$path" 0600 "$SVC_USER:$SVC_USER" "$(cat "$tmp")"
+	rm -f "$tmp"
+	note "config  : update.pubkey pinned"
+}
+
 write_config() {
 	local path="$PANEL_CONFIG" content enabled before="" after=""
 	if [ -f "$path" ]; then
@@ -1620,6 +1673,7 @@ write_config() {
 		chown "$SVC_USER:$SVC_USER" "$path" 2>/dev/null || true
 		chmod 0600 "$path" 2>/dev/null || true
 		entrance_ensure "$path"
+		update_pubkey_ensure "$path" "$RELEASE_PUBKEY"
 		after=$(sha256sum "$path" | awk '{print $1}')
 		if [ "$before" != "$after" ]; then
 			CONFIG_CHANGED=true
@@ -1632,6 +1686,14 @@ write_config() {
 	# every path from it (paths.SetRoot), so this one line is what makes the
 	# database land in state/, the logs in log/ and the sites in www/. The file it
 	# is written in lives in etc/ and is written once.
+	local update_block=""
+	if [ -n "$RELEASE_PUBKEY" ]; then
+		update_block="
+update:
+  enabled: true
+  channel: stable
+  pubkey: \"$RELEASE_PUBKEY\""
+	fi
 	content="# saopanel configuration (path-model §2).
 # Written once by install.sh; upgrades never rewrite it (06 §3.3 step 7).
 # http.port and security.entrance.* are persisted here so a reinstall keeps the
@@ -1650,7 +1712,7 @@ security:
     path_epoch: 1
   acme:
     email: \"\"
-    directory: \"\""
+    directory: \"\"$update_block"
 	write_file "$path" 0600 "$SVC_USER:$SVC_USER" "$content"
 	CONFIG_CHANGED=true
 	note "config  : $path created (0600, port $PORT, entrance /$ENTRANCE_PATH)"
@@ -2305,7 +2367,7 @@ clear_screen() {
 }
 
 print_next() {
-	local ip="" access first_hint node_installer version profile
+	local ip="" access version profile node_installer summary_en=false
 	ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') || true
 	[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
 	[ -n "$ip" ] || ip="<this-box-ip>"
@@ -2317,44 +2379,78 @@ print_next() {
 	[ -n "$version" ] || version=$(tr -d '[:space:]' <"$ROOT/VERSION" 2>/dev/null || true)
 	[ -n "$version" ] || version="unknown"
 	profile=$($TINY && echo tiny || echo standard)
+	case "${SAOPANEL_LANG:-zh}" in
+	en*) summary_en=true ;;
+	esac
 
 	# The install log is long; a fresh screen with just the facts is what an
 	# operator needs after the health check passes. --verbose keeps the log.
 	clear_screen
 
-	if $NO_SECRET; then
-		first_hint="open the panel now and set the administrator account. The gate is OFF."
-	else
-		first_hint="open the entrance once and set the administrator account; the path expires after first use."
-	fi
-
 	node_installer="$ETC_DIR/install.sh"
 	[ -f "$node_installer" ] || node_installer="<path-to-install.sh>"
 
+	if $summary_en; then
+		if $NO_SECRET; then
+			first_hint="open the panel now and set the administrator account. The gate is OFF."
+		else
+			first_hint="open the entrance once and set the administrator account; the path expires after first use."
+		fi
+		say ""
+		say "  saopanel $version installed"
+		say "  =================================================="
+		say ""
+		say "  version   : $version  (installer $INSTALLER_VERSION, $profile)"
+		say "  root      : $ROOT"
+		say "  url file  : $ETC_DIR/url.txt (0600)"
+		say ""
+		printf '%s\n' "$access" | sed 's/^/  /'
+		say ""
+		say "  first run : $first_hint"
+		say ""
+		say "  manage    : sp                     (status/restart/logs/update/uninstall)"
+		say "              systemctl status $PANEL_SVC"
+		say "              journalctl -u $PANEL_SVC -f"
+		say ""
+		say "  other node: sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
+		say "              then copy $AGENT_TOKEN from this host (0600)"
+		say ""
+		say "  firewall  : allow TCP $PORT; this script never touches iptables/firewalld/ufw."
+		say "  https     : plain HTTP; put a TLS reverse proxy in front before exposing."
+		say "  uninstall : sp uninstall            (keeps data; --purge deletes it)"
+		say ""
+		firewall_advice
+		return 0
+	fi
+
 	say ""
-	say "  saopanel $version installed"
+	say "  saopanel $version 安装完成"
 	say "  =================================================="
 	say ""
-	say "  version   : $version  (installer $INSTALLER_VERSION, $profile)"
-	say "  root      : $ROOT"
-	say "  url file  : $ETC_DIR/url.txt (0600)"
+	say "  版本      : $version（安装器 $INSTALLER_VERSION，$profile）"
+	say "  根目录    : $ROOT"
+	say "  URL 文件  : $ETC_DIR/url.txt（0600）"
 	say ""
-	printf '%s\n' "$access" | sed 's/^/  /'
+	if $NO_SECRET; then
+		say "  面板地址  : http://$ip:$PORT/"
+		say "  首次访问  : 打开上面的面板，立即设置管理员账号；入口门禁当前是关闭的。"
+	else
+		say "  入口地址  : http://$ip:$PORT/$ENTRANCE_PATH   （仅首次访问）"
+		say "  面板地址  : http://$ip:$PORT/                 （通过入口后）"
+		say "  首次访问  : 打开上面的入口，设置管理员账号；入口路径首次使用后失效。"
+	fi
 	say ""
-	say "  first run : $first_hint"
-	say ""
-	say "  manage    : sp                     (status/restart/logs/update/uninstall)"
+	say "  管理      : sp（状态/重启/日志/更新/卸载）"
 	say "              systemctl status $PANEL_SVC"
 	say "              journalctl -u $PANEL_SVC -f"
 	say ""
-	say "  other node: sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
-	say "              then copy $AGENT_TOKEN from this host (0600)"
+	say "  其他节点  : sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
+	say "              然后从本机复制 $AGENT_TOKEN（0600）"
 	say ""
-	say "  firewall  : allow TCP $PORT; this script never touches iptables/firewalld/ufw."
-	say "  https     : plain HTTP; put a TLS reverse proxy in front before exposing."
-	say "  uninstall : sp uninstall            (keeps data; --purge deletes it)"
+	say "  防火墙    : 如需外部访问，请放行 TCP $PORT；安装器不会修改防火墙。"
+	say "  HTTPS     : 当前是 HTTP；公网使用前请加 TLS 反向代理。"
+	say "  卸载      : sp uninstall（保留数据；--purge 删除数据）"
 	say ""
-
 	firewall_advice
 }
 # ---- main install path ----------------------------------------------------

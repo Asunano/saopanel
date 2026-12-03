@@ -78,7 +78,10 @@ const cards = computed(() => {
 function dash(percent: number): string {
   const circumference = 188.5
   const safe = Math.min(100, Math.max(0, percent))
-  return `${circumference - (safe / 100) * circumference} ${circumference}`
+  // stroke-dasharray starts with the painted dash, not a gap. The previous
+  // value painted (100 - percent) first, so a 1% ring looked almost full.
+  const painted = (safe / 100) * circumference
+  return `${painted} ${circumference}`
 }
 </script>
 

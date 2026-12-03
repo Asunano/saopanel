@@ -69,8 +69,11 @@ func TestReadPanelSettingsDefaults(t *testing.T) {
 	if len(got.TrustedProxies) != 2 || got.TrustedProxies[0] != "127.0.0.1/32" {
 		t.Fatalf("trusted_proxies default = %#v", got.TrustedProxies)
 	}
-	if !got.RequireTFAOnPublic || !got.PanelTLS.SelfSigned {
-		t.Fatalf("secure defaults missing: %+v", got)
+	if got.RequireTFAOnPublic {
+		t.Fatalf("2FA must be optional by default: %+v", got)
+	}
+	if !got.PanelTLS.SelfSigned {
+		t.Fatalf("TLS default missing: %+v", got)
 	}
 }
 

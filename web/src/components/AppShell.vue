@@ -6,6 +6,7 @@ import { menu, session } from '../state'
 import { isDark, toggleTheme } from '../theme'
 import { useNodeContext } from '../composables/useNodeContext'
 import NodeChip from './NodeChip.vue'
+import UpdateEntry from './shell/UpdateEntry.vue'
 import CommandPalette from './shell/CommandPalette.vue'
 import NotificationCenter from './shell/NotificationCenter.vue'
 import QuickActionsMenu from './shell/QuickActionsMenu.vue'
@@ -297,7 +298,7 @@ onBeforeUnmount(() => {
           <div class="topbar-end">
             <ShellSearchButton @open="openPalette" />
             <NodeChip />
-            <span v-if="version" class="topbar-version">v{{ version }}</span>
+            <UpdateEntry :version="version" />
             <UiButton
               class="topbar-theme"
               type="text"
@@ -328,47 +329,4 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped>
-.drawer-close {
-  margin-left: auto;
-}
-
-.rail-toggle {
-  display: inline-grid;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  margin-left: auto;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-
-.rail-toggle:hover {
-  background: var(--color-fill-1);
-  color: var(--color-text-1);
-}
-
-.sider.rail .rail-toggle {
-  margin-left: 0;
-}
-
-@media (max-width: 720px) {
-  .crumbs {
-    display: none;
-  }
-
-  .topbar-version {
-    display: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .topbar-end {
-    gap: var(--sp-4);
-  }
-}
-</style>
+<style scoped src="./AppShell.css"></style>

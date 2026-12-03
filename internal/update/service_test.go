@@ -113,7 +113,7 @@ func TestCheckNowFindsNewerRelease(t *testing.T) {
 	if !status.Available || status.Latest != "0.2.0" || status.Error != "" {
 		t.Fatalf("status = %+v", status)
 	}
-	if status.UpgradeCommand != "bash install.sh --upgrade --version 0.2.0" {
+	if status.UpgradeCommand != "sudo sp update --version 0.2.0" {
 		t.Fatalf("command = %q", status.UpgradeCommand)
 	}
 	if _, err := os.Stat(filepath.Join(svc.opts.DataDir, "state", "update.json")); err != nil {

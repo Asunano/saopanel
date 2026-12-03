@@ -125,21 +125,21 @@ func TestLoadRejectsNegativeEpoch(t *testing.T) {
 	}
 }
 
-func TestRequireTFAOnPublicDefaultsSecure(t *testing.T) {
+func TestRequireTFAOnPublicDefaultsOptional(t *testing.T) {
 	cfg, err := Load(writeTemp(t, ""))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !cfg.RequireTFAOnPublic() {
-		t.Fatal("missing key must default the public-bind 2FA policy on")
+	if cfg.RequireTFAOnPublic() {
+		t.Fatal("missing key must default the public-bind 2FA policy off")
 	}
 
-	cfg, err = Load(writeTemp(t, "security:\n  require_2fa_on_public: false\n"))
+	cfg, err = Load(writeTemp(t, "security:\n  require_2fa_on_public: true\n"))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.RequireTFAOnPublic() {
-		t.Fatal("explicit false was ignored")
+	if !cfg.RequireTFAOnPublic() {
+		t.Fatal("explicit true was ignored")
 	}
 
 	t.Setenv("SAOPANEL_REQUIRE_2FA_ON_PUBLIC", "off")

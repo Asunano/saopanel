@@ -47,12 +47,18 @@ useSettingsDirtyFlag('settings-update', '更新通道', 'update', () => dirty.va
 function readableStatus(raw: string): string {
   if (!raw) return ''
   if (raw.includes('signature')) return '发布清单签名校验失败：公钥不匹配或文件被修改'
-  if (raw.includes('channel')) return '发布源通道与当前设置不一致'
+  if (raw.includes('channel') && raw.includes('does not match')) return '发布源通道与当前设置不一致'
   if (raw.includes('no package for this architecture')) return '发布源没有当前架构的安装包'
   if (raw.includes('downgrade')) return '发布源版本低于当前安装，已阻止降级'
   if (raw.includes('status 404')) return '发布源返回 404，请检查清单地址'
   if (raw.includes('status ')) return `发布源返回异常状态：${raw}`
-  if (raw.includes('no such host') || raw.includes('connection') || raw.includes('timeout')) {
+  if (
+    raw.includes('no such host') ||
+    raw.includes('connection') ||
+    raw.includes('timeout') ||
+    raw.includes('context canceled') ||
+    raw.includes('deadline')
+  ) {
     return '无法连接发布源，请检查 DNS、代理或网络'
   }
   return raw
@@ -61,6 +67,7 @@ function readableStatus(raw: string): string {
 function messageOf(e: unknown): string {
   if (e instanceof ApiError && e.status === 403) return '只有管理员可以管理更新通道'
   if (e instanceof ApiError && e.status === 429) return '检查过于频繁，请稍后再试'
+  if (e instanceof ApiError && e.status === 409) return e.message
   if (e instanceof ApiError && e.status === 409) return e.message
   return e instanceof Error ? e.message : '请求失败'
 }
