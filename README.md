@@ -117,16 +117,26 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 
 ### 方式一：GitHub Releases（推荐）
 
+一键安装（下载到临时文件再执行，宝塔 / 1Panel 同款）：
+
 ```bash
-# 先下载再执行：管道执行在下载中断时会跑半截脚本，也没法传参数
-curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh
-curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh.sha256
-sha256sum -c install.sh.sha256
-sudo bash install.sh --tiny        # 1C1G 用 --tiny；--port 8888 指定端口
-# 默认只显示步骤和关键信息；需要看每条命令加 --verbose
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny
 ```
 
-必须管道时把参数交给 bash，而不是安装器：`curl -fsSL …/install.sh | sudo bash -s -- --tiny`。
+1C1G 用 `--tiny`，标准内存去掉它；`--port 8888` 指定端口，`--verbose` 显示每条命令。最短的管道形式：
+
+```bash
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh | sudo bash -s -- --tiny
+```
+
+要额外校验安装脚本本身：
+
+```bash
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh.sha256 -o /tmp/install.sh.sha256
+(cd /tmp && sha256sum -c install.sh.sha256)
+sudo bash /tmp/install.sh --tiny
+```
 
 发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `2U/bZJl7m/qBHZ0+S2Kum+Nptsqqc0Phv6aG5AyX674=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
 
@@ -191,8 +201,7 @@ sp doctor               # 路径与健康检查
 
 ```bash
 # 在线升级：重新下载 install.sh（它自带下载根地址和公钥）再执行
-curl -fsSLO https://github.com/Asunano/saopanel/releases/latest/download/install.sh
-sudo bash install.sh --upgrade --tiny
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --upgrade --tiny
 
 # 卸载：保留数据、配置和站点
 sudo bash deploy/install.sh --uninstall
