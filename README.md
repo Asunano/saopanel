@@ -211,9 +211,10 @@ Go 1.23+；Node.js 22+ 与 pnpm（只在前端改动时需要）；Linux / macOS
 
 ```bash
 make build        # 构建控制面与 agent；web/dist 已提交，无需 Node
+make build-dev    # 同上，但带 dev 构建标签：-dev 只在 dev 构建里存在
 make web          # 修改前端后重新构建并嵌入
 mkdir -p /tmp/spdev/data
-./bin/saopanel -dev -listen 127.0.0.1:8121 -data /tmp/spdev/data
+./bin/saopanel -dev -listen 127.0.0.1:8121 -data /tmp/spdev/data   # 需先 make build-dev
 ```
 
 前端开发：
