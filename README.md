@@ -123,7 +123,7 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny
 ```
 
-1C1G 用 `--tiny`，标准内存去掉它；`--port 8888` 指定端口，`--verbose` 显示每条命令。最短的管道形式：
+1C1G 用 `--tiny`，标准内存去掉它；`--port 8888` 指定端口，`--verbose` 显示每条命令。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
 
 ```bash
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh | sudo bash -s -- --tiny

@@ -79,6 +79,7 @@ installer options (forwarded to deploy/install.sh):
   --uninstall           remove binaries and units; keep data
   --purge               with --uninstall: also delete data
   --verbose             stream every command (default: steps and key facts)
+  --no-clear            keep the install log instead of clearing before the summary
   --dry-run             print the plan, change nothing
   -h, --help            this text
 

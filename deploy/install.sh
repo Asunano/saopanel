@@ -154,6 +154,7 @@ FORCE_CLEAN=false
 AGENT_SERVER=""
 PRINT_UNIT=""
 VERBOSE=false
+NO_CLEAR=false
 
 WORK=""
 RUN_LOG=""
@@ -245,6 +246,7 @@ usage: sudo bash install.sh [options]
   --force-downgrade     allow a cross-major downgrade; prints an irreversible
                         data warning and does not make the data reversible
   --verbose             stream every command (default: steps and key facts only)
+  --no-clear            keep the install log instead of clearing before the summary
   --dry-run             print every action, write nothing
   --print-unit <panel|agent>
                         print the profile's reference unit content and exit
@@ -552,6 +554,8 @@ while [ $# -gt 0 ]; do
 	--no-agent) NO_AGENT=true ;;
 	--agent-only) AGENT_ONLY=true ;;
 	--upgrade) : ;; # accepted for compatibility: a plain run already upgrades
+	--verbose) VERBOSE=true ;;
+	--no-clear) NO_CLEAR=true ;;
 	--dry-run) DRY_RUN=true ;;
 	--uninstall) DO_UNINSTALL=true ;;
 	--purge) PURGE=true ;;
@@ -2288,10 +2292,20 @@ firewall_advice() {
 	done
 }
 
-print_next() {
-	step "12/12 next steps"
+clear_screen() {
+	$NO_CLEAR && return 0
+	$DRY_RUN && return 0
+	$VERBOSE && return 0
+	[ -t 1 ] || return 0
+	if command -v clear >/dev/null 2>&1 && [ -n "${TERM:-}" ]; then
+		clear 2>/dev/null || true
+	else
+		printf '\033[H\033[2J'
+	fi
+}
 
-	local ip="" access
+print_next() {
+	local ip="" access first_hint node_installer version profile
 	ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') || true
 	[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
 	[ -n "$ip" ] || ip="<this-box-ip>"
@@ -2299,46 +2313,50 @@ print_next() {
 	access=$(url_lines "$ip")
 	write_url_file "$access"
 
-	local first_hint
+	version=${TARGET_VERSION:-}
+	[ -n "$version" ] || version=$(tr -d '[:space:]' <"$ROOT/VERSION" 2>/dev/null || true)
+	[ -n "$version" ] || version="unknown"
+	profile=$($TINY && echo tiny || echo standard)
+
+	# The install log is long; a fresh screen with just the facts is what an
+	# operator needs after the health check passes. --verbose keeps the log.
+	clear_screen
+
 	if $NO_SECRET; then
-		first_hint="open the panel above and set the administrator account.
-              The gate is OFF: anyone who can reach this port can create the
-              first account, so do it now, before exposing the port."
+		first_hint="open the panel now and set the administrator account. The gate is OFF."
 	else
-		first_hint="open the entrance above and set the administrator account.
-              The path is used once: after login every page and API lives at /,
-              and the path disappears from the address bar.
-              It is anti-scanning, not authentication — set a real password.
-              There is no bootstrap password and no token to copy."
+		first_hint="open the entrance once and set the administrator account; the path expires after first use."
 	fi
 
-	cat <<EOF
+	node_installer="$ETC_DIR/install.sh"
+	[ -f "$node_installer" ] || node_installer="<path-to-install.sh>"
 
-$access
+	say ""
+	say "  saopanel $version installed"
+	say "  =================================================="
+	say ""
+	say "  version   : $version  (installer $INSTALLER_VERSION, $profile)"
+	say "  root      : $ROOT"
+	say "  url file  : $ETC_DIR/url.txt (0600)"
+	say ""
+	printf '%s\n' "$access" | sed 's/^/  /'
+	say ""
+	say "  first run : $first_hint"
+	say ""
+	say "  manage    : sp                     (status/restart/logs/update/uninstall)"
+	say "              systemctl status $PANEL_SVC"
+	say "              journalctl -u $PANEL_SVC -f"
+	say ""
+	say "  other node: sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
+	say "              then copy $AGENT_TOKEN from this host (0600)"
+	say ""
+	say "  firewall  : allow TCP $PORT; this script never touches iptables/firewalld/ufw."
+	say "  https     : plain HTTP; put a TLS reverse proxy in front before exposing."
+	say "  uninstall : sp uninstall            (keeps data; --purge deletes it)"
+	say ""
 
-  first run : $first_hint
-
-  manage    : sp                     (menu: status/restart/logs/update/uninstall)
-              systemctl status $PANEL_SVC
-              journalctl -u $PANEL_SVC -f
-  health    : $BIN_DIR/saopanel healthcheck -addr 127.0.0.1:$PORT
-  urls      : $BIN_DIR/saopanel url -config $PANEL_CONFIG
-  root      : $ROOT   (kept by --uninstall; only --purge deletes it)
-              state: $STATE_DIR   logs: $LOG_DIR   sites: $WEB_ROOT
-
-  other nodes:
-      sudo bash $PROG --agent-only --server ws://$ip:$PORT/agent
-      then copy $AGENT_TOKEN from this host (0600) — it is the node credential.
-
-  firewall  : allow TCP $PORT yourself if you run one; this script never touches
-              iptables/firewalld/ufw.
-  https     : plain HTTP for now. Put a reverse proxy with TLS in front before
-              exposing this box to the internet (06 §4.4). The gate cookie is
-              marked Secure automatically once the request arrives over HTTPS.
-EOF
 	firewall_advice
 }
-
 # ---- main install path ----------------------------------------------------
 install_panel() {
 	preflight
@@ -2584,6 +2602,9 @@ do_uninstall() {
 if [ "${SAOPANEL_VERBOSE:-0}" = "1" ]; then
 	VERBOSE=true
 fi
+if [ "${SAOPANEL_NO_CLEAR:-0}" = "1" ]; then
+	NO_CLEAR=true
+fi
 
 # ---- entry ---------------------------------------------------------------
 # Test-only source seam: tests/release-signature-test.sh sources this file to
@@ -2605,7 +2626,7 @@ if [ -n "$PRINT_UNIT" ]; then
 	exit 0
 fi
 
-say "saopanel installer $INSTALLER_VERSION"
+say "saopanel installer script $INSTALLER_VERSION"
 $DRY_RUN && say "mode: dry run (no writes, no restarts)"
 if ! $VERBOSE && ! $DRY_RUN; then
 	say "output    : steps only; add --verbose to stream every command"
