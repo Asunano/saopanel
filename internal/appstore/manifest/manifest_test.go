@@ -199,12 +199,13 @@ func TestValidateRejectsUnfinishedReleases(t *testing.T) {
 	cases := map[string]string{
 		"placeholder url": strings.Replace(sample,
 			"https://github.com/o/r/releases", "https://github.com/<org>/<repo>/releases", 1),
-		"bad build":     strings.Replace(sample, "sao-r1", "r1", 1),
-		"unit not ours": strings.Replace(sample, "unit: saopanel-nginx", "unit: nginx", 1),
-		"no size":       strings.Replace(sample, "size: 1388470", "size: 0", 1),
-		"short sha":     strings.Replace(sample, "a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad", "abc", 1),
-		"template left": strings.Replace(sample, "sha256: \"a11c", "sha256: \"<a11c", 1),
-		"remove root":   strings.Replace(sample, `"{prefix}"`, `"/"`, 1),
+		"bad build":              strings.Replace(sample, "sao-r1", "r1", 1),
+		"too many version parts": strings.Replace(sample, "version: 1.31.9", "version: 1.31.9.1.1", 1),
+		"unit not ours":          strings.Replace(sample, "unit: saopanel-nginx", "unit: nginx", 1),
+		"no size":                strings.Replace(sample, "size: 1388470", "size: 0", 1),
+		"short sha":              strings.Replace(sample, "a11c5eeee2e257f4478f0e649f84b0040787d277d2d3e5233952aa6b6dcb80ad", "abc", 1),
+		"template left":          strings.Replace(sample, "sha256: \"a11c", "sha256: \"<a11c", 1),
+		"remove root":            strings.Replace(sample, `"{prefix}"`, `"/"`, 1),
 	}
 	for name, body := range cases {
 		dir := t.TempDir()
@@ -215,6 +216,15 @@ func TestValidateRejectsUnfinishedReleases(t *testing.T) {
 		if _, err := Load(path); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
+	}
+}
+
+// TestFourPartVersion: OpenResty publishes 1.31.9.1, so the manifest identity
+// accepts two to four numeric parts (the first three are not always enough).
+func TestFourPartVersion(t *testing.T) {
+	m := load(t, strings.Replace(sample, "version: 1.31.9", "version: 1.31.9.1", 1))
+	if m.Version != "1.31.9.1" {
+		t.Fatalf("version = %q", m.Version)
 	}
 }
 

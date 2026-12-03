@@ -108,7 +108,7 @@ const PrefixPlaceholder = "{prefix}"
 var (
 	// Two parts is a version too: PostgreSQL releases 16.3, nginx 1.31.9. The
 	// rule is "numbers, dot-separated", not "exactly three of them".
-	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
+	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+){0,2}$`)
 	buildRe   = regexp.MustCompile(`^sao-r[0-9]+$`)
 	shaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	archRe    = regexp.MustCompile(`-linux-(amd64|arm64)\.tar\.gz$`)
@@ -231,7 +231,7 @@ func (m Manifest) validateIdentity() error {
 	case m.Kind != "" && m.Kind != KindService && m.Kind != KindFiles:
 		return fmt.Errorf("kind %q: only %q and %q are supported", m.Kind, KindService, KindFiles)
 	case m.Version == "" || !versionRe.MatchString(m.Version):
-		return fmt.Errorf("version %q is not x.y.z", m.Version)
+		return fmt.Errorf("version %q is not x.y.z (up to four numeric parts)", m.Version)
 	case m.Build == "" || !buildRe.MatchString(m.Build):
 		return fmt.Errorf("build %q is not sao-r<n>", m.Build)
 	}
