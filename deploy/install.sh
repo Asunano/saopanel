@@ -198,7 +198,9 @@ run() {
 	printf 'error: command failed: %s\n' "$*" >&2
 	printf '       last output:\n' >&2
 	tail -n 40 "$RUN_LOG" | sed 's/^/       /' >&2
-	exit 1
+	# Return instead of exit: callers that tolerate failure ("|| true") must
+	# still be able to handle it; set -e aborts everyone else.
+	return 1
 }
 
 cleanup() {
