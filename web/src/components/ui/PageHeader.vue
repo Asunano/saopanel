@@ -51,6 +51,7 @@ withDefaults(
   align-items: center;
   justify-content: flex-end;
   gap: var(--sp-8);
+  margin-left: auto;
 }
 
 @media (max-width: 720px) {
@@ -71,6 +72,10 @@ withDefaults(
   .page-header,
   .page-header-extra {
     justify-content: flex-start;
+  }
+
+  .page-header-extra {
+    margin-left: 0;
   }
 }
 </style>

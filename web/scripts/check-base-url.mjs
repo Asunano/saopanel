@@ -16,7 +16,7 @@ const server = await createServer({
   appType: 'custom',
 })
 try {
-  const mod = await server.ssrLoadModule('/src/views/settings/baseUrl.ts')
+  const mod = await server.ssrLoadModule('/src/views/ai/components/baseUrl.ts')
   const cases = JSON.parse(readFileSync(CASES, 'utf8'))
   let failed = 0
   for (const tc of cases) {

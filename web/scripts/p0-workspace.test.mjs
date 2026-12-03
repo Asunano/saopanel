@@ -94,15 +94,13 @@ test('a page-level tab head sticks below the topbar while nested strips stay loc
   assert.match(css, /background: var\(--color-fill-2\)/)
 })
 
-test('compact PageHeader keeps the expand control next to the description', () => {
+test('PageHeader keeps the action row separate from the phone title', () => {
   const header = read('src/components/ui/PageHeader.vue')
-  assert.match(header, /class="page-header-desc-row"/)
+  assert.match(header, /<h1 class="page-header-title">/)
+  assert.match(header, /<header v-if="\$slots\.extra" class="page-header">/)
   assert.match(header, /\.page-header\s*\{[\s\S]*?flex: 0 0 auto/)
-  assert.match(
-    header,
-    /<div v-if="description" class="page-header-desc-row">[\s\S]*?<p[\s\S]*?<\/p>[\s\S]*?<button/,
-  )
-  assert.match(header, /\.page-header\.is-compact \.page-header-desc\s*\{[\s\S]*?flex: 0 1 auto/)
+  assert.match(header, /\.page-header-extra\s*\{[\s\S]*?margin-left: auto/)
+  assert.match(header, /@media \(max-width: 720px\) \{[\s\S]*?\.page-header-title/)
 })
 
 test('AppShell uses a 208px sider, full-width topbar and keeps theme on mobile', () => {

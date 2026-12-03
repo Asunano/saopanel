@@ -9,6 +9,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/safety/pipeline"
+
+	"golang.org/x/sys/unix"
 )
 
 // MaxUpload is the per-file default from 05 §M1-B (2GB).
@@ -79,7 +82,31 @@ func (m *Module) roots(w http.ResponseWriter, r *http.Request) {
 // the answer. Nothing is created: DecideCreate only classifies.
 func (m *Module) writable(root string) bool {
 	probe := filepath.Join(root, "saopanel-write-probe")
-	return m.deps.Policy.DecideCreate(probe, policy.ModeWrite).Allowed
+	return m.deps.Policy.DecideCreate(probe, policy.ModeWrite).Allowed && processCanWrite(root)
+}
+
+// processCanWrite closes the gap between "policy allows this ring" and "the
+// panel user can actually create here". /opt/saopanel/apps is policy-managed
+// but root-owned for the agent; without this probe the file page offered a
+// new-folder button and then failed with EROFS. Walk up to the nearest
+// existing parent for auto-enrolled roots that do not exist yet.
+func processCanWrite(path string) bool {
+	p := filepath.Clean(path)
+	if _, err := os.Stat(p); err == nil {
+		// An existing root's own mode is authoritative: a writable parent
+		// cannot let the panel create entries inside a 0555 directory.
+		return unix.Access(p, unix.W_OK) == nil
+	}
+	for {
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+		if _, err := os.Stat(p); err == nil {
+			return unix.Access(p, unix.W_OK) == nil
+		}
+	}
 }
 
 func (m *Module) download(w http.ResponseWriter, r *http.Request) {

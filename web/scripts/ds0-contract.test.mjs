@@ -81,15 +81,15 @@ test('density tokens freeze row, header, control, table and page rhythm', () => 
   assert.match(css, /body\[arco-theme='dark'\]/)
 })
 
-test('PageHeader compact keeps the 20px title and one-line description', () => {
+test('PageHeader keeps the desktop title behind the breadcrumb and paints it on phones', () => {
   const header = read('src/components/ui/PageHeader.vue')
   const list = read('src/components/ui/ListPage.vue')
   assert.match(header, /compact\?: boolean/)
   assert.match(header, /descriptionCollapsible\?: boolean/)
+  assert.match(header, /class="page-header-title"/)
+  assert.match(header, /position: absolute/)
+  assert.match(header, /@media \(max-width: 720px\)/)
   assert.match(header, /font-size: var\(--fs-page\)/)
-  assert.match(header, /white-space: nowrap/)
-  assert.match(header, /text-overflow: ellipsis/)
-  assert.match(header, /:aria-expanded="open"/)
   assert.match(list, /:compact="compactHeader"/)
 })
 

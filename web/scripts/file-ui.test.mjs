@@ -344,7 +344,9 @@ test('table scrolls inside its card on narrow screens', () => {
 })
 
 test('file toolbar constrains the root picker and hides a redundant root crumb', () => {
-  const toolbar = read('src/views/file/components/FileToolbar.vue')
+  const toolbar =
+    read('src/views/file/components/FileToolbar.vue') +
+    read('src/views/file/components/FileToolbar.css')
   assert.match(toolbar, /class="roots-wrap"/)
   assert.match(toolbar, /<nav v-if="breadcrumbs\.length > 1"/)
   assert.match(toolbar, /\.roots-wrap \{\s*width: var\(--size-280\);/)

@@ -6,8 +6,10 @@ package file
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,12 @@ func (m *Module) listTool() tool.Tool {
 				return nil, err
 			}
 			des, err := os.ReadDir(real)
+			if errors.Is(err, fs.ErrNotExist) {
+				// A policy root may not have been created yet (a new workspace
+				// slot). An empty listing is the honest answer; ENOENT here was
+				// surfacing as an internal 500 on the file page.
+				return map[string]any{"path": real, "entries": []entry{}}, nil
+			}
 			if err != nil {
 				return nil, err
 			}

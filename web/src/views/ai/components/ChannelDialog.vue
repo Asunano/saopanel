@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// Add or edit a channel: one endpoint and one key. Models are added on the
-// channel card afterwards, either from the upstream list or by hand.
+// Add or edit a channel: one endpoint and one key, plus the first batch of
+// models. The upstream list is fetched from the same URL/key the chat call will
+// use, so saving a provider does not leave the operator with an empty model
+// list and a disabled save button.
 import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
+  UiCheckbox,
   UiForm,
   UiFormItem,
   UiInput,
@@ -16,11 +19,13 @@ import {
 } from '../../../components/ui'
 import {
   AiRequestError,
+  addChannelModels,
   fetchChannelModels,
   saveChannel,
+  updateModel,
   type AiChannel,
 } from '../../../api/ai'
-import { baseUrlHint, baseUrlOk } from './baseUrl'
+import { baseUrlHint, baseUrlOk, normalizeBaseUrl } from './baseUrl'
 
 const props = defineProps<{
   visible: boolean
@@ -36,10 +41,27 @@ const form = ref({ name: '', kind: 'openai', base_url: '', key: '' })
 const busy = ref(false)
 const testing = ref(false)
 const probe = ref<{ ok: boolean; text: string } | null>(null)
+const fetched = ref<string[]>([])
+const picked = ref<string[]>([])
+const manualModel = ref('')
 
 const title = computed(() => (props.channel ? '编辑渠道' : '添加模型提供商'))
-const baseOk = computed(() => baseUrlOk(form.value.base_url))
+const normalizedBase = computed(() => normalizeBaseUrl(form.value.base_url))
+const baseOk = computed(() => baseUrlOk(normalizedBase.value))
 const baseHint = computed(() => baseUrlHint(form.value.base_url))
+const existingModels = computed(() => new Set((props.channel?.models ?? []).map((m) => m.model)))
+const modelCandidates = computed(() => fetched.value.filter((name) => !existingModels.value.has(name)))
+const manualNames = computed(() =>
+  manualModel.value
+    .split(/[\n,，;；]+/)
+    .map((name) => name.trim())
+    .filter(Boolean),
+)
+const toAdd = computed(() =>
+  [...new Set([...picked.value, ...manualNames.value])].filter(
+    (name) => name && !existingModels.value.has(name),
+  ),
+)
 const canSubmit = computed(
   () => Boolean(form.value.kind) && baseOk.value && !busy.value,
 )
@@ -56,11 +78,20 @@ watch(
     testing.value = false
     probe.value = null
     const channel = props.channel
+    fetched.value = []
+    picked.value = []
+    manualModel.value = ''
     form.value = channel
       ? { name: channel.name, kind: channel.kind, base_url: channel.base_url, key: '' }
       : { name: '', kind: 'openai', base_url: '', key: '' }
   },
 )
+
+function toggleModel(name: string, on: string | number | boolean) {
+  picked.value = Boolean(on)
+    ? [...new Set([...picked.value, name])]
+    : picked.value.filter((item) => item !== name)
+}
 
 function failureText(e: unknown): string {
   return e instanceof AiRequestError ? e.message : e instanceof Error ? e.message : String(e)
@@ -78,14 +109,18 @@ async function runTest() {
     const models = draft
       ? await fetchChannelModels({
           kind: form.value.kind,
-          base_url: form.value.base_url.trim(),
+          base_url: normalizedBase.value,
           key: form.value.key.trim() || undefined,
         })
       : await fetchChannelModels({ id: props.channel?.id })
+    fetched.value = models
+    picked.value = models.filter((name) => !existingModels.value.has(name))
     probe.value = models.length
-      ? { ok: true, text: `连接成功：上游返回 ${models.length} 个模型` }
+      ? { ok: true, text: `连接成功：上游返回 ${models.length} 个模型，已勾选可添加项` }
       : { ok: false, text: '连接成功，但上游没有返回模型；可以手动添加模型名' }
   } catch (e) {
+    fetched.value = []
+    picked.value = []
     probe.value = { ok: false, text: `连接失败：${failureText(e)}` }
   } finally {
     testing.value = false
@@ -101,12 +136,33 @@ async function submit() {
       id: props.channel?.id,
       name: form.value.name.trim(),
       kind: form.value.kind,
-      base_url: form.value.base_url.trim(),
+      base_url: normalizedBase.value,
       key: form.value.key.trim() || undefined,
     })
-    toast.success(props.channel ? '渠道已更新' : '渠道已添加')
-    emit('saved', channel)
     saved = true
+    emit('saved', channel)
+    const names = toAdd.value
+    if (names.length) {
+      try {
+        const updated = await addChannelModels(
+          channel.id,
+          names.map((model) => ({ model })),
+        )
+        if (!updated.models.some((m) => m.enabled)) {
+          const first = updated.models.find((m) => names.includes(m.model))
+          if (first) await updateModel(first.id, { enabled: true })
+        }
+        toast.success(
+          `${props.channel ? '渠道已更新' : '渠道已添加'}，并添加 ${names.length} 个模型`,
+        )
+      } catch (e) {
+        // The channel is already saved; do not make the operator repeat it.
+        reportError(e)
+        toast.warning('渠道已保存，但模型添加失败；可在渠道卡片里重试')
+      }
+    } else {
+      toast.success(props.channel ? '渠道已更新' : '渠道已添加')
+    }
   } catch (e) {
     reportError(e)
   } finally {
@@ -147,6 +203,29 @@ function close() {
           :placeholder="channel ? '留空沿用已保存的 Key' : 'sk-...（Ollama 可留空）'"
           autocomplete="off"
         />
+      </UiFormItem>
+      <UiFormItem label="模型">
+        <div class="field-stack">
+          <p class="hint">
+            点击「测试连接」获取上游模型并勾选，也可以在下面手动填写；保存渠道后一起添加。
+          </p>
+          <div v-if="modelCandidates.length" class="model-list">
+            <UiCheckbox
+              v-for="name in modelCandidates"
+              :key="name"
+              :model-value="picked.includes(name)"
+              @update:model-value="toggleModel(name, $event)"
+            >
+              <span class="mono">{{ name }}</span>
+            </UiCheckbox>
+          </div>
+          <UiInput
+            v-model="manualModel"
+            placeholder="手动添加模型名，多个用逗号或换行分隔"
+            allow-clear
+          />
+          <p class="hint">将添加 {{ toAdd.length }} 个模型；第一个模型会自动设为当前模型。</p>
+        </div>
       </UiFormItem>
     </UiForm>
 
@@ -190,5 +269,21 @@ function close() {
   flex-direction: column;
   flex: 1 1 100%;
   min-width: 0;
+}
+
+.model-list {
+  display: flex;
+  max-height: var(--size-200);
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow: auto;
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
 }
 </style>

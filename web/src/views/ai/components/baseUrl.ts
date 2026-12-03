@@ -7,6 +7,15 @@
 
 const SCHEME = /^https?:\/\//i
 
+// A bare host is the most common copy/paste from a provider console. The
+// backend requires the path to end in /v1, so the form supplies it instead of
+// leaving the save button mysteriously disabled.
+export function normalizeBaseUrl(raw: string): string {
+  const s = raw.trim().replace(/\/+$/, '')
+  if (/^https?:\/\/[^/]+$/i.test(s)) return `${s}/v1`
+  return s
+}
+
 export function baseUrlOk(raw: string): boolean {
   const s = raw.trim()
   if (!s || /[?#\\]/.test(s) || /\s/.test(s)) return false
@@ -39,7 +48,11 @@ export function baseUrlOk(raw: string): boolean {
 }
 
 export function baseUrlHint(raw: string): string {
-  if (raw.trim() && !baseUrlOk(raw)) {
+  const s = raw.trim()
+  if (s && /^https?:\/\/[^/]+$/i.test(s.replace(/\/+$/, ''))) {
+    return `将自动补全为 ${normalizeBaseUrl(s)}`
+  }
+  if (s && !baseUrlOk(s)) {
     return 'Base URL 只填到 /v1，不要带 /chat/completions、query 或大写 /V1'
   }
   return '只填到 /v1：OpenAI 用 https://api.openai.com/v1，Ollama 用 http://127.0.0.1:11434/v1；不要带 /chat/completions'

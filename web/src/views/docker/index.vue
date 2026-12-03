@@ -38,8 +38,22 @@ const route = useRoute()
 const router = useRouter()
 const isAdmin = computed(() => session.user?.role === 'admin')
 
-function reasonText(code: string | undefined, fallback: string): string {
-  return localizeApiMessage(code || fallback, '')
+function reasonMessage(code: string | undefined, message: string | undefined): string {
+  if (!message) return 'agent 没有返回可用的 Docker 状态'
+  return localizeApiMessage(code || '', message)
+}
+
+const REASON_LABEL: Record<string, string> = {
+  node_offline: '节点离线',
+  docker_disabled: '未启用',
+  docker_unavailable: 'daemon 不可用',
+  permission_denied: '权限不足',
+  timeout: '请求超时',
+}
+
+function reasonTag(code: string | undefined, fallback: string): string {
+  const key = code || fallback
+  return REASON_LABEL[key] ?? key
 }
 const status = ref<DockerStatus | null>(null)
 const loading = ref(false)
@@ -158,10 +172,10 @@ watch(tab, () => {
             Docker socket 等价于 root，请只在可信宿主机上开启。
             <div class="tags">
               <UiTag size="small" color="orange">
-                {{ reasonText(status.reason_code, 'docker_disabled') }}
+                {{ reasonTag(status.reason_code, 'docker_disabled') }}
               </UiTag>
             </div>
-            <p v-if="status.reason" class="hint">{{ status.reason }}</p>
+            <p v-if="status.reason" class="hint">{{ reasonMessage(status.reason_code, status.reason) }}</p>
           </UiAlert>
           <div class="setup">
             <p class="step-title">1. 打开「访问设置」开启（推荐）</p>
@@ -195,9 +209,9 @@ watch(tab, () => {
           type="error"
           title="Docker daemon 不可用"
         >
-          <p>{{ status.reason || 'agent 没有返回可用的 Docker 状态' }}</p>
+          <p>{{ reasonMessage(status.reason_code, status.reason) }}</p>
           <div class="tags">
-            <UiTag size="small" color="red">{{ reasonText(status.reason_code, 'docker_unavailable') }}</UiTag>
+            <UiTag size="small" color="red">{{ reasonTag(status.reason_code, 'docker_unavailable') }}</UiTag>
             <UiTag v-if="status.socket" size="small" color="gray">{{ status.socket }}</UiTag>
           </div>
           <p class="hint">
