@@ -1,5 +1,6 @@
 // The store endpoints: list, and one POST per action. Same shape as api.ts —
 // JSON in, JSON out, errors carry a code the page can map.
+import { localizeApiMessage } from '../errors'
 
 export interface AppProgress {
   percent: number
@@ -56,12 +57,16 @@ export interface AppUpgradeResult {
   apps: AppView[]
 }
 
+
 export class AppError extends Error {
+  readonly rawMessage: string
+
   constructor(
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

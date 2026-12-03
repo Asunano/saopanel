@@ -171,6 +171,19 @@ type Disk struct {
 	TotalKB uint64  `json:"total_kb"`
 	UsedKB  uint64  `json:"used_kb"`
 	UsedPct float64 `json:"used_pct"`
+	// IO is per physical device, not a mount point: the dashboard lets the
+	// operator pick several disks and shows throughput rather than fill level.
+	IO []DiskIO `json:"io,omitempty"`
+}
+
+// DiskIO is one block device's delta since the previous collector sample.
+type DiskIO struct {
+	Name      string  `json:"name"`
+	ReadBps   float64 `json:"read_bps"`
+	WriteBps  float64 `json:"write_bps"`
+	ReadIOPS  float64 `json:"read_iops"`
+	WriteIOPS float64 `json:"write_iops"`
+	AwaitMs   float64 `json:"await_ms,omitempty"`
 }
 
 // Net is the aggregate non-loopback interface traffic from /proc/net/dev.
@@ -181,6 +194,18 @@ type Net struct {
 	TXBytes uint64  `json:"tx_bytes"`
 	RXBps   float64 `json:"rx_bps,omitempty"`
 	TXBps   float64 `json:"tx_bps,omitempty"`
+	// Interfaces keeps the per-NIC counters; the aggregate fields above stay
+	// for older clients and for the host card.
+	Interfaces []NetInterface `json:"interfaces,omitempty"`
+}
+
+// NetInterface is one non-loopback NIC's delta since the previous sample.
+type NetInterface struct {
+	Name    string  `json:"name"`
+	RXBytes uint64  `json:"rx_bytes"`
+	TXBytes uint64  `json:"tx_bytes"`
+	RXBps   float64 `json:"rx_bps"`
+	TXBps   float64 `json:"tx_bps"`
 }
 
 // JobRun asks the agent to perform one privileged job. An app job carries only

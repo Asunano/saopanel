@@ -4,6 +4,7 @@
 // what the operator was reading.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getRedisKey, scanRedisKeys, type RedisValue } from '../../../api/redis'
+import { describeApiError } from '../../../errors'
 import {
   EmptyState,
   Toolbar,
@@ -17,6 +18,7 @@ import {
 import RedisBackups from './RedisBackups.vue'
 import RedisKeyPane from './RedisKeyPane.vue'
 
+defineProps<{ offline?: boolean }>()
 const emit = defineEmits<{ (e: 'changed'): void; (e: 'refresh'): void }>()
 
 const pattern = ref('*')
@@ -45,14 +47,6 @@ const rightTabs = [
 const page = computed(() => history.value.length + 1)
 const filtered = computed(() => pattern.value.trim() !== '' && pattern.value.trim() !== '*')
 
-function describe(e: unknown): string {
-  const coded = e as { code?: unknown; message?: unknown }
-  if (typeof coded?.code === 'string' && typeof coded?.message === 'string') {
-    return `${coded.code}: ${coded.message}`
-  }
-  return e instanceof Error ? e.message : String(e)
-}
-
 async function loadPage(at: string, push: boolean) {
   scanLoading.value = true
   try {
@@ -65,7 +59,7 @@ async function loadPage(at: string, push: boolean) {
     nextCursor.value = result.cursor || '0'
     scanError.value = ''
   } catch (e) {
-    scanError.value = describe(e)
+    scanError.value = describeApiError(e)
   } finally {
     scanLoading.value = false
   }
@@ -101,7 +95,7 @@ async function openKey(key: string) {
   try {
     detail.value = await getRedisKey(key)
   } catch (e) {
-    detailError.value = describe(e)
+    detailError.value = describeApiError(e)
   } finally {
     detailLoading.value = false
   }
@@ -173,7 +167,7 @@ defineExpose({ reload: () => loadPage(currentCursor.value, false) })
         </template>
       </Toolbar>
 
-      <UiAlert v-if="scanError" type="error" title="Keyspace 读取失败">
+      <UiAlert v-if="scanError && !offline" type="error" title="Keyspace 读取失败">
         {{ scanError }}
         <template #action>
           <UiButton size="small" @click="search">重试</UiButton>

@@ -3,6 +3,7 @@
 // spend/success, the SVG answers "which tool is hot", and coverage shows which
 // modules the assistant never reaches.
 import { computed, onMounted, ref } from 'vue'
+import { describeApiError } from '../../../errors'
 import {
   UiAlert, UiButton, UiCard, UiEmpty, UiSkeleton, UiTag, reportError,
 } from '../../../components/ui'
@@ -42,7 +43,7 @@ async function load() {
     stats.value = await getAiStats(range.value)
     error.value = ''
   } catch (e) {
-    error.value = reportError(e, '读取 AI 观测数据失败')
+    error.value = describeApiError(e, '读取 AI 观测数据失败')
   } finally {
     loading.value = false
   }

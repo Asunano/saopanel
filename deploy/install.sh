@@ -115,6 +115,7 @@ UNIT_DIR=/etc/systemd/system
 NGINX_CONF_DIR=/etc/nginx/conf.d
 PANEL_SVC=saopanel
 AGENT_SVC=saopanel-agent
+UPDATE_SVC=saopanel-update
 SVC_USER=saopanel
 # WEB_USER is the account site PHP runs as. An app names it in its manifest
 # (runtime.user) and the installer is the only thing that creates it: a package
@@ -1691,6 +1692,7 @@ write_config() {
 		update_block="
 update:
   enabled: true
+  auto_install: false
   channel: stable
   pubkey: \"$RELEASE_PUBKEY\""
 	fi
@@ -1911,6 +1913,91 @@ EOF
 # /etc/systemd/system at it. Returns 0 when the unit or its symlink changed, 1
 # when both were already right; the caller uses that to decide whether the
 # running service has to be restarted.
+update_runner_script() {
+	cat <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$ROOT"
+REQ="\$ROOT/state/update.request"
+INSTALLER="\$ROOT/etc/install.sh"
+[ -f "\$REQ" ] || exit 0
+version=\$(head -n 1 "\$REQ" | tr -d '[:space:]')
+case "\$version" in
+'' | *[!A-Za-z0-9._+-]*)
+	rm -f "\$REQ"
+	echo "update-runner: invalid version" >&2
+	exit 64
+	;;
+esac
+rm -f "\$REQ"
+[ -x "\$INSTALLER" ] || {
+	echo "update-runner: \$INSTALLER is missing" >&2
+	exit 65
+}
+echo "update-runner: installing \$version"
+exec /bin/bash "\$INSTALLER" --upgrade --version "\$version" --no-clear
+EOF
+}
+
+update_service_unit() {
+	cat <<EOF
+[Unit]
+Description=saopanel updater
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$BIN_DIR/update-runner
+TimeoutStartSec=900
+Nice=10
+EOF
+}
+
+update_path_unit() {
+	cat <<EOF
+[Unit]
+Description=Watch for saopanel update requests
+
+[Path]
+PathExists=$STATE_DIR/update.request
+Unit=$UPDATE_SVC.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# install_path_unit mirrors install_unit for a .path unit; install_unit hardcodes
+# the .service suffix.
+install_path_unit() { # name content
+	local name=$1 content=$2
+	local body="$UNIT_SRC_DIR/$name.path" link="$UNIT_DIR/$name.path"
+	if file_equals "$body" "$content"; then
+		note "unit    : $name.path unchanged"
+	else
+		write_file "$body" 0644 root:root "$content"
+		note "unit    : $body written"
+	fi
+	if [ -L "$link" ] && [ "$(readlink "$link")" = "$body" ]; then
+		note "unit    : $link -> $body (unchanged)"
+	else
+		run rm -f "$link"
+		run ln -s "$body" "$link"
+		note "unit    : $link -> $body"
+		return 0
+	fi
+	return 1
+}
+
+install_update_units() {
+	local changed=false
+	write_file "$BIN_DIR/update-runner" 0755 root:root "$(update_runner_script)"
+	if install_unit "$UPDATE_SVC" "$(update_service_unit)"; then changed=true; fi
+	if install_path_unit "$UPDATE_SVC" "$(update_path_unit)"; then changed=true; fi
+	$changed && return 0 || return 1
+}
+
 install_unit() { # name content
 	local name=$1 content=$2
 	local body="$UNIT_SRC_DIR/$name.service" link="$UNIT_DIR/$name.service"
@@ -2523,6 +2610,7 @@ install_panel() {
 	if ! $NO_AGENT; then
 		if install_unit "$AGENT_SVC" "$(agent_unit)"; then unit_changed=true; fi
 	fi
+	if install_update_units; then unit_changed=true; fi
 
 	step "8b/12 host nginx include"
 	install_nginx_include
@@ -2532,11 +2620,14 @@ install_panel() {
 	if $DRY_RUN; then
 		run systemctl daemon-reload
 		run systemctl enable --quiet "$PANEL_SVC"
+		run systemctl enable --quiet "$UPDATE_SVC.path"
 		run systemctl restart "$PANEL_SVC"
 		note "[dry-run] would then poll /healthz for up to 10s and roll back if it stays down"
 	else
 		systemctl daemon-reload
 		systemctl enable --quiet "$PANEL_SVC"
+		systemctl enable --quiet "$UPDATE_SVC.path" 2>/dev/null || true
+		systemctl start "$UPDATE_SVC.path" 2>/dev/null || warn "update path unit did not start; web update will stay unavailable"
 		# Re-running with nothing changed must not bounce a working service;
 		# only a new binary or a rewritten unit earns a restart.
 		local new_ver
@@ -2628,6 +2719,10 @@ do_uninstall() {
 		note "binaries and units are removed; state/, www/, data/, etc/ and log/ are kept"
 	fi
 
+	# Stop the path watcher first: otherwise a leftover update.request could
+	# retrigger the updater while the rest of the tree is being removed.
+	run systemctl disable --now "$UPDATE_SVC.path" 2>/dev/null || true
+
 	# Units that were never installed are not an error here: uninstall must work
 	# on a half-installed box too. /etc/systemd/system only holds the symlinks —
 	# the bodies go with units/ below.
@@ -2660,6 +2755,8 @@ do_uninstall() {
 	run rm -f "$NGINX_CONF_DIR/saopanel.conf"
 	run rm -f /etc/logrotate.d/saopanel
 
+	run rm -f "$UNIT_DIR/$UPDATE_SVC.path" "$UNIT_SRC_DIR/$UPDATE_SVC.path"
+	run rm -f "$BIN_DIR/update-runner"
 	run rm -f "$BIN_DIR/saopanel" "$BIN_DIR/saopanel.prev"
 	run rm -f "$BIN_DIR/saopanel-agent" "$BIN_DIR/saopanel-agent.prev"
 	run rm -f "$BIN_DIR/sp" /usr/local/bin/sp

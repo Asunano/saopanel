@@ -78,6 +78,7 @@ export interface UpdateStatus {
   arch: string
   channel: 'stable' | 'beta' | string
   enabled: boolean
+  auto_install: boolean
   available: boolean
   latest: string
   checked_at: string
@@ -98,6 +99,7 @@ export interface UpdateStatus {
 
 export interface UpdateSettingsUpdate {
   enabled: boolean
+  auto_install: boolean
   channel: string
   url: string
   pubkey: string
@@ -116,6 +118,18 @@ export function saveUpdateSettings(body: UpdateSettingsUpdate): Promise<UpdateSt
 
 export function checkUpdate(): Promise<UpdateStatus> {
   return request<UpdateStatus>('/api/settings/update/check', { method: 'POST' })
+}
+
+export interface UpdateApplyResult {
+  started: boolean
+  version: string
+}
+
+export function applyUpdate(version: string): Promise<UpdateApplyResult> {
+  return request<UpdateApplyResult>('/api/settings/update/apply', {
+    method: 'POST',
+    body: JSON.stringify({ version }),
+  })
 }
 
 export interface RemoteBackupLocalView {

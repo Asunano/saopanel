@@ -232,7 +232,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
         :title="tasks.length ? '没有匹配的任务' : '还没有计划任务'"
         :reason="tasks.length ? '当前类型或搜索词没有匹配记录。' : '创建第一条任务后，调度状态会显示在这里。'"
         :next="tasks.length ? '清除筛选后查看全部任务。' : '任务可以运行 Shell、备份、URL 检查或日志清理。'"
-        :cta="tasks.length ? '清除筛选' : '新建任务'"
+        :cta="tasks.length ? '清除筛选' : ''"
         @action="emptyAction"
       />
     </template>

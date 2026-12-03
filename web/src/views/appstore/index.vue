@@ -10,7 +10,6 @@ import {
 } from '../../components/ui'
 import {
   act,
-  AppError,
   getIndex,
   listApps,
   refreshIndex,
@@ -19,6 +18,7 @@ import {
   type AppView,
 } from '../../api/appstore'
 import { session } from '../../state'
+import { describeApiError } from '../../errors'
 import AppActionModal from './components/AppActionModal.vue'
 import AppStoreFilters from './components/AppStoreFilters.vue'
 import AppDetailModal from './components/AppDetailModal.vue'
@@ -75,17 +75,13 @@ const filteredApps = computed(() => {
 
 const hasFilter = computed(() => filter.value !== 'all' || search.value.trim() !== '')
 
-function describe(e: unknown): string {
-  return e instanceof AppError ? `${e.code}: ${e.message}` : String(e)
-}
-
 async function loadApps() {
   if (!loadedOnce.value) loading.value = true
   try {
     apps.value = await listApps()
     error.value = ''
   } catch (e) {
-    error.value = describe(e)
+    error.value = describeApiError(e)
   } finally {
     loading.value = false
     loadedOnce.value = true
@@ -99,7 +95,7 @@ async function loadIndex() {
     index.value = await getIndex()
     indexError.value = ''
   } catch (e) {
-    indexError.value = describe(e)
+    indexError.value = describeApiError(e)
   } finally {
     indexLoading.value = false
   }
@@ -116,7 +112,7 @@ async function refreshSignedIndex() {
     error.value = ''
     toast.success(`索引已刷新，共 ${result.manifest_count} 个应用`)
   } catch (e) {
-    indexError.value = describe(e)
+    indexError.value = describeApiError(e)
     toast.error('索引刷新失败，继续使用上一份可用缓存')
   } finally {
     refreshing.value = false
@@ -155,7 +151,7 @@ async function confirmAction() {
     error.value = ''
     toast.success(label)
   } catch (e) {
-    action.value.error = describe(e)
+    action.value.error = describeApiError(e)
   } finally {
     busy.value = ''
   }
@@ -168,7 +164,7 @@ async function run(op: string, app: AppView) {
     error.value = ''
     toast.success(`${app.name}：操作已提交`)
   } catch (e) {
-    error.value = describe(e)
+    error.value = describeApiError(e)
   } finally {
     busy.value = ''
   }
@@ -201,7 +197,7 @@ onUnmounted(() => {
       description="安装、升级和运行面板托管的应用；升级失败会保留旧版本，操作可审计。"
     >
       <template #extra>
-        <UiButton :loading="loading" @click="loadApps">刷新应用</UiButton>
+        <UiButton :loading="loading" @click="loadApps">刷新状态</UiButton>
         <UiButton
           v-if="isAdmin"
           type="primary"
@@ -209,7 +205,7 @@ onUnmounted(() => {
           :disabled="!index?.configured"
           @click="refreshSignedIndex"
         >
-          刷新索引
+          更新索引
         </UiButton>
       </template>
     </PageHeader>
@@ -222,7 +218,7 @@ onUnmounted(() => {
       <IndexStatusBar v-else-if="index" class="store-index" :status="index" />
       <StoreNotices
         :index="index"
-        :index-error="indexError"
+        :index-error="apps.length === 0 && error ? '' : indexError"
         :error="error"
         :has-apps="apps.length > 0"
         :is-admin="isAdmin"

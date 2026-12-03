@@ -45,6 +45,7 @@ type Collector struct {
 	prevAt time.Time
 	hasPre bool
 	net    netState
+	diskIO diskIOState
 
 	staticOnce sync.Once
 	static     cpuStatic
@@ -78,6 +79,7 @@ func (c *Collector) Snapshot() protocol.Snapshot {
 	snap.Mem = c.mem()
 	snap.Load = c.load()
 	snap.Disk = diskUsage("/")
+	snap.Disk.IO = c.diskStats()
 	snap.Net = c.netUsage()
 	snap.Services = c.services()
 	return snap

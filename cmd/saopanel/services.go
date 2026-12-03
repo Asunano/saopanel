@@ -130,6 +130,7 @@ func updateSettings(cfg config.Config) update.Settings {
 	s := cfg.ResolvedUpdate()
 	return update.Settings{
 		Enabled:       s.Enabled,
+		AutoInstall:   s.AutoInstall,
 		Channel:       s.Channel,
 		URL:           s.URL,
 		PubKey:        s.PubKey,

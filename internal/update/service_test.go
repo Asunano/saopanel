@@ -92,6 +92,47 @@ func testService(t *testing.T, fs *feedServer, pub string, current string) (*Ser
 	}), clock
 }
 
+func TestAutoInstallRequestsTheAvailableVersion(t *testing.T) {
+	_, priv, pub := keyPair(t)
+	fs := newFeedServer(t, priv, feed(release("0.2.0", "amd64", "arm64")))
+	svc, _ := testService(t, fs, pub, "0.1.0")
+	st := svc.Settings()
+	st.AutoInstall = true
+	svc.ApplySettings(st)
+	status, err := svc.CheckNow(context.Background())
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if !status.Available {
+		t.Fatalf("status = %+v", status)
+	}
+	raw, err := os.ReadFile(filepath.Join(svc.opts.DataDir, "state", "update.request"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "0.2.0\n" {
+		t.Fatalf("request = %q", raw)
+	}
+}
+
+func TestRequestInstallWritesTheRootRequest(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Options{DataDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err := svc.RequestInstall("0.2.0"); err != nil {
+		t.Fatalf("RequestInstall: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "state", "update.request"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "0.2.0\n" {
+		t.Fatalf("request = %q", raw)
+	}
+	if err := svc.RequestInstall("bad;version"); err == nil {
+		t.Fatal("unsafe version accepted")
+	}
+}
+
 func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey, string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)

@@ -92,6 +92,9 @@ export function takeoverErrorHint(code?: string, status?: number): string {
 
 export function describeTakeoverError(error: unknown): string {
   if (error instanceof ApiError) {
+    // Every known takeover code already has a complete sentence; appending the
+    // backend code and English detail only made the card longer.
+    if (TAKEOVER_ERROR_HINTS[error.code]) return TAKEOVER_ERROR_HINTS[error.code]
     const hint = takeoverErrorHint(error.code, error.status)
     return `${hint}（${error.code}${error.status ? ` / HTTP ${error.status}` : ''}）：${error.message}`
   }

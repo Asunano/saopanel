@@ -56,6 +56,9 @@ var writeExemptPaths = []string{
 	// editing a user file. The archive format never reaches the panel's
 	// write pipeline.
 	"internal/backup/",
+	// The update request is a panel-owned control file consumed by the root
+	// updater path unit, not a user file; no approval or snapshot governs it.
+	"internal/update/",
 	// The provider's master key is a credential file like the agent token,
 	// not a user file: it never passes through the pipeline because no
 	// approval or snapshot may govern it (08 §6 ①).

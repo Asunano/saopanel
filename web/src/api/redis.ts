@@ -1,6 +1,7 @@
 // Redis status, keyspace, key detail and backup endpoints. Every response is
 // JSON except the RDB download; the download URL is used by an anchor so the
 // browser streams the file through the HttpOnly session cookie.
+import { localizeApiMessage } from '../errors'
 
 export interface RedisConfig {
   maxmemory: string
@@ -79,13 +80,17 @@ export interface RedisBackupList {
   count: number
 }
 
+
 export class RedisApiError extends Error {
+  readonly rawMessage: string
+
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

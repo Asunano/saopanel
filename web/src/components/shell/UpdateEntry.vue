@@ -22,6 +22,13 @@ async function loadBadge() {
   try {
     const status = await getUpdateSettings()
     available.value = !!status.available
+    if (status.available && !status.auto_install && status.latest) {
+      const key = `saopanel-update-prompt:${status.latest}`
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1')
+        open.value = true
+      }
+    }
   } catch {
     available.value = false
   }

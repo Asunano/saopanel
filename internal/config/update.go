@@ -36,6 +36,7 @@ const (
 // default) and an explicit empty string (do not check) stay distinguishable.
 type Update struct {
 	Enabled       *bool   `yaml:"enabled"`
+	AutoInstall   *bool   `yaml:"auto_install"`
 	Channel       string  `yaml:"channel"`
 	URL           *string `yaml:"url"`
 	PubKey        string  `yaml:"pubkey"`
@@ -46,6 +47,7 @@ type Update struct {
 // settings API. Every field is printable; PubKey is public key material.
 type UpdateSettings struct {
 	Enabled       bool   `json:"enabled"`
+	AutoInstall   bool   `json:"auto_install"`
 	Channel       string `json:"channel"`
 	URL           string `json:"url"`
 	PubKey        string `json:"pubkey"`
@@ -56,6 +58,7 @@ type UpdateSettings struct {
 func (c Config) ResolvedUpdate() UpdateSettings {
 	out := UpdateSettings{
 		Enabled:       c.Update.Enabled == nil || *c.Update.Enabled,
+		AutoInstall:   c.Update.AutoInstall != nil && *c.Update.AutoInstall,
 		Channel:       strings.ToLower(strings.TrimSpace(c.Update.Channel)),
 		URL:           DefaultUpdateURL,
 		PubKey:        strings.TrimSpace(c.Update.PubKey),
@@ -91,6 +94,7 @@ func (c *Config) applyUpdateEnv(lookup func(string) (string, bool)) {
 		}
 	}
 	overrideBoolPtr(lookup, "SAOPANEL_UPDATE_ENABLED", &c.Update.Enabled)
+	overrideBoolPtr(lookup, "SAOPANEL_UPDATE_AUTO_INSTALL", &c.Update.AutoInstall)
 	override("SAOPANEL_UPDATE_CHANNEL", &c.Update.Channel)
 	override("SAOPANEL_UPDATE_PUBKEY", &c.Update.PubKey)
 	if c.Update.PubKey == "" {
@@ -142,6 +146,7 @@ func SaveUpdateSettings(path string, in UpdateSettings) error {
 		return fmt.Errorf("%s: top level must be a mapping", path)
 	}
 	setNested(root, []string{"update", "enabled"}, boolNode(u.Enabled))
+	setNested(root, []string{"update", "auto_install"}, boolNode(u.AutoInstall))
 	setNested(root, []string{"update", "channel"}, strNode(u.Channel))
 	setNested(root, []string{"update", "url"}, strNode(u.URL))
 	setNested(root, []string{"update", "pubkey"}, strNode(u.PubKey))

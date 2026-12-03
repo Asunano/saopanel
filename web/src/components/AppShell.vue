@@ -223,6 +223,7 @@ onBeforeUnmount(() => {
             v-for="g in groups"
             :key="g.group"
             class="nav-group"
+            :class="{ 'is-unlabeled': !g.showTitle }"
             role="group"
             :aria-label="g.group"
           >

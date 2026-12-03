@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { FileRoot } from '../../../api/file'
 import { UiButton, UiInput, UiSelect } from '../../../components/ui'
+import FileMoreMenu from './FileMoreMenu.vue'
 
 const props = defineProps<{
   roots: FileRoot[]
@@ -111,7 +112,11 @@ function pick(event: Event) {
         上传文件
       </UiButton>
       <UiButton :disabled="!writable || busy" @click="emit('mkdir')">新建文件夹</UiButton>
-      <UiButton :disabled="!selectedCount || busy" @click="emit('compress')">
+      <UiButton
+        class="compress-btn"
+        :disabled="!selectedCount || busy"
+        @click="emit('compress')"
+      >
         压缩所选<span v-if="selectedCount">（{{ selectedCount }}）</span>
       </UiButton>
       <span v-if="selectedCount" class="hint">已选 {{ selectedCount }} 项</span>
@@ -124,6 +129,14 @@ function pick(event: Event) {
         <span>{{ uploadProgress }}%</span>
       </span>
       <span class="spacer" />
+      <FileMoreMenu
+        :selected-count="selectedCount"
+        :busy="busy"
+        :view="view"
+        @compress="emit('compress')"
+        @trash="emit('trash')"
+        @view="emit('view', $event)"
+      />
       <div class="view-toggle" role="group" aria-label="文件视图">
         <button
           type="button"
@@ -142,199 +155,10 @@ function pick(event: Event) {
           卡片
         </button>
       </div>
-      <UiButton size="small" @click="emit('trash')">回收站</UiButton>
+      <UiButton class="trash-btn" size="small" @click="emit('trash')">回收站</UiButton>
       <input ref="fileInput" type="file" class="hidden-input" multiple @change="pick" />
     </div>
   </div>
 </template>
 
-<style scoped>
-.toolbar {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.row {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.spacer {
-  flex: 1 1 var(--sp-16);
-}
-
-.tree-toggle {
-  display: none;
-}
-
-.crumbs {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
-  font-family: var(--font-mono);
-  font-size: var(--fs-hint);
-}
-
-.crumb {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: rgb(var(--primary-6));
-  cursor: pointer;
-  font: inherit;
-}
-
-.crumb:hover {
-  text-decoration: underline;
-}
-
-.sep {
-  color: var(--color-text-4);
-}
-
-.jump {
-  position: relative;
-}
-
-.jump-trigger {
-  padding: 0 var(--sp-4);
-  color: rgb(var(--primary-6));
-  cursor: pointer;
-  font-size: var(--fs-hint);
-  list-style: none;
-  white-space: nowrap;
-}
-
-.jump-trigger::-webkit-details-marker {
-  display: none;
-}
-
-.jump-pop {
-  position: absolute;
-  top: calc(100% + var(--sp-8));
-  left: 0;
-  z-index: var(--z-popover);
-  display: flex;
-  width: min(var(--size-560), calc(100vw - var(--sp-32)));
-  flex-direction: column;
-  gap: var(--sp-8);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-popup);
-  box-shadow: var(--shadow-menu);
-}
-
-.roots-wrap {
-  width: var(--size-280);
-  max-width: 100%;
-}
-
-.roots-wrap > * {
-  width: 100%;
-}
-
-.jump-path {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-.path {
-  min-width: 0;
-  flex: 1;
-}
-
-.search-slot {
-  min-width: 0;
-  flex: 1 1 var(--size-220);
-  max-width: var(--size-420);
-}
-
-.view-toggle {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-small);
-}
-
-.view-toggle button {
-  min-height: var(--control-height-sm);
-  padding: 0 var(--sp-8);
-  border: 0;
-  background: var(--color-bg-2);
-  color: var(--color-text-2);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-hint);
-}
-
-.view-toggle button + button {
-  border-left: 1px solid var(--color-border-2);
-}
-
-.view-toggle button.active {
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.upload-state {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.upload-name {
-  flex: 0 1 var(--size-220);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hidden-input {
-  display: none;
-}
-
-@media (max-width: 900px) {
-  .tree-toggle {
-    display: inline-flex;
-  }
-
-  .spacer {
-    display: none;
-  }
-
-  .search-slot {
-    max-width: none;
-    flex: 1 1 100%;
-    order: 5;
-  }
-
-  .action-row {
-    align-items: flex-start;
-  }
-
-  .jump-pop {
-    left: auto;
-    right: 0;
-  }
-}
-</style>
+<style scoped src="./FileToolbar.css"></style>

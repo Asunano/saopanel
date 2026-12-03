@@ -17,6 +17,7 @@ import {
   UiTag,
 } from '../../components/ui'
 import { session } from '../../state'
+import { localizeApiMessage } from '../../errors'
 import DockerAccessSettings from './components/DockerAccessSettings.vue'
 import DockerComposeTab from './components/DockerComposeTab.vue'
 import DockerContainersTab from './components/DockerContainersTab.vue'
@@ -36,6 +37,10 @@ const VALID_TABS = new Set(TABS.map((item) => item.key))
 const route = useRoute()
 const router = useRouter()
 const isAdmin = computed(() => session.user?.role === 'admin')
+
+function reasonText(code: string | undefined, fallback: string): string {
+  return localizeApiMessage(code || fallback, '')
+}
 const status = ref<DockerStatus | null>(null)
 const loading = ref(false)
 const refreshing = ref(false)
@@ -153,7 +158,7 @@ watch(tab, () => {
             Docker socket 等价于 root，请只在可信宿主机上开启。
             <div class="tags">
               <UiTag size="small" color="orange">
-                {{ status.reason_code || 'docker_disabled' }}
+                {{ reasonText(status.reason_code, 'docker_disabled') }}
               </UiTag>
             </div>
             <p v-if="status.reason" class="hint">{{ status.reason }}</p>
@@ -192,7 +197,7 @@ watch(tab, () => {
         >
           <p>{{ status.reason || 'agent 没有返回可用的 Docker 状态' }}</p>
           <div class="tags">
-            <UiTag size="small" color="red">{{ status.reason_code || 'docker_unavailable' }}</UiTag>
+            <UiTag size="small" color="red">{{ reasonText(status.reason_code, 'docker_unavailable') }}</UiTag>
             <UiTag v-if="status.socket" size="small" color="gray">{{ status.socket }}</UiTag>
           </div>
           <p class="hint">

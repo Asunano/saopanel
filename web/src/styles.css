@@ -206,6 +206,14 @@ html body[arco-theme='dark'] {
   border-top: 1px solid var(--color-border-2);
 }
 
+/* A one-item group whose title equals the item has no heading to justify the
+   divider; drawing it would read as part of the previous group. */
+.nav-group.is-unlabeled {
+  margin-top: var(--sp-4);
+  padding-top: 0;
+  border-top: 0;
+}
+
 .nav-group-title {
   padding: var(--sp-4) var(--sp-8);
   color: var(--color-text-3);
@@ -533,14 +541,12 @@ body[arco-theme='dark'] {
    selector intentionally stops at HTML elements: Arco's own class names stay
    out of the shared stylesheet. */
 .ui-page-tabs-nav {
-  position: absolute;
-  top: 50%;
-  z-index: var(--z-local);
   display: grid;
+  flex: 0 0 auto;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
+  margin: 0 var(--sp-4);
   place-items: center;
-  transform: translateY(-50%);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-round);
   background: var(--color-bg-popup);
@@ -558,11 +564,11 @@ body[arco-theme='dark'] {
 }
 
 .ui-page-tabs-nav.is-left {
-  left: var(--sp-4);
+  margin-left: 0;
 }
 
 .ui-page-tabs-nav.is-right {
-  right: var(--sp-4);
+  margin-right: 0;
 }
 
 .ui-table.ui-table table {

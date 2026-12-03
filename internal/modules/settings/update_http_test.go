@@ -65,7 +65,7 @@ func TestUpdateGetRequiresAdmin(t *testing.T) {
 
 func TestUpdatePutIsStrictAndPersists(t *testing.T) {
 	h, path := updateHarness(t)
-	body := `{"enabled":true,"channel":"beta","url":"https://github.com/Asunano/saopanel/releases/latest/download/versions.json","pubkey":""}`
+	body := `{"enabled":true,"auto_install":false,"channel":"beta","url":"https://github.com/Asunano/saopanel/releases/latest/download/versions.json","pubkey":""}`
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodPut, "/update", body, true))
 	if rec.Code != http.StatusOK {

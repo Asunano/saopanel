@@ -33,6 +33,10 @@ export interface HistoryPoint {
   load15: number
   net_rx: number
   net_tx: number
+  // Client-side dashboard samples use these for disk throughput; the server
+  // history feed leaves them absent.
+  disk_read?: number
+  disk_write?: number
 }
 
 export interface HistoryResponse {

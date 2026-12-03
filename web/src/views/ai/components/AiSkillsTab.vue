@@ -2,6 +2,7 @@
 // Five scenarios, one switch each. The switches are the operator's tool-noise
 // control: a disabled scenario removes the tools no enabled scenario also uses.
 import { computed, onMounted, ref } from 'vue'
+import { describeApiError } from '../../../errors'
 import {
   UiAlert, UiButton, UiCard, UiSkeleton, UiSwitch, UiTag, reportError, toast,
 } from '../../../components/ui'
@@ -20,7 +21,7 @@ async function load() {
     skills.value = await listSkills()
     error.value = ''
   } catch (e) {
-    error.value = reportError(e, '读取技能配置失败')
+    error.value = describeApiError(e, '读取技能配置失败')
   } finally {
     loading.value = false
   }

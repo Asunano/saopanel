@@ -151,7 +151,8 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 720px) {
-  .ui-settings-head,
+  /* The savebar stretches so its buttons share one height. The header must
+     not: it would stretch the status tag into a tall pill. */
   .ui-settings-savebar {
     align-items: stretch;
   }

@@ -292,7 +292,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         :title="sites.length ? '没有匹配的站点' : '还没有站点'"
         :reason="sites.length ? '当前搜索或运行环境筛选下没有站点。' : '创建第一个站点后，这里会显示配置、证书与备份状态。'"
         :next="sites.length ? '调整筛选条件或清除搜索后再试。' : '域名、根目录和模板都可以在创建向导里确认。'"
-        :cta="sites.length ? '清除筛选' : '新建站点'"
+        :cta="sites.length ? '清除筛选' : ''"
         @action="sites.length ? emit('clear-filters') : emit('create')"
       />
     </template>

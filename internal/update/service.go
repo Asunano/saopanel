@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,6 +62,7 @@ type Service struct {
 	settings   Settings
 	cache      cacheState
 	checking   bool
+	requested  string
 	lastManual time.Time
 	started    atomic.Bool
 }
@@ -175,6 +179,7 @@ func (s *Service) Status() Status {
 		Arch:          s.opts.Arch,
 		Channel:       st.Channel,
 		Enabled:       st.Enabled,
+		AutoInstall:   st.AutoInstall,
 		Latest:        analysis.Latest,
 		CheckedAt:     c.LastAttemptAt,
 		LastSuccessAt: c.LastSuccessAt,
@@ -277,7 +282,59 @@ func (s *Service) run(ctx context.Context, st Settings) (Status, error) {
 	attempt := s.opts.Now().UTC().Format(time.RFC3339)
 	manifest, err := s.fetchManifest(ctx, st)
 	s.commit(attempt, manifest, err)
-	return s.Status(), err
+	status := s.Status()
+	if err == nil && status.Available && st.AutoInstall && status.Latest != "" {
+		s.mu.Lock()
+		already := s.requested == status.Latest
+		s.mu.Unlock()
+		if !already {
+			if applyErr := s.RequestInstall(status.Latest); applyErr != nil {
+				s.opts.Logger.Warn("update auto-install request failed", "version", status.Latest, "err", applyErr)
+			}
+		}
+	}
+	return status, err
+}
+
+var requestedVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+
+// RequestInstall writes the atomic request the root updater path unit watches.
+// The panel process runs as an unprivileged user; it never executes the
+// installer itself. Empty or unsafe versions are rejected here and again by
+// the root runner.
+func (s *Service) RequestInstall(version string) error {
+	version = strings.TrimSpace(version)
+	if !requestedVersionRe.MatchString(version) {
+		return fmt.Errorf("invalid update version %q", version)
+	}
+	dir := filepath.Join(s.opts.DataDir, "state")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "update-request-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := tmp.WriteString(version + "\n"); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(name, filepath.Join(dir, "update.request")); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.requested = version
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *Service) commit(attempt string, manifest *Manifest, err error) {

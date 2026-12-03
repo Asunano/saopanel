@@ -2,6 +2,8 @@
 // 401 contract: any call that returns 401 drops the session and the router
 // sends the user to /login.
 
+import { localizeApiMessage } from './errors'
+
 export interface User {
   id: number
   username: string
@@ -77,10 +79,36 @@ export interface Load {
   procs: number
 }
 
+export interface DiskIO {
+  name: string
+  read_bps: number
+  write_bps: number
+  read_iops: number
+  write_iops: number
+  await_ms?: number
+}
+
 export interface Disk {
   total_kb: number
   used_kb: number
   used_pct: number
+  io?: DiskIO[]
+}
+
+export interface NetInterface {
+  name: string
+  rx_bytes: number
+  tx_bytes: number
+  rx_bps: number
+  tx_bps: number
+}
+
+export interface Net {
+  rx_bytes: number
+  tx_bytes: number
+  rx_bps: number
+  tx_bps: number
+  interfaces?: NetInterface[]
 }
 
 export interface Services {
@@ -96,6 +124,7 @@ export interface Snapshot {
   mem: Mem
   load: Load
   disk?: Disk
+  net?: Net
   services: Services
 }
 
@@ -147,12 +176,19 @@ export interface TerminalTicket {
 }
 
 export class ApiError extends Error {
+  // rawMessage stays the backend's English text; a few callers still branch on
+  // it (file permission vs. policy denial). Everything rendered to the operator
+  // reads `message`, which is localized here so no page has to remember to do
+  // it.
+  readonly rawMessage: string
+
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

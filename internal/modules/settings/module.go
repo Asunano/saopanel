@@ -88,6 +88,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /update", m.handleUpdateGet)
 	mux.HandleFunc("PUT /update", m.handleUpdatePut)
 	mux.HandleFunc("POST /update/check", m.handleUpdateCheck)
+	mux.HandleFunc("POST /update/apply", m.handleUpdateApply)
 	mux.HandleFunc("GET /backup/remote", m.handleRemoteBackupGet)
 	mux.HandleFunc("PUT /backup/remote", m.handleRemoteBackupPut)
 	mux.HandleFunc("POST /backup/remote/test", m.handleRemoteBackupTest)

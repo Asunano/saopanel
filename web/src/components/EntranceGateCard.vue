@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api, type EntranceInfo } from '../api'
+import { describeApiError } from '../errors'
 import {
   UiAlert,
   UiButton,
@@ -40,7 +41,7 @@ const ttlOptions = [
 const entranceURL = computed(() => (info.value ? `${location.origin}/${info.value.path}` : ''))
 
 function reason(e: unknown, fallback: string): string {
-  const text = e instanceof Error ? e.message : fallback
+  const text = describeApiError(e, fallback)
   // The gate cannot be enabled without a path. Say what to click instead of
   // echoing the API's "entrance path is empty".
   if (text.includes('entrance path is empty')) {

@@ -27,7 +27,7 @@ const channelOptions = [
   { label: 'beta（预发布）', value: 'beta' },
 ]
 
-const form = reactive({ enabled: true, channel: 'stable', url: '', pubkey: '' })
+const form = reactive({ enabled: true, auto_install: false, channel: 'stable', url: '', pubkey: '' })
 const status = ref<UpdateStatus | null>(null)
 const baseline = ref('')
 const loading = ref(true)
@@ -68,13 +68,13 @@ function messageOf(e: unknown): string {
   if (e instanceof ApiError && e.status === 403) return '只有管理员可以管理更新通道'
   if (e instanceof ApiError && e.status === 429) return '检查过于频繁，请稍后再试'
   if (e instanceof ApiError && e.status === 409) return e.message
-  if (e instanceof ApiError && e.status === 409) return e.message
   return e instanceof Error ? e.message : '请求失败'
 }
 
 function apply(view: UpdateStatus) {
   status.value = view
   form.enabled = view.enabled
+  form.auto_install = view.auto_install
   form.channel = view.channel || 'stable'
   form.url = view.url
   form.pubkey = view.pubkey
@@ -107,6 +107,7 @@ async function save() {
     apply(
       await saveUpdateSettings({
         enabled: form.enabled,
+        auto_install: form.auto_install,
         channel: form.channel,
         url: form.url.trim(),
         pubkey: form.pubkey.trim(),
@@ -154,7 +155,7 @@ onMounted(load)
 <template>
   <SettingsSection
     title="更新通道"
-    description="只检查签名发布清单；下载和升级命令由你在服务器执行。"
+    description="检查签名发布清单；可点击立即更新，或复制命令到服务器执行。自动安装需手动开启。"
     :dirty="dirty"
     :saving="saving"
     :error="error"
@@ -221,6 +222,12 @@ onMounted(load)
 
       <SettingsRow label="自动检查" hint="每日最多一次；关闭后不会在后台请求发布源。">
         <template #control><UiSwitch v-model="form.enabled" class="setting-switch" /></template>
+      </SettingsRow>
+      <SettingsRow
+        label="自动安装更新"
+        hint="后台检查到新版本后自动执行签名安装；面板会重启。建议只在维护窗口开启。"
+      >
+        <template #control><UiSwitch v-model="form.auto_install" class="setting-switch" /></template>
       </SettingsRow>
       <SettingsRow
         label="更新通道"

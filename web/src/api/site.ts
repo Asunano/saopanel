@@ -1,5 +1,6 @@
 // The site endpoints: the model, what nginx says about it, and one probe.
 // Same shape as api/cron.ts — JSON in, JSON out, errors carry a code.
+import { localizeApiMessage } from '../errors'
 
 export type SiteRuntime = 'static' | 'php' | 'proxy'
 export type NginxSiteState = 'managed' | 'unmanaged' | 'missing' | ''
@@ -245,12 +246,16 @@ export interface BindSiteDatabaseInput {
   purpose?: string
 }
 
+
 export class SiteError extends Error {
+  readonly rawMessage: string
+
   constructor(
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

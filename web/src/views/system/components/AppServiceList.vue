@@ -11,6 +11,7 @@ import {
   toast,
 } from '../../../components/ui'
 import { act, listApps, type AppView } from '../../../api/appstore'
+import { describeApiError } from '../../../errors'
 
 type Action = 'start' | 'stop' | 'reload'
 
@@ -69,8 +70,7 @@ async function load() {
     apps.value = await listApps()
     actionError.value = ''
   } catch (e) {
-    const message = reportError(e, '读取已安装应用失败')
-    actionError.value = message
+    actionError.value = describeApiError(e, '读取已安装应用失败')
   } finally {
     loading.value = false
     refreshing.value = false

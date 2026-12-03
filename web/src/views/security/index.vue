@@ -9,8 +9,8 @@ import {
   UiButton,
   UiPageTabs,
   UiSkeleton,
-  reportError,
 } from '../../components/ui'
+import { describeApiError } from '../../errors'
 import { session } from '../../state'
 import SecurityEntrance from './components/SecurityEntrance.vue'
 import SecurityAssets from './components/SecurityAssets.vue'
@@ -90,7 +90,7 @@ async function load() {
     error.value = ''
     refreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (e) {
-    error.value = reportError(e, '读取安全基线失败')
+    error.value = describeApiError(e, '读取安全基线失败')
   } finally {
     loading.value = false
     refreshing.value = false

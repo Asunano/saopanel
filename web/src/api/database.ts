@@ -1,5 +1,6 @@
 // Database server management plus the legacy read-only inventory. JSON in,
 // JSON out; errors carry a stable code so the page can show the right state.
+import { localizeApiMessage } from '../errors'
 
 export interface DatabaseSource {
   id: string
@@ -285,12 +286,16 @@ export interface DatabaseCatalog {
   databases: DatabaseCatalogEntry[]
 }
 
+
 export class DatabaseError extends Error {
+  readonly rawMessage: string
+
   constructor(
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

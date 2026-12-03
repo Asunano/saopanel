@@ -20,10 +20,15 @@ type updateResponse struct {
 }
 
 type updateRequest struct {
-	Enabled *bool   `json:"enabled"`
-	Channel *string `json:"channel"`
-	URL     *string `json:"url"`
-	PubKey  *string `json:"pubkey"`
+	Enabled     *bool   `json:"enabled"`
+	AutoInstall *bool   `json:"auto_install"`
+	Channel     *string `json:"channel"`
+	URL         *string `json:"url"`
+	PubKey      *string `json:"pubkey"`
+}
+
+type updateApplyRequest struct {
+	Version string `json:"version"`
 }
 
 func (m *Module) handleUpdateGet(w http.ResponseWriter, r *http.Request) {
@@ -83,13 +88,50 @@ func (m *Module) handleUpdatePut(w http.ResponseWriter, r *http.Request) {
 		Module: Name,
 		Actor:  approval.ActorFrom(r.Context()),
 		Extra: map[string]any{
-			"enabled":    in.Enabled,
-			"channel":    in.Channel,
-			"url_host":   hostOf(in.URL),
-			"pubkey_set": in.PubKey != "",
+			"enabled":      in.Enabled,
+			"auto_install": in.AutoInstall,
+			"channel":      in.Channel,
+			"url_host":     hostOf(in.URL),
+			"pubkey_set":   in.PubKey != "",
 		},
 	})
 	writeJSON(w, http.StatusOK, updateResponse{Status: m.deps.Update.Status()})
+}
+
+func (m *Module) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if !adminOnly(w, r) {
+		return
+	}
+	if m.deps.Update == nil {
+		writeError(w, http.StatusServiceUnavailable, "update_unavailable", "update checker is not wired")
+		return
+	}
+	var req updateApplyRequest
+	if err := decodeStrict(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_args", err.Error())
+		return
+	}
+	status := m.deps.Update.Status()
+	if !status.Available || status.Latest == "" {
+		writeError(w, http.StatusConflict, "update_not_available", "no newer release is available")
+		return
+	}
+	if req.Version != "" && req.Version != status.Latest {
+		writeError(w, http.StatusUnprocessableEntity, "version_mismatch", "requested version is not the available release")
+		return
+	}
+	if err := m.deps.Update.RequestInstall(status.Latest); err != nil {
+		m.deps.Logger.Error("request update install", "err", err)
+		writeError(w, http.StatusInternalServerError, "update_request_failed", "cannot queue the update")
+		return
+	}
+	audit.Emit(r.Context(), audit.Event{
+		Event:  "settings.update.install_requested",
+		Module: Name,
+		Actor:  approval.ActorFrom(r.Context()),
+		Extra:  map[string]any{"version": status.Latest},
+	})
+	writeJSON(w, http.StatusAccepted, map[string]any{"started": true, "version": status.Latest})
 }
 
 func (m *Module) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +162,7 @@ func (m *Module) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (req updateRequest) settings(interval int) (config.UpdateSettings, error) {
-	if req.Enabled == nil || req.Channel == nil || req.URL == nil || req.PubKey == nil {
+	if req.Enabled == nil || req.AutoInstall == nil || req.Channel == nil || req.URL == nil || req.PubKey == nil {
 		return config.UpdateSettings{}, errors.New("all update settings fields are required")
 	}
 	if interval <= 0 {
@@ -128,6 +170,7 @@ func (req updateRequest) settings(interval int) (config.UpdateSettings, error) {
 	}
 	return config.UpdateSettings{
 		Enabled:       *req.Enabled,
+		AutoInstall:   *req.AutoInstall,
 		Channel:       *req.Channel,
 		URL:           *req.URL,
 		PubKey:        *req.PubKey,
@@ -146,6 +189,7 @@ func hostOf(raw string) string {
 func serviceSettings(in config.UpdateSettings) update.Settings {
 	return update.Settings{
 		Enabled:       in.Enabled,
+		AutoInstall:   in.AutoInstall,
 		Channel:       in.Channel,
 		URL:           in.URL,
 		PubKey:        in.PubKey,

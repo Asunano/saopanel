@@ -3,6 +3,7 @@
 // Pages call toast.success / toast.error instead of reaching for Arco.
 import Message from '@arco-design/web-vue/es/message'
 import '@arco-design/web-vue/es/message/style/css.js'
+import { localizeApiMessage } from '../../errors'
 
 export const toast = {
   success: (text: string) => Message.success(text),
@@ -22,10 +23,14 @@ export const toast = {
  * to one field stay inline — see web/README.md.
  */
 export function reportError(e: unknown, prefix = ''): string {
-  const withCode = e as { code?: unknown; message?: unknown }
+  const coded = e as { code?: unknown; message?: unknown }
   let text: string
-  if (typeof withCode?.code === 'string' && typeof withCode?.message === 'string') {
-    text = `${withCode.code}: ${withCode.message}`
+  if (typeof coded?.code === 'string' && typeof coded?.message === 'string') {
+    const raw = coded.message
+    text = localizeApiMessage(coded.code, raw)
+    // A known code explains itself now; only an untranslated backend message
+    // keeps the code prefix, because that is the only handle for a bug report.
+    if (text === raw.trim() && /[A-Za-z]/.test(text)) text = `${coded.code}: ${text}`
   } else if (e instanceof Error) {
     text = e.message
   } else {

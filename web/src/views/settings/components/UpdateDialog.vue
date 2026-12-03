@@ -5,7 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
-import { checkUpdate, getUpdateSettings, type UpdateStatus } from '../../../api/settings'
+import { applyUpdate, checkUpdate, getUpdateSettings, type UpdateStatus } from '../../../api/settings'
 import {
   StatusTag,
   UiAlert,
@@ -24,6 +24,8 @@ const router = useRouter()
 const status = ref<UpdateStatus | null>(null)
 const loading = ref(false)
 const checking = ref(false)
+const applying = ref(false)
+const started = ref(false)
 const error = ref('')
 
 const available = computed(() => !!status.value?.available)
@@ -123,6 +125,26 @@ function openRelease() {
   window.open('https://github.com/Asunano/saopanel/releases/latest', '_blank', 'noopener')
 }
 
+async function installNow() {
+  if (!status.value?.latest || applying.value) return
+  applying.value = true
+  error.value = ''
+  try {
+    await applyUpdate(status.value.latest)
+    started.value = true
+    toast.success('更新已开始，面板会短暂重启')
+  } catch (e) {
+    error.value = messageOf(e)
+    toast.error(error.value)
+  } finally {
+    applying.value = false
+  }
+}
+
+function reloadPage() {
+  window.location.reload()
+}
+
 function goSettings() {
   close()
   void router.push({ path: '/settings', query: { tab: 'update' } })
@@ -168,6 +190,10 @@ watch(
           检查时间 {{ checkedAt }} · 架构 {{ status.arch }} · 通道 {{ status.channel }}
         </p>
 
+        <UiAlert v-if="started" type="success" title="更新已开始">
+          安装器正在后台校验并替换二进制，面板会短暂重启。稍后刷新页面；如果页面无法连接，请等 1–2 分钟。
+        </UiAlert>
+
         <pre v-if="notes" class="notes">{{ notes }}</pre>
 
         <div v-if="available" class="command">
@@ -176,15 +202,19 @@ watch(
         </div>
 
         <div class="actions">
-          <UiButton :loading="checking" @click="runCheck">检查更新</UiButton>
-          <UiButton v-if="available" type="primary" @click="copyCommand">复制升级命令</UiButton>
-          <UiButton v-if="available" @click="openRelease">打开 Release</UiButton>
-          <UiButton @click="goSettings">更新设置</UiButton>
+          <UiButton :loading="checking" :disabled="applying || started" @click="runCheck">检查更新</UiButton>
+          <UiButton v-if="available && !started" type="primary" :loading="applying" @click="installNow">
+            立即更新
+          </UiButton>
+          <UiButton v-if="started" type="primary" @click="reloadPage">刷新页面</UiButton>
+          <UiButton v-if="available && !started" @click="copyCommand">复制命令</UiButton>
+          <UiButton v-if="available && !started" @click="openRelease">打开 Release</UiButton>
+          <UiButton v-if="!started" @click="goSettings">更新设置</UiButton>
         </div>
 
         <p class="hint">
-          面板只检查签名发布源，不会自动安装。到服务器执行复制的命令，或直接运行
-          <code>sudo sp update</code>；Docker 部署请拉取新镜像。
+          点击「立即更新」会请求本机 root updater 执行签名安装，面板会短暂重启；也可以复制命令手动执行
+          <code>sudo sp update</code>。Docker 部署请拉取新镜像。
         </p>
       </template>
       <p v-else class="meta">正在读取更新状态…</p>

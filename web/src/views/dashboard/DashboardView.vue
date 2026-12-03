@@ -196,13 +196,14 @@ watch(() => nodeState.epoch, () => {
 
             <AssetOverview :refresh-key="dataRefresh" />
 
-            <div class="dashboard-split">
+            <div class="dashboard-split" :class="{ 'is-single': !primary }">
               <DashboardApps :is-admin="isAdmin" :refresh-key="dataRefresh" />
               <DashboardInsight
                 v-if="primary"
                 :node-id="primary.id"
                 :is-admin="isAdmin"
                 :refresh-key="dataRefresh"
+                :snapshot="primary.snapshot"
               />
             </div>
           </div>
@@ -264,6 +265,12 @@ watch(() => nodeState.epoch, () => {
 @media (min-width: 1200px) {
   .dashboard-split {
     grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.35fr);
+  }
+
+  /* Without a connected node there is no insight card; the installed-app card
+     must take the row instead of leaving half the screen empty. */
+  .dashboard-split.is-single {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

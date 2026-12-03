@@ -7,6 +7,7 @@ import "strings"
 // lets tests construct a policy directly.
 type Settings struct {
 	Enabled       bool   `json:"enabled"`
+	AutoInstall   bool   `json:"auto_install"`
 	Channel       string `json:"channel"`
 	URL           string `json:"url"`
 	PubKey        string `json:"pubkey"`
@@ -27,6 +28,7 @@ type Status struct {
 	Arch             string           `json:"arch"`
 	Channel          string           `json:"channel"`
 	Enabled          bool             `json:"enabled"`
+	AutoInstall      bool             `json:"auto_install"`
 	Available        bool             `json:"available"`
 	Latest           string           `json:"latest"`
 	CheckedAt        string           `json:"checked_at"`

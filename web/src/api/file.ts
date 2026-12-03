@@ -152,13 +152,18 @@ export function describeFileError(error: unknown): string {
     // maps that EACCES to the same permission_denied code as a policy denial,
     // so the message must be checked before the code hint; a policy denial
     // reads "policy: <path> denied (...)" and never carries these words.
-    if (/permission denied/i.test(error.message)) {
-      return `面板进程对该路径没有写权限（目录由 root 或服务账号持有，请改用站点/应用功能）：${error.message}`
+    const raw = error.rawMessage ?? error.message
+    if (/permission denied/i.test(raw)) {
+      const path = raw.match(/^open (.+?): permission denied$/i)?.[1]
+      return path
+        ? `面板进程对该路径没有写权限（目录由 root 或服务账号持有）：${path}`
+        : '面板进程对该路径没有写权限（目录由 root 或服务账号持有，请改用站点/应用功能）'
     }
     const hint = ERROR_HINTS[error.code]
     if (hint) return `${hint}：${error.message}`
-    if (/no such file|not a directory/i.test(error.message)) {
-      return `路径不存在或不是目录：${error.message}`
+    if (/no such file|not a directory/i.test(raw)) {
+      // message already carries the path after localization.
+      return error.message
     }
     return `${error.code}: ${error.message}`
   }

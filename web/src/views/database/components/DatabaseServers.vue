@@ -11,8 +11,8 @@ import {
   UiButton,
   UiSelect,
   UiSkeleton,
-  reportError,
 } from '../../../components/ui'
+import { describeApiError } from '../../../errors'
 import {
   listDatabaseServers,
   type DatabaseServer,
@@ -90,8 +90,7 @@ async function refresh() {
     }
     error.value = ''
   } catch (e) {
-    error.value = '读取数据库服务器失败；已安装的 MariaDB/PostgreSQL 会在刷新后自动登记。'
-    reportError(e)
+    error.value = describeApiError(e)
   } finally {
     loading.value = false
   }
@@ -161,8 +160,21 @@ onMounted(refresh)
       </template>
     </Toolbar>
 
-    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+    <UiAlert v-if="error && servers.length" type="error">{{ error }}</UiAlert>
     <UiSkeleton v-if="loading && !servers.length" :animation="true" />
+
+    <EmptyState
+      v-else-if="error"
+      class="surface-empty"
+      kind="error"
+      title="读取数据库服务器失败"
+      :reason="error"
+      next="确认节点在线、当前账号是管理员，然后重试。"
+    >
+      <template #actions>
+        <UiButton type="primary" :loading="loading" @click="refresh">重试</UiButton>
+      </template>
+    </EmptyState>
 
     <EmptyState
       v-else-if="!servers.length"
@@ -171,8 +183,6 @@ onMounted(refresh)
       title="还没有可管理的数据库服务器"
       reason="应用商店安装 MariaDB / PostgreSQL 后会自动登记；外部服务器也可以纳管。"
       next="纳管后在这里创建数据库、账号并查看备份。"
-      cta="纳管已有服务器"
-      @action="adoptOpen = true"
     />
 
     <template v-else-if="selected">

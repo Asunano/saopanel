@@ -1,5 +1,6 @@
 // The cron endpoints: tasks, their next run, and the history of what ran.
 // Same shape as api/appstore.ts — JSON in, JSON out, errors carry a code.
+import { localizeApiMessage } from '../errors'
 
 export type Backend = 'internal' | 'system'
 export type TaskType = 'shell' | 'backup' | 'url' | 'log'
@@ -81,12 +82,16 @@ export interface CronJob {
   runtime_max_sec?: number
 }
 
+
 export class CronError extends Error {
+  readonly rawMessage: string
+
   constructor(
     readonly code: string,
     message: string,
   ) {
-    super(message)
+    super(localizeApiMessage(code, message))
+    this.rawMessage = message
   }
 }
 

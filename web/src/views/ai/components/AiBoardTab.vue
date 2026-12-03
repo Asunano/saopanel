@@ -3,6 +3,7 @@
 // only statuses the store accepts; a blocked card keeps its reason visible
 // instead of hiding it behind a detail click.
 import { computed, onMounted, ref } from 'vue'
+import { describeApiError } from '../../../errors'
 import {
   UiAlert, UiButton, UiForm, UiFormItem, UiInput,
   UiModal, UiSelect, UiSkeleton, UiTextarea, reportError, toast, StatusTag,
@@ -40,7 +41,7 @@ async function load() {
     docs.value = await listAiDocs({ limit: 200 })
     error.value = ''
   } catch (e) {
-    error.value = reportError(e, '读取任务看板失败')
+    error.value = describeApiError(e, '读取任务看板失败')
   } finally {
     loading.value = false
   }

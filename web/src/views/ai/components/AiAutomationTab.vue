@@ -2,6 +2,7 @@
 // The daily inspection is intentionally boring: one schedule, one report, no
 // automatic repair. The operator can run it now without waiting for 08:00.
 import { computed, onMounted, ref } from 'vue'
+import { describeApiError } from '../../../errors'
 import {
   UiAlert, UiButton, UiCard, UiForm, UiFormItem, UiInput, UiSelect,
   UiSkeleton, UiSwitch, UiTag, reportError, toast,
@@ -43,7 +44,7 @@ async function load() {
     channelsText.value = config.value.channel_ids.join(', ')
     error.value = ''
   } catch (e) {
-    error.value = reportError(e, '读取巡检配置失败')
+    error.value = describeApiError(e, '读取巡检配置失败')
   } finally {
     loading.value = false
   }

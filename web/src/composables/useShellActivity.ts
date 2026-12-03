@@ -5,6 +5,7 @@
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
+import { describeApiError } from '../errors'
 import { describeMonitorError, listEvents, type AlertEvent } from '../api/monitor'
 import {
   isOpenAlert,
@@ -16,7 +17,7 @@ import {
 export const SHELL_POLL_MS = 30_000
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return describeApiError(error)
 }
 
 export function useShellActivity() {

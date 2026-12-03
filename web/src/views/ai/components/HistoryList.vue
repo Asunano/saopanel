@@ -240,10 +240,25 @@ function relativeTime(ms: number): string {
 .item-delete {
   flex: none;
   margin-top: var(--sp-4);
-  opacity: 0.6;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+/* A red delete label on every row is noise; reveal it for the row the pointer
+   or keyboard is on. Touch devices have no hover, so they keep a quiet copy. */
+.history-item:hover .item-delete,
+.history-item:focus-within .item-delete,
+.history-item.active .item-delete {
+  opacity: 1;
 }
 
 .item-delete:hover {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .item-delete {
+    opacity: 0.55;
+  }
 }
 </style>

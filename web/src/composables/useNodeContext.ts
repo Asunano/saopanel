@@ -6,6 +6,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded, type Router } from 'vue-router'
 import { api, type NodeView } from '../api'
 import { toast } from '../components/ui'
+import { describeApiError } from '../errors'
 
 const STORAGE_KEY = 'saopanel.node_id'
 
@@ -123,7 +124,7 @@ export function loadNodes(force = false): Promise<void> {
       validateSelection(true)
     })
     .catch((error: unknown) => {
-      nodeState.error = error instanceof Error ? error.message : String(error)
+      nodeState.error = describeApiError(error)
     })
     .finally(() => {
       nodeState.loading = false

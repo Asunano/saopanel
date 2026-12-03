@@ -38,11 +38,26 @@ func (o Options) twoFactorSetupBlocked(ctx context.Context, userID int64) (bool,
 	return !st.Enabled, nil
 }
 
+// serveDev presents -dev as an admin, while preserving a principal a caller
+// already injected (the invoke tests do, and future dev tooling may).
+func (o Options) serveDev(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	if current, ok := r.Context().Value(userKey{}).(auth.User); ok && current.Username != "" {
+		next.ServeHTTP(w, r)
+		return
+	}
+	dev := auth.User{ID: 0, Username: "dev", Role: "admin"}
+	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, dev)))
+}
+
 // requireAuth rejects unauthenticated API calls with 401, which is the only
 // signal the SPA needs to redirect to /login.
 func (o Options) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if o.DevMode || o.Auth == nil {
+		if o.DevMode {
+			o.serveDev(next, w, r)
+			return
+		}
+		if o.Auth == nil {
 			next.ServeHTTP(w, r)
 			return
 		}

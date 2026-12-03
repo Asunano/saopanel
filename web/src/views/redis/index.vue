@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { getRedisStatus, type RedisStatus } from '../../api/redis'
+import { describeApiError } from '../../errors'
 import {
   PageHeader,
   PageShell,
@@ -17,21 +18,13 @@ const statusError = ref('')
 const refreshing = ref(false)
 const workspace = ref<InstanceType<typeof RedisKeyWorkspace> | null>(null)
 
-function describe(e: unknown): string {
-  const coded = e as { code?: unknown; message?: unknown }
-  if (typeof coded?.code === 'string' && typeof coded?.message === 'string') {
-    return `${coded.code}: ${coded.message}`
-  }
-  return e instanceof Error ? e.message : String(e)
-}
-
 async function loadStatus() {
   statusLoading.value = true
   try {
     status.value = await getRedisStatus()
     statusError.value = ''
   } catch (e) {
-    statusError.value = describe(e)
+    statusError.value = describeApiError(e)
   } finally {
     statusLoading.value = false
   }
@@ -76,6 +69,7 @@ onMounted(loadStatus)
     <div class="redis-workspace">
       <RedisKeyWorkspace
         ref="workspace"
+        :offline="!!statusError"
         @changed="loadStatus"
         @refresh="refreshAll"
       />

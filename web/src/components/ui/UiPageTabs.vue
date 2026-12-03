@@ -261,10 +261,10 @@ watch(
 }
 
 .ui-page-tabs-scroll {
-  position: relative;
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
+  align-items: center;
 }
 
 .ui-page-tabs-track {
