@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/user"
 	"strconv"
 	"strings"
 	"syscall"
@@ -88,8 +89,20 @@ func TestPTYEchoPwdAndExit(t *testing.T) {
 	defer m.closeAll("test_done")
 	out := make(chan protocol.Frame, 256)
 	opened := openTestTerminal(t, m, out, "e2e")
-	if !opened.Root || opened.Shell != "/bin/sh" {
-		t.Fatalf("opened = %#v", opened)
+	// Production runs the agent as root, but the suite must also pass as an
+	// unprivileged user (local dev, CI): the session reports whoever opened it.
+	wantRoot := os.Geteuid() == 0
+	if opened.Root != wantRoot || opened.Shell != "/bin/sh" {
+		t.Fatalf("opened = %#v, want root=%v shell=/bin/sh", opened, wantRoot)
+	}
+	if !wantRoot {
+		account, err := user.Current()
+		if err != nil {
+			t.Fatalf("current user: %v", err)
+		}
+		if opened.User != account.Username {
+			t.Fatalf("opened user = %q, want %q", opened.User, account.Username)
+		}
 	}
 	term := m.get("e2e")
 	if term == nil {

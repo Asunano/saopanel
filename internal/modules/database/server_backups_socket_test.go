@@ -85,8 +85,11 @@ func TestServerBackupAdoptedSecretSocketKeepsAgentIdentity(t *testing.T) {
 	}
 	spec := q.submits[0]
 	run := spec.Database
-	if spec.RunAs != "" {
-		t.Fatalf("adopted socket run_as = %q, want empty/root", spec.RunAs)
+	// The adopted socket DSN authenticates as root, so the dump has to run as
+	// root; that is also the agent's own identity, but it must stay root rather
+	// than dropping to the packaged saopanel account (2e13d2c).
+	if spec.RunAs != jobs.RunAsRoot {
+		t.Fatalf("adopted socket run_as = %q, want %q (the DSN user)", spec.RunAs, jobs.RunAsRoot)
 	}
 	if run == nil || run.Socket != socket || run.Secret != "" || run.User != "root" {
 		t.Fatalf("adopted socket payload = %+v", run)
