@@ -4,9 +4,9 @@ import {
   describeDockerError,
   listImagesPage,
   pruneImages,
-  pullImage,
   removeImage,
   type DockerImage,
+  type DockerPullProgress,
 } from '../../../api/docker'
 import {
   EmptyState,
@@ -24,6 +24,7 @@ import { formatBytes, formatUnix, imageReference, shortID } from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import ImagePullModal from './ImagePullModal.vue'
+import { useImagePull } from '../useImagePull'
 import { usePagedList } from '../usePagedList'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
@@ -48,8 +49,16 @@ const {
 })
 
 const pullVisible = ref(false)
-const pullBusy = ref(false)
-const pullError = ref('')
+
+const {
+  progress: pullProgress,
+  busy: pullBusy,
+  error: pullError,
+  start: startPull,
+  cancel: cancelPull,
+  resume: resumePull,
+  reset: resetPull,
+} = useImagePull(onPullFinished)
 
 const removeVisible = ref(false)
 const removeTarget = ref<DockerImage | null>(null)
@@ -110,21 +119,36 @@ function clearSearch() {
   void reload()
 }
 
+function onPullFinished(status: DockerPullProgress) {
+  if (status.done) {
+    toast.success(
+      status.result?.status
+        ? `已拉取 ${status.reference}：${status.result.status}`
+        : `已拉取 ${status.reference}`,
+    )
+    pullVisible.value = false
+    resetPull()
+    void reload()
+    emit('changed')
+    return
+  }
+  if (status.failed) {
+    toast.error(`拉取镜像失败：${status.error || '未知原因'}`)
+  }
+}
+
+function openPull() {
+  pullError.value = ''
+  pullVisible.value = true
+  void resumePull()
+}
+
 async function submitPull(reference: string) {
   if (pullBusy.value) return
-  pullBusy.value = true
-  pullError.value = ''
   try {
-    const result = await pullImage(reference)
-    toast.success(`已拉取 ${result.reference}`)
-    pullVisible.value = false
-    await reload()
-    emit('changed')
+    await startPull(reference)
   } catch (e) {
-    pullError.value = describeDockerError(e)
-    toast.error(`拉取镜像失败：${pullError.value}`)
-  } finally {
-    pullBusy.value = false
+    toast.error(`拉取镜像失败：${describeDockerError(e)}`)
   }
 }
 
@@ -179,7 +203,7 @@ async function submitPrune(_force: boolean, confirm: string) {
   <DockerWorkSurface>
     <Toolbar aria-label="镜像工具栏">
       <template #start>
-        <UiButton type="primary" @click="pullError = ''; pullVisible = true">拉取镜像</UiButton>
+        <UiButton type="primary" @click="openPull">拉取镜像</UiButton>
         <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
       </template>
       <template #end>
@@ -223,7 +247,7 @@ async function submitPrune(_force: boolean, confirm: string) {
           :reason="search.trim() ? '当前搜索下没有镜像。' : '本机 Docker daemon 还没有镜像。'"
           :next="search.trim() ? '清除搜索后重新加载。' : '拉取一个镜像后即可创建容器。'"
           :cta="search.trim() ? '清除搜索' : '拉取第一个镜像'"
-          @action="search.trim() ? clearSearch() : (pullVisible = true)"
+          @action="search.trim() ? clearSearch() : openPull()"
         />
       </template>
 
@@ -275,7 +299,9 @@ async function submitPrune(_force: boolean, confirm: string) {
     v-model:visible="pullVisible"
     :busy="pullBusy"
     :error="pullError"
+    :progress="pullProgress"
     @submit="submitPull"
+    @cancel-pull="cancelPull"
   />
 
   <DockerConfirmModal

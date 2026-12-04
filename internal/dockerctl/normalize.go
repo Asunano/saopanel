@@ -28,6 +28,11 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 		return requestInvalid("Docker 请求为空")
 	}
 	req.Action = strings.TrimSpace(req.Action)
+	// Volumes and networks have their own switch; keeping them out of this one
+	// is what makes both functions fit the line budget.
+	if handled, err := normalizeStorage(req); handled {
+		return err
+	}
 	switch req.Action {
 	case protocol.DockerActionStatus, protocol.DockerActionCompose, protocol.DockerActionHost:
 		return onlyEmpty(req)
@@ -58,8 +63,10 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 		return normalizeLogs(req)
 	case protocol.DockerActionRemove:
 		return normalizeRemove(req)
-	case protocol.DockerActionPull:
+	case protocol.DockerActionPull, protocol.DockerActionPullStart:
 		return normalizePull(req)
+	case protocol.DockerActionPullStatus, protocol.DockerActionPullCancel:
+		return onlyEmpty(req)
 	case protocol.DockerActionImageRemove:
 		return normalizeImageRemove(req)
 	case protocol.DockerActionPrune:
@@ -194,6 +201,9 @@ func onlyEmptyExcept(req *protocol.DockerManageRequest, allowed ...string) error
 	}
 	if req.Name != "" {
 		used["name"] = true
+	}
+	if req.Driver != "" {
+		used["driver"] = true
 	}
 	if req.Spec != nil {
 		used["spec"] = true

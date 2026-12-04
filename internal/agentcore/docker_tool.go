@@ -26,6 +26,7 @@ type dockerManager interface {
 type agentDocker struct {
 	client *dockerctl.Client
 	host   *dockerInstaller
+	pulls  *pullManager
 	now    func() time.Time
 
 	mu    sync.Mutex
@@ -38,9 +39,11 @@ type dockerStatsCache struct {
 }
 
 func newAgentDocker(socket string) *agentDocker {
+	client := dockerctl.NewClient(dockerctl.Options{Socket: socket})
 	return &agentDocker{
-		client: dockerctl.NewClient(dockerctl.Options{Socket: socket}),
+		client: client,
 		host:   newDockerInstaller(socket),
+		pulls:  newPullManager(client),
 		now:    time.Now,
 		stats:  make(map[string]dockerStatsCache),
 	}
@@ -142,12 +145,28 @@ func (d *agentDocker) Do(ctx context.Context, req protocol.DockerManageRequest) 
 		return d.client.ListImagesPage(ctx, req.Query, req.Limit, req.Offset)
 	case protocol.DockerActionPull:
 		return d.client.Pull(ctx, req.Reference)
+	case protocol.DockerActionPullStart:
+		return d.pulls.Start(ctx, req.Reference)
+	case protocol.DockerActionPullStatus:
+		return d.pulls.Status(), nil
+	case protocol.DockerActionPullCancel:
+		return d.pulls.Cancel()
 	case protocol.DockerActionImageRemove:
 		return d.client.RemoveImage(ctx, req.Reference, req.Confirm, req.Force)
 	case protocol.DockerActionPrune:
 		return d.client.Prune(ctx, req.Confirm)
 	case protocol.DockerActionNetworks:
 		return d.client.ListNetworksPage(ctx, req.Query, req.Limit, req.Offset)
+	case protocol.DockerActionVolumes:
+		return d.client.ListVolumesPage(ctx, req.Query, req.Limit, req.Offset)
+	case protocol.DockerActionVolumeCreate:
+		return d.client.CreateVolume(ctx, req.Name)
+	case protocol.DockerActionVolumeRemove:
+		return d.client.RemoveVolume(ctx, req.ID, req.Confirm, req.Force)
+	case protocol.DockerActionNetworkCreate:
+		return d.client.CreateNetwork(ctx, req.Name, req.Driver)
+	case protocol.DockerActionNetworkRemove:
+		return d.client.RemoveNetwork(ctx, req.ID, req.Confirm)
 	case protocol.DockerActionCompose:
 		return d.client.ComposeProjects(ctx)
 	case protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:

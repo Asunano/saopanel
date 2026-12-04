@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
+  createNetwork,
+  describeDockerError,
   listNetworksPage,
+  removeNetwork,
   type DockerNetwork,
 } from '../../../api/docker'
 import {
@@ -11,10 +14,13 @@ import {
   UiAlert,
   UiButton,
   UiInput,
+  UiModal,
   UiTable,
   UiTag,
+  toast,
 } from '../../../components/ui'
 import { shortID } from '../format'
+import DockerConfirmModal from './DockerConfirmModal.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import { usePagedList } from '../usePagedList'
 
@@ -42,17 +48,78 @@ const desktopColumns = [
   { title: '驱动 / Scope', slotName: 'driver', width: 170 },
   { title: '属性', slotName: 'flags', width: 180 },
   { title: '连接容器', slotName: 'containers', width: 360 },
+  { title: '操作', slotName: 'actions', width: 96, fixed: 'right' as const },
 ]
 const mobileColumns = [
   { title: '网络', slotName: 'name', width: 142 },
   { title: '驱动', slotName: 'driver', width: 94 },
   { title: '容器', slotName: 'containers', width: 70 },
+  { title: '操作', slotName: 'actions', width: 76, fixed: 'right' as const },
 ]
 
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 306 : 970))
+const scrollX = computed(() => (compact.value ? 382 : 1066))
+
+const createVisible = ref(false)
+const createName = ref('')
+const createBusy = ref(false)
+const createError = ref('')
+
+const removeVisible = ref(false)
+const removeTarget = ref<DockerNetwork | null>(null)
+const removeBusy = ref(false)
+const removeError = ref('')
+
+function openCreate() {
+  createName.value = ''
+  createError.value = ''
+  createVisible.value = true
+}
+
+async function submitCreate() {
+  const name = createName.value.trim()
+  if (!name || createBusy.value) return
+  createBusy.value = true
+  createError.value = ''
+  try {
+    const network = await createNetwork(name, 'bridge')
+    toast.success(`已创建网络 ${network.name}`)
+    createVisible.value = false
+    await reload()
+  } catch (e) {
+    createError.value = describeDockerError(e)
+    toast.error(`创建网络失败：${createError.value}`)
+  } finally {
+    createBusy.value = false
+  }
+}
+
+function openRemove(network: DockerNetwork) {
+  removeTarget.value = network
+  removeError.value = ''
+  removeVisible.value = true
+}
+
+async function submitRemove(_force: boolean, typedValue: string) {
+  const target = removeTarget.value
+  if (!target || removeBusy.value) return
+  removeBusy.value = true
+  removeError.value = ''
+  try {
+    await removeNetwork(target.id, typedValue)
+    toast.success(`已删除网络 ${target.name}`)
+    removeVisible.value = false
+    removeTarget.value = null
+    await reload()
+  } catch (e) {
+    removeError.value = describeDockerError(e)
+    toast.error(`删除网络失败：${removeError.value}`)
+  } finally {
+    removeBusy.value = false
+  }
+}
 
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
@@ -85,12 +152,14 @@ function clearSearch() {
           placeholder="搜索网络、驱动或容器"
           class="search"
         />
+        <UiButton type="primary" @click="openCreate">创建网络</UiButton>
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
       </template>
     </Toolbar>
 
-    <UiAlert type="info" title="只读网络视图">
-      展示 Docker 网络以及连接到它的容器；不提供创建、删除或网络编排，v1 只读。
+    <UiAlert type="info" title="网络的作用域">
+      可以创建和删除 bridge 网络；预置的 bridge / host / none 由 Docker 自己维护，
+      Docker 会拒绝删除。删除一个仍有容器连接的网络会失败，请先断开容器。
     </UiAlert>
 
     <UiAlert v-if="error" type="error" title="读取网络列表失败">
@@ -152,6 +221,9 @@ function clearSearch() {
         </div>
         <span v-else class="hint">没有容器连接</span>
       </template>
+      <template #actions="{ record }">
+        <UiButton size="mini" status="danger" @click="openRemove(record)">删除</UiButton>
+      </template>
       </UiTable>
     </div>
 
@@ -164,6 +236,51 @@ function clearSearch() {
       </template>
     </TableFooter>
   </DockerWorkSurface>
+
+  <UiModal
+    v-model:visible="createVisible"
+    title="创建网络"
+    :width="520"
+    :mask-closable="false"
+    @cancel="!createBusy && (createVisible = false)"
+  >
+    <UiAlert v-if="createError" type="error" title="创建失败">{{ createError }}</UiAlert>
+    <label class="field">
+      <span>网络名称</span>
+      <UiInput
+        v-model="createName"
+        placeholder="例如 app-net"
+        autocomplete="off"
+        :disabled="createBusy"
+        @keyup.enter="submitCreate"
+      />
+    </label>
+    <p class="hint">驱动固定为 bridge；名称只能包含字母、数字、下划线、点与连字符。</p>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="createBusy" @click="createVisible = false">取消</UiButton>
+        <UiButton
+          type="primary"
+          :loading="createBusy"
+          :disabled="!createName.trim()"
+          @click="submitCreate"
+        >
+          创建
+        </UiButton>
+      </div>
+    </template>
+  </UiModal>
+
+  <DockerConfirmModal
+    v-model:visible="removeVisible"
+    title="删除网络"
+    :expected="removeTarget?.name ?? ''"
+    :description="`删除网络 ${removeTarget?.name ?? ''} 不会删除容器，但会让它失去这个网络的连接。请输入完整网络名确认。`"
+    confirm-label="删除网络"
+    :busy="removeBusy"
+    :error="removeError"
+    @confirm="submitRemove"
+  />
 </template>
 
 <style scoped>
@@ -176,6 +293,23 @@ function clearSearch() {
 
 .search {
   width: var(--size-300);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.field span {
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-8);
 }
 
 .table-scroll {

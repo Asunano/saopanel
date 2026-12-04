@@ -38,6 +38,11 @@ const (
 	DockerActionStats       = "stats"
 	DockerActionImages      = "images"
 	DockerActionPull        = "pull"
+	// The async pull: start returns at once, status is polled, cancel stops the
+	// stream. A 2GB image must not have to fit inside one HTTP request.
+	DockerActionPullStart   = "pull.start"
+	DockerActionPullStatus  = "pull.status"
+	DockerActionPullCancel  = "pull.cancel"
 	DockerActionImageRemove = "image_rm"
 	DockerActionPrune       = "prune"
 	DockerActionNetworks    = "networks"
@@ -84,6 +89,7 @@ type DockerManageRequest struct {
 	Offset    int               `json:"offset,omitempty"`
 	Confirm   string            `json:"confirm,omitempty"`
 	Force     bool              `json:"force,omitempty"`
+	Driver    string            `json:"driver,omitempty"`
 	Spec      *DockerCreateSpec `json:"spec,omitempty"`
 }
 
@@ -272,15 +278,6 @@ type DockerImageList struct {
 	Limit   int           `json:"limit,omitempty"`
 	Offset  int           `json:"offset,omitempty"`
 	HasMore bool          `json:"has_more"`
-}
-
-// DockerPullResult is the outcome of a pull. The daemon's progress stream is
-// consumed on the agent; only the final status crosses the link.
-type DockerPullResult struct {
-	Reference string `json:"reference"`
-	Status    string `json:"status"`
-	ID        string `json:"id,omitempty"`
-	Digest    string `json:"digest,omitempty"`
 }
 
 // DockerImageRemoveResult reports removed image tags/IDs.

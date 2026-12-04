@@ -138,6 +138,25 @@ export interface DockerImageList {
   has_more: boolean
 }
 
+export interface DockerPullProgress {
+  reference: string
+  running: boolean
+  done: boolean
+  failed: boolean
+  canceled: boolean
+  error?: string
+  started_at?: number
+  finished_at?: number
+  phase: 'resolving' | 'downloading' | 'extracting' | 'done'
+  percent: number
+  layers_total: number
+  layers_done: number
+  bytes_current: number
+  bytes_total: number
+  status?: string
+  result?: DockerPullResult
+}
+
 export interface DockerPullResult {
   reference: string
   status: string
@@ -172,6 +191,42 @@ export interface DockerNetworkList {
   limit?: number
   offset?: number
   has_more: boolean
+}
+
+export interface DockerVolume {
+  name: string
+  driver: string
+  mountpoint?: string
+  created_at?: string
+  scope?: string
+  labels?: Record<string, string>
+}
+
+export interface DockerVolumeList {
+  volumes: DockerVolume[]
+  count: number
+  total: number
+  limit?: number
+  offset?: number
+  has_more: boolean
+}
+
+export interface DockerVolumeRemoveResult {
+  name: string
+  removed: boolean
+}
+
+export interface DockerNetworkCreateResult {
+  id: string
+  name: string
+  driver: string
+  warning?: string
+}
+
+export interface DockerNetworkRemoveResult {
+  id: string
+  name: string
+  removed: boolean
 }
 
 export interface DockerComposeContainer {
@@ -436,6 +491,27 @@ export function pullImage(reference: string): Promise<DockerPullResult> {
   )
 }
 
+/** Starts a pull on the agent; poll getImagePullStatus() for progress. */
+export function startImagePull(reference: string): Promise<DockerPullProgress> {
+  return request<DockerPullProgress>(
+    '/api/docker/images/pull/async',
+    { method: 'POST', body: JSON.stringify({ reference }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function getImagePullStatus(): Promise<DockerPullProgress> {
+  return request<DockerPullProgress>('/api/docker/images/pull/status', {}, READ_TIMEOUT_MS)
+}
+
+export function cancelImagePull(): Promise<DockerPullProgress> {
+  return request<DockerPullProgress>(
+    '/api/docker/images/pull/cancel',
+    { method: 'POST' },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
 export function removeImage(
   reference: string,
   confirm: string,
@@ -471,6 +547,56 @@ export function listNetworksPage(options?: DockerListOptions): Promise<DockerNet
     `/api/docker/networks${suffix ? `?${suffix}` : ''}`,
     {},
     READ_TIMEOUT_MS,
+  )
+}
+
+export function listVolumesPage(options?: DockerListOptions): Promise<DockerVolumeList> {
+  const query = new URLSearchParams()
+  applyListOptions(query, options)
+  const suffix = query.toString()
+  return request<DockerVolumeList>(
+    `/api/docker/volumes${suffix ? `?${suffix}` : ''}`,
+    {},
+    READ_TIMEOUT_MS,
+  )
+}
+
+export function createVolume(name: string): Promise<DockerVolume> {
+  return request<DockerVolume>(
+    '/api/docker/volumes',
+    { method: 'POST', body: JSON.stringify({ name }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function removeVolume(
+  name: string,
+  confirm: string,
+  force = false,
+): Promise<DockerVolumeRemoveResult> {
+  const query = new URLSearchParams({ confirm })
+  if (force) query.set('force', '1')
+  return request<DockerVolumeRemoveResult>(
+    `/api/docker/volumes/${encodeURIComponent(name)}?${query.toString()}`,
+    { method: 'DELETE' },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+export function createNetwork(name: string, driver = ''): Promise<DockerNetworkCreateResult> {
+  return request<DockerNetworkCreateResult>(
+    '/api/docker/networks',
+    { method: 'POST', body: JSON.stringify({ name, driver }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function removeNetwork(id: string, confirm: string): Promise<DockerNetworkRemoveResult> {
+  const query = new URLSearchParams({ confirm })
+  return request<DockerNetworkRemoveResult>(
+    `/api/docker/networks/${encodeURIComponent(id)}?${query.toString()}`,
+    { method: 'DELETE' },
+    LONG_TIMEOUT_MS,
   )
 }
 

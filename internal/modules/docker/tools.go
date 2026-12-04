@@ -32,6 +32,7 @@ type toolArgs struct {
 	Offset    int      `json:"offset,omitempty"`
 	Confirm   string   `json:"confirm,omitempty"`
 	Force     bool     `json:"force,omitempty"`
+	Driver    string   `json:"driver,omitempty"`
 }
 
 func parseToolArgs(raw json.RawMessage) (toolArgs, error) {
@@ -69,7 +70,7 @@ func (a toolArgs) request(action string) protocol.DockerManageRequest {
 	return protocol.DockerManageRequest{
 		Action: action, ID: a.ID, Name: a.Name, Project: a.Project, Reference: a.Reference,
 		Tail: a.Tail, All: a.All, Query: a.Query, State: a.State, Limit: a.Limit, Offset: a.Offset,
-		Confirm: a.Confirm, Force: a.Force,
+		Confirm: a.Confirm, Force: a.Force, Driver: a.Driver,
 	}
 }
 
@@ -114,6 +115,19 @@ func (m *Module) Tools() []tool.Tool {
 			toolSchema(confirmProp, "confirm")),
 		m.toolDescriptor("docker.networks", "网络列表", "列出 Docker 网络及连接容器（只读）",
 			tool.RiskRead, protocol.DockerActionNetworks, toolSchema(listProps)),
+		m.toolDescriptor("docker.volumes", "存储卷列表", "列出命名存储卷及挂载点（只读）",
+			tool.RiskRead, protocol.DockerActionVolumes, toolSchema(listProps)),
+		m.toolDescriptor("docker.volume_create", "创建存储卷", "创建一个 local 驱动的命名卷（写入）",
+			tool.RiskWrite, protocol.DockerActionVolumeCreate, toolSchema(nameProp, "name")),
+		m.toolDescriptor("docker.volume_rm", "删除存储卷", "删除一个命名卷；必须输入卷名确认（破坏性）",
+			tool.RiskDestructive, protocol.DockerActionVolumeRemove,
+			toolSchema(idProp+`,`+confirmProp+`,`+forceProp, "id", "confirm")),
+		m.toolDescriptor("docker.network_create", "创建网络", "创建一个 bridge 网络（写入）",
+			tool.RiskWrite, protocol.DockerActionNetworkCreate,
+			toolSchema(nameProp+`,`+driverProp, "name")),
+		m.toolDescriptor("docker.network_rm", "删除网络", "删除一个网络；必须输入网络名确认（破坏性）",
+			tool.RiskDestructive, protocol.DockerActionNetworkRemove,
+			toolSchema(idProp+`,`+confirmProp, "id", "confirm")),
 		m.toolDescriptor("docker.compose.up", "启动 Compose 项目", "启动项目内已停止容器，不重建（写入）",
 			tool.RiskWrite, protocol.DockerActionComposeUp,
 			toolSchema(projectProp+`,`+confirmProp, "project", "confirm")),
@@ -181,6 +195,7 @@ const (
 	cmdProp = `"cmd":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":4096},` +
 		`"description":"覆盖镜像 CMD，按 argv 传，不经过 shell"}`
 	projectProp = `"project":{"type":"string","minLength":1,"maxLength":128,"description":"Compose 项目名"}`
+	driverProp  = `"driver":{"type":"string","enum":["","bridge"],"description":"网络驱动，只支持 bridge"}`
 	confirmProp = `"confirm":{"type":"string","minLength":1,"maxLength":256,"description":"输入名称或 PRUNE 确认"}`
 	forceProp   = `"force":{"type":"boolean","description":"强制删除"}`
 	listProps   = `"q":{"type":"string","maxLength":128,` +

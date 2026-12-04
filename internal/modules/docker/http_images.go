@@ -39,6 +39,50 @@ func (m *Module) handlePull(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePullAsync starts a pull and returns at once; the page polls
+// /images/pull/status for phase and bytes.
+func (m *Module) handlePullAsync(w http.ResponseWriter, r *http.Request) {
+	if !m.ready(w, r) {
+		return
+	}
+	var body pullRequest
+	if err := decodeJSONBody(w, r, &body); err != nil {
+		writeDockerError(w, dockerctl.Coded(protocol.CodeDockerRequestInvalid,
+			"镜像拉取请求无效："+err.Error()))
+		return
+	}
+	out, err := m.startPull(r.Context(), body.Reference)
+	if err != nil {
+		writeDockerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, out)
+}
+
+func (m *Module) handlePullStatus(w http.ResponseWriter, r *http.Request) {
+	if !m.ready(w, r) {
+		return
+	}
+	out, err := m.pullStatus(r.Context())
+	if err != nil {
+		writeDockerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (m *Module) handlePullCancel(w http.ResponseWriter, r *http.Request) {
+	if !m.ready(w, r) {
+		return
+	}
+	out, err := m.cancelPull(r.Context())
+	if err != nil {
+		writeDockerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (m *Module) handlePrune(w http.ResponseWriter, r *http.Request) {
 	confirm := r.URL.Query().Get("confirm")
 	m.serveDocker(w, r, func(ctx context.Context) (any, error) {

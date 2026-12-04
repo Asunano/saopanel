@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -309,6 +310,11 @@ func responseReadError(resp *http.Response, err error, fallback string) error {
 }
 
 func transportError(ctx context.Context, err error) error {
+	// A cancelled request is not an unavailable daemon: the pull manager has to
+	// tell "the operator stopped it" apart from "the socket broke".
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("Docker 请求已取消：%w", context.Canceled)
+	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) ||
 		errors.Is(err, context.DeadlineExceeded) {
 		return Coded(protocol.CodeDockerTimeout, "Docker 操作超时")

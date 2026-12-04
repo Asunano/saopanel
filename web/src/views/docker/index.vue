@@ -24,6 +24,7 @@ import DockerHostPanel from './components/DockerHostPanel.vue'
 import DockerContainersTab from './components/DockerContainersTab.vue'
 import DockerImagesTab from './components/DockerImagesTab.vue'
 import DockerNetworksTab from './components/DockerNetworksTab.vue'
+import DockerVolumesTab from './components/DockerVolumesTab.vue'
 import DockerOverviewTab from './components/DockerOverviewTab.vue'
 
 const TABS = [
@@ -31,6 +32,7 @@ const TABS = [
   { key: 'containers', title: '容器' },
   { key: 'images', title: '镜像' },
   { key: 'networks', title: '网络' },
+  { key: 'volumes', title: '存储卷' },
   { key: 'compose', title: 'Compose' },
 ]
 const VALID_TABS = new Set(TABS.map((item) => item.key))
@@ -250,6 +252,9 @@ watch(tab, () => {
           </template>
           <template #tab-networks>
             <DockerNetworksTab />
+          </template>
+          <template #tab-volumes>
+            <DockerVolumesTab />
           </template>
           <template #tab-compose>
             <DockerComposeTab @changed="refreshCounts" />

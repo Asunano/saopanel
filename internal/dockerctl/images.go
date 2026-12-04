@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -58,10 +59,20 @@ func imageName(img protocol.DockerImage) string {
 	return img.ID
 }
 
+// PullProgressFunc receives one snapshot per daemon line while a pull runs.
+type PullProgressFunc func(protocol.DockerPullProgress)
+
 // Pull streams the daemon's JSON progress and returns only the final summary.
-// The stream is consumed incrementally so a large pull does not accumulate in
-// memory.
+// Callers that want to watch it use PullWithProgress.
 func (c *Client) Pull(ctx context.Context, reference string) (protocol.DockerPullResult, error) {
+	return c.PullWithProgress(ctx, reference, nil)
+}
+
+// PullWithProgress is Pull with a callback. The stream is still consumed
+// incrementally, so a large pull never accumulates in memory; only the layer
+// totals are kept.
+func (c *Client) PullWithProgress(ctx context.Context, reference string,
+	onProgress PullProgressFunc) (protocol.DockerPullResult, error) {
 	ref, err := NormalizeImageRef(reference)
 	if err != nil {
 		return protocol.DockerPullResult{}, err
@@ -77,45 +88,58 @@ func (c *Client) Pull(ctx context.Context, reference string) (protocol.DockerPul
 		return protocol.DockerPullResult{}, err
 	}
 	defer resp.Body.Close()
+	tracker := newPullTracker(ref)
 	result := protocol.DockerPullResult{Reference: ref}
 	dec := json.NewDecoder(io.LimitReader(resp.Body, 16<<20))
 	for {
-		var item struct {
-			Status string `json:"status"`
-			Error  string `json:"error"`
-			Aux    struct {
-				ID string `json:"ID"`
-			} `json:"aux"`
-		}
-		err := dec.Decode(&item)
-		if errors.Is(err, io.EOF) {
+		var item pullItem
+		decodeErr := dec.Decode(&item)
+		if errors.Is(decodeErr, io.EOF) {
 			break
 		}
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return protocol.DockerPullResult{}, Coded(protocol.CodeDockerTimeout, "Docker 镜像拉取超时")
-			}
-			return protocol.DockerPullResult{}, Coded(protocol.CodeDockerError, "Docker 拉取响应无法解析")
+		if decodeErr != nil {
+			return protocol.DockerPullResult{}, pullStreamError(ctx)
 		}
 		if strings.TrimSpace(item.Error) != "" {
 			return protocol.DockerPullResult{}, Coded(protocol.CodeDockerError,
 				"镜像拉取失败："+cleanDaemonMessage(item.Error))
 		}
-		if item.Status != "" {
-			result.Status = item.Status
-			if digest := strings.TrimSpace(strings.TrimPrefix(item.Status, "Digest: ")); digest != item.Status {
-				result.Digest = digest
-			}
+		tracker.apply(item)
+		if onProgress != nil {
+			onProgress(tracker.snapshot())
 		}
-		if item.Aux.ID != "" {
-			result.ID = item.Aux.ID
-		}
+		applyPullSummary(&result, item)
 	}
 	if result.Status == "" {
 		result.Status = "pulled"
 	}
 	c.invalidateImageCache()
 	return result, nil
+}
+
+// pullStreamError keeps cancellation distinguishable from a broken stream: the
+// agent answers "canceled" for one and "failed" for the other.
+func pullStreamError(ctx context.Context) error {
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return fmt.Errorf("镜像拉取已取消：%w", context.Canceled)
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return Coded(protocol.CodeDockerTimeout, "Docker 镜像拉取超时")
+	default:
+		return Coded(protocol.CodeDockerError, "Docker 拉取响应无法解析")
+	}
+}
+
+func applyPullSummary(result *protocol.DockerPullResult, item pullItem) {
+	if item.Status != "" {
+		result.Status = item.Status
+		if digest := strings.TrimSpace(strings.TrimPrefix(item.Status, "Digest: ")); digest != item.Status {
+			result.Digest = digest
+		}
+	}
+	if item.Aux.ID != "" {
+		result.ID = item.Aux.ID
+	}
 }
 
 func splitImageTag(ref string) (image, tag string) {
