@@ -1,0 +1,1 @@
+import"./index-BmpQloEZ.js";import{C as n}from"./index-BzEWbbGx.js";import{d as c,o as p,c as i,Y as r,Z as s,$ as _,z as m,w as l,p as f}from"./index-Du5OvZHg.js";const b=c({inheritAttrs:!1,__name:"UiCheckbox",setup(h){return(e,d)=>{const t=n;return p(),i(t,r(s(e.$attrs)),_({_:2},[m(e.$slots,(k,o)=>({name:o,fn:l(a=>[f(e.$slots,o,r(s(a??{})))])}))]),1040)}}});export{b as _};

@@ -81,6 +81,16 @@ func SafeRelative(name string) (string, error) {
 		return "", fmt.Errorf("%w: empty or NUL name", ErrUnsafeEntry)
 	}
 	slash := strings.ReplaceAll(name, "\\", "/")
+	// "tar czf x ." spells the root and every entry below it with a leading
+	// "./". Strip exactly that prefix before the cleanliness check; a "." in the
+	// middle ("a/./b") is still refused below.
+	for strings.HasPrefix(slash, "./") {
+		slash = slash[2:]
+	}
+	if slash == "" || slash == "." {
+		// The archive root entry itself: nothing to create, nothing to escape.
+		return "", nil
+	}
 	if strings.HasPrefix(slash, "/") || path.IsAbs(slash) {
 		return "", fmt.Errorf("%w: absolute path %q", ErrUnsafeEntry, name)
 	}

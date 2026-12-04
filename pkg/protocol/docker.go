@@ -76,21 +76,33 @@ const (
 // DockerManageRequest is the complete wire shape. Dockerctl normalization
 // rejects fields that do not belong to the selected action.
 type DockerManageRequest struct {
-	Action    string            `json:"action"`
-	ID        string            `json:"id,omitempty"`
-	Name      string            `json:"name,omitempty"`
-	Project   string            `json:"project,omitempty"`
-	Reference string            `json:"reference,omitempty"`
-	Tail      int               `json:"tail,omitempty"`
-	All       bool              `json:"all,omitempty"`
-	Query     string            `json:"q,omitempty"`
-	State     string            `json:"state,omitempty"`
-	Limit     int               `json:"limit,omitempty"`
-	Offset    int               `json:"offset,omitempty"`
-	Confirm   string            `json:"confirm,omitempty"`
-	Force     bool              `json:"force,omitempty"`
-	Driver    string            `json:"driver,omitempty"`
-	Spec      *DockerCreateSpec `json:"spec,omitempty"`
+	Action    string `json:"action"`
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Reference string `json:"reference,omitempty"`
+	Tail      int    `json:"tail,omitempty"`
+	All       bool   `json:"all,omitempty"`
+	Query     string `json:"q,omitempty"`
+	State     string `json:"state,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+	Confirm   string `json:"confirm,omitempty"`
+	Force     bool   `json:"force,omitempty"`
+	Driver    string `json:"driver,omitempty"`
+	// YAML is a compose file body. It is bounded by the HTTP layer and parsed
+	// by the agent before anything is written.
+	YAML string `json:"yaml,omitempty"`
+	// Path is a file on the node (an uploaded build context or image archive).
+	// The agent validates it against its own directories.
+	Path string `json:"path,omitempty"`
+	// Dockerfile is a file name inside the extracted build context.
+	Dockerfile string `json:"dockerfile,omitempty"`
+	// Registry credentials. They exist only for one push and are never logged.
+	Username      string            `json:"username,omitempty"`
+	Password      string            `json:"password,omitempty"`
+	RemoveVolumes bool              `json:"remove_volumes,omitempty"`
+	Spec          *DockerCreateSpec `json:"spec,omitempty"`
 }
 
 // DockerCreateSpec is the closed create vocabulary. It can express a published
@@ -151,75 +163,6 @@ type DockerRuntimeStatus struct {
 	Images            int    `json:"images"`
 	ComposeProjects   int    `json:"compose_projects"`
 	Socket            string `json:"socket,omitempty"`
-}
-
-// DockerPort is one published or exposed container port.
-type DockerPort struct {
-	IP          string `json:"ip,omitempty"`
-	PrivatePort int    `json:"private_port"`
-	PublicPort  int    `json:"public_port,omitempty"`
-	Type        string `json:"type"`
-}
-
-// DockerContainer is the list/detail projection. Environment variables and
-// daemon-internal fields are deliberately absent.
-type DockerContainer struct {
-	ID                 string       `json:"id"`
-	Name               string       `json:"name"`
-	Names              []string     `json:"names,omitempty"`
-	Image              string       `json:"image"`
-	ImageID            string       `json:"image_id,omitempty"`
-	Command            string       `json:"command,omitempty"`
-	Created            int64        `json:"created,omitempty"`
-	State              string       `json:"state"`
-	Status             string       `json:"status,omitempty"`
-	Health             string       `json:"health,omitempty"`
-	RestartCount       int          `json:"restart_count,omitempty"`
-	Platform           string       `json:"platform,omitempty"`
-	Ports              []DockerPort `json:"ports,omitempty"`
-	ComposeProject     string       `json:"compose_project,omitempty"`
-	ComposeService     string       `json:"compose_service,omitempty"`
-	ComposeWorkingDir  string       `json:"compose_working_dir,omitempty"`
-	ComposeConfigFiles []string     `json:"compose_config_files,omitempty"`
-	Managed            bool         `json:"managed"`
-	AppID              string       `json:"app_id,omitempty"`
-	AppVersion         string       `json:"app_version,omitempty"`
-}
-
-// DockerContainerList is GET /api/docker/containers.
-type DockerContainerList struct {
-	Containers []DockerContainer `json:"containers"`
-	Count      int               `json:"count"`
-	Total      int               `json:"total"`
-	Limit      int               `json:"limit,omitempty"`
-	Offset     int               `json:"offset,omitempty"`
-	HasMore    bool              `json:"has_more"`
-}
-
-// DockerMount is one host/volume mount from a safe inspect projection.
-type DockerMount struct {
-	Type        string `json:"type"`
-	Name        string `json:"name,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Destination string `json:"destination"`
-	Mode        string `json:"mode,omitempty"`
-	RW          bool   `json:"rw"`
-}
-
-// DockerContainerDetail is the safe inspect projection.
-type DockerContainerDetail struct {
-	DockerContainer
-	Entrypoint      []string      `json:"entrypoint,omitempty"`
-	Cmd             []string      `json:"cmd,omitempty"`
-	RestartPolicy   string        `json:"restart_policy,omitempty"`
-	RestartMaxRetry int           `json:"restart_max_retry,omitempty"`
-	Mounts          []DockerMount `json:"mounts,omitempty"`
-	Networks        []string      `json:"networks,omitempty"`
-	User            string        `json:"user,omitempty"`
-	PID             int           `json:"pid,omitempty"`
-	ExitCode        int           `json:"exit_code,omitempty"`
-	StartedAt       string        `json:"started_at,omitempty"`
-	FinishedAt      string        `json:"finished_at,omitempty"`
 }
 
 // DockerContainerAction reports a successful lifecycle action.
@@ -335,6 +278,10 @@ type DockerComposeProject struct {
 	WorkingDir        string                   `json:"working_dir,omitempty"`
 	ConfigFiles       []string                 `json:"config_files,omitempty"`
 	Containers        []DockerComposeContainer `json:"containers"`
+	// PanelManaged marks a project whose compose file lives under the panel's
+	// own tree. Such a project is listed even when every container is stopped.
+	PanelManaged bool   `json:"panel_managed"`
+	Source       string `json:"source,omitempty"`
 }
 
 // DockerComposeList is GET /api/docker/compose.

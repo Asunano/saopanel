@@ -4,13 +4,11 @@ import {
   describeDockerError,
   listImagesPage,
   pruneImages,
-  removeImage,
   type DockerImage,
   type DockerPullProgress,
 } from '../../../api/docker'
 import {
   EmptyState,
-  RowActions,
   TableFooter,
   Toolbar,
   UiAlert,
@@ -23,6 +21,9 @@ import {
 import { formatBytes, formatUnix, imageReference, shortID } from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
+import ImageBuildEntry from './ImageBuildEntry.vue'
+import ImageLoadEntry from './ImageLoadEntry.vue'
+import ImageRowMenu from './ImageRowMenu.vue'
 import ImagePullModal from './ImagePullModal.vue'
 import { useImagePull } from '../useImagePull'
 import { usePagedList } from '../usePagedList'
@@ -60,11 +61,6 @@ const {
   reset: resetPull,
 } = useImagePull(onPullFinished)
 
-const removeVisible = ref(false)
-const removeTarget = ref<DockerImage | null>(null)
-const removeBusy = ref(false)
-const removeError = ref('')
-
 const pruneVisible = ref(false)
 const pruneBusy = ref(false)
 const pruneError = ref('')
@@ -98,21 +94,6 @@ onMounted(() => {
   media.addEventListener('change', syncNarrow)
 })
 onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
-
-const removeReference = computed(() =>
-  removeTarget.value ? imageReference(removeTarget.value) : '',
-)
-const rowActions = [{ key: 'remove', label: '删除', danger: true }]
-
-function openRemove(image: DockerImage) {
-  removeTarget.value = image
-  removeError.value = ''
-  removeVisible.value = true
-}
-
-function onRowAction(key: string, image: DockerImage) {
-  if (key === 'remove') openRemove(image)
-}
 
 function clearSearch() {
   search.value = ''
@@ -152,26 +133,6 @@ async function submitPull(reference: string) {
   }
 }
 
-async function submitRemove(force: boolean, typedValue: string) {
-  const target = removeTarget.value
-  if (!target || removeBusy.value) return
-  removeBusy.value = true
-  removeError.value = ''
-  try {
-    await removeImage(removeReference.value, typedValue, force)
-    toast.success(`已删除镜像 ${removeReference.value}`)
-    removeVisible.value = false
-    removeTarget.value = null
-    await reload()
-    emit('changed')
-  } catch (e) {
-    removeError.value = describeDockerError(e)
-    toast.error(`删除镜像失败：${removeError.value}`)
-  } finally {
-    removeBusy.value = false
-  }
-}
-
 async function submitPrune(_force: boolean, confirm: string) {
   if (pruneBusy.value) return
   pruneBusy.value = true
@@ -203,6 +164,8 @@ async function submitPrune(_force: boolean, confirm: string) {
   <DockerWorkSurface>
     <Toolbar aria-label="镜像工具栏">
       <template #start>
+        <ImageBuildEntry @built="() => { void reload(); emit('changed') }" />
+        <ImageLoadEntry @loaded="() => { void reload(); emit('changed') }" />
         <UiButton type="primary" @click="openPull">拉取镜像</UiButton>
         <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
       </template>
@@ -280,7 +243,10 @@ async function submitPrune(_force: boolean, confirm: string) {
         </UiTag>
       </template>
       <template #actions="{ record }">
-        <RowActions :actions="rowActions" :max-visible="1" @action="onRowAction($event, record)" />
+        <ImageRowMenu
+          :image="record"
+          @changed="() => { void reload(); emit('changed') }"
+        />
       </template>
       </UiTable>
     </div>
@@ -302,19 +268,6 @@ async function submitPrune(_force: boolean, confirm: string) {
     :progress="pullProgress"
     @submit="submitPull"
     @cancel-pull="cancelPull"
-  />
-
-  <DockerConfirmModal
-    v-model:visible="removeVisible"
-    title="删除镜像"
-    :expected="removeReference"
-    :description="`删除镜像 ${removeReference} 的 tag/ID。若仍有容器使用这个镜像，Docker 可能拒绝删除。`"
-    confirm-label="删除镜像"
-    allow-force
-    force-label="强制删除镜像（force）"
-    :busy="removeBusy"
-    :error="removeError"
-    @confirm="submitRemove"
   />
 
   <DockerConfirmModal

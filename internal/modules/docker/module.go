@@ -26,6 +26,10 @@ const Name = "docker"
 
 // Deps is the deployment-level Docker policy. It is read-only after startup.
 type Deps struct {
+	// Root is the panel's installation root. Image import/build uploads land
+	// under <root>/state/images/inbox, which the co-located agent reads; the
+	// agent validates the path against its own root again.
+	Root              string
 	Enabled           bool
 	Socket            string
 	AllowedContainers []string
@@ -97,6 +101,16 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /containers/{id}/logs", m.handleLogs)
 	mux.HandleFunc("GET /containers/{id}/stats", m.handleStats)
 	mux.HandleFunc("GET /images", m.handleImages)
+	mux.HandleFunc("POST /images/tag", m.handleImageTag)
+	mux.HandleFunc("POST /images/push", m.handleImagePush)
+	mux.HandleFunc("GET /images/push/status", m.handlePushStatus)
+	mux.HandleFunc("POST /images/push/cancel", m.handlePushCancel)
+	mux.HandleFunc("POST /images/save", m.handleImageSave)
+	mux.HandleFunc("GET /images/export", m.handleImageExport)
+	mux.HandleFunc("POST /images/load", m.handleImageLoad)
+	mux.HandleFunc("POST /images/build", m.handleImageBuild)
+	mux.HandleFunc("GET /images/build/status", m.handleBuildStatus)
+	mux.HandleFunc("POST /images/build/cancel", m.handleBuildCancel)
 	mux.HandleFunc("POST /images/pull", m.handlePull)
 	mux.HandleFunc("POST /images/pull/async", m.handlePullAsync)
 	mux.HandleFunc("GET /images/pull/status", m.handlePullStatus)
@@ -110,6 +124,12 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /volumes", m.handleVolumeCreate)
 	mux.HandleFunc("DELETE /volumes/{name}", m.handleVolumeRemove)
 	mux.HandleFunc("GET /compose", m.handleCompose)
+	mux.HandleFunc("POST /compose", m.handleComposeCreate)
+	mux.HandleFunc("PUT /compose/{project}", m.handleComposeUpdate)
+	mux.HandleFunc("GET /compose/{project}/file", m.handleComposeFile)
+	mux.HandleFunc("POST /compose/{project}/apply", m.handleComposeApply)
+	mux.HandleFunc("GET /compose/{project}/logs", m.handleComposeLogs)
+	mux.HandleFunc("DELETE /compose/{project}", m.handleComposeRemove)
 	mux.HandleFunc("POST /compose/{project}/up", m.handleComposeUp)
 	mux.HandleFunc("POST /compose/{project}/down", m.handleComposeDown)
 	return mux

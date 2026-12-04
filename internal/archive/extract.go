@@ -46,6 +46,9 @@ func extractZip(ctx context.Context, r io.ReaderAt, size int64, dest string, q *
 		if err != nil {
 			return st, err
 		}
+		if rel == "" {
+			continue // the archive root entry
+		}
 		mode := f.Mode()
 		if strings.HasSuffix(f.Name, "/") || f.FileInfo().IsDir() {
 			if err := os.MkdirAll(joinRel(dest, rel), 0o755); err != nil {
@@ -100,6 +103,9 @@ func extractTarGz(ctx context.Context, r io.ReaderAt, size int64, dest string, q
 		rel, err := SafeRelative(hdr.Name)
 		if err != nil {
 			return st, err
+		}
+		if rel == "" {
+			continue // the archive root entry
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:

@@ -33,6 +33,12 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 	if handled, err := normalizeStorage(req); handled {
 		return err
 	}
+	if handled, err := normalizeComposeAction(req); handled {
+		return err
+	}
+	if handled, err := normalizeImageAction(req); handled {
+		return err
+	}
 	switch req.Action {
 	case protocol.DockerActionStatus, protocol.DockerActionCompose, protocol.DockerActionHost:
 		return onlyEmpty(req)
@@ -195,55 +201,33 @@ func onlyEmptyExcept(req *protocol.DockerManageRequest, allowed ...string) error
 	for _, key := range allowed {
 		set[key] = true
 	}
-	used := map[string]bool{}
-	if req.ID != "" {
-		used["id"] = true
-	}
-	if req.Name != "" {
-		used["name"] = true
-	}
-	if req.Driver != "" {
-		used["driver"] = true
-	}
-	if req.Spec != nil {
-		used["spec"] = true
-	}
-	if req.Project != "" {
-		used["project"] = true
-	}
-	if req.Reference != "" {
-		used["reference"] = true
-	}
-	if req.Tail != 0 {
-		used["tail"] = true
-	}
-	if req.All {
-		used["all"] = true
-	}
-	if req.Query != "" {
-		used["q"] = true
-	}
-	if req.State != "" {
-		used["state"] = true
-	}
-	if req.Limit != 0 {
-		used["limit"] = true
-	}
-	if req.Offset != 0 {
-		used["offset"] = true
-	}
-	if req.Confirm != "" {
-		used["confirm"] = true
-	}
-	if req.Force {
-		used["force"] = true
-	}
-	for key := range used {
+	for key := range usedFields(req) {
 		if !set[key] {
 			return requestInvalid("该 Docker 操作不接受字段 " + key)
 		}
 	}
 	return nil
+}
+
+// usedFields is the closed field vocabulary of one request, independent of the
+// action; onlyEmptyExcept intersects it with what the action accepts.
+func usedFields(req *protocol.DockerManageRequest) map[string]bool {
+	used := map[string]bool{}
+	for key, value := range map[string]bool{
+		"id": req.ID != "", "name": req.Name != "", "project": req.Project != "",
+		"reference": req.Reference != "", "tail": req.Tail != 0, "all": req.All,
+		"q": req.Query != "", "state": req.State != "", "limit": req.Limit != 0,
+		"offset": req.Offset != 0, "confirm": req.Confirm != "", "force": req.Force,
+		"driver": req.Driver != "", "yaml": req.YAML != "", "spec": req.Spec != nil,
+		"remove_volumes": req.RemoveVolumes, "path": req.Path != "",
+		"dockerfile": req.Dockerfile != "", "username": req.Username != "",
+		"password": req.Password != "",
+	} {
+		if value {
+			used[key] = true
+		}
+	}
+	return used
 }
 
 // NormalizeListState maps the card's coarse filter onto Docker states. Empty and

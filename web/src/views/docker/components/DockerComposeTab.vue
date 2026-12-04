@@ -17,6 +17,9 @@ import {
   toast,
 } from '../../../components/ui'
 import { containerState } from '../format'
+import ComposeEditorModal from './ComposeEditorModal.vue'
+import ComposeLogsModal from './ComposeLogsModal.vue'
+import ComposeRemoveModal from './ComposeRemoveModal.vue'
 import DockerConfirmModal from './DockerConfirmModal.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 
@@ -27,6 +30,13 @@ const error = ref('')
 const search = ref('')
 const busyProject = ref('')
 const lastResult = ref<DockerComposeResult | null>(null)
+
+const editorVisible = ref(false)
+const editorTarget = ref<DockerComposeProject | null>(null)
+const logsVisible = ref(false)
+const logsProject = ref('')
+const removeVisible = ref(false)
+const removeProject = ref('')
 
 const confirmVisible = ref(false)
 const confirmTarget = ref<DockerComposeProject | null>(null)
@@ -110,6 +120,26 @@ function resultText(result: DockerComposeResult): string {
   return parts.join('；') || '没有成员需要变更'
 }
 
+function openCreate() {
+  editorTarget.value = null
+  editorVisible.value = true
+}
+
+function openEdit(project: DockerComposeProject) {
+  editorTarget.value = project
+  editorVisible.value = true
+}
+
+function openLogs(project: DockerComposeProject) {
+  logsProject.value = project.name
+  logsVisible.value = true
+}
+
+function openRemove(project: DockerComposeProject) {
+  removeProject.value = project.name
+  removeVisible.value = true
+}
+
 onMounted(load)
 </script>
 
@@ -126,13 +156,14 @@ onMounted(load)
           placeholder="搜索项目、服务或容器"
           class="search"
         />
+        <UiButton type="primary" @click="openCreate">新建项目</UiButton>
         <UiButton :loading="loading" @click="load">刷新</UiButton>
       </template>
     </Toolbar>
 
-    <UiAlert type="info" title="只按项目启停现有成员">
-      Compose 操作不删除、不重建容器，不改网络和卷，也不保证依赖顺序；
-      up 只启动已停止成员，down 只停止运行中成员，失败成员会逐项返回。
+    <UiAlert type="info" title="面板托管的项目与只识别的项目">
+      面板可以保存 compose 文件并 <code>up -d</code>（重建有变化的服务），也可以删除整个项目；
+      带 <code>compose.project</code> 标签但不由面板托管的项目只能按成员启停。
     </UiAlert>
 
     <UiAlert v-if="error" type="error" title="读取 Compose 项目失败">
@@ -153,9 +184,10 @@ onMounted(load)
     </UiAlert>
 
     <div class="surface-scroll">
-      <UiEmpty v-if="!loading && !error && !filtered.length" description="没有识别到 Compose 项目">
+      <UiEmpty v-if="!loading && !error && !filtered.length" description="还没有 Compose 项目">
         <p class="hint">
-          只有带 com.docker.compose.project 标签的容器会被识别；这里不读取 compose.yaml。
+          新建项目会保存一份 compose 文件并由 agent 启动；带 com.docker.compose.project
+          标签的容器也会出现在这里。
         </p>
       </UiEmpty>
 
@@ -195,6 +227,11 @@ onMounted(load)
             >
               停止项目（down）
             </UiButton>
+            <template v-if="project.panel_managed">
+              <UiButton size="small" @click="openEdit(project)">编辑文件</UiButton>
+              <UiButton size="small" @click="openLogs(project)">日志</UiButton>
+              <UiButton size="small" status="danger" @click="openRemove(project)">删除项目</UiButton>
+            </template>
           </div>
         </div>
 
@@ -211,6 +248,20 @@ onMounted(load)
       </div>
     </div>
   </DockerWorkSurface>
+
+  <ComposeEditorModal
+    v-model:visible="editorVisible"
+    :project="editorTarget"
+    @saved="load(); emit('changed')"
+  />
+
+  <ComposeLogsModal v-model:visible="logsVisible" :project="logsProject" />
+
+  <ComposeRemoveModal
+    v-model:visible="removeVisible"
+    :project="removeProject"
+    @removed="load(); emit('changed')"
+  />
 
   <DockerConfirmModal
     v-model:visible="confirmVisible"

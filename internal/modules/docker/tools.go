@@ -14,25 +14,27 @@ import (
 )
 
 type toolArgs struct {
-	ID        string   `json:"id,omitempty"`
-	Name      string   `json:"name,omitempty"`
-	Project   string   `json:"project,omitempty"`
-	Reference string   `json:"reference,omitempty"`
-	Image     string   `json:"image,omitempty"`
-	Ports     []string `json:"ports,omitempty"`
-	Env       []string `json:"env,omitempty"`
-	Binds     []string `json:"binds,omitempty"`
-	Restart   string   `json:"restart,omitempty"`
-	Cmd       []string `json:"cmd,omitempty"`
-	Tail      int      `json:"tail,omitempty"`
-	All       bool     `json:"all,omitempty"`
-	Query     string   `json:"q,omitempty"`
-	State     string   `json:"state,omitempty"`
-	Limit     int      `json:"limit,omitempty"`
-	Offset    int      `json:"offset,omitempty"`
-	Confirm   string   `json:"confirm,omitempty"`
-	Force     bool     `json:"force,omitempty"`
-	Driver    string   `json:"driver,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Project       string   `json:"project,omitempty"`
+	Reference     string   `json:"reference,omitempty"`
+	Image         string   `json:"image,omitempty"`
+	Ports         []string `json:"ports,omitempty"`
+	Env           []string `json:"env,omitempty"`
+	Binds         []string `json:"binds,omitempty"`
+	Restart       string   `json:"restart,omitempty"`
+	Cmd           []string `json:"cmd,omitempty"`
+	Tail          int      `json:"tail,omitempty"`
+	All           bool     `json:"all,omitempty"`
+	Query         string   `json:"q,omitempty"`
+	State         string   `json:"state,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
+	Offset        int      `json:"offset,omitempty"`
+	Confirm       string   `json:"confirm,omitempty"`
+	Force         bool     `json:"force,omitempty"`
+	Driver        string   `json:"driver,omitempty"`
+	YAML          string   `json:"yaml,omitempty"`
+	RemoveVolumes bool     `json:"remove_volumes,omitempty"`
 }
 
 func parseToolArgs(raw json.RawMessage) (toolArgs, error) {
@@ -71,15 +73,24 @@ func (a toolArgs) request(action string) protocol.DockerManageRequest {
 		Action: action, ID: a.ID, Name: a.Name, Project: a.Project, Reference: a.Reference,
 		Tail: a.Tail, All: a.All, Query: a.Query, State: a.State, Limit: a.Limit, Offset: a.Offset,
 		Confirm: a.Confirm, Force: a.Force, Driver: a.Driver,
+		YAML: a.YAML, RemoveVolumes: a.RemoveVolumes,
 	}
 }
 
 // Tools returns the fixed Docker tool set. A disabled module publishes none,
-// which is the spec's "whole block disabled" requirement.
+// which is the spec's "whole block disabled" requirement. The list is split by
+// area so each function stays inside the line budget.
 func (m *Module) Tools() []tool.Tool {
 	if !m.enabled() {
 		return nil
 	}
+	tools := m.containerTools()
+	tools = append(tools, m.imageTools()...)
+	tools = append(tools, m.storageTools()...)
+	return append(tools, m.composeTools()...)
+}
+
+func (m *Module) containerTools() []tool.Tool {
 	return []tool.Tool{
 		m.toolDescriptor("docker.ps", "容器列表", "列出宿主 Docker 容器（只读）",
 			tool.RiskRead, protocol.DockerActionPS,
@@ -105,14 +116,36 @@ func (m *Module) Tools() []tool.Tool {
 			toolSchema(idProp+`,"tail":{"type":"integer","minimum":1,"maximum":5000}`, "id")),
 		m.toolDescriptor("docker.stats", "容器资源", "读取一次 stats 快照，60 秒缓存（只读）",
 			tool.RiskRead, protocol.DockerActionStats, idSchema()),
+	}
+}
+
+func (m *Module) imageTools() []tool.Tool {
+	return []tool.Tool{
 		m.toolDescriptor("docker.images", "镜像列表", "列出宿主 Docker 镜像（只读）",
 			tool.RiskRead, protocol.DockerActionImages, toolSchema(listProps)),
 		m.toolDescriptor("docker.pull", "拉取镜像", "拉取一个镜像引用（写入）",
 			tool.RiskWrite, protocol.DockerActionPull,
 			toolSchema(`"reference":{"type":"string","minLength":1,"maxLength":255}`, "reference")),
+		m.toolDescriptor("docker.image_tag", "标记镜像", "给镜像加一个新引用 repo:tag（写入）",
+			tool.RiskWrite, protocol.DockerActionImageTag,
+			toolSchema(`"source":{"type":"string","minLength":1,"maxLength":255},`+
+				`"target":{"type":"string","minLength":1,"maxLength":255}`, "source", "target")),
+		m.toolDescriptor("docker.image_push", "推送镜像",
+			"推送到镜像仓库；地址必须带仓库主机，使用 daemon 已有凭据（写入）",
+			tool.RiskWrite, protocol.DockerActionImagePush,
+			toolSchema(`"reference":{"type":"string","minLength":1,"maxLength":255}`, "reference")),
+		m.toolDescriptor("docker.image_save", "导出镜像",
+			"把镜像导出成 tar 放到面板目录，供页面下载（写入）",
+			tool.RiskWrite, protocol.DockerActionImageSave,
+			toolSchema(`"reference":{"type":"string","minLength":1,"maxLength":255}`, "reference")),
 		m.toolDescriptor("docker.prune", "清理镜像", "清理悬空镜像；必须输入 PRUNE 确认",
 			tool.RiskDestructive, protocol.DockerActionPrune,
 			toolSchema(confirmProp, "confirm")),
+	}
+}
+
+func (m *Module) storageTools() []tool.Tool {
+	return []tool.Tool{
 		m.toolDescriptor("docker.networks", "网络列表", "列出 Docker 网络及连接容器（只读）",
 			tool.RiskRead, protocol.DockerActionNetworks, toolSchema(listProps)),
 		m.toolDescriptor("docker.volumes", "存储卷列表", "列出命名存储卷及挂载点（只读）",
@@ -128,6 +161,26 @@ func (m *Module) Tools() []tool.Tool {
 		m.toolDescriptor("docker.network_rm", "删除网络", "删除一个网络；必须输入网络名确认（破坏性）",
 			tool.RiskDestructive, protocol.DockerActionNetworkRemove,
 			toolSchema(idProp+`,`+confirmProp, "id", "confirm")),
+	}
+}
+
+func (m *Module) composeTools() []tool.Tool {
+	return []tool.Tool{
+		m.toolDescriptor("docker.compose.save", "保存 Compose 项目",
+			"保存 compose 文件到面板目录并 up -d；拒绝 privileged、host 网络、docker.sock 挂载（写入）",
+			tool.RiskWrite, protocol.DockerActionComposeSave, composeSaveSchema()),
+		m.toolDescriptor("docker.compose.apply", "启动 Compose 项目文件",
+			"用已保存的 compose 文件 up -d，可重建容器（写入）",
+			tool.RiskWrite, protocol.DockerActionComposeApply, toolSchema(projectProp, "project")),
+		m.toolDescriptor("docker.compose.logs", "Compose 日志",
+			"读取项目最近 tail 行日志（只读）",
+			tool.RiskRead, protocol.DockerActionComposeLogs,
+			toolSchema(projectProp+`,"tail":{"type":"integer","minimum":1,"maximum":5000}`, "project")),
+		m.toolDescriptor("docker.compose.remove", "删除 Compose 项目",
+			"down --remove-orphans 并删除面板里的 compose 文件；可选删卷，必须输入项目名确认（破坏性）",
+			tool.RiskDestructive, protocol.DockerActionComposeRemove,
+			toolSchema(projectProp+`,`+confirmProp+`,`+
+				`"remove_volumes":{"type":"boolean","description":"同时删除匿名卷"}`, "project", "confirm")),
 		m.toolDescriptor("docker.compose.up", "启动 Compose 项目", "启动项目内已停止容器，不重建（写入）",
 			tool.RiskWrite, protocol.DockerActionComposeUp,
 			toolSchema(projectProp+`,`+confirmProp, "project", "confirm")),
@@ -207,6 +260,12 @@ const (
 
 func idSchema() json.RawMessage {
 	return toolSchema(idProp, "id")
+}
+
+func composeSaveSchema() json.RawMessage {
+	return toolSchema(projectProp+`,`+
+		`"yaml":{"type":"string","minLength":1,"maxLength":131072,`+
+		`"description":"compose.yaml 内容"}`, "project", "yaml")
 }
 
 func createSchema() json.RawMessage {

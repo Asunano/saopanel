@@ -27,7 +27,11 @@ func TestSafeRelative(t *testing.T) {
 		{"drive", `C:/windows`, "", true},
 		{"dotdot", "../evil", "", true},
 		{"nested_dotdot", "a/../../evil", "", true},
-		{"dot", "./a", "", true},
+		{"dot_prefix", "./a", "a", false},
+		{"dot_root", "./", "", false},
+		{"dot_root_plain", ".", "", false},
+		{"inner_dot", "a/./b", "", true},
+		{"dot_traversal", "./../evil", "", true},
 		{"double_slash", "a//b", "", true},
 		{"trailing_slash", "a/", "a", false},
 	}
@@ -197,5 +201,29 @@ func TestDetect(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("Detect(%q) = %q, %v; want %q", name, got, err, want)
 		}
+	}
+}
+
+// tar czf ctx.tar.gz -C dir . writes "./" and "./Dockerfile"; that is the shape
+// the image build context has, so extraction must accept it.
+func TestExtractTarGzWithDotPrefix(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: "./", Typeflag: tar.TypeDir, Mode: 0o755})
+	body := []byte("FROM alpine\n")
+	_ = tw.WriteHeader(&tar.Header{Name: "./Dockerfile", Mode: 0o600, Size: int64(len(body))})
+	_, _ = tw.Write(body)
+	_ = tw.Close()
+	_ = gz.Close()
+
+	raw := buf.Bytes()
+	dest := t.TempDir()
+	if _, err := Extract(context.Background(), bytes.NewReader(raw), int64(len(raw)), FormatTarGz, dest); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "Dockerfile"))
+	if err != nil || string(got) != "FROM alpine\n" {
+		t.Fatalf("Dockerfile = %q err=%v", got, err)
 	}
 }

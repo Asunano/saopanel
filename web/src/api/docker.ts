@@ -119,6 +119,59 @@ export interface DockerStats {
   read_at: string
 }
 
+export interface DockerImageTagResult {
+  source: string
+  target: string
+  id?: string
+}
+
+export interface DockerPushProgress {
+  reference: string
+  registry?: string
+  running: boolean
+  done: boolean
+  failed: boolean
+  canceled: boolean
+  error?: string
+  started_at?: number
+  finished_at?: number
+  phase: 'preparing' | 'pushing' | 'done'
+  percent: number
+  layers_total: number
+  layers_done: number
+  bytes_current: number
+  bytes_total: number
+  status?: string
+}
+
+export interface DockerImageSaveResult {
+  reference: string
+  name: string
+  bytes: number
+  path: string
+}
+
+export interface DockerImageLoadResult {
+  bytes: number
+  loaded: string[]
+  output?: string
+  truncated: boolean
+}
+
+export interface DockerBuildProgress {
+  tag: string
+  running: boolean
+  done: boolean
+  failed: boolean
+  canceled: boolean
+  error?: string
+  started_at?: number
+  finished_at?: number
+  output?: string
+  image_id?: string
+  truncated: boolean
+}
+
 export interface DockerImage {
   id: string
   repo_tags?: string[]
@@ -256,6 +309,9 @@ export interface DockerComposeProject {
   working_dir?: string
   config_files?: string[]
   containers: DockerComposeContainer[]
+  /** The panel stores a compose file for this project. */
+  panel_managed: boolean
+  source?: string
 }
 
 export interface DockerComposeList {
@@ -269,6 +325,38 @@ export interface DockerComposeResult {
   started?: string[]
   stopped?: string[]
   failed?: string[]
+}
+
+/** One compose file the panel stores under its own tree. */
+export interface DockerComposeFile {
+  project: string
+  path: string
+  content: string
+  size: number
+  updated_at: number
+  services?: string[]
+}
+
+export interface DockerComposeSaveResult {
+  project: string
+  path: string
+  bytes: number
+  services: string[]
+  output?: string
+}
+
+export interface DockerComposeLogs {
+  project: string
+  logs: string
+  bytes: number
+  truncated: boolean
+}
+
+export interface DockerComposeRemoveResult {
+  project: string
+  removed: boolean
+  removed_volumes: boolean
+  output?: string
 }
 
 export type DockerContainerActionName = 'start' | 'stop' | 'restart'
@@ -571,6 +659,92 @@ export function listNetworksPage(options?: DockerListOptions): Promise<DockerNet
   )
 }
 
+export function tagImage(source: string, target: string): Promise<DockerImageTagResult> {
+  return request<DockerImageTagResult>(
+    '/api/docker/images/tag',
+    { method: 'POST', body: JSON.stringify({ source, target }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function pushImage(
+  reference: string,
+  username = '',
+  password = '',
+): Promise<DockerPushProgress> {
+  return request<DockerPushProgress>(
+    '/api/docker/images/push',
+    { method: 'POST', body: JSON.stringify({ reference, username, password }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function getPushStatus(): Promise<DockerPushProgress> {
+  return request<DockerPushProgress>('/api/docker/images/push/status', {}, READ_TIMEOUT_MS)
+}
+
+export function cancelPush(): Promise<DockerPushProgress> {
+  return request<DockerPushProgress>(
+    '/api/docker/images/push/cancel',
+    { method: 'POST' },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function saveImage(reference: string): Promise<DockerImageSaveResult> {
+  return request<DockerImageSaveResult>(
+    '/api/docker/images/save',
+    { method: 'POST', body: JSON.stringify({ reference }) },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+/** Download URL for a tar the agent exported. */
+export function imageExportUrl(name: string): string {
+  return `/api/docker/images/export?name=${encodeURIComponent(name)}`
+}
+
+export function loadImage(file: Blob): Promise<DockerImageLoadResult> {
+  return request<DockerImageLoadResult>(
+    '/api/docker/images/load',
+    {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    },
+    0,
+  )
+}
+
+export function buildImage(
+  file: Blob,
+  tag: string,
+  dockerfile: string,
+): Promise<DockerBuildProgress> {
+  const query = new URLSearchParams({ tag, dockerfile })
+  return request<DockerBuildProgress>(
+    `/api/docker/images/build?${query.toString()}`,
+    {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+export function getBuildStatus(): Promise<DockerBuildProgress> {
+  return request<DockerBuildProgress>('/api/docker/images/build/status', {}, READ_TIMEOUT_MS)
+}
+
+export function cancelBuild(): Promise<DockerBuildProgress> {
+  return request<DockerBuildProgress>(
+    '/api/docker/images/build/cancel',
+    { method: 'POST' },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
 export function listVolumesPage(options?: DockerListOptions): Promise<DockerVolumeList> {
   const query = new URLSearchParams()
   applyListOptions(query, options)
@@ -623,6 +797,53 @@ export function removeNetwork(id: string, confirm: string): Promise<DockerNetwor
 
 export function listComposeProjects(): Promise<DockerComposeList> {
   return request<DockerComposeList>('/api/docker/compose', {}, READ_TIMEOUT_MS)
+}
+
+export function getComposeFile(project: string): Promise<DockerComposeFile> {
+  return request<DockerComposeFile>(
+    `/api/docker/compose/${encodeURIComponent(project)}/file`,
+    {},
+    READ_TIMEOUT_MS,
+  )
+}
+
+export function saveCompose(project: string, yaml: string): Promise<DockerComposeSaveResult> {
+  return request<DockerComposeSaveResult>(
+    '/api/docker/compose',
+    { method: 'POST', body: JSON.stringify({ project, yaml }) },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+export function applyCompose(project: string): Promise<DockerComposeSaveResult> {
+  return request<DockerComposeSaveResult>(
+    `/api/docker/compose/${encodeURIComponent(project)}/apply`,
+    { method: 'POST' },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+export function composeLogs(project: string, tail = 200): Promise<DockerComposeLogs> {
+  const query = new URLSearchParams({ tail: String(tail) })
+  return request<DockerComposeLogs>(
+    `/api/docker/compose/${encodeURIComponent(project)}/logs?${query.toString()}`,
+    {},
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+export function removeCompose(
+  project: string,
+  confirm: string,
+  removeVolumes = false,
+): Promise<DockerComposeRemoveResult> {
+  const query = new URLSearchParams({ confirm })
+  if (removeVolumes) query.set('remove_volumes', '1')
+  return request<DockerComposeRemoveResult>(
+    `/api/docker/compose/${encodeURIComponent(project)}?${query.toString()}`,
+    { method: 'DELETE' },
+    LONG_TIMEOUT_MS,
+  )
 }
 
 export function composeAction(

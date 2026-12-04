@@ -14,8 +14,8 @@ import (
 func TestDockerToolSetAndRisks(t *testing.T) {
 	m := enabledModule(&fakeDockerAgent{}, "web")
 	tools := m.Tools()
-	if len(tools) != 21 {
-		t.Fatalf("tools = %d, want 21", len(tools))
+	if len(tools) != 28 {
+		t.Fatalf("tools = %d, want 28", len(tools))
 	}
 	want := map[string]tool.Risk{
 		"docker.ps": tool.RiskRead, "docker.inspect": tool.RiskRead,
@@ -24,10 +24,14 @@ func TestDockerToolSetAndRisks(t *testing.T) {
 		"docker.restart": tool.RiskWrite, "docker.rm": tool.RiskDestructive,
 		"docker.logs": tool.RiskRead, "docker.stats": tool.RiskRead,
 		"docker.images": tool.RiskRead, "docker.pull": tool.RiskWrite,
-		"docker.prune": tool.RiskDestructive, "docker.networks": tool.RiskRead,
+		"docker.image_tag": tool.RiskWrite, "docker.image_push": tool.RiskWrite,
+		"docker.image_save": tool.RiskWrite,
+		"docker.prune":      tool.RiskDestructive, "docker.networks": tool.RiskRead,
 		"docker.volumes": tool.RiskRead, "docker.volume_create": tool.RiskWrite,
 		"docker.volume_rm": tool.RiskDestructive, "docker.network_create": tool.RiskWrite,
-		"docker.network_rm": tool.RiskDestructive,
+		"docker.network_rm":   tool.RiskDestructive,
+		"docker.compose.save": tool.RiskWrite, "docker.compose.apply": tool.RiskWrite,
+		"docker.compose.logs": tool.RiskRead, "docker.compose.remove": tool.RiskDestructive,
 		"docker.compose.up": tool.RiskWrite, "docker.compose.down": tool.RiskDestructive,
 	}
 	seen := map[string]bool{}

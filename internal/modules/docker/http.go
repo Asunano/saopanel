@@ -59,7 +59,13 @@ func dockerAdmin(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	return decodeJSONBodyLimit(w, r, dst, 16<<10)
+}
+
+// decodeJSONBodyLimit is decodeJSONBody with an explicit cap, for the one route
+// that carries a document (a compose file).
+func decodeJSONBodyLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

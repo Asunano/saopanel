@@ -86,6 +86,7 @@ func moduleDeps(b *boot, c *core, aiDeps aipkg.Deps) (modules.Deps, error) {
 		// <root>/data/redis/redis.pass.
 		Redis: redispkg.Deps{DataDir: b.dataDir},
 		Docker: dockerpkg.Deps{
+			Root:              b.dataDir,
 			Enabled:           b.cfg.DockerEnabled(),
 			Socket:            b.cfg.DockerSocket(),
 			AllowedContainers: append([]string{}, b.cfg.Docker.AllowedContainers...),
