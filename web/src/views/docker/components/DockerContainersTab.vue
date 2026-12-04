@@ -25,6 +25,7 @@ import ContainerStatsModal from './ContainerStatsModal.vue'
 import ContainerTable from './ContainerTable.vue'
 import ContainerViewToggle from './ContainerViewToggle.vue'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerCreateEntry from './DockerCreateEntry.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import { useContainerList } from '../useContainerList'
 
@@ -211,6 +212,7 @@ async function submitRemove(force: boolean, typedValue: string) {
           <UiSelect v-model="stateFilter" :options="filterOptions" />
         </div>
         <ContainerViewToggle :model-value="view" @update:model-value="setView" />
+        <DockerCreateEntry @created="() => { void reload(); emit('changed') }" />
         <UiButton :loading="loading" @click="reload">刷新</UiButton>
       </template>
     </Toolbar>
@@ -296,6 +298,7 @@ async function submitRemove(force: boolean, typedValue: string) {
     @lifecycle="moreLifecycle"
     @restart="askRestart"
     @remove="openRemove"
+    @renamed="() => { void reload(); emit('changed') }"
   />
 
   <ContainerInspectModal v-model:visible="inspectVisible" :container="inspectTarget" />

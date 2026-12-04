@@ -157,6 +157,7 @@ func TestDockerHTTPReadRoutes(t *testing.T) {
 			return protocol.DockerRuntimeStatus{
 				Version: "27.0.0", APIVersion: "1.45", ContainersTotal: 3,
 				ContainersRunning: 1, Images: 2, ComposeProjects: 1,
+				Socket: "/run/agent.sock",
 			}, nil
 		case protocol.DockerActionPS:
 			return protocol.DockerContainerList{Containers: []protocol.DockerContainer{{
@@ -189,7 +190,8 @@ func assertDockerReadRoutes(t *testing.T, m *Module, agent *fakeDockerAgent) {
 	rec := serveDocker(t, m, dockerRequest(http.MethodGet, "/status", "", true))
 	if rec.Code != http.StatusOK ||
 		!strings.Contains(rec.Body.String(), `"containers_total":3`) ||
-		!strings.Contains(rec.Body.String(), `"node_id":"node-1"`) {
+		!strings.Contains(rec.Body.String(), `"node_id":"node-1"`) ||
+		!strings.Contains(rec.Body.String(), `"socket":"/run/agent.sock"`) {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = serveDocker(t, m, dockerRequest(http.MethodGet, "/containers?all=1", "", true))

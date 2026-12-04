@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { DockerContainer } from '../../../api/docker'
 import { UiButton, UiModal, UiTag } from '../../../components/ui'
 import { containerState, shortID } from '../format'
+import ContainerRenameModal from './ContainerRenameModal.vue'
 
 defineProps<{ container: DockerContainer | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -12,7 +14,21 @@ const emit = defineEmits<{
   (e: 'lifecycle', container: DockerContainer, action: 'start' | 'stop'): void
   (e: 'restart', container: DockerContainer): void
   (e: 'remove', container: DockerContainer): void
+  (e: 'renamed'): void
 }>()
+
+// Rename needs its own form, and it belongs with the container it renames.
+const renameOpen = ref(false)
+
+function openRename() {
+  visible.value = false
+  renameOpen.value = true
+}
+
+function onRenamed() {
+  renameOpen.value = false
+  emit('renamed')
+}
 
 function isRunning(container: DockerContainer): boolean {
   return (
@@ -55,6 +71,7 @@ function isRunning(container: DockerContainer): boolean {
         {{ isRunning(container) ? '停止容器' : '启动容器' }}
       </UiButton>
       <UiButton long @click="container && emit('restart', container)">重启容器</UiButton>
+      <UiButton long @click="openRename">重命名容器</UiButton>
       <UiButton
         long
         status="danger"
@@ -73,6 +90,12 @@ function isRunning(container: DockerContainer): boolean {
       <UiButton @click="visible = false">关闭</UiButton>
     </div>
   </UiModal>
+
+  <ContainerRenameModal
+    v-model:visible="renameOpen"
+    :container="container"
+    @renamed="onRenamed"
+  />
 </template>
 
 <style scoped>

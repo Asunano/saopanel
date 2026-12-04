@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"saopanel/internal/dockerctl"
+	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -24,6 +25,7 @@ type dockerManager interface {
 
 type agentDocker struct {
 	client *dockerctl.Client
+	host   *dockerInstaller
 	now    func() time.Time
 
 	mu    sync.Mutex
@@ -38,6 +40,7 @@ type dockerStatsCache struct {
 func newAgentDocker(socket string) *agentDocker {
 	return &agentDocker{
 		client: dockerctl.NewClient(dockerctl.Options{Socket: socket}),
+		host:   newDockerInstaller(socket),
 		now:    time.Now,
 		stats:  make(map[string]dockerStatsCache),
 	}
@@ -115,10 +118,18 @@ func (d *agentDocker) Do(ctx context.Context, req protocol.DockerManageRequest) 
 	switch req.Action {
 	case protocol.DockerActionStatus:
 		return d.client.Status(ctx)
+	case protocol.DockerActionHost:
+		return d.host.Status(ctx), nil
+	case protocol.DockerActionHostInstall:
+		return d.host.Start(ctx, req.Confirm)
 	case protocol.DockerActionPS:
 		return d.client.ListContainersPageState(ctx, req.All, req.Query, req.State, req.Limit, req.Offset)
 	case protocol.DockerActionInspect:
 		return d.client.InspectContainer(ctx, req.ID)
+	case protocol.DockerActionCreate:
+		return d.create(ctx, req)
+	case protocol.DockerActionRename:
+		return d.client.RenameUserContainer(ctx, req.ID, req.Name)
 	case protocol.DockerActionStart, protocol.DockerActionStop, protocol.DockerActionRestart:
 		return d.client.Lifecycle(ctx, req.Action, req.ID)
 	case protocol.DockerActionRemove:
@@ -144,6 +155,21 @@ func (d *agentDocker) Do(ctx context.Context, req protocol.DockerManageRequest) 
 	default:
 		return nil, dockerctl.Coded(protocol.CodeDockerUnsupported, "不支持的 Docker 操作")
 	}
+}
+
+func (d *agentDocker) create(ctx context.Context, req protocol.DockerManageRequest) (any, error) {
+	if req.Spec == nil {
+		return nil, dockerctl.Coded(protocol.CodeDockerRequestInvalid, "缺少容器创建参数")
+	}
+	return d.client.CreateUserContainer(ctx, *req.Spec, d.bindRoots())
+}
+
+// bindRoots are the only host trees a created container may mount from. The
+// admin chose the image and the name, but one bind field must not turn into
+// write access to /etc.
+func (d *agentDocker) bindRoots() []string {
+	layout := paths.Default()
+	return []string{layout.WWW(), layout.Data()}
 }
 
 func (d *agentDocker) cachedStats(ctx context.Context, id string) (protocol.DockerStats, error) {

@@ -14,17 +14,24 @@ import (
 )
 
 type toolArgs struct {
-	ID        string `json:"id,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Reference string `json:"reference,omitempty"`
-	Tail      int    `json:"tail,omitempty"`
-	All       bool   `json:"all,omitempty"`
-	Query     string `json:"q,omitempty"`
-	State     string `json:"state,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Offset    int    `json:"offset,omitempty"`
-	Confirm   string `json:"confirm,omitempty"`
-	Force     bool   `json:"force,omitempty"`
+	ID        string   `json:"id,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Project   string   `json:"project,omitempty"`
+	Reference string   `json:"reference,omitempty"`
+	Image     string   `json:"image,omitempty"`
+	Ports     []string `json:"ports,omitempty"`
+	Env       []string `json:"env,omitempty"`
+	Binds     []string `json:"binds,omitempty"`
+	Restart   string   `json:"restart,omitempty"`
+	Cmd       []string `json:"cmd,omitempty"`
+	Tail      int      `json:"tail,omitempty"`
+	All       bool     `json:"all,omitempty"`
+	Query     string   `json:"q,omitempty"`
+	State     string   `json:"state,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
+	Offset    int      `json:"offset,omitempty"`
+	Confirm   string   `json:"confirm,omitempty"`
+	Force     bool     `json:"force,omitempty"`
 }
 
 func parseToolArgs(raw json.RawMessage) (toolArgs, error) {
@@ -48,8 +55,19 @@ func parseToolArgs(raw json.RawMessage) (toolArgs, error) {
 }
 
 func (a toolArgs) request(action string) protocol.DockerManageRequest {
+	if action == protocol.DockerActionCreate {
+		// create carries its fields in Spec; leaving Name on the envelope would
+		// be rejected as a field that does not belong to the action.
+		return protocol.DockerManageRequest{
+			Action: action,
+			Spec: &protocol.DockerCreateSpec{
+				Image: a.Image, Name: a.Name, Ports: a.Ports, Env: a.Env,
+				Binds: a.Binds, Restart: a.Restart, Cmd: a.Cmd,
+			},
+		}
+	}
 	return protocol.DockerManageRequest{
-		Action: action, ID: a.ID, Project: a.Project, Reference: a.Reference,
+		Action: action, ID: a.ID, Name: a.Name, Project: a.Project, Reference: a.Reference,
 		Tail: a.Tail, All: a.All, Query: a.Query, State: a.State, Limit: a.Limit, Offset: a.Offset,
 		Confirm: a.Confirm, Force: a.Force,
 	}
@@ -67,6 +85,11 @@ func (m *Module) Tools() []tool.Tool {
 			toolSchema(`"all":{"type":"boolean"},`+listProps+`,"state":`+stateProp)),
 		m.toolDescriptor("docker.inspect", "容器详情", "读取容器的安全投影，不返回环境变量（只读）",
 			tool.RiskRead, protocol.DockerActionInspect, idSchema()),
+		m.toolDescriptor("docker.create", "创建容器",
+			"用已存在的镜像创建并启动一个容器；名字必须命中容器白名单，挂载只支持命名卷和面板 www/data 目录（写入）",
+			tool.RiskWrite, protocol.DockerActionCreate, createSchema()),
+		m.toolDescriptor("docker.rename", "重命名容器", "重命名一个白名单内容器；应用托管的容器不能改名（写入）",
+			tool.RiskWrite, protocol.DockerActionRename, toolSchema(idProp+`,`+nameProp, "id", "name")),
 		m.toolDescriptor("docker.start", "启动容器", "启动一个白名单内容器（写入）",
 			tool.RiskWrite, protocol.DockerActionStart, idSchema()),
 		m.toolDescriptor("docker.stop", "停止容器", "停止一个白名单内容器（写入）",
@@ -144,7 +167,19 @@ func dockerToolGate(ctx context.Context) error {
 }
 
 const (
-	idProp      = `"id":{"type":"string","minLength":1,"maxLength":128,"description":"容器 id 或名称"}`
+	idProp    = `"id":{"type":"string","minLength":1,"maxLength":128,"description":"容器 id 或名称"}`
+	nameProp  = `"name":{"type":"string","maxLength":128,"description":"容器名；创建时留空自动生成，重命名时必填"}`
+	imageProp = `"image":{"type":"string","minLength":1,"maxLength":255,"description":"镜像引用，需先拉取"}`
+	portsProp = `"ports":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":64},` +
+		`"description":"端口映射，如 8080:80 或 127.0.0.1:8080:80"}`
+	envProp = `"env":{"type":"array","maxItems":64,"items":{"type":"string","maxLength":4096},` +
+		`"description":"环境变量 KEY=VALUE"}`
+	bindsProp = `"binds":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":512},` +
+		`"description":"挂载：命名卷或面板 www/data 下的路径，如 data:/var/lib/x"}`
+	restartProp = `"restart":{"type":"string","enum":["","no","always","unless-stopped","on-failure"],` +
+		`"description":"重启策略"}`
+	cmdProp = `"cmd":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":4096},` +
+		`"description":"覆盖镜像 CMD，按 argv 传，不经过 shell"}`
 	projectProp = `"project":{"type":"string","minLength":1,"maxLength":128,"description":"Compose 项目名"}`
 	confirmProp = `"confirm":{"type":"string","minLength":1,"maxLength":256,"description":"输入名称或 PRUNE 确认"}`
 	forceProp   = `"force":{"type":"boolean","description":"强制删除"}`
@@ -157,6 +192,11 @@ const (
 
 func idSchema() json.RawMessage {
 	return toolSchema(idProp, "id")
+}
+
+func createSchema() json.RawMessage {
+	return toolSchema(imageProp+`,`+nameProp+`,`+portsProp+`,`+envProp+`,`+bindsProp+`,`+
+		restartProp+`,`+cmdProp, "image")
 }
 
 func noArgsSchema() json.RawMessage {

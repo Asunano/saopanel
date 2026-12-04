@@ -14,11 +14,12 @@ import (
 func TestDockerToolSetAndRisks(t *testing.T) {
 	m := enabledModule(&fakeDockerAgent{}, "web")
 	tools := m.Tools()
-	if len(tools) != 14 {
-		t.Fatalf("tools = %d, want 14", len(tools))
+	if len(tools) != 16 {
+		t.Fatalf("tools = %d, want 16", len(tools))
 	}
 	want := map[string]tool.Risk{
 		"docker.ps": tool.RiskRead, "docker.inspect": tool.RiskRead,
+		"docker.create": tool.RiskWrite, "docker.rename": tool.RiskWrite,
 		"docker.start": tool.RiskWrite, "docker.stop": tool.RiskWrite,
 		"docker.restart": tool.RiskWrite, "docker.rm": tool.RiskDestructive,
 		"docker.logs": tool.RiskRead, "docker.stats": tool.RiskRead,

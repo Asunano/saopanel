@@ -20,9 +20,16 @@ const (
 
 // Docker management actions.
 const (
-	DockerActionStatus      = "status"
-	DockerActionPS          = "ps"
-	DockerActionInspect     = "inspect"
+	DockerActionStatus  = "status"
+	DockerActionPS      = "ps"
+	DockerActionInspect = "inspect"
+	// Host actions provision the machine itself. They are not AI tools: an
+	// operator clicks them, because installing a package manager package is a
+	// far larger change than starting a container.
+	DockerActionHost        = "host"
+	DockerActionHostInstall = "host_install"
+	DockerActionCreate      = "create"
+	DockerActionRename      = "rename"
 	DockerActionStart       = "start"
 	DockerActionStop        = "stop"
 	DockerActionRestart     = "restart"
@@ -64,18 +71,50 @@ const (
 // DockerManageRequest is the complete wire shape. Dockerctl normalization
 // rejects fields that do not belong to the selected action.
 type DockerManageRequest struct {
-	Action    string `json:"action"`
-	ID        string `json:"id,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Reference string `json:"reference,omitempty"`
-	Tail      int    `json:"tail,omitempty"`
-	All       bool   `json:"all,omitempty"`
-	Query     string `json:"q,omitempty"`
-	State     string `json:"state,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Offset    int    `json:"offset,omitempty"`
-	Confirm   string `json:"confirm,omitempty"`
-	Force     bool   `json:"force,omitempty"`
+	Action    string            `json:"action"`
+	ID        string            `json:"id,omitempty"`
+	Name      string            `json:"name,omitempty"`
+	Project   string            `json:"project,omitempty"`
+	Reference string            `json:"reference,omitempty"`
+	Tail      int               `json:"tail,omitempty"`
+	All       bool              `json:"all,omitempty"`
+	Query     string            `json:"q,omitempty"`
+	State     string            `json:"state,omitempty"`
+	Limit     int               `json:"limit,omitempty"`
+	Offset    int               `json:"offset,omitempty"`
+	Confirm   string            `json:"confirm,omitempty"`
+	Force     bool              `json:"force,omitempty"`
+	Spec      *DockerCreateSpec `json:"spec,omitempty"`
+}
+
+// DockerCreateSpec is the closed create vocabulary. It can express a published
+// port, an environment list, named volumes and binds inside the panel's own
+// tree, a restart policy and an argv override. Privileged mode, host
+// networking, capabilities and arbitrary HostConfig are not expressible.
+type DockerCreateSpec struct {
+	Image   string   `json:"image"`
+	Name    string   `json:"name,omitempty"`
+	Ports   []string `json:"ports,omitempty"`
+	Env     []string `json:"env,omitempty"`
+	Binds   []string `json:"binds,omitempty"`
+	Restart string   `json:"restart,omitempty"`
+	Cmd     []string `json:"cmd,omitempty"`
+}
+
+// DockerCreateResult reports the container the panel just created and started.
+type DockerCreateResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	Started bool   `json:"started"`
+	Warning string `json:"warning,omitempty"`
+}
+
+// DockerRenameResult reports a renamed container.
+type DockerRenameResult struct {
+	ID   string `json:"id"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // DockerStatus is GET /api/docker/status. The panel fills Enabled, Socket,
@@ -95,7 +134,9 @@ type DockerStatus struct {
 	Reason            string `json:"reason,omitempty"`
 }
 
-// DockerRuntimeStatus is the agent's status answer.
+// DockerRuntimeStatus is the agent's status answer. Socket is the endpoint the
+// agent actually dials, which is the one the page must report: docker.socket in
+// panel.yaml is only a hint for the same value on a co-located node.
 type DockerRuntimeStatus struct {
 	Version           string `json:"version"`
 	APIVersion        string `json:"api_version"`
@@ -103,6 +144,7 @@ type DockerRuntimeStatus struct {
 	ContainersRunning int    `json:"containers_running"`
 	Images            int    `json:"images"`
 	ComposeProjects   int    `json:"compose_projects"`
+	Socket            string `json:"socket,omitempty"`
 }
 
 // DockerPort is one published or exposed container port.
@@ -310,4 +352,48 @@ type DockerComposeResult struct {
 	Started []string `json:"started,omitempty"`
 	Stopped []string `json:"stopped,omitempty"`
 	Failed  []string `json:"failed,omitempty"`
+}
+
+// DockerHostStatus is what the page needs to tell "Docker is missing" apart from
+// "Docker is installed but the daemon is down". It is answerable while the
+// module is disabled: a host without Docker is exactly when the operator needs
+// the install button.
+type DockerHostStatus struct {
+	Installed      bool                `json:"installed"`
+	ClientVersion  string              `json:"client_version,omitempty"`
+	ServerVersion  string              `json:"server_version,omitempty"`
+	DaemonRunning  bool                `json:"daemon_running"`
+	Socket         string              `json:"socket,omitempty"`
+	SocketPresent  bool                `json:"socket_present"`
+	Init           string              `json:"init,omitempty"`
+	PackageManager string              `json:"package_manager,omitempty"`
+	ComposeVersion string              `json:"compose_version,omitempty"`
+	Install        *DockerInstallState `json:"install,omitempty"`
+}
+
+// DockerInstallState is the progress of one host install. Steps carry the tail
+// of their own output so a failure explains itself without a journalctl trip.
+type DockerInstallState struct {
+	Running    bool                `json:"running"`
+	StartedAt  int64               `json:"started_at,omitempty"`
+	FinishedAt int64               `json:"finished_at,omitempty"`
+	Failed     bool                `json:"failed"`
+	Error      string              `json:"error,omitempty"`
+	Steps      []DockerInstallStep `json:"steps,omitempty"`
+}
+
+// DockerInstallStep states.
+const (
+	DockerStepPending = "pending"
+	DockerStepRunning = "running"
+	DockerStepDone    = "done"
+	DockerStepFailed  = "failed"
+	DockerStepSkipped = "skipped"
+)
+
+// DockerInstallStep is one fixed command in the install plan.
+type DockerInstallStep struct {
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	Output string `json:"output,omitempty"`
 }

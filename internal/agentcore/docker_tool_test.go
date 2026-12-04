@@ -84,6 +84,7 @@ func TestDockerToolDispatchAndDefaults(t *testing.T) {
 		{`{"action":"images"}`, protocol.DockerActionImages, "", 0},
 		{`{"action":"networks"}`, protocol.DockerActionNetworks, "", 0},
 		{`{"action":"compose"}`, protocol.DockerActionCompose, "", 0},
+		{`{"action":"rename","id":"web-1","name":"web-2"}`, protocol.DockerActionRename, "web-1", 0},
 	}
 	for _, tc := range cases {
 		mgr := &fakeDockerManager{data: map[string]any{"ok": true}}
@@ -212,5 +213,18 @@ func TestAgentDockerComposeDispatchNeverRemoves(t *testing.T) {
 	if !ok || len(result.Started) != 1 {
 		raw, _ := json.Marshal(data)
 		t.Fatalf("compose result = %s", raw)
+	}
+}
+
+func TestDockerToolCreateRequiresSpec(t *testing.T) {
+	mgr := &fakeDockerManager{data: protocol.DockerCreateResult{}}
+	frame, ok := execDockerToolWith(context.Background(), "1", &protocol.ToolCall{
+		Tool: protocol.DockerTool, Args: []byte(`{"action":"create"}`),
+	}, mgr)
+	if !ok || frame.ToolResult == nil || frame.ToolResult.Code != protocol.CodeDockerRequestInvalid {
+		t.Fatalf("create without spec = %+v ok=%v", frame, ok)
+	}
+	if mgr.calls != 0 {
+		t.Fatalf("invalid create reached manager: %d", mgr.calls)
 	}
 }

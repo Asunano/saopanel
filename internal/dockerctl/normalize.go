@@ -29,8 +29,13 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 	}
 	req.Action = strings.TrimSpace(req.Action)
 	switch req.Action {
-	case protocol.DockerActionStatus, protocol.DockerActionCompose:
+	case protocol.DockerActionStatus, protocol.DockerActionCompose, protocol.DockerActionHost:
 		return onlyEmpty(req)
+	case protocol.DockerActionHostInstall:
+		if err := onlyEmptyExcept(req, "confirm"); err != nil {
+			return err
+		}
+		return normalizeConfirmField(req)
 	case protocol.DockerActionImages, protocol.DockerActionNetworks:
 		if err := onlyEmptyExcept(req, "q", "limit", "offset"); err != nil {
 			return err
@@ -45,6 +50,10 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 		protocol.DockerActionStop, protocol.DockerActionRestart,
 		protocol.DockerActionStats:
 		return normalizeContainerAction(req)
+	case protocol.DockerActionCreate:
+		return normalizeCreate(req)
+	case protocol.DockerActionRename:
+		return normalizeRename(req)
 	case protocol.DockerActionLogs:
 		return normalizeLogs(req)
 	case protocol.DockerActionRemove:
@@ -182,6 +191,12 @@ func onlyEmptyExcept(req *protocol.DockerManageRequest, allowed ...string) error
 	used := map[string]bool{}
 	if req.ID != "" {
 		used["id"] = true
+	}
+	if req.Name != "" {
+		used["name"] = true
+	}
+	if req.Spec != nil {
+		used["spec"] = true
 	}
 	if req.Project != "" {
 		used["project"] = true

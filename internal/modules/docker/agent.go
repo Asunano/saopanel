@@ -35,7 +35,10 @@ func (m *Module) caller() (Caller, error) {
 
 // callAgent sends one normalized request and returns the answering node id.
 func (m *Module) callAgent(ctx context.Context, req protocol.DockerManageRequest) (string, json.RawMessage, error) {
-	if !m.enabled() {
+	// Host provisioning is the one exception: it must work on a machine whose
+	// Docker is missing, which is usually also a machine where the module has
+	// not been switched on yet.
+	if !m.enabled() && !dockerHostAction(req.Action) {
 		return "", nil, dockerctl.Coded(protocol.CodeDockerDisabled,
 			"Docker 模块默认关闭；在 panel.yaml 设置 docker.enabled: true 并配置白名单")
 	}

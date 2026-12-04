@@ -82,8 +82,12 @@ func (m *Module) Resources() tool.Resources {
 func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", m.handleStatus)
+	mux.HandleFunc("GET /host", m.handleHost)
+	mux.HandleFunc("POST /install", m.handleInstall)
 	mux.HandleFunc("GET /containers", m.handleContainers)
 	mux.HandleFunc("GET /containers/{id}", m.handleInspect)
+	mux.HandleFunc("POST /containers", m.handleCreate)
+	mux.HandleFunc("POST /containers/{id}/rename", m.handleRename)
 	mux.HandleFunc("POST /containers/{id}/start", m.handleStart)
 	mux.HandleFunc("POST /containers/{id}/stop", m.handleStop)
 	mux.HandleFunc("POST /containers/{id}/restart", m.handleRestart)

@@ -71,7 +71,8 @@ func (c *Client) Pull(ctx context.Context, reference string) (protocol.DockerPul
 	if tag != "" {
 		q.Set("tag", tag)
 	}
-	resp, err := c.do(ctx, http.MethodPost, "/images/create", q, nil, protocol.CodeDockerImageNotFound)
+	resp, err := c.doKeepDetail(ctx, http.MethodPost, "/images/create", q, nil,
+		protocol.CodeDockerImageNotFound, true)
 	if err != nil {
 		return protocol.DockerPullResult{}, err
 	}
@@ -97,7 +98,8 @@ func (c *Client) Pull(ctx context.Context, reference string) (protocol.DockerPul
 			return protocol.DockerPullResult{}, Coded(protocol.CodeDockerError, "Docker 拉取响应无法解析")
 		}
 		if strings.TrimSpace(item.Error) != "" {
-			return protocol.DockerPullResult{}, Coded(protocol.CodeDockerError, "Docker 镜像拉取失败")
+			return protocol.DockerPullResult{}, Coded(protocol.CodeDockerError,
+				"镜像拉取失败："+cleanDaemonMessage(item.Error))
 		}
 		if item.Status != "" {
 			result.Status = item.Status

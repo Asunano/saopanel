@@ -20,6 +20,7 @@ import { session } from '../../state'
 import { localizeApiMessage } from '../../errors'
 import DockerAccessSettings from './components/DockerAccessSettings.vue'
 import DockerComposeTab from './components/DockerComposeTab.vue'
+import DockerHostPanel from './components/DockerHostPanel.vue'
 import DockerContainersTab from './components/DockerContainersTab.vue'
 import DockerImagesTab from './components/DockerImagesTab.vue'
 import DockerNetworksTab from './components/DockerNetworksTab.vue'
@@ -177,6 +178,8 @@ watch(tab, () => {
             </div>
             <p v-if="status.reason" class="hint">{{ reasonMessage(status.reason_code, status.reason) }}</p>
           </UiAlert>
+          <DockerHostPanel @changed="loadStatus" />
+
           <div class="setup">
             <p class="step-title">1. 打开「访问设置」开启（推荐）</p>
             <p class="hint">
@@ -222,6 +225,8 @@ watch(tab, () => {
             <UiButton size="small" :loading="refreshing" @click="loadStatus">重试</UiButton>
           </template>
         </UiAlert>
+
+        <DockerHostPanel v-if="!status.available" @changed="loadStatus" />
 
         <div v-else class="docker-fill">
           <UiPageTabs

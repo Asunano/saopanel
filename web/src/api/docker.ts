@@ -210,6 +210,61 @@ export interface DockerComposeResult {
 export type DockerContainerActionName = 'start' | 'stop' | 'restart'
 export type DockerComposeActionName = 'up' | 'down'
 
+/** The closed create vocabulary the backend accepts; no HostConfig passthrough. */
+export interface DockerCreateRequest {
+  image: string
+  name?: string
+  ports?: string[]
+  env?: string[]
+  binds?: string[]
+  restart?: string
+  cmd?: string[]
+}
+
+export interface DockerCreateResult {
+  id: string
+  name: string
+  image: string
+  started: boolean
+  warning?: string
+}
+
+export interface DockerRenameResult {
+  id: string
+  from: string
+  to: string
+}
+
+/** One fixed command of the agent's install plan. */
+export interface DockerInstallStep {
+  title: string
+  state: 'pending' | 'running' | 'done' | 'failed' | 'skipped'
+  output?: string
+}
+
+export interface DockerInstallState {
+  running: boolean
+  started_at?: number
+  finished_at?: number
+  failed: boolean
+  error?: string
+  steps?: DockerInstallStep[]
+}
+
+/** Host provisioning: is Docker installed, is the daemon answering. */
+export interface DockerHostStatus {
+  installed: boolean
+  client_version?: string
+  server_version?: string
+  daemon_running: boolean
+  socket?: string
+  socket_present: boolean
+  init?: string
+  package_manager?: string
+  compose_version?: string
+  install?: DockerInstallState
+}
+
 export interface DockerListOptions {
   q?: string
   state?: 'all' | 'running' | 'stopped'
@@ -262,6 +317,19 @@ export function isDockerPermissionDenied(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'permission_denied'
 }
 
+export function getDockerHost(): Promise<DockerHostStatus> {
+  return request<DockerHostStatus>('/api/docker/host', {}, READ_TIMEOUT_MS)
+}
+
+/** Starts the agent's fixed install plan; poll getDockerHost() for progress. */
+export function installDocker(confirm: string): Promise<DockerHostStatus> {
+  return request<DockerHostStatus>(
+    '/api/docker/install',
+    { method: 'POST', body: JSON.stringify({ confirm }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
 export function getDockerStatus(): Promise<DockerStatus> {
   return request<DockerStatus>('/api/docker/status', {}, READ_TIMEOUT_MS)
 }
@@ -284,6 +352,22 @@ export function inspectContainer(id: string): Promise<DockerContainerDetail> {
     `/api/docker/containers/${encodeURIComponent(id)}`,
     {},
     READ_TIMEOUT_MS,
+  )
+}
+
+export function createContainer(body: DockerCreateRequest): Promise<DockerCreateResult> {
+  return request<DockerCreateResult>(
+    '/api/docker/containers',
+    { method: 'POST', body: JSON.stringify(body) },
+    LONG_TIMEOUT_MS,
+  )
+}
+
+export function renameContainer(id: string, name: string): Promise<DockerRenameResult> {
+  return request<DockerRenameResult>(
+    `/api/docker/containers/${encodeURIComponent(id)}/rename`,
+    { method: 'POST', body: JSON.stringify({ name }) },
+    WRITE_TIMEOUT_MS,
   )
 }
 

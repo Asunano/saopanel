@@ -44,6 +44,8 @@ func Timeout(action string) time.Duration {
 	switch action {
 	case protocol.DockerActionPull, protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:
 		return 2 * time.Minute
+	case protocol.DockerActionCreate:
+		return 60 * time.Second
 	case protocol.DockerActionPrune, protocol.DockerActionRemove, protocol.DockerActionImageRemove:
 		return 90 * time.Second
 	case protocol.DockerActionLogs, protocol.DockerActionStats:

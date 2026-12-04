@@ -42,6 +42,12 @@ func (m *Module) Status(ctx context.Context) protocol.DockerStatus {
 	out.ContainersRunning = runtime.ContainersRunning
 	out.Images = runtime.Images
 	out.ComposeProjects = runtime.ComposeProjects
+	// The agent dials the socket; panel.yaml's docker.socket is only this
+	// panel's guess for a co-located node. Report the endpoint that actually
+	// answered, or the page points an operator at the wrong file.
+	if runtime.Socket != "" {
+		out.Socket = runtime.Socket
+	}
 	return out
 }
 
@@ -302,6 +308,10 @@ func (m *Module) executeRequest(ctx context.Context, req protocol.DockerManageRe
 		return m.listContainers(ctx, req.All, req.Query, req.State, req.Limit, req.Offset)
 	case protocol.DockerActionInspect:
 		return m.inspectContainer(ctx, req.ID)
+	case protocol.DockerActionCreate:
+		return m.createContainer(ctx, req.Spec)
+	case protocol.DockerActionRename:
+		return m.renameContainer(ctx, req.ID, req.Name)
 	case protocol.DockerActionStart, protocol.DockerActionStop, protocol.DockerActionRestart:
 		return m.containerAction(ctx, req.Action, req.ID)
 	case protocol.DockerActionRemove:

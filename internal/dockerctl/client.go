@@ -159,6 +159,15 @@ func (c *Client) rawDo(ctx context.Context, method, target string, body io.Reade
 // do sends one versioned API request. notFound is the stable code the caller
 // wants for an HTTP 404 (container vs image vs compose).
 func (c *Client) do(ctx context.Context, method, apiPath string, query url.Values, body []byte, notFound string) (*http.Response, error) {
+	return c.doKeepDetail(ctx, method, apiPath, query, body, notFound, false)
+}
+
+// doKeepDetail is do with a choice about the daemon's own message. Image pull
+// opts in: the registry is the only source of "repository does not exist",
+// "unauthorized" or "toomanyrequests", and every pull failure looks identical
+// without it.
+func (c *Client) doKeepDetail(ctx context.Context, method, apiPath string, query url.Values,
+	body []byte, notFound string, keepDetail bool) (*http.Response, error) {
 	if err := c.ensureVersion(ctx); err != nil {
 		return nil, err
 	}
@@ -179,7 +188,7 @@ func (c *Client) do(ctx context.Context, method, apiPath string, query url.Value
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	return nil, httpErrorDetail(resp.StatusCode, notFound, daemonMessage(raw))
+	return nil, httpErrorFor(resp.StatusCode, notFound, daemonMessage(raw), keepDetail)
 }
 
 func (c *Client) ensureVersion(ctx context.Context) error {
@@ -228,11 +237,20 @@ func httpError(status int, notFound string) error {
 }
 
 func httpErrorDetail(status int, notFound, detail string) error {
+	return httpErrorFor(status, notFound, detail, false)
+}
+
+// httpErrorFor maps a daemon status onto a stable code. A 400/409 body is always
+// appended because it explains a request that passed validation but is still
+// impossible (port already in use, invalid mount). keepDetail appends the
+// daemon message for every status; only image pull asks for that, because there
+// the body is the registry's answer and not a host path.
+func httpErrorFor(status int, notFound, detail string, keepDetail bool) error {
 	message := func(fallback string) string {
-		// A 400/409 is the daemon explaining why a validated request is still
-		// impossible (port in use, invalid mount). 404/500 bodies are not echoed:
-		// they can contain host paths or unrelated daemon internals.
-		if detail == "" || (status != http.StatusBadRequest && status != http.StatusConflict) {
+		if detail == "" {
+			return fallback
+		}
+		if !keepDetail && status != http.StatusBadRequest && status != http.StatusConflict {
 			return fallback
 		}
 		return fallback + "：" + detail
