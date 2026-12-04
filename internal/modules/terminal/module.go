@@ -43,6 +43,9 @@ type Peer interface {
 type Dialer interface {
 	TerminalNode(context.Context) (string, error)
 	DialTerminal(context.Context) (Peer, error)
+	// DialContainerTerminal opens an exec session inside one container. The
+	// module only reaches it with a container the docker module authorised.
+	DialContainerTerminal(context.Context, string, string) (Peer, error)
 }
 
 // Deps configures policy. Zero values keep the production defaults.

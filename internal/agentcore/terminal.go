@@ -38,6 +38,10 @@ type terminalManager struct {
 	max      int
 	idle     time.Duration
 	lifetime time.Duration
+	// exec is the Docker client a container terminal needs. Nil means the
+	// agent has no Docker wiring, and a container session is refused instead of
+	// silently becoming a host shell.
+	exec execRunner
 
 	mu   sync.Mutex
 	live map[string]*agentTerminal
@@ -100,11 +104,13 @@ func (m *terminalManager) handleOpen(ctx context.Context, out chan<- protocol.Fr
 	// both pass the limit check.
 	t := &agentTerminal{
 		id: req.ID, out: out, ctx: ctx, shell: m.shell,
+		target: strings.TrimSpace(req.Target), shellReq: req.Shell,
 		cols: cols, rows: rows, started: time.Now(),
 		idle: m.idle, lifetime: m.lifetime,
 		manager: m, activity: make(chan struct{}, 1),
 		done: make(chan struct{}), waitDone: make(chan struct{}),
-		input: make(chan []byte, 64),
+		streamDone: make(chan struct{}),
+		input:      make(chan []byte, 64),
 	}
 	m.live[req.ID] = t
 	m.mu.Unlock()
@@ -117,7 +123,7 @@ func (m *terminalManager) handleOpen(ctx context.Context, out chan<- protocol.Fr
 	sendFrame(ctx, out, protocol.Frame{Type: protocol.TypeTerminalOpened, ID: req.ID,
 		TerminalOpened: &protocol.TerminalOpened{
 			ID: req.ID, User: t.user, Root: t.root, Shell: t.shellName,
-			Cols: cols, Rows: rows,
+			Cols: cols, Rows: rows, Target: t.target,
 		}})
 	rt.Go("agent.terminal."+req.ID, func(context.Context) { t.run() })
 }
@@ -144,7 +150,7 @@ func (m *terminalManager) resize(id string, cols, rows uint16) {
 		return
 	}
 	cols, rows = terminalSize(cols, rows)
-	if err := resizePTY(t.ptmx, cols, rows); err == nil {
+	if err := t.resize(cols, rows); err == nil {
 		t.mu.Lock()
 		t.cols, t.rows = cols, rows
 		t.mu.Unlock()

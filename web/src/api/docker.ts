@@ -229,6 +229,15 @@ export interface DockerNetworkRemoveResult {
   removed: boolean
 }
 
+/** One-use ticket for a container terminal, plus where to open the socket. */
+export interface DockerTerminalTicket {
+  ticket: string
+  ws_path: string
+  expires_in: number
+  container: string
+  shell: string
+}
+
 export interface DockerComposeContainer {
   id: string
   name: string
@@ -381,6 +390,18 @@ export function installDocker(confirm: string): Promise<DockerHostStatus> {
   return request<DockerHostStatus>(
     '/api/docker/install',
     { method: 'POST', body: JSON.stringify({ confirm }) },
+    WRITE_TIMEOUT_MS,
+  )
+}
+
+/** The docker module checks the allowlist before minting the ticket. */
+export function containerTerminalTicket(
+  id: string,
+  shell: string,
+): Promise<DockerTerminalTicket> {
+  return request<DockerTerminalTicket>(
+    `/api/docker/containers/${encodeURIComponent(id)}/terminal`,
+    { method: 'POST', body: JSON.stringify({ shell }) },
     WRITE_TIMEOUT_MS,
   )
 }

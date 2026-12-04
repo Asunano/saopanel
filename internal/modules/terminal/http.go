@@ -50,7 +50,8 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "terminal_admin_required", "administrator session required")
 		return
 	}
-	if !m.consumeTicket(r.URL.Query().Get("ticket"), r) {
+	rec, ok := m.consumeTicket(r.URL.Query().Get("ticket"), r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "terminal_ticket_invalid", "terminal ticket is invalid, expired or already used")
 		return
 	}
@@ -71,7 +72,7 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "terminal_limit", "this node already has two terminals")
 		return
 	}
-	peer, err := dialer.DialTerminal(r.Context())
+	peer, err := m.dialPeer(r, dialer, rec)
 	if err != nil {
 		m.release(node)
 		code := errorCode(err)
@@ -98,10 +99,21 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	m.audit(r, "terminal.open", map[string]any{
 		"node": node, "session": peer.ID(), "user": opened.User,
 		"root": opened.Root, "shell": opened.Shell, "remote": clientIP(r),
+		"container": rec.container,
 	})
 	s := newBrowserSession(m, peer, conn, opened, r)
 	m.addSession(s)
 	s.serve()
+}
+
+// dialPeer picks the host shell or the container exec from the ticket. The
+// container name came from the docker module's allowlist check, never from the
+// browser.
+func (m *Module) dialPeer(r *http.Request, dialer Dialer, rec *ticket) (Peer, error) {
+	if rec.container != "" {
+		return dialer.DialContainerTerminal(r.Context(), rec.container, rec.shell)
+	}
+	return dialer.DialTerminal(r.Context())
 }
 
 func (m *Module) failOpen(r *http.Request, node, code string) {

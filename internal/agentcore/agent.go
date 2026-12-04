@@ -142,6 +142,11 @@ func New(o Options) (*Agent, error) {
 	if err := site.Prepare(); err != nil {
 		o.Logger.Warn("site log dir", "err", err)
 	}
+	dockerMgr := newAgentDocker(socketOrDefault(o.DockerSocket))
+	terminals := newTerminalManager(o)
+	// Container terminals attach through the same engine client the docker
+	// module uses; a nil client would refuse container sessions.
+	terminals.exec = dockerMgr.client
 	return &Agent{
 		opts:      o,
 		log:       o.Logger,
@@ -153,10 +158,10 @@ func New(o Options) (*Agent, error) {
 		jobs:      newJobRegistry(),
 		appPaths:  pathsFromOptions(o),
 		site:      site,
-		terminals: newTerminalManager(o),
+		terminals: terminals,
 		ssh:       newSSHHardener(o),
 		firewall:  newFirewallManager(o),
-		docker:    newAgentDocker(socketOrDefault(o.DockerSocket)),
+		docker:    dockerMgr,
 	}, nil
 }
 

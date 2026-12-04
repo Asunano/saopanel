@@ -215,6 +215,7 @@ type DockerContainerDetail struct {
 	RestartMaxRetry int           `json:"restart_max_retry,omitempty"`
 	Mounts          []DockerMount `json:"mounts,omitempty"`
 	Networks        []string      `json:"networks,omitempty"`
+	User            string        `json:"user,omitempty"`
 	PID             int           `json:"pid,omitempty"`
 	ExitCode        int           `json:"exit_code,omitempty"`
 	StartedAt       string        `json:"started_at,omitempty"`

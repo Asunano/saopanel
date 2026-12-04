@@ -58,6 +58,7 @@ type dockerInspect struct {
 		} `json:"Health"`
 	} `json:"State"`
 	Config struct {
+		User       string            `json:"User"`
 		Image      string            `json:"Image"`
 		Cmd        []string          `json:"Cmd"`
 		Entrypoint []string          `json:"Entrypoint"`
@@ -179,6 +180,7 @@ func projectInspect(raw dockerInspect) protocol.DockerContainerDetail {
 		RestartMaxRetry: raw.HostConfig.RestartPolicy.MaximumRetryCount,
 		PID:             raw.State.Pid, ExitCode: raw.State.ExitCode,
 		StartedAt: raw.State.StartedAt, FinishedAt: raw.State.FinishedAt,
+		User: raw.Config.User,
 	}
 	if raw.State.Health != nil {
 		detail.Health = raw.State.Health.Status

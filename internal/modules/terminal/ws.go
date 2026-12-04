@@ -41,6 +41,7 @@ type serverFrame struct {
 	Reason   string `json:"reason,omitempty"`
 	User     string `json:"user,omitempty"`
 	Shell    string `json:"shell,omitempty"`
+	Target   string `json:"target,omitempty"`
 	Root     bool   `json:"root,omitempty"`
 	Cols     uint16 `json:"cols,omitempty"`
 	Rows     uint16 `json:"rows,omitempty"`
@@ -100,6 +101,7 @@ func (s *browserSession) serve() {
 	if !s.enqueue(serverFrame{
 		Type: "opened", User: s.opened.User, Shell: s.opened.Shell,
 		Root: s.opened.Root, Cols: s.opened.Cols, Rows: s.opened.Rows,
+		Target: s.opened.Target,
 	}) {
 		return
 	}

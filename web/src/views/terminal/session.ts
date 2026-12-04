@@ -16,11 +16,14 @@ export interface OpenedFrame {
   shell: string
   cols: number
   rows: number
+  /** Set for a container session; empty for the host shell. */
+  target?: string
 }
 
 export interface ServerFrame {
   type: string
   data?: string
+  target?: string
   code?: string
   message?: string
   reason?: string
@@ -55,7 +58,18 @@ export function reasonText(reason?: string): string {
   }
 }
 
-export function useTerminalSession() {
+export interface SessionTicket {
+  ticket: string
+  ws_path: string
+}
+
+/**
+ * The ticket source. The host terminal asks the terminal module; a container
+ * terminal asks the docker module, which checks the allowlist first.
+ */
+export type SessionOpener = () => Promise<SessionTicket>
+
+export function useTerminalSession(opener?: SessionOpener) {
   const status = ref<Status>('idle')
   const error = ref('')
   const notice = ref('')
@@ -126,7 +140,7 @@ export function useTerminalSession() {
     output.value = ''
     opened.value = null
     try {
-      const ticket = await api.terminalSession()
+      const ticket = opener ? await opener() : await api.terminalSession()
       if (unmounted) return
       openSocket(ticket.ws_path, ticket.ticket)
     } catch (e) {
@@ -172,6 +186,7 @@ export function useTerminalSession() {
         shell: frame.shell ?? 'shell',
         cols: frame.cols ?? cols.value,
         rows: frame.rows ?? rows.value,
+        target: frame.target ?? '',
       }
       status.value = 'connected'
       focusTerminal()

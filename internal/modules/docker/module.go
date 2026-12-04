@@ -34,9 +34,10 @@ type Deps struct {
 
 // Module implements registry.Module.
 type Module struct {
-	mu   sync.RWMutex
-	deps Deps
-	call Caller
+	mu       sync.RWMutex
+	deps     Deps
+	call     Caller
+	terminal TerminalIssuer
 }
 
 // New builds the module. The zero value is disabled, which is the safe default.
@@ -88,6 +89,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("GET /containers/{id}", m.handleInspect)
 	mux.HandleFunc("POST /containers", m.handleCreate)
 	mux.HandleFunc("POST /containers/{id}/rename", m.handleRename)
+	mux.HandleFunc("POST /containers/{id}/terminal", m.handleTerminal)
 	mux.HandleFunc("POST /containers/{id}/start", m.handleStart)
 	mux.HandleFunc("POST /containers/{id}/stop", m.handleStop)
 	mux.HandleFunc("POST /containers/{id}/restart", m.handleRestart)

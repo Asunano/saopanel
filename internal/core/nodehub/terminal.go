@@ -30,10 +30,21 @@ func (h *Hub) TerminalNode(context.Context) (string, error) {
 	return id, nil
 }
 
-// DialTerminal opens one PTY on the freshest online node and waits for the
+// DialTerminal opens one host shell on the freshest online node.
+func (h *Hub) DialTerminal(ctx context.Context) (*TerminalSession, error) {
+	return h.dialTerminal(ctx, "", "")
+}
+
+// DialContainerTerminal opens an exec session inside one container. The target
+// and the shell name travel on the open frame; the agent validates both.
+func (h *Hub) DialContainerTerminal(ctx context.Context, target, shell string) (*TerminalSession, error) {
+	return h.dialTerminal(ctx, target, shell)
+}
+
+// dialTerminal opens one PTY on the freshest online node and waits for the
 // agent's acknowledgement. The returned session implements the terminal
 // module's Peer interface structurally; nodehub never imports a module.
-func (h *Hub) DialTerminal(ctx context.Context) (*TerminalSession, error) {
+func (h *Hub) dialTerminal(ctx context.Context, target, shell string) (*TerminalSession, error) {
 	nodeID, sess, why := h.pick()
 	if sess == nil {
 		return nil, &LinkError{CodeName: CodeNodeOffline, Msg: why}
@@ -44,7 +55,9 @@ func (h *Hub) DialTerminal(ctx context.Context) (*TerminalSession, error) {
 		return nil, &LinkError{CodeName: CodeNodeOffline, Msg: "node link is closed"}
 	}
 	if !sess.send(protocol.Frame{Type: protocol.TypeTerminalOpen, ID: id,
-		TerminalOpen: &protocol.TerminalOpen{ID: id, Cols: 80, Rows: 24}}) {
+		TerminalOpen: &protocol.TerminalOpen{
+			ID: id, Cols: 80, Rows: 24, Target: target, Shell: shell,
+		}}) {
 		sess.removeTerminal(id)
 		t.finish(protocol.TerminalEvent{Type: "error", Code: CodeNodeOffline, Msg: "node link is closed"})
 		return nil, &LinkError{CodeName: CodeNodeOffline, Msg: "node link is closed"}

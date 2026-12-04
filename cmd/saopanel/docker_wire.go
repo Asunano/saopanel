@@ -12,6 +12,7 @@ import (
 	"saopanel/internal/core/registry"
 	appstorepkg "saopanel/internal/modules/appstore"
 	dockerpkg "saopanel/internal/modules/docker"
+	terminalpkg "saopanel/internal/modules/terminal"
 )
 
 func wireDockerNode(reg *registry.Registry, hub *nodehub.Hub) {
@@ -27,6 +28,7 @@ func wireDockerNode(reg *registry.Registry, hub *nodehub.Hub) {
 		return
 	}
 	m.SetAgent(hub)
+	m.SetTerminal(terminalIssuerFor(reg))
 	wireAppstoreDocker(reg, m)
 }
 
@@ -66,4 +68,19 @@ func (a appDockerStatus) AppContainerStatus(ctx context.Context, appID, name str
 	return appstorepkg.ContainerStatus{
 		State: detail.State, Health: detail.Health, Image: detail.Image, Ports: ports,
 	}, nil
+}
+
+// terminalIssuerFor adapts the terminal module to the docker module's one-method
+// interface. A missing terminal module leaves the container terminal refused
+// with a clear message instead of a nil dereference.
+func terminalIssuerFor(reg *registry.Registry) dockerpkg.TerminalIssuer {
+	module, ok := reg.Get(terminalpkg.Name)
+	if !ok {
+		return nil
+	}
+	issuer, ok := module.(dockerpkg.TerminalIssuer)
+	if !ok {
+		return nil
+	}
+	return issuer
 }

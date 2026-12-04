@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -18,6 +19,10 @@ const (
 	defaultTicketTTL  = 10 * time.Minute
 )
 
+// errTicketContainer rejects a container ticket without a container: the docker
+// module always resolves a name first, so this is a wiring bug.
+var errTicketContainer = errors.New("container terminal ticket needs a container name")
+
 // ticket is a one-use permit to upgrade one browser socket. The raw ticket
 // exists only in the POST response and the WebSocket URL; the module stores a
 // hash, never the value, so neither a heap dump nor an audit line can replay it.
@@ -26,12 +31,31 @@ type ticket struct {
 	ip          string
 	actor       string
 	expires     time.Time
+	// container is empty for a host shell. When set, the socket attaches to
+	// that container and shell inside it; both were authorised by the docker
+	// module before the ticket was minted.
+	container string
+	shell     string
 }
 
 // mintTicket binds the permit to the authenticated session cookie and the
 // direct peer address. Behind one reverse proxy every browser shares the proxy
 // address; the session hash is then the effective anti-theft binding.
 func (m *Module) mintTicket(r *http.Request) (string, time.Time, error) {
+	return m.mintTicketFor(r, "", "")
+}
+
+// MintContainerTicket is the docker module's door: it authorises the container
+// against its own allowlist first, then asks for a one-use ticket bound to that
+// container. The ticket stays single-use and session-bound like a host one.
+func (m *Module) MintContainerTicket(r *http.Request, container, shell string) (string, time.Time, error) {
+	if strings.TrimSpace(container) == "" {
+		return "", time.Time{}, errTicketContainer
+	}
+	return m.mintTicketFor(r, container, shell)
+}
+
+func (m *Module) mintTicketFor(r *http.Request, container, shell string) (string, time.Time, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", time.Time{}, err
@@ -44,6 +68,8 @@ func (m *Module) mintTicket(r *http.Request) (string, time.Time, error) {
 		ip:          clientIP(r),
 		actor:       approval.ActorFrom(r.Context()),
 		expires:     expires,
+		container:   container,
+		shell:       shell,
 	}
 	m.mu.Lock()
 	m.cleanupTicketsLocked(now)
@@ -55,9 +81,9 @@ func (m *Module) mintTicket(r *http.Request) (string, time.Time, error) {
 // consumeTicket removes the permit whether or not the caller succeeds, so a
 // failed agent open cannot leave a replayable ticket. A wrong session or IP
 // does not burn a valid ticket.
-func (m *Module) consumeTicket(raw string, r *http.Request) bool {
+func (m *Module) consumeTicket(raw string, r *http.Request) (*ticket, bool) {
 	if raw == "" {
-		return false
+		return nil, false
 	}
 	key := hashToken(raw)
 	now := m.now()
@@ -66,13 +92,13 @@ func (m *Module) consumeTicket(raw string, r *http.Request) bool {
 	rec, ok := m.tickets[key]
 	if !ok || rec.expires.Before(now) {
 		delete(m.tickets, key)
-		return false
+		return nil, false
 	}
 	if rec.sessionHash != sessionBinding(r) || rec.ip != clientIP(r) {
-		return false
+		return nil, false
 	}
 	delete(m.tickets, key)
-	return true
+	return rec, true
 }
 
 func (m *Module) cleanupTicketsLocked(now time.Time) {

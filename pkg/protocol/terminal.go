@@ -22,6 +22,13 @@ type TerminalOpen struct {
 	ID   string `json:"id"`
 	Cols uint16 `json:"cols,omitempty"`
 	Rows uint16 `json:"rows,omitempty"`
+	// Target is a container name or id. Empty means the host shell, which is
+	// what this frame has always meant; a value asks the agent to attach to that
+	// container through the Engine API instead of starting a local shell.
+	Target string `json:"target,omitempty"`
+	// Shell is a choice from a closed set the agent validates (sh, bash, ash).
+	// It is a name, never a path and never an argv.
+	Shell string `json:"shell,omitempty"`
 }
 
 // TerminalOpened is the acknowledgement that the PTY exists. Root is false
@@ -34,6 +41,9 @@ type TerminalOpened struct {
 	Shell string `json:"shell"`
 	Cols  uint16 `json:"cols"`
 	Rows  uint16 `json:"rows"`
+	// Target echoes the container this session is attached to, so the page can
+	// label the tab without trusting its own memory.
+	Target string `json:"target,omitempty"`
 }
 
 // TerminalInput and TerminalOutput carry raw bytes. JSON encodes []byte as

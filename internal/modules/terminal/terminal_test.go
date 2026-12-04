@@ -67,10 +67,28 @@ type fakeDialer struct {
 	mu      sync.Mutex
 	next    int
 	peers   []*fakePeer
+	// last container request, so a test can prove the ticket reached the dialer
+	lastTarget string
+	lastShell  string
 }
 
 func (d *fakeDialer) TerminalNode(context.Context) (string, error) {
 	return d.node, d.nodeErr
+}
+
+func (d *fakeDialer) DialContainerTerminal(_ context.Context, target, shell string) (Peer, error) {
+	d.mu.Lock()
+	d.lastTarget, d.lastShell = target, shell
+	d.mu.Unlock()
+	peer, err := d.DialTerminal(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	if p, ok := peer.(*fakePeer); ok {
+		p.opened.Target = target
+		p.opened.Shell = "/bin/" + shell
+	}
+	return peer, nil
 }
 
 func (d *fakeDialer) DialTerminal(context.Context) (Peer, error) {
@@ -224,7 +242,7 @@ func TestTicketExpiresAndBindsIP(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(11 * time.Minute)
-	if m.consumeTicket(token, req) {
+	if _, ok := m.consumeTicket(token, req); ok {
 		t.Fatal("expired ticket was accepted")
 	}
 }

@@ -4,6 +4,7 @@ import type { DockerContainer } from '../../../api/docker'
 import { UiButton, UiModal, UiTag } from '../../../components/ui'
 import { containerState, shortID } from '../format'
 import ContainerRenameModal from './ContainerRenameModal.vue'
+import ContainerTerminalModal from './ContainerTerminalModal.vue'
 
 defineProps<{ container: DockerContainer | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -16,6 +17,13 @@ const emit = defineEmits<{
   (e: 'remove', container: DockerContainer): void
   (e: 'renamed'): void
 }>()
+
+const terminalOpen = ref(false)
+
+function openTerminal() {
+  visible.value = false
+  terminalOpen.value = true
+}
 
 // Rename needs its own form, and it belongs with the container it renames.
 const renameOpen = ref(false)
@@ -74,6 +82,13 @@ function isRunning(container: DockerContainer): boolean {
       <UiButton long @click="openRename">重命名容器</UiButton>
       <UiButton
         long
+        :disabled="!container || container.state !== 'running'"
+        @click="openTerminal"
+      >
+        容器终端
+      </UiButton>
+      <UiButton
+        long
         status="danger"
         @click="container && emit('remove', container)"
       >
@@ -96,6 +111,8 @@ function isRunning(container: DockerContainer): boolean {
     :container="container"
     @renamed="onRenamed"
   />
+
+  <ContainerTerminalModal v-model:visible="terminalOpen" :container="container" />
 </template>
 
 <style scoped>

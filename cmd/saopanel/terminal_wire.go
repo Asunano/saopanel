@@ -24,3 +24,11 @@ func (d terminalDialer) DialTerminal(ctx context.Context) (terminalpkg.Peer, err
 	}
 	return peer, nil
 }
+
+func (d terminalDialer) DialContainerTerminal(ctx context.Context, target, shell string) (terminalpkg.Peer, error) {
+	peer, err := d.hub.DialContainerTerminal(ctx, target, shell)
+	if err != nil {
+		return nil, err
+	}
+	return peer, nil
+}
