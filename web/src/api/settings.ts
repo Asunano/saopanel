@@ -23,6 +23,7 @@ export interface PanelSettings {
   allowed_ips: string[]
   trusted_proxies: string[]
   require_2fa_on_public: boolean
+  memory_profile: 'standard' | 'tiny' | string
   panel_tls: PanelTLSSettings
   docker: DockerSettings
 }
@@ -48,6 +49,7 @@ export function toPanelSettingsUpdate(
     allowed_ips: [...view.allowed_ips],
     trusted_proxies: [...view.trusted_proxies],
     require_2fa_on_public: view.require_2fa_on_public,
+    memory_profile: view.memory_profile || 'standard',
     panel_tls: { ...view.panel_tls },
     docker: {
       enabled: view.docker.enabled,

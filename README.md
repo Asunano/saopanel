@@ -73,8 +73,8 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 
 ### 6. 为 1C1G 设计
 
-- 控制面空闲 RSS 约 **50–60MB**，agent 约 **15–20MB**；容器统计包含页缓存会更高。两个二进制均为 `CGO_ENABLED=0` 的静态构建，systemd 单元自带 `MemoryHigh`、`MemoryMax`、`CPUQuota` 和 `TasksMax` 资源上限。
-- `--tiny` 低内存档：更低的 `GOGC`、更小的 `GOMEMLIMIT`、60 秒采样，并关闭持久化指标历史；常驻进程只做控制面，备份、解压、扫描等重任务交给子进程。
+- 控制面空闲 RSS 约 **50–60MB**，agent 约 **15–20MB**；容器统计包含页缓存会更高。两个二进制均为 `CGO_ENABLED=0` 的静态构建。面板 systemd 单元带 `MemoryHigh=96M`、`MemoryMax=160M`、`CPUQuota=100%`、`TasksMax=256` 资源上限；agent 单元只保留 `CPUQuota=100%` 等限制，不设内存和任务上限（root 终端与宿主机共享资源）。
+- **内存档位**在面板「设置 → 面板 → 内存档位」切换，写入 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，默认 `standard`）。安装固定使用标准 systemd 单元；1C1G 安装后切换到低内存档 `tiny` 并保存，重启面板（`sp restart` 或 `systemctl restart saopanel`）后生效，节点 agent 重连握手时自动同步。低内存档使用更低的 `GOGC`、更小的 `GOMEMLIMIT`、60 秒采样并关闭持久化指标历史；常驻进程只做控制面，备份、解压、扫描等重任务交给子进程。systemd cgroup 上限保持标准档。
 
 ### 7. 安全默认拒绝
 
@@ -113,26 +113,26 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 
 ### 环境要求
 
-Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运行，`--tiny` 为低内存档；Docker + Docker Compose 可选。
+Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运行，安装后可在面板「设置 → 面板 → 内存档位」切换低内存档；Docker + Docker Compose 可选。
 
 ### 方式一：GitHub Releases（推荐）
 
 一键安装（下载到临时文件再执行，宝塔 / 1Panel 同款）：
 
 ```bash
-curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh
 ```
 
 国内访问 GitHub 较慢时，可使用镜像前缀 `https://mirror-axis.drxian.qzz.io/`（HubProxy 风格：前缀 + 完整 GitHub URL；安装器仍用内置 Ed25519 公钥验签，镜像无法篡改发布物）：
 
 ```bash
-curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny --base-url https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download
+curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --base-url https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download
 ```
 
-1C1G 用 `--tiny`，标准内存去掉它；`--port 8888` 指定端口，`--verbose` 显示每条命令。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
+安装默认使用标准内存档；1C1G 请在安装后到面板「设置 → 面板 → 内存档位」切换低内存档，保存后重启面板生效（节点 agent 自动重连应用）。`--port 8888` 指定端口，`--verbose` 显示每条命令。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
 
 ```bash
-curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh | sudo bash -s -- --tiny
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh | sudo bash
 ```
 
 要额外校验安装脚本本身：
@@ -141,7 +141,7 @@ curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh.sha256 -o /tmp/install.sh.sha256
 (cd /tmp && sha256sum -c install.sh.sha256)
-sudo bash /tmp/install.sh --tiny
+sudo bash /tmp/install.sh
 ```
 
 发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `eL9kj8Njr1dy+vES2Cxem0o+7+6BfrzKDhmp2t3BU6Q=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
@@ -164,7 +164,7 @@ make mirror VERSION=0.1.8
 curl -fsSLO "$BASE/install.sh"
 curl -fsSLO "$BASE/install.sh.sha256"
 sha256sum -c install.sh.sha256
-sudo bash install.sh --pubkey '<base64 Ed25519 公钥>' --tiny
+sudo bash install.sh --pubkey '<base64 Ed25519 公钥>'
 ```
 
 ### 方式三：Docker Compose
@@ -185,7 +185,7 @@ sudo install -m 0755 bin/saopanel /usr/local/bin/saopanel
 sudo install -m 0755 bin/saopanel-agent /usr/local/bin/saopanel-agent
 ```
 
-再按 [`deploy/systemd/README.md`](deploy/systemd/README.md) 选择 systemd unit。手动安装时请自行创建配置目录、数据目录和服务用户。
+再按 [`deploy/systemd/README.md`](deploy/systemd/README.md) 安装 systemd unit。手动安装时请自行创建配置目录、数据目录和服务用户。
 
 ### 安装后管理：sp
 
@@ -209,7 +209,7 @@ sp doctor               # 路径与健康检查
 
 ```bash
 # 在线升级：重新下载 install.sh（它自带下载根地址和公钥）再执行
-curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --upgrade --tiny
+curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --upgrade
 
 # 卸载：保留数据、配置和站点
 sudo bash deploy/install.sh --uninstall
@@ -226,7 +226,7 @@ sudo bash deploy/install.sh --uninstall --purge
 
 配置文件默认是 `/opt/saopanel/etc/panel.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
 
-常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。
+常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。内存档位由 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，缺省 `standard`）控制，可在面板设置中修改；`SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` 仅作为显式运行时覆盖，systemd 单元默认不写入它们。
 
 `SAOPANEL_PANEL_ID`（对应 `panel.id`）是面板在节点单写 lease 中的身份，必须跨重启稳定；留空时使用主机名。容器每次重建会换主机名，写入共享节点时应显式设置。
 

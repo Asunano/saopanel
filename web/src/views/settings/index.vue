@@ -20,6 +20,7 @@ import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
 import ChangePasswordCard from './components/ChangePasswordCard.vue'
 import CloudBackupCard from './components/CloudBackupCard.vue'
 import MaintenanceCard from './components/MaintenanceCard.vue'
+import MemoryProfileCard from './components/MemoryProfileCard.vue'
 import PanelInfoCard from './components/PanelInfoCard.vue'
 import SettingsAside from './components/SettingsAside.vue'
 import TwoFactorCard from './components/TwoFactorCard.vue'
@@ -157,6 +158,7 @@ watch(() => route.hash, applyHashTab)
               <PanelInfoCard :health="health" :loading="healthLoading" />
               <PanelTlsCard :health="health" :loading="healthLoading" />
             </div>
+            <MemoryProfileCard />
             <SettingsSection
               title="保存与生效"
               description="每个设置区独立保存；保存后注意生效方式，避免在维护窗口外误改监听。"
@@ -169,7 +171,7 @@ watch(() => route.hash, applyHashTab)
                 </div>
                 <div class="effect">
                   <UiTag size="small" color="orange">需重启</UiTag>
-                  <p>端口、TLS、IP 白名单、Docker 与云备份在重启面板后生效。</p>
+                  <p>端口、TLS、IP 白名单、内存档位、Docker 与云备份在重启面板后生效。</p>
                 </div>
                 <div class="effect">
                   <UiTag size="small" color="arcoblue">立即生效</UiTag>

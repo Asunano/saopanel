@@ -99,7 +99,7 @@ func buildForwardState(row ImportForward, marker, backend string,
 		backend: backend, family: family, protocol: protocol,
 		publicPort: publicPort, destinationPort: destinationPort,
 		destinationIP: ip.String(), note: importForwardNote(row, marker),
-		groupID: strings.TrimSpace(row.GroupID),
+		groupID:     strings.TrimSpace(row.GroupID),
 		forwardRule: row.ForwardRule != nil && *row.ForwardRule,
 	}
 	if row.ForwardRule == nil {
@@ -166,9 +166,9 @@ func (m *Manager) prepareForward(state *importForwardState) (preparedForward, st
 	preview := ImportGroupPreview{
 		Marker: state.marker, Backend: norm.Backend, Family: norm.Family,
 		Kind: "forward", Ports: strconv.Itoa(norm.PublicPort),
-		DestinationIP: norm.DestinationIP,
+		DestinationIP:   norm.DestinationIP,
 		DestinationPort: strconv.Itoa(norm.DestinationPort),
-		Note: norm.Note, Count: 1, Outcome: "create", GroupID: state.groupID,
+		Note:            norm.Note, Count: 1, Outcome: "create", GroupID: state.groupID,
 	}
 	if !state.createdAt.IsZero() {
 		created := state.createdAt.UTC()

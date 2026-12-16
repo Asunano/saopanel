@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -94,4 +95,21 @@ func normalizeLoaded(cfg *Config) error {
 		return fmt.Errorf("security.entrance.path_epoch must not be negative")
 	}
 	return nil
+}
+
+func (c Config) defaultRemoteLocalDir() string {
+	if strings.TrimSpace(c.DataDir) == "" {
+		return ""
+	}
+	return filepath.Join(c.DataDir, "state", "backups", "remote")
+}
+
+func trimList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

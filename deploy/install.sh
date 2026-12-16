@@ -3,10 +3,13 @@
 # saopanel installer — one command, idempotent, reversible (06 §3).
 #
 #   sudo bash install.sh --dry-run      # print the plan, change nothing
-#   sudo bash install.sh --tiny         # 1C1G / low-memory install
 #   sudo bash install.sh --upgrade      # same command, idempotent
 #   sudo bash install.sh --uninstall    # keep data
 #   sudo bash install.sh --uninstall --purge
+#
+# Memory profile (standard / tiny) is a panel setting (panel.yaml memory_profile),
+# not an install flag. Switch it in the panel under Settings -> Panel -> Memory
+# profile; a panel restart applies it and node agents sync on reconnect.
 #
 # What this script installs: exactly two of our own binaries, saopanel and
 # saopanel-agent. It does NOT install nginx / PHP / MySQL / Redis / Docker, does
@@ -160,7 +163,6 @@ DB_GROUP=saopanel-db
 MIN_DISK_KB=204800   # 200 MB
 
 # ---- defaults -------------------------------------------------------------
-TINY=false
 PORT=""              # empty: pick a random port in 20000-31999 (06 §3.2.1)
 ENTRANCE_PATH=""     # empty: generate ten characters from crypto/rand
 NO_SECRET=false
@@ -250,7 +252,7 @@ saopanel installer
 
 usage: sudo bash install.sh [options]
 
-  --tiny                low-memory profile (GOGC=25, 64MiB cap, 60s samples)
+  (--tiny has moved to the panel: Settings -> Panel -> Memory profile)
   --port <n>            listen port (default: random in 20000-31999)
   --path <segment>      one-time entrance path (default: random ten characters)
   --no-secret           disable the entrance gate: "/" is reachable directly
@@ -287,7 +289,7 @@ usage: sudo bash install.sh [options]
                         (SAOPANEL_LANG=en prints the English summary)
   --dry-run             print every action, write nothing
   --print-unit <panel|agent>
-                        print the profile's reference unit content and exit
+                        print the reference unit content and exit
   --uninstall           remove binaries and units; data and config are kept
   --purge               with --uninstall: also delete data, logs and config
   -h, --help            this text
@@ -558,7 +560,7 @@ enforce_downgrade_policy() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--tiny) TINY=true ;;
+	--tiny) die "--tiny 已移除：请在面板 设置 → 面板 → 内存档位 中切换" ;;
 	--port) need_value "$@"; PORT=$2; shift ;;
 	--port=*) PORT=${1#*=} ;;
 	--path) need_value "$@"; ENTRANCE_PATH=$2; shift ;;
@@ -898,7 +900,7 @@ preflight() {
 		note "os      : unknown (/etc/os-release missing)"
 	fi
 	note "arch    : $ARCH"
-	note "profile : $($TINY && echo tiny || echo standard)"
+	note "profile : standard (可在面板 设置 → 面板 → 内存档位 切换)"
 	note "root    : $ROOT"
 
 	check_old_layout
@@ -2364,21 +2366,13 @@ site:
 # The bodies are written under $ROOT/units; /etc/systemd/system only gets a
 # symlink, because systemd reads nowhere else (path-model §5).
 #
-# The ceilings are the tiny/standard pair from 01 §1.2 and 06 §3.6. They live
-# in the unit, not in the code: only the kernel can enforce a cap.
+# The systemd cgroup ceilings are the standard pair from 01 §1.2 and 06 §3.6.
+# The memory profile (standard / tiny) is selected in panel settings instead;
+# only the kernel can enforce the cgroup cap.
 panel_unit() {
-	local tiny_flag="" gogc=50 mem=64MiB high=96M max=160M
-	if $TINY; then
-		tiny_flag=" -tiny"
-		gogc=25
-		mem=48MiB
-		# 64M, not 48M: M2-C measured peak 45.3M, and M3's AI needs headroom.
-		high=64M
-		max=96M
-	fi
 	cat <<EOF
 [Unit]
-Description=saopanel control plane$($TINY && echo " (tiny)")
+Description=saopanel control plane
 Documentation=https://saopanel.com/docs
 After=network-online.target
 Wants=network-online.target
@@ -2398,18 +2392,17 @@ Group=$SVC_USER
 # what lets the panel dial /run/saopanel/<app> without root.
 SupplementaryGroups=systemd-journal $DB_GROUP
 UMask=0077
-ExecStart=$BIN_DIR/saopanel serve -config $PANEL_CONFIG$tiny_flag
-# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
-# (profile.Apply). Keeping them here means a hand-started process behaves the
-# same as the service.
-Environment=SAOPANEL_GOGC=$gogc
-Environment=SAOPANEL_GOMEMLIMIT=$mem
+ExecStart=$BIN_DIR/saopanel serve -config $PANEL_CONFIG
+# Memory profile (GOGC/GOMEMLIMIT/GOMAXPROCS, sampling, history) comes from
+# panel.yaml memory_profile (panel Settings -> Memory profile) and is applied
+# by profile.Apply at startup. Do not pin SAOPANEL_GOGC/SAOPANEL_GOMEMLIMIT
+# here: environment overrides would defeat the panel setting.
 Restart=always
 RestartSec=2
 
-# Resource ceiling (06 §3.6). $($TINY && echo "tiny: 64M / 96M" || echo "standard: 96M / 160M")
-MemoryHigh=$high
-MemoryMax=$max
+# Resource ceiling (06 §3.6). standard: 96M / 160M
+MemoryHigh=96M
+MemoryMax=160M
 CPUQuota=100%
 IOWeight=100
 TasksMax=256
@@ -2452,15 +2445,9 @@ EOF
 }
 
 agent_unit() {
-	local tiny_flag="" gogc=40 mem=32MiB
-	if $TINY; then
-		tiny_flag=" -tiny"
-		gogc=25
-		mem=20MiB
-	fi
 	cat <<EOF
 [Unit]
-Description=saopanel node agent$($TINY && echo " (tiny)")
+Description=saopanel node agent
 Documentation=https://saopanel.com/docs
 After=network-online.target
 Wants=network-online.target
@@ -2471,18 +2458,16 @@ StartLimitBurst=5
 Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
-ExecStart=$BIN_DIR/saopanel-agent -config $AGENT_CONFIG -token-file $AGENT_TOKEN$tiny_flag
-Environment=SAOPANEL_GOGC=$gogc
-Environment=SAOPANEL_GOMEMLIMIT=$mem
+ExecStart=$BIN_DIR/saopanel-agent -config $AGENT_CONFIG -token-file $AGENT_TOKEN
 Restart=always
 RestartSec=2
 
 # P9-4 (L-2): the agent unit deliberately has **no** MemoryHigh/MemoryMax or
 # TasksMax. The terminal is a child in this cgroup, so the old 48M/96M
-# (tiny 32M/64M) ceilings OOM-killed apt, builds and other host-scale work
-# started from the root shell. The agent's own Go heap stays bounded by
-# SAOPANEL_GOMEMLIMIT above and one core by CPUQuota; the shell shares the
-# host's memory and task budget by design (plan 21 §1.1, systemd/README.md).
+# ceilings OOM-killed apt, builds and other host-scale work started from the
+# root shell. The agent's own Go heap follows the profile pushed by the panel
+# (GOGC/GOMEMLIMIT via profile.Apply on reconnect) and one core by CPUQuota;
+# the shell shares the host's memory and task budget by design (plan 21 §1.1).
 CPUQuota=100%
 IOWeight=100
 LimitNOFILE=8192
@@ -3061,7 +3046,7 @@ print_next() {
 	version=${TARGET_VERSION:-}
 	[ -n "$version" ] || version=$(tr -d '[:space:]' <"$ROOT/VERSION" 2>/dev/null || true)
 	[ -n "$version" ] || version="unknown"
-	profile=$($TINY && echo tiny || echo standard)
+	profile=standard
 	case "${SAOPANEL_LANG:-zh}" in
 	en*) summary_en=true ;;
 	esac
@@ -3420,7 +3405,7 @@ fi
 
 # The reference units under deploy/systemd are rendered from these same
 # functions; --print-unit is the seam scripts/gen-units.sh uses because the
-# installer writes one filename whose content depends on the profile.
+# installer writes the unit bodies with host-specific paths substituted.
 if [ -n "$PRINT_UNIT" ]; then
 	case "$PRINT_UNIT" in
 	panel) panel_unit ;;

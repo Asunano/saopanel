@@ -11,17 +11,15 @@ Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
 ExecStart=/opt/saopanel/bin/saopanel-agent -config /opt/saopanel/etc/agent/agent.yaml -token-file /opt/saopanel/etc/agent/token
-Environment=SAOPANEL_GOGC=40
-Environment=SAOPANEL_GOMEMLIMIT=32MiB
 Restart=always
 RestartSec=2
 
 # P9-4 (L-2): the agent unit deliberately has **no** MemoryHigh/MemoryMax or
 # TasksMax. The terminal is a child in this cgroup, so the old 48M/96M
-# (tiny 32M/64M) ceilings OOM-killed apt, builds and other host-scale work
-# started from the root shell. The agent's own Go heap stays bounded by
-# SAOPANEL_GOMEMLIMIT above and one core by CPUQuota; the shell shares the
-# host's memory and task budget by design (plan 21 §1.1, systemd/README.md).
+# ceilings OOM-killed apt, builds and other host-scale work started from the
+# root shell. The agent's own Go heap follows the profile pushed by the panel
+# (GOGC/GOMEMLIMIT via profile.Apply on reconnect) and one core by CPUQuota;
+# the shell shares the host's memory and task budget by design (plan 21 §1.1).
 CPUQuota=100%
 IOWeight=100
 LimitNOFILE=8192

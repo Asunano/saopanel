@@ -19,23 +19,19 @@ SH="$ROOT/deploy/install.sh"
 }
 mkdir -p "$OUT"
 
-# render <panel|agent> <output> [profile flag]
+# render <panel|agent> <output>
 #
-# install.sh writes exactly two unit filenames; --tiny changes the *content*
-# of saopanel.service / saopanel-agent.service instead of selecting a second
-# filename. The four committed files are therefore reference renders: two
-# filenames x two profiles. --print-unit is the single seam that keeps them
-# byte-identical to the installer.
+# install.sh writes exactly two unit filenames; the memory profile is a panel
+# setting now, so there is one standard render per unit. --print-unit is the
+# single seam that keeps the committed files byte-identical to the installer.
 render() {
 	local kind=$1 out=$2
-	shift 2
-	bash "$SH" --print-unit "$kind" "$@" > "$OUT/$out"
+	bash "$SH" --print-unit "$kind" > "$OUT/$out"
 }
 
 render panel saopanel.service
 render agent saopanel-agent.service
-render panel saopanel-tiny.service --tiny
-render agent saopanel-agent-tiny.service --tiny
+rm -f "$OUT/saopanel-tiny.service" "$OUT/saopanel-agent-tiny.service"
 
 echo ">> $OUT"
 ls -l "$OUT"/*.service | awk '{printf "   %-40s %s bytes\n", $9, $5}'

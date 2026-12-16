@@ -78,7 +78,7 @@ grep -E '^(ProtectSystem|ReadWritePaths|User)=' /etc/systemd/system/saopanel.ser
 grep -E '^(ProtectSystem|ReadWritePaths)=' /etc/systemd/system/saopanel-agent.service
 # The panel must not be able to write site includes, and the agent must be able
 # to: that is the M2-A3 split, and it is a grep rather than a feeling.
-P_RW=$(grep -c '/etc/nginx/conf.d' /etc/systemd/system/saopanel.service /etc/systemd/system/saopanel-tiny.service 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
+P_RW=$(grep -c '/etc/nginx/conf.d' /etc/systemd/system/saopanel.service 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
 A_RW=$(grep -c '/etc/nginx/conf.d' /etc/systemd/system/saopanel-agent.service 2>/dev/null || echo 0)
 [ "$P_RW" = "0" ] && echo "OK panel unit has no site include access ($P_RW)" || echo "FAIL panel unit can write site includes ($P_RW)"
 [ "$A_RW" = "1" ] && echo "OK agent unit has site include access ($A_RW)" || echo "FAIL agent include access count = $A_RW (=1 expected)"

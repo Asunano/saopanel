@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"saopanel/internal/core/rt"
 	"saopanel/pkg/protocol"
 )
 
@@ -57,8 +58,9 @@ func defaultDial() DialFunc {
 //
 // The third value is the one-time nct_ the panel issued when this handshake
 // spent an enrollment token; it is empty on every other path. The caller
-// persists it before the next reconnect.
-func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, string, error) {
+// persists it before the next reconnect. Tiny is the panel-selected memory
+// profile (false when an old panel omits the field).
+func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, string, bool, error) {
 	hello := protocol.Frame{Type: protocol.TypeHello, Hello: &protocol.Hello{
 		Protocol:     protocol.Version,
 		NodeID:       a.id,
@@ -75,16 +77,16 @@ func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, s
 	}}
 	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err := conn.WriteJSON(hello); err != nil {
-		return 0, 0, "", fmt.Errorf("hello: %w", err)
+		return 0, 0, "", false, fmt.Errorf("hello: %w", err)
 	}
 
 	conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
 	var frame protocol.Frame
 	if err := conn.ReadJSON(&frame); err != nil {
-		return 0, 0, "", fmt.Errorf("welcome: %w", err)
+		return 0, 0, "", false, fmt.Errorf("welcome: %w", err)
 	}
 	if frame.Type != protocol.TypeWelcome || frame.Welcome == nil {
-		return 0, 0, "", fmt.Errorf("handshake: expected welcome, got %q", frame.Type)
+		return 0, 0, "", false, fmt.Errorf("handshake: expected welcome, got %q", frame.Type)
 	}
 
 	heartbeat := a.opts.Heartbeat
@@ -95,7 +97,7 @@ func (a *Agent) handshake(conn *websocket.Conn) (time.Duration, time.Duration, s
 	if frame.Welcome.SampleSec > 0 {
 		sampleEvery = time.Duration(frame.Welcome.SampleSec) * time.Second
 	}
-	return heartbeat, sampleEvery, strings.TrimSpace(frame.Welcome.Credential), nil
+	return heartbeat, sampleEvery, strings.TrimSpace(frame.Welcome.Credential), frame.Welcome.Tiny, nil
 }
 
 // adoptCredential switches the next dial to the nct_ the panel just issued and
@@ -148,4 +150,15 @@ func writeCredentialFile(path, token string) error {
 		return err
 	}
 	return os.Rename(name, path)
+}
+
+// watchClose closes conn when the agent shuts down so a blocked reader wakes.
+func (a *Agent) watchClose(ctx context.Context, conn *websocket.Conn, done <-chan struct{}) {
+	rt.Go("agent.closewatch", func(context.Context) {
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-done:
+		}
+	})
 }

@@ -1,13 +1,18 @@
 # systemd units
 
 `deploy/install.sh` is the source of truth for the unit content and the
-resource ceilings in `06-安装与部署` §3.6. These four files are reference
-renders for review and manual install: two filenames × two profiles.
+resource ceilings in `06-安装与部署` §3.6. The two files here are reference
+renders for review and manual install: `saopanel.service` and
+`saopanel-agent.service`.
 
-The installer writes exactly two filenames, `saopanel.service` and
-`saopanel-agent.service`. `--tiny` changes their content; it does not select a
-second filename. The `-tiny` reference files therefore carry the tiny render
-for the same two units.
+The installer always writes those two filenames with the standard systemd
+resource ceilings. The memory profile (`standard` / `tiny`) is **not** selected
+by an install flag or a separate unit: it is a panel setting
+(`memory_profile: standard | tiny` in `panel.yaml`, editable under
+`设置 → 面板 → 内存档位`). Saving the setting writes `memory_profile`; restart
+the panel (`sp restart` or `systemctl restart saopanel`) to apply the profile to
+the panel process, and connected node agents apply it on their next handshake
+after reconnect. The systemd cgroup ceilings stay at the standard values.
 
 Where the units live: the installer writes the real bodies into
 `/opt/saopanel/units/` and leaves a symlink per unit in `/etc/systemd/system/`
@@ -15,54 +20,51 @@ Where the units live: the installer writes the real bodies into
 the symlink, so a manual install is "copy into units/, link, daemon-reload", not
 "copy into /etc/systemd/system" — `docs/design/path-model.md` §5 says why.
 
-`scripts/gen-units.sh` renders all four references through
-`install.sh --print-unit panel|agent [--tiny]`, and `make units-check` compares
-the committed references byte-for-byte with that render. Run `make units` after
+`scripts/gen-units.sh` renders both references through
+`install.sh --print-unit panel|agent`, and `make units-check` compares the
+committed references byte-for-byte with that render. Run `make units` after
 changing a unit function in `install.sh`.
 
-| File | Profile | GOGC / GOMEMLIMIT | MemoryHigh | MemoryMax |
-|---|---|---|---|---|
-| `saopanel.service` | standard | 50 / 64MiB | 96M | 160M |
-| `saopanel-tiny.service` | tiny | 25 / 48MiB | 48M | 96M |
-| `saopanel-agent.service` | standard | 40 / 32MiB | — (unset) | — (unset) |
-| `saopanel-agent-tiny.service` | tiny | 25 / 20MiB | — (unset) | — (unset) |
+| File | MemoryHigh | MemoryMax | TasksMax |
+|---|---|---|---|
+| `saopanel.service` | 96M | 160M | 256 |
+| `saopanel-agent.service` | — (unset) | — (unset) | — (unset) |
 
-The two panel units set `TasksMax=256`; all four set `LimitNOFILE=8192`
-(01 §1.5). `CPUQuota=100%` pins one core; `IOWeight=100` keeps a backup burst
-from starving the panel.
+`LimitNOFILE=8192` is set on both units (01 §1.5). `CPUQuota=100%` pins one
+core; `IOWeight=100` keeps a backup burst from starving the panel.
 MemoryHigh is the throttle line, MemoryMax is the kill line: a runaway panel is
 reclaimed before the kernel OOM-killer picks a random victim on a 1G box.
 
-The agent units deliberately carry **no** `MemoryHigh`, `MemoryMax` or
+The agent unit deliberately carries **no** `MemoryHigh`, `MemoryMax` or
 `TasksMax` (P9-4 / L-2). The administrator's terminal is a full root shell and
-its processes are children in the agent's cgroup: the old 48M/96M (tiny
-32M/64M) ceilings OOM-killed `apt upgrade`, compiles and `npm install` started
-from that shell. They keep `CPUQuota=100%`, `IOWeight=100` and
-`LimitNOFILE=8192`; the agent's own Go heap is still bounded by
-`SAOPANEL_GOMEMLIMIT`. Memory and process count are host-scale by design — a
-root shell is allowed to consume host resources (plan 21 §1.1), so size the
-host from its workload, not from the panel's tiny profile. `make units-check`
-fails if either half of this split drifts.
+its processes are children in the agent's cgroup: the old 48M/96M ceilings
+OOM-killed `apt upgrade`, compiles and `npm install` started from that shell.
+They keep `CPUQuota=100%`, `IOWeight=100` and `LimitNOFILE=8192`; the agent's
+own Go heap follows the profile the panel pushes in Welcome (`GOGC` /
+`GOMEMLIMIT` via `profile.Apply`). Memory and process count are host-scale by
+design — a root shell is allowed to consume host resources (plan 21 §1.1), so
+size the host from its workload, not from the panel's profile. `make
+units-check` fails if either half of this split drifts.
 
-`-tiny` is not just an env-var shortcut. It also selects 60s sampling and
-disables persistent metric history (`profile.Panel(true)`), so the unit and the
-flag cannot drift.
+Neither unit sets `SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` or `-tiny`: those
+would override the panel-controlled profile. The profile supplies GOGC,
+GOMEMLIMIT, GOMAXPROCS and, for the panel, sampling cadence and persistent
+history (`profile.Panel(tiny)`), so the panel setting cannot drift from the
+runtime numbers.
 
 ## Install
 
 The manual form below is for an operator who installs the units without the
 installer. The installer writes the same content to `saopanel.service` /
-`saopanel-agent.service`; do not enable both a standard and a tiny panel unit.
+`saopanel-agent.service`; do not enable older profile-specific units alongside
+them.
 
 ```bash
-sudo install -m 0644 saopanel-tiny.service /etc/systemd/system/saopanel.service
-sudo install -m 0644 saopanel-agent-tiny.service /etc/systemd/system/saopanel-agent.service
+sudo install -m 0644 saopanel.service /etc/systemd/system/saopanel.service
+sudo install -m 0644 saopanel-agent.service /etc/systemd/system/saopanel-agent.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now saopanel.service saopanel-agent.service
 ```
-
-Use the non-tiny files on a box with ≥2GB RAM. Never enable both panel units:
-they bind the same port.
 
 ## Verify
 

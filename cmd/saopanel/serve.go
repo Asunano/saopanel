@@ -203,6 +203,7 @@ func newHub(b *boot, reg *registry.Registry, nodes *nodehub.Registry, tunnels *n
 		DevToken:    devToken,
 		SampleEvery: b.prof.SampleEvery,
 		RingPoints:  b.prof.RingPoints,
+		Tiny:        b.prof.Tiny,
 		Registry:    nodes,
 		Tunnels:     tunnels,
 	})

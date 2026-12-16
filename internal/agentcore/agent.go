@@ -59,8 +59,7 @@ type Options struct {
 	ReadIdle time.Duration
 	// ProcRoot overrides /proc (tests).
 	ProcRoot string
-	// Tiny enables the low-memory profile (05 §M0-5): smaller GOGC and an
-	// idle-based heap release.
+	// Tiny is the startup fallback for the low-memory profile; Welcome overrides.
 	Tiny bool
 	// Now and RSS are test seams for the memory guard.
 	Now func() time.Time
@@ -235,21 +234,16 @@ func (a *Agent) session(ctx context.Context) error {
 
 	sessionDone := make(chan struct{})
 	defer close(sessionDone)
-	rt.Go("agent.closewatch", func(context.Context) {
-		select {
-		case <-ctx.Done():
-			conn.Close() // unblocks the reader on shutdown
-		case <-sessionDone:
-		}
-	})
+	a.watchClose(ctx, conn, sessionDone)
 
 	// 1. Hello, then welcome. Both are written before the pump starts so the
 	// connection has exactly one writer at a time.
-	heartbeat, sampleEvery, credential, err := a.handshake(conn)
+	heartbeat, sampleEvery, credential, tiny, err := a.handshake(conn)
 	if err != nil {
 		return err
 	}
 	a.adoptCredential(credential) // an enrollment-issued nct_ for the next dial
+	a.applyProfile(tiny)
 
 	// 2. Full snapshot right after the handshake. On a reconnect this is what
 	// repairs whatever the panel missed while the link was down.

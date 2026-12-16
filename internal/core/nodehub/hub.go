@@ -70,6 +70,8 @@ type Options struct {
 	// RingPoints caps the per-node in-memory snapshot ring (01 §1.2: 720).
 	// Zero keeps the default; negative disables the ring.
 	RingPoints int
+	// Tiny tells agents to use the low-memory profile in Welcome.
+	Tiny bool
 	// TerminalOpenTimeout bounds how long the panel waits for an agent to
 	// allocate a PTY. Zero keeps the 10s default.
 	TerminalOpenTimeout time.Duration
@@ -92,6 +94,7 @@ type Hub struct {
 	offlineAfter        time.Duration
 	sampleEvery         time.Duration
 	ringPoints          int
+	tiny                bool
 	terminalOpenTimeout time.Duration
 	registry            *Registry
 	tunnels             *TunnelHub
@@ -160,6 +163,7 @@ func New(o Options) *Hub {
 		offlineAfter:        o.OfflineAfter,
 		sampleEvery:         o.SampleEvery,
 		ringPoints:          o.RingPoints,
+		tiny:                o.Tiny,
 		terminalOpenTimeout: o.TerminalOpenTimeout,
 		registry:            o.Registry,
 		tunnels:             o.Tunnels,

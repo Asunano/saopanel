@@ -4,12 +4,15 @@
 #
 # Runs from a source checkout, or standalone with a release package:
 #
-#   sudo bash install.sh --tiny
-#   sudo bash install.sh --package ./saopanel_0.1.0_linux_amd64.tar.gz --tiny
+#   sudo bash install.sh
+#   sudo bash install.sh --package ./saopanel_0.1.0_linux_amd64.tar.gz
 #   sudo bash install.sh --package https://example.com/saopanel_...tar.gz \
-#     --sha256 <hex> --tiny
-#   sudo bash install.sh --base-url https://example.com/saopanel --tiny
-#   sudo bash install.sh --from-source --tiny
+#     --sha256 <hex>
+#   sudo bash install.sh --base-url https://example.com/saopanel
+#   sudo bash install.sh --from-source
+#
+# Memory profile (standard / tiny) is switched in the panel settings after
+# install: Settings -> Panel -> Memory profile.
 #
 # This is a bootstrap. The actual install/upgrade/uninstall logic stays in
 # deploy/install.sh, which is also shipped inside every release package.
@@ -65,7 +68,7 @@ package source (pick one):
   --source-url <url>    source archive for --from-source
 
 installer options (forwarded to deploy/install.sh):
-  --tiny                low-memory profile
+  (--tiny 已移除：请在面板 设置 → 面板 → 内存档位 中切换)
   --port <n>            listen port
   --path <segment>      one-time entrance path
   --no-secret           disable the entrance gate
@@ -107,6 +110,7 @@ while [ $# -gt 0 ]; do
 	--base-url) need_value "$@"; BASE_URL=$2; shift 2 ;;
 	--base-url=*) BASE_URL=${1#*=}; shift ;;
 	--from-source) FROM_SOURCE=true; shift ;;
+	--tiny|--tiny=*) die "--tiny 已移除：请在面板 设置 → 面板 → 内存档位 中切换" ;;
 	--source-url) need_value "$@"; SOURCE_URL=$2; shift 2 ;;
 	--source-url=*) SOURCE_URL=${1#*=}; shift ;;
 	--version) need_value "$@"; WANT_VERSION=$2; VERSION_SET=true; PASS+=("$1" "$2"); shift 2 ;;

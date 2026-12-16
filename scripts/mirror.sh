@@ -21,7 +21,7 @@
 #   make mirror VERSION=0.1.9
 #
 #   curl -fsSLO https://<host>/saopanel/install.sh
-#   sudo bash install.sh --tiny
+#   sudo bash install.sh
 #
 set -euo pipefail
 

@@ -123,21 +123,21 @@ type Rule struct {
 // Forward is one read-only DNAT/forward row. This version never adds or
 // removes one.
 type Forward struct {
-	Ref             string `json:"ref"`
-	Marker          string `json:"marker,omitempty"`
-	Backend         string `json:"backend"`
-	Family          string `json:"family"`
-	Table           string `json:"table"`
-	Chain           string `json:"chain"`
-	Protocol        string `json:"protocol"`
-	PublicPort      string `json:"public_port,omitempty"`
-	Source          string `json:"source,omitempty"`
-	DestinationIP   string `json:"destination_ip,omitempty"`
-	DestinationPort string `json:"destination_port,omitempty"`
-	Comment         string `json:"comment,omitempty"`
-	Managed         bool   `json:"managed"`
-	Docker          bool   `json:"docker,omitempty"`
-	Raw             string `json:"raw,omitempty"`
+	Ref             string     `json:"ref"`
+	Marker          string     `json:"marker,omitempty"`
+	Backend         string     `json:"backend"`
+	Family          string     `json:"family"`
+	Table           string     `json:"table"`
+	Chain           string     `json:"chain"`
+	Protocol        string     `json:"protocol"`
+	PublicPort      string     `json:"public_port,omitempty"`
+	Source          string     `json:"source,omitempty"`
+	DestinationIP   string     `json:"destination_ip,omitempty"`
+	DestinationPort string     `json:"destination_port,omitempty"`
+	Comment         string     `json:"comment,omitempty"`
+	Managed         bool       `json:"managed"`
+	Docker          bool       `json:"docker,omitempty"`
+	Raw             string     `json:"raw,omitempty"`
 	Note            string     `json:"note,omitempty"`
 	GroupID         string     `json:"group_id,omitempty"`
 	CreatedAt       *time.Time `json:"created_at,omitempty"`

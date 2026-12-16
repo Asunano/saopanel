@@ -17,7 +17,7 @@ import (
 
 func TestAgentUnitsAllowRootShell(t *testing.T) {
 	agentCeilings := []string{"MemoryHigh=", "MemoryMax=", "TasksMax="}
-	for _, name := range []string{"saopanel-agent.service", "saopanel-agent-tiny.service"} {
+	for _, name := range []string{"saopanel-agent.service"} {
 		raw, err := os.ReadFile("../../deploy/systemd/" + name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
@@ -39,7 +39,7 @@ func TestAgentUnitsAllowRootShell(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"saopanel.service", "saopanel-tiny.service"} {
+	for _, name := range []string{"saopanel.service"} {
 		raw, err := os.ReadFile("../../deploy/systemd/" + name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)

@@ -83,6 +83,7 @@ export function useAccessNetwork() {
       allowed_ips: splitLines(form.allowed_ips),
       trusted_proxies: splitLines(form.trusted_proxies),
       require_2fa_on_public: form.require_2fa_on_public,
+      memory_profile: committed.value?.memory_profile || 'standard',
       panel_tls: {
         enabled: form.tls_enabled,
         listen: form.tls_listen.trim(),

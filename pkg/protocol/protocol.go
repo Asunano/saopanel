@@ -96,6 +96,9 @@ type Welcome struct {
 	// tiny profile). Zero means "use the agent default", so an old panel and a
 	// new agent still interoperate.
 	SampleSec int `json:"sample_sec,omitempty"`
+	// Tiny selects the low-memory profile on the agent. Additive: an old panel
+	// omits it (false = standard), and an old agent ignores it.
+	Tiny bool `json:"tiny,omitempty"`
 	// Credential is the one-time nct_ secret minted when this handshake spent
 	// an enr_ enrollment token. It is absent on every other handshake and on
 	// reconnects; the agent persists it for the next dial.

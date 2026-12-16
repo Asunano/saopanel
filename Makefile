@@ -100,7 +100,7 @@ units-check:
 	if grep -HnE '^ReadWritePaths=.*(deploy|\.service)' $(UNIT_DIR)/*.service; then \
 		echo "units-check: units must not grant write access to deploy/ or a .service file"; bad=1; \
 	fi; \
-	if grep -nE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; then \
+	if grep -nE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel.service; then \
 		echo "units-check: the panel must not write units; /etc/systemd/system belongs to the agent (M2-A2)"; bad=1; \
 	fi; \
 	if grep -nE 'systemctl (stop|restart|disable)[^|]*saopanel[*]' deploy/install.sh scripts/*.sh; then \
@@ -108,7 +108,7 @@ units-check:
 	fi; \
 	# P9-4: the agent terminal is a full root shell, so the agent unit must not \
 	# keep the host read-only (ProtectSystem=strict / ProtectHome=read-only). \
-	for f in $(UNIT_DIR)/saopanel-agent.service $(UNIT_DIR)/saopanel-agent-tiny.service; do \
+	for f in $(UNIT_DIR)/saopanel-agent.service; do \
 		if ! grep -qE '^ProtectSystem=(no|false)$$' "$$f"; then \
 			echo "units-check: $$f must not sandbox the root terminal (ProtectSystem=no)"; bad=1; \
 		fi; \
@@ -118,18 +118,18 @@ units-check:
 	done; \
 	# L-2: the root shell is a child in the agent cgroup, so the agent unit must \
 	# not cap memory or task count; the panel keeps its own ceilings. \
-	for f in $(UNIT_DIR)/saopanel-agent.service $(UNIT_DIR)/saopanel-agent-tiny.service; do \
+	for f in $(UNIT_DIR)/saopanel-agent.service; do \
 		if grep -qE '^(MemoryHigh|MemoryMax|TasksMax)=' "$$f"; then \
 			echo "units-check: $$f must not cap the root shell (no MemoryHigh/MemoryMax/TasksMax)"; bad=1; \
 		fi; \
 	done; \
-	for f in $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; do \
+	for f in $(UNIT_DIR)/saopanel.service; do \
 		for k in MemoryHigh MemoryMax TasksMax; do \
 			grep -qE "^$$k=" "$$f" || { echo "units-check: $$f must keep $$k"; bad=1; }; \
 		done; \
 	done; \
 	for n in /etc/nginx; do \
-		if grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
+		if grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
 			echo "units-check: the panel must not write $$n (site includes belong to the agent)"; bad=1; \
 		fi; \
 	done; \

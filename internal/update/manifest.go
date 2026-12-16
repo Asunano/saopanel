@@ -173,4 +173,3 @@ func Analyze(m *Manifest, channel, current, arch string) Analysis {
 	}
 	return out
 }
-

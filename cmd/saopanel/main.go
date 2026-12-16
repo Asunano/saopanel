@@ -118,7 +118,7 @@ func parseFlags(args []string) (cliOptions, error) {
 	fs.StringVar(&o.dataDir, "data", defaultDataDir, "alias of -root (deprecated)")
 	fs.StringVar(&o.configPath, "config", defaultConfigPath, "config file; wins over -data/-listen")
 	fs.StringVar(&o.listen, "listen", defaultListen, "listen address")
-	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile (01 §1.2, 05 §M0-5)")
+	fs.BoolVar(&o.tiny, "tiny", false, "force low-memory profile (deprecated; use panel settings)")
 	fs.StringVar(&o.path, "path", "", "entrance path for this run (overrides security.entrance.path)")
 	dev := registerDevFlags(fs)
 	if err := fs.Parse(args); err != nil {
@@ -154,6 +154,16 @@ func (b *boot) require2FAOnPublic() bool {
 	return !b.devMode && b.cfg.RequireTFAOnPublic() && publicListen(b.listen)
 }
 
+// memoryProfile resolves the panel profile: panel.yaml memory_profile, with
+// the legacy -tiny flag kept as an explicit development override.
+func memoryProfile(cfg config.Config, overrideTiny bool) profile.Profile {
+	tiny := cfg.TinyMemoryProfile()
+	if overrideTiny {
+		tiny = true
+	}
+	return profile.Panel(tiny)
+}
+
 // resolve applies defaults < flags < config file < environment (06 §2), then
 // builds the entrance gate. The gate defaults to enabled: a missing entrance
 // path is not fatal, but it is fail-closed (the gate is on with no door, so
@@ -162,14 +172,13 @@ func (b *boot) require2FAOnPublic() bool {
 // config, or SAOPANEL_ENTRANCE=off in the environment, which is what
 // deploy/docker-compose.yml sets by default.
 func resolve(opts cliOptions) (*boot, error) {
-	prof := profile.Panel(opts.tiny)
-	if err := prof.Apply(); err != nil {
-		return nil, fmt.Errorf("memory profile: %w", err)
-	}
-
 	cfg, err := config.Load(opts.configPath)
 	if err != nil {
 		return nil, fmt.Errorf("config %s: %w", opts.configPath, err)
+	}
+	prof := memoryProfile(cfg, opts.tiny)
+	if err := prof.Apply(); err != nil {
+		return nil, fmt.Errorf("memory profile: %w", err)
 	}
 	rt := &boot{opts: opts, cfg: cfg, prof: prof, logger: newLogger(cfg.LogLevel)}
 	slog.SetDefault(rt.logger)

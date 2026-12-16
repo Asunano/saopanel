@@ -39,6 +39,7 @@ docker:
 
 type validBody struct {
 	LogLevel           string                  `json:"log_level"`
+	MemoryProfile      string                  `json:"memory_profile,omitempty"`
 	HTTPPort           int                     `json:"http_port"`
 	AllowedIPs         []string                `json:"allowed_ips"`
 	TrustedProxies     []string                `json:"trusted_proxies"`
@@ -50,6 +51,7 @@ type validBody struct {
 func validPanelBody() validBody {
 	return validBody{
 		LogLevel:           "debug",
+		MemoryProfile:      "standard",
 		HTTPPort:           18080,
 		AllowedIPs:         []string{"203.0.113.0/24"},
 		TrustedProxies:     []string{"127.0.0.1/32"},
@@ -117,8 +119,12 @@ func TestPanelSettingsAdminGet(t *testing.T) {
 	if got.ConfigPath != path || got.CurrentClientIP != "198.51.100.7" {
 		t.Fatalf("path/client = %q/%q", got.ConfigPath, got.CurrentClientIP)
 	}
-	if got.RestartRequired || got.HTTPPort != 8080 || got.LogLevel != "info" {
+	if got.RestartRequired || got.HTTPPort != 8080 || got.LogLevel != "info" ||
+		got.MemoryProfile != "standard" {
 		t.Fatalf("fields = %+v", got)
+	}
+	if !strings.Contains(body, `"memory_profile":"standard"`) {
+		t.Fatalf("GET missing memory_profile: %s", body)
 	}
 }
 
@@ -201,9 +207,10 @@ func TestPanelSettingsRejectsUnknownAndInvalid(t *testing.T) {
 	}
 
 	for name, mutate := range map[string]func(*validBody){
-		"log level": func(v *validBody) { v.LogLevel = "verbose" },
-		"http port": func(v *validBody) { v.HTTPPort = 0 },
-		"tls pair":  func(v *validBody) { v.PanelTLS.CertFile = "/tmp/only.crt" },
+		"log level":      func(v *validBody) { v.LogLevel = "verbose" },
+		"memory profile": func(v *validBody) { v.MemoryProfile = "huge" },
+		"http port":      func(v *validBody) { v.HTTPPort = 0 },
+		"tls pair":       func(v *validBody) { v.PanelTLS.CertFile = "/tmp/only.crt" },
 		"tls listen": func(v *validBody) {
 			v.PanelTLS.Listen = "8443"
 		},

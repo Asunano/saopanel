@@ -286,7 +286,7 @@ usage: sp [command]
   info                   版本、端口、目录
   start|stop|restart|reload
   logs [-f] [行数]       查看日志（默认 50 行）
-  update [安装器参数]    升级到最新版（沿用当前配置；--tiny 等透传）
+  update [安装器参数]    升级到最新版（沿用当前配置；其他安装器参数透传）
   uninstall [--purge] [--yes]
   doctor                 路径与健康检查
   version

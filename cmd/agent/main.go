@@ -109,7 +109,7 @@ func parseAgentFlags(args []string) (agentOpts, error) {
 	fs.StringVar(&o.config, "config", defaultConfigPath, "config file; wins over flags")
 	fs.StringVar(&o.server, "server", defaultServer, "control plane agent endpoint (wss://)")
 	fs.StringVar(&o.tokenFile, "token-file", defaultTokenPath, "file holding the node token (0600)")
-	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile (05 §M0-5)")
+	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile fallback (deprecated; panel settings apply on connect)")
 	// -token is compiled into dev builds only; production reads the file. The
 	// token must never appear in argv: ps shows it to every local user.
 	o.token = registerTokenFlag(fs)

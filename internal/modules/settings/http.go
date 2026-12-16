@@ -38,6 +38,7 @@ type dockerRequest struct {
 
 type panelSettingsRequest struct {
 	LogLevel           *string          `json:"log_level"`
+	MemoryProfile      *string          `json:"memory_profile"`
 	HTTPPort           *int             `json:"http_port"`
 	AllowedIPs         *[]string        `json:"allowed_ips"`
 	TrustedProxies     *[]string        `json:"trusted_proxies"`
@@ -63,6 +64,21 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// fillMemoryProfile keeps an old client that omits memory_profile from
+// resetting an existing tiny setting when it saves the other panel fields.
+func (m *Module) fillMemoryProfile(req *panelSettingsRequest) error {
+	if req.MemoryProfile != nil {
+		return nil
+	}
+	current, err := config.ReadPanelSettings(m.deps.ConfigPath)
+	if err != nil {
+		return err
+	}
+	v := current.MemoryProfile
+	req.MemoryProfile = &v
+	return nil
+}
+
 func (m *Module) handlePut(w http.ResponseWriter, r *http.Request) {
 	if !adminOnly(w, r) {
 		return
@@ -74,6 +90,11 @@ func (m *Module) handlePut(w http.ResponseWriter, r *http.Request) {
 	var req panelSettingsRequest
 	if err := decodeStrict(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_args", err.Error())
+		return
+	}
+	if err := m.fillMemoryProfile(&req); err != nil {
+		m.deps.Logger.Error("read panel settings before save", "err", err)
+		writeError(w, http.StatusInternalServerError, "settings_unavailable", "cannot read panel settings")
 		return
 	}
 	update, err := req.update()
@@ -96,6 +117,7 @@ func (m *Module) handlePut(w http.ResponseWriter, r *http.Request) {
 		Actor:  approval.ActorFrom(r.Context()),
 		Extra: map[string]any{
 			"log_level":             update.LogLevel,
+			"memory_profile":        update.MemoryProfile,
 			"http_port":             update.HTTPPort,
 			"allowed_ip_count":      len(update.AllowedIPs),
 			"trusted_proxy_count":   len(update.TrustedProxies),
@@ -142,8 +164,8 @@ func (m *Module) clientIP(r *http.Request) string {
 }
 
 func (req panelSettingsRequest) update() (config.PanelSettingsUpdate, error) {
-	if req.LogLevel == nil || req.HTTPPort == nil || req.AllowedIPs == nil ||
-		req.TrustedProxies == nil || req.RequireTFAOnPublic == nil ||
+	if req.LogLevel == nil || req.MemoryProfile == nil || req.HTTPPort == nil ||
+		req.AllowedIPs == nil || req.TrustedProxies == nil || req.RequireTFAOnPublic == nil ||
 		req.PanelTLS == nil || req.Docker == nil {
 		return config.PanelSettingsUpdate{}, errors.New("all panel settings fields are required")
 	}
@@ -158,6 +180,7 @@ func (req panelSettingsRequest) update() (config.PanelSettingsUpdate, error) {
 	}
 	return config.PanelSettingsUpdate{
 		LogLevel:           *req.LogLevel,
+		MemoryProfile:      *req.MemoryProfile,
 		HTTPPort:           *req.HTTPPort,
 		AllowedIPs:         append([]string{}, (*req.AllowedIPs)...),
 		TrustedProxies:     append([]string{}, (*req.TrustedProxies)...),

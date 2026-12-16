@@ -38,8 +38,14 @@ func (p Profile) Apply() error {
 		debug.SetMemoryLimit(p.MemLimit)
 	}
 
-	if p.MaxProcs > 0 && os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > p.MaxProcs {
-		runtime.GOMAXPROCS(p.MaxProcs)
+	if os.Getenv("GOMAXPROCS") == "" {
+		if p.MaxProcs > 0 {
+			if runtime.GOMAXPROCS(0) > p.MaxProcs {
+				runtime.GOMAXPROCS(p.MaxProcs)
+			}
+		} else if n := runtime.NumCPU(); runtime.GOMAXPROCS(0) != n {
+			runtime.GOMAXPROCS(n)
+		}
 	}
 	return nil
 }

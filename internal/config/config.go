@@ -25,6 +25,8 @@ type Config struct {
 	DataDir  string `yaml:"data_dir"`
 	Listen   string `yaml:"listen"`
 	LogLevel string `yaml:"log_level"`
+	// MemoryProfile is standard or tiny; empty means standard.
+	MemoryProfile string `yaml:"memory_profile"`
 	// Token is the node token, read by the agent. The panel ignores it (it
 	// owns <data_dir>/agent.token instead).
 	Token string `yaml:"token"`
@@ -124,6 +126,11 @@ type AIExec struct {
 // AIEnabled reports the effective switch.
 func (c Config) AIEnabled() bool { return c.AI.Enabled == nil || *c.AI.Enabled }
 
+// TinyMemoryProfile reports whether the low-memory profile is selected.
+func (c Config) TinyMemoryProfile() bool {
+	return strings.EqualFold(strings.TrimSpace(c.MemoryProfile), "tiny")
+}
+
 // DisabledModuleList is the deployment-level off set: `disabled_modules` plus
 // every module a dedicated key switches off (today only ai). It is a copy, so
 // a caller cannot append to the config it was handed.
@@ -221,6 +228,11 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 }
 
 func (c *Config) validate() error {
+	mp, err := normalizeMemoryProfile(c.MemoryProfile)
+	if err != nil {
+		return err
+	}
+	c.MemoryProfile = mp
 	if err := normalizeExecAllow(&c.AI.Exec); err != nil {
 		return err
 	}
@@ -299,23 +311,6 @@ func validateExecAllowPath(p string) error {
 		return fmt.Errorf("ai.exec.allow entry %q must be a clean absolute path without ..", p)
 	}
 	return nil
-}
-
-func (c Config) defaultRemoteLocalDir() string {
-	if strings.TrimSpace(c.DataDir) == "" {
-		return ""
-	}
-	return filepath.Join(c.DataDir, "state", "backups", "remote")
-}
-
-func trimList(in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, v := range in {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // overrideInt applies a positive integer environment override. A blank,

@@ -69,7 +69,8 @@ flags:
   -root <dir>         installation root (default %s; -data is an alias)
   -config <file>      config file, wins over -data/-listen
   -listen <addr>      listen address (default 127.0.0.1:8080)
-  -tiny               low-memory profile: GOGC=25, GOMEMLIMIT=48MiB, 60s samples
+  -tiny               deprecated dev override: force low-memory profile
+                      (normal switch: memory_profile in panel settings)
   -path <segment>     entrance path for this run (overrides security.entrance.path)
 
 environment (wins over the config file, 06 §2):

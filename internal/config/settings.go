@@ -17,6 +17,7 @@ import (
 // other secret; certificate fields are paths only.
 type PanelSettingsView struct {
 	LogLevel           string           `json:"log_level"`
+	MemoryProfile      string           `json:"memory_profile"`
 	HTTPPort           int              `json:"http_port"`
 	AllowedIPs         []string         `json:"allowed_ips"`
 	TrustedProxies     []string         `json:"trusted_proxies"`
@@ -45,6 +46,7 @@ type DockerSettings struct {
 // PanelSettingsUpdate is a validated replacement of the editable subset.
 type PanelSettingsUpdate struct {
 	LogLevel           string
+	MemoryProfile      string
 	HTTPPort           int
 	AllowedIPs         []string
 	TrustedProxies     []string
@@ -70,6 +72,10 @@ func ReadPanelSettings(path string) (PanelSettingsView, error) {
 	if logLevel == "" {
 		logLevel = "info"
 	}
+	memoryProfile, err := normalizeMemoryProfile(cfg.MemoryProfile)
+	if err != nil {
+		return PanelSettingsView{}, err
+	}
 	httpPort := cfg.HTTP.Port
 	if httpPort <= 0 {
 		httpPort = DefaultHTTPPort
@@ -80,6 +86,7 @@ func ReadPanelSettings(path string) (PanelSettingsView, error) {
 	}
 	return PanelSettingsView{
 		LogLevel:           logLevel,
+		MemoryProfile:      memoryProfile,
 		HTTPPort:           httpPort,
 		AllowedIPs:         append([]string{}, cfg.Security.AllowedIPs...),
 		TrustedProxies:     append([]string{}, trusted...),
@@ -131,6 +138,7 @@ func SavePanelSettings(path string, in PanelSettingsUpdate) error {
 	}
 
 	setNested(root, []string{"log_level"}, strNode(u.LogLevel))
+	setNested(root, []string{"memory_profile"}, strNode(u.MemoryProfile))
 	setNested(root, []string{"http", "port"}, intNode(u.HTTPPort))
 	setNested(root, []string{"security", "allowed_ips"}, strListNode(u.AllowedIPs))
 	setNested(root, []string{"security", "trusted_proxies"}, strListNode(u.TrustedProxies))
@@ -162,6 +170,10 @@ func normalizePanelSettings(in PanelSettingsUpdate) (PanelSettingsUpdate, error)
 	default:
 		return PanelSettingsUpdate{}, fmt.Errorf("log_level must be one of debug, info, warn, error")
 	}
+	memoryProfile, err := normalizeMemoryProfile(in.MemoryProfile)
+	if err != nil {
+		return PanelSettingsUpdate{}, err
+	}
 	if in.HTTPPort < 1 || in.HTTPPort > 65535 {
 		return PanelSettingsUpdate{}, fmt.Errorf("http.port must be between 1 and 65535")
 	}
@@ -182,6 +194,7 @@ func normalizePanelSettings(in PanelSettingsUpdate) (PanelSettingsUpdate, error)
 	}
 	return PanelSettingsUpdate{
 		LogLevel:           level,
+		MemoryProfile:      memoryProfile,
 		HTTPPort:           in.HTTPPort,
 		AllowedIPs:         allowed,
 		TrustedProxies:     trusted,

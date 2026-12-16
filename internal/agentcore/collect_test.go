@@ -195,3 +195,29 @@ func TestMemGuardReleasesOnlyOverBudget(t *testing.T) {
 		t.Fatal("tiny: idle >10min must release the heap")
 	}
 }
+
+func TestMemGuardSetTinySwitchesIdleRule(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	g := newMemGuard(false)
+	g.now = func() time.Time { return now }
+	g.rss = func() int64 { return 1 << 20 }
+	g.lastActive = now
+
+	g.setTiny(true)
+	if !g.isTiny() {
+		t.Fatal("setTiny(true) did not enable the idle rule")
+	}
+	now = now.Add(11 * time.Minute)
+	if released, _ := g.afterHeartbeat(); !released {
+		t.Fatal("tiny idle rule must release after 10 minutes without activity")
+	}
+
+	g.setTiny(false)
+	if g.isTiny() {
+		t.Fatal("setTiny(false) did not disable the idle rule")
+	}
+	now = now.Add(6 * time.Minute)
+	if released, _ := g.afterHeartbeat(); released {
+		t.Fatal("standard profile must not release on idle under budget")
+	}
+}

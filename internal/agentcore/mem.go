@@ -5,6 +5,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,12 +32,13 @@ const (
 // resident set (one line of /proc/self/statm, no fork) and acts only when the
 // process is actually over budget.
 type memGuard struct {
-	now       func() time.Time
-	rss       func() int64
-	limit     int64
-	gap       time.Duration
-	idleAfter time.Duration // 0 disables the idle rule
+	now   func() time.Time
+	rss   func() int64
+	limit int64
+	gap   time.Duration
 
+	mu          sync.Mutex
+	idleAfter   time.Duration // 0 disables the idle rule
 	lastRelease time.Time
 	lastActive  time.Time
 	released    int
@@ -55,12 +57,38 @@ func newMemGuard(tiny bool) *memGuard {
 	return g
 }
 
+// setTiny switches the idle-release rule when a handshake changes the profile.
+func (g *memGuard) setTiny(tiny bool) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if tiny {
+		g.idleAfter = tinyIdleRelease
+	} else {
+		g.idleAfter = 0
+	}
+}
+
+// isTiny reports whether the Tiny idle-release rule is active (tests/logs).
+func (g *memGuard) isTiny() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.idleAfter > 0
+}
+
 // touch records real work (a tool call). Heartbeats deliberately do not count:
 // a quiet node is idle even though it is still talking to the panel.
 func (g *memGuard) touch() {
 	if g == nil {
 		return
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.lastActive = g.now()
 }
 
@@ -72,6 +100,8 @@ func (g *memGuard) afterHeartbeat() (released bool, rss int64) {
 		return false, 0
 	}
 	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if !g.lastRelease.IsZero() && now.Sub(g.lastRelease) < g.gap {
 		return false, 0
 	}

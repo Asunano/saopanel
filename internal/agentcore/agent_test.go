@@ -17,6 +17,7 @@ import (
 // agentLink is a live agent connected to a test WebSocket server. The three
 // link tests share it so each one only contains its own assertions.
 type agentLink struct {
+	agent    *Agent
 	conn     *websocket.Conn
 	hello    protocol.Frame
 	auth     string
@@ -58,6 +59,7 @@ func newAgentLink(t *testing.T, o Options) *agentLink {
 	if err != nil {
 		t.Fatal(err)
 	}
+	l.agent = agent
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
 	go func() { l.runErr <- agent.Run(ctx) }()

@@ -38,6 +38,12 @@
 data_dir: /opt/saopanel
 log_level: info
 
+# Memory profile: standard | tiny. The panel reads this at startup and applies
+# GOGC, GOMEMLIMIT, GOMAXPROCS and sampling/history settings; node agents get
+# the same profile in Welcome when they (re)connect. Edit it in the panel under
+# 设置 → 面板 → 内存档位, or here, then restart the panel. Omitted = standard.
+# memory_profile: standard
+
 # Stable identity of this panel in the node-level single-writer lease (P8-4).
 # A node has at most one writing panel; this value is stored as
 # holder_panel_id, never a node id. Empty means the machine hostname, which is

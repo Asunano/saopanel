@@ -242,11 +242,11 @@ SAOPANEL_RELEASE_SIGNING_KEY=/secure/release-signing-key.pem \
 PUBKEY='<base64 Ed25519 公钥>'
 sudo SAOPANEL_BASE_URL="https://<host>/saopanel" \
   SAOPANEL_RELEASE_PUBKEY="$PUBKEY" \
-  bash install.sh --tiny
+  bash install.sh
 
 # 或显式传参（公钥本身不是秘密；不要在这里传私钥）
 sudo SAOPANEL_BASE_URL="https://<host>/saopanel" \
-  bash install.sh --pubkey "$PUBKEY" --tiny
+  bash install.sh --pubkey "$PUBKEY"
 ```
 
 验证顺序是：`latest.txt.sig` → 解析/校验版本 → 下载包和 `SHA256SUMS` →

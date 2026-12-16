@@ -38,7 +38,7 @@ func TestNormalizeComposeSaveCarriesDirAndPull(t *testing.T) {
 	up := false
 	req := protocol.DockerManageRequest{
 		Action: protocol.DockerActionComposeSave, Project: "halo",
-		YAML: "services:\n  web:\n    image: nginx:alpine\n",
+		YAML:       "services:\n  web:\n    image: nginx:alpine\n",
 		ProjectDir: "/srv/halo", Pull: true, Up: &up,
 	}
 	if err := NormalizeManageRequest(&req); err != nil {

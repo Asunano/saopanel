@@ -20,11 +20,10 @@ Group=saopanel
 SupplementaryGroups=systemd-journal saopanel-db
 UMask=0077
 ExecStart=/opt/saopanel/bin/saopanel serve -config /opt/saopanel/etc/panel.yaml
-# 01 §1.2 / 06 §3.6: GOGC and the heap ceiling are read by the panel itself
-# (profile.Apply). Keeping them here means a hand-started process behaves the
-# same as the service.
-Environment=SAOPANEL_GOGC=50
-Environment=SAOPANEL_GOMEMLIMIT=64MiB
+# Memory profile (GOGC/GOMEMLIMIT/GOMAXPROCS, sampling, history) comes from
+# panel.yaml memory_profile (panel Settings -> Memory profile) and is applied
+# by profile.Apply at startup. Do not pin SAOPANEL_GOGC/SAOPANEL_GOMEMLIMIT
+# here: environment overrides would defeat the panel setting.
 Restart=always
 RestartSec=2
 

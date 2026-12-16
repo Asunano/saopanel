@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 )
@@ -38,5 +40,35 @@ func TestParseBytes(t *testing.T) {
 		if _, err := ParseBytes(bad); err == nil {
 			t.Fatalf("ParseBytes(%q) must fail", bad)
 		}
+	}
+}
+
+func TestApplyRestoresNumCPUAfterTinyCap(t *testing.T) {
+	t.Setenv("GOMAXPROCS", "")
+	t.Setenv("GOGC", "")
+	t.Setenv("SAOPANEL_GOGC", "")
+	t.Setenv("GOMEMLIMIT", "")
+	t.Setenv("SAOPANEL_GOMEMLIMIT", "")
+	oldProcs := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(oldProcs)
+	oldGC := debug.SetGCPercent(-1)
+	oldMem := debug.SetMemoryLimit(-1)
+	defer func() {
+		debug.SetGCPercent(oldGC)
+		debug.SetMemoryLimit(oldMem)
+	}()
+
+	runtime.GOMAXPROCS(4)
+	if err := Panel(true).Apply(); err != nil {
+		t.Fatalf("apply tiny: %v", err)
+	}
+	if got := runtime.GOMAXPROCS(0); got != 2 {
+		t.Fatalf("tiny GOMAXPROCS = %d, want 2", got)
+	}
+	if err := Panel(false).Apply(); err != nil {
+		t.Fatalf("apply standard: %v", err)
+	}
+	if got := runtime.GOMAXPROCS(0); got != runtime.NumCPU() {
+		t.Fatalf("standard GOMAXPROCS = %d, want NumCPU %d", got, runtime.NumCPU())
 	}
 }

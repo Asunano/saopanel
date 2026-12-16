@@ -519,7 +519,6 @@ step_terminal() {
 	local cipher=internal/core/sshtargets/cipher.go
 	local crud=internal/core/sshtargets/crud.go
 	local unit=deploy/systemd/saopanel-agent.service
-	local unit_tiny=deploy/systemd/saopanel-agent-tiny.service
 
 	static_check "panel mounts terminal tickets and WS for home and explicit node" \
 		sc_has_all "$panel_term" '"/nodes/{id}/v1/terminal", "/v1/terminal"' \
@@ -537,14 +536,12 @@ step_terminal() {
 		sc_has_all "$crud" 's.cipher.seal' &&
 		sc_has_all internal/core/sshtargets/service_test.go \
 		'TestCreateEncryptsSecretAndNeverReturnsIt'
-	static_check "both agent units remove the systemd filesystem sandbox" \
-		bash -c 'for u in "$1" "$2"; do
-			grep -Fq "ProtectSystem=no" "$u" &&
+	static_check "the agent unit removes the systemd filesystem sandbox" \
+		bash -c 'u="$1"; grep -Fq "ProtectSystem=no" "$u" &&
 			grep -Fq "ProtectHome=no" "$u" &&
 			grep -Fq "PrivateTmp=no" "$u" &&
 			grep -Fq "NoNewPrivileges=false" "$u" &&
-			! grep -Fq "ReadWritePaths=" "$u" || exit 1
-		done' _ "$unit" "$unit_tiny"
+			! grep -Fq "ReadWritePaths=" "$u"' _ "$unit"
 	static_check "root-shell test creates outside the managed tree and checks uid 0" \
 		sc_has_all internal/agentcore/terminal_root_test.go \
 		'TestPTYCreatesDirectoriesAndFiles' 'mkdir -p' 'id -u' 'report a root shell'
