@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -163,8 +162,7 @@ func (m *Module) handleRemoteBackupTest(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	key := "test/" + time.Now().UTC().Format("20060102T150405.000000000") + ".txt"
-	if err := remote.TestConnection(ctx, key); err != nil {
+	if err := remote.TestConnection(ctx, remoteProbeKey()); err != nil {
 		audit.Emit(r.Context(), audit.Event{
 			Event: "settings.backup_remote.test_failed", Module: Name,
 			Actor: approval.ActorFrom(r.Context()),
@@ -204,23 +202,13 @@ func (m *Module) handleRemoteObjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "remote_list_failed", err.Error())
 		return
 	}
-	sort.Slice(objects, func(i, j int) bool {
-		if objects[i].Modified.Equal(objects[j].Modified) {
-			return objects[i].Key < objects[j].Key
-		}
-		return objects[i].Modified.After(objects[j].Modified)
-	})
-	total := len(objects)
-	if len(objects) > limit {
-		objects = objects[:limit]
-	}
-	writeJSON(w, http.StatusOK, remoteObjectList{
-		Prefix: prefix, Limit: limit, Count: len(objects),
-		Total: total, Truncated: total > len(objects), Objects: objects,
-	})
+	writeJSON(w, http.StatusOK, buildRemoteObjectList(prefix, limit, objects))
 }
 
 func (m *Module) openRemote() (*backuppkg.Remote, error) {
+	if m.openRemoteFn != nil {
+		return m.openRemoteFn()
+	}
 	if m.deps.ConfigPath == "" {
 		return nil, errors.New("panel config path is not wired")
 	}
@@ -246,11 +234,19 @@ func (m *Module) openRemote() (*backuppkg.Remote, error) {
 }
 
 func (m *Module) remoteSetupError(w http.ResponseWriter, err error) {
+	status, code, msg := remoteSetupErrorInfo(err)
+	writeError(w, status, code, msg)
+}
+
+func remoteSetupErrorInfo(err error) (int, string, string) {
 	if errors.Is(err, errRemoteDisabled) {
-		writeError(w, http.StatusConflict, "remote_backup_disabled", "remote backup is disabled")
-		return
+		return http.StatusConflict, "remote_backup_disabled", "remote backup is disabled"
 	}
-	writeError(w, http.StatusConflict, "remote_backup_unavailable", err.Error())
+	return http.StatusConflict, "remote_backup_unavailable", err.Error()
+}
+
+func remoteProbeKey() string {
+	return "test/" + time.Now().UTC().Format("20060102T150405.000000000") + ".txt"
 }
 
 func (req remoteBackupRequest) merge(current config.RemoteBackup) (config.RemoteBackup, error) {

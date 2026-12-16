@@ -1,40 +1,29 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
+import { useShellOverlay } from '../../../composables/useShellOverlay'
 import { UiButton } from '../../../components/ui'
 
 const props = defineProps<{ visible: boolean; title: string }>()
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLElement | null>(null)
-let previousOverflow = ''
 
 function close() {
   emit('close')
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !props.visible) return
-  event.preventDefault()
-  close()
-}
-
-watch(
-  () => props.visible,
-  async (open) => {
-    if (open) {
-      previousOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
-      await nextTick()
-      panel.value?.focus()
-      return
-    }
-    document.body.style.overflow = previousOverflow
-  },
-)
-
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown)
-  document.body.style.overflow = previousOverflow
+// The drawer used to lock the body, listen for Esc and focus the panel itself,
+// but it had no focus trap and no focus return: Tab walked into the page behind
+// the scrim while aria-modal said otherwise, and closing dropped focus on
+// <body>. The shell composable owns all five (lock, Esc, trap, initial focus,
+// focus return) and counts its locks, so a palette opened over this drawer
+// cannot restore the page's overflow early.
+useShellOverlay({
+  active: () => props.visible,
+  container: panel,
+  onClose: close,
+  // The panel itself takes the focus (tabindex="-1"), as before: the first
+  // control inside it is a row of the list, not the drawer's own close button.
+  initialFocus: () => panel.value,
 })
 </script>
 
@@ -69,6 +58,9 @@ onBeforeUnmount(() => {
   z-index: var(--z-drawer);
 }
 
+/* Arco ships no drawer wrapper in components/ui, so this keeps its layout and
+   adds the one thing the library does not: a short defocus. Both effects are
+   decoration and disappear under reduced motion. */
 .drawer-scrim {
   position: absolute;
   inset: 0;
@@ -77,6 +69,8 @@ onBeforeUnmount(() => {
   border: 0;
   background: var(--color-mask-bg);
   cursor: pointer;
+  backdrop-filter: blur(2px);
+  animation: drawer-scrim-in 0.16s ease-out both;
 }
 
 .drawer-panel {
@@ -92,6 +86,28 @@ onBeforeUnmount(() => {
   background: var(--color-bg-2);
   box-shadow: var(--shadow-drawer);
   outline: none;
+  animation: drawer-panel-in 0.16s ease-out both;
+}
+
+@keyframes drawer-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes drawer-panel-in {
+  from { opacity: 0; transform: translateX(var(--sp-16)); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-scrim {
+    backdrop-filter: none;
+    animation: none;
+  }
+
+  .drawer-panel {
+    animation: none;
+  }
 }
 
 .drawer-head {
@@ -117,5 +133,6 @@ onBeforeUnmount(() => {
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--sp-16);
+  padding-bottom: calc(var(--sp-16) + env(safe-area-inset-bottom));
 }
 </style>

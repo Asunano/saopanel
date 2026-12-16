@@ -5,6 +5,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -13,7 +14,9 @@ import (
 type entranceView struct {
 	Setup     bool
 	TwoFactor bool
+	Forgot    bool
 	Error     string
+	Notice    string
 	Username  string
 	Challenge string
 	Next      string
@@ -59,7 +62,11 @@ button{width:100%;margin-top:6px;padding:11px;border:0;border-radius:9px;backgro
 button:hover{background:#1d4ed8}
 .err{margin:0 0 16px;padding:9px 12px;border-radius:9px;background:#fef2f2;color:#b42318;
   font-size:13px;border:1px solid #fecdca}
+.ok{margin:0 0 16px;padding:9px 12px;border-radius:9px;background:#ecfdf3;color:#067647;
+  font-size:13px;border:1px solid #abefc6}
 .hint{margin:18px 0 0;color:#8a9099;font-size:12px;text-align:center}
+.hint a{color:#2563eb;text-decoration:none}
+.hint a:hover{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -83,9 +90,12 @@ func (o Options) renderEntrance(w http.ResponseWriter, r *http.Request, status i
 	b.Grow(len(entranceHead) + 1024)
 	b.WriteString(entranceHead)
 	writeEntranceIntro(&b, v)
-	if v.TwoFactor {
+	switch {
+	case v.TwoFactor:
 		writeTwoFactorForm(&b, v)
-	} else {
+	case v.Forgot:
+		writeForgotForm(&b, v)
+	default:
 		writePasswordForm(&b, v)
 	}
 	writeEntranceTail(&b, v)
@@ -101,8 +111,13 @@ func writeEntranceIntro(b *strings.Builder, v entranceView) {
 		b.WriteString(`<p class="sub">首次使用，设置管理员账号</p>`)
 	} else if v.TwoFactor {
 		b.WriteString(`<p class="sub">两步验证：输入验证器里的 6 位码或恢复码</p>`)
+	} else if v.Forgot {
+		b.WriteString(`<p class="sub">输入管理员提供的重置令牌</p>`)
 	} else {
 		b.WriteString(`<p class="sub">登录到服务器管理面板</p>`)
+	}
+	if v.Notice != "" {
+		b.WriteString(`<p class="ok">` + esc(v.Notice) + `</p>`)
 	}
 	if v.Error != "" {
 		b.WriteString(`<p class="err">` + esc(v.Error) + `</p>`)
@@ -149,12 +164,55 @@ func writePasswordForm(b *strings.Builder, v entranceView) {
 	}
 }
 
+// writeForgotForm is the no-email recovery form. It is shown without a
+// session: username + the one-time token an administrator handed out + the new
+// password. The token is not echoed back after a failed attempt.
+func writeForgotForm(b *strings.Builder, v entranceView) {
+	esc := html.EscapeString
+	fmt.Fprintf(b, `<form method="post" action="%s" autocomplete="on">`, esc(v.Action))
+	fmt.Fprintf(b, `<input type="hidden" name="csrf" value="%s">`, esc(v.CSRF))
+	fmt.Fprintf(b, `<input type="hidden" name="next" value="%s">`, esc(v.Next))
+	b.WriteString(`<input type="hidden" name="mode" value="forgot">`)
+	fmt.Fprintf(b, `<label><span>用户名</span><input name="username" value="%s" autocomplete="username" required autofocus></label>`, esc(v.Username))
+	b.WriteString(`<label><span>重置令牌</span><input name="token" autocomplete="one-time-code" required></label>`)
+	b.WriteString(`<label><span>新密码</span><input name="password" type="password" autocomplete="new-password" required></label>`)
+	b.WriteString(`<label><span>确认新密码</span><input name="confirm" type="password" autocomplete="new-password" required></label>`)
+	b.WriteString(`<button type="submit">重置密码</button>`)
+}
+
 func writeEntranceTail(b *strings.Builder, v entranceView) {
 	esc := html.EscapeString
+	if v.Setup {
+		fmt.Fprintf(b, `</form><p class="hint">saopanel %s</p></main></body></html>`, esc(v.Version))
+		return
+	}
 	if v.TwoFactor {
 		b.WriteString(`</form><p class="hint"><a href="` + esc(v.Action) + `">返回重新登录</a> · saopanel ` +
 			esc(v.Version) + `</p></main></body></html>`)
 		return
 	}
-	fmt.Fprintf(b, `</form><p class="hint">saopanel %s · 登录后即在根路径</p></main></body></html>`, esc(v.Version))
+	if v.Forgot {
+		fmt.Fprintf(b, `</form><p class="hint"><a href="%s">返回登录</a> · saopanel %s</p></main></body></html>`,
+			esc(forgotBackLink(v)), esc(v.Version))
+		return
+	}
+	fmt.Fprintf(b, `</form><p class="hint"><a href="%s">忘记密码？</a> · saopanel %s · 登录后即在根路径</p></main></body></html>`,
+		esc(forgotLink(v)), esc(v.Version))
+}
+
+// forgotLink and forgotBackLink keep next= alive across the two modes. The
+// values are escaped by the caller; the action is a root-relative entrance
+// path, never a user-supplied URL.
+func forgotLink(v entranceView) string {
+	if v.Next == "" || v.Next == "/" {
+		return v.Action + "?forgot=1"
+	}
+	return v.Action + "?forgot=1&next=" + url.QueryEscape(v.Next)
+}
+
+func forgotBackLink(v entranceView) string {
+	if v.Next == "" || v.Next == "/" {
+		return v.Action
+	}
+	return v.Action + "?next=" + url.QueryEscape(v.Next)
 }

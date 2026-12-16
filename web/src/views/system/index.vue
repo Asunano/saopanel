@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PageHeader, PageShell, UiAlert, UiButton, UiPageTabs } from '../../components/ui'
+import { PageShell, UiAlert, UiButton, UiPageTabs } from '../../components/ui'
 import { session } from '../../state'
 import SystemOverviewTab from './components/SystemOverviewTab.vue'
 import SystemProcessesTab from './components/SystemProcessesTab.vue'
@@ -50,16 +50,6 @@ watch(tab, () => {
 
 <template>
   <PageShell fill class="system-page">
-    <PageHeader
-      title="系统"
-      description="面板健康、节点指标、systemd 服务与宿主机进程。"
-      compact
-    >
-      <template #extra>
-        <UiButton :disabled="!isAdmin && tab !== 'overview'" @click="refresh">刷新</UiButton>
-      </template>
-    </PageHeader>
-
     <UiAlert v-if="!isAdmin" type="info" title="管理能力仅开放给管理员">
       当前账号可以查看面板健康与节点快照；服务启停和进程结束不会发起请求。
     </UiAlert>

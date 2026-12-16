@@ -39,32 +39,14 @@ test('the shell owns one node chip and loads the roster once', () => {
   assert.match(shell, /<NodeChip \/>/)
 })
 
-test('the node chip has a listbox, a mobile dialog and status labels', () => {
+test('the node chip is a static single-node label, not a selector', () => {
   const chip = read('src/components/NodeChip.vue')
-  assert.match(chip, /role="listbox"/)
-  assert.match(chip, /role="option"/)
-  assert.match(chip, /:aria-selected="node\.id === nodeState\.nodeId"/)
-  assert.match(chip, /自动（最近活跃）/)
-  assert.match(chip, /<UiModal/)
-  assert.match(chip, /max-width: 720px/)
-  assert.match(chip, /<StatusTag/)
-  assert.match(chip, /:tone="status === 'online' \? 'success' : 'neutral'"/)
-  assert.match(chip, /:text="status === 'online' \? '在线' : '离线'"/)
-})
-
-test('dashboard node table selects, highlights and keeps fan-out disabled', () => {
-  const nodes = read('src/views/dashboard/DashboardNodes.vue')
-  assert.match(nodes, /selectedId\?: string/)
-  assert.match(nodes, /@row-click="onRowClick"/)
-  assert.match(nodes, /:row-class="rowClass"/)
-  assert.match(nodes, /node-row-active/)
-  assert.match(nodes, /批量操作/)
-  assert.match(nodes, /disabled\s+title="v1\.x 开放：v1 不提供跨节点批量扇出"/)
-
-  const view = read('src/views/dashboard/DashboardView.vue')
-  assert.match(view, /watch\(\(\) => nodeState\.epoch/)
-  assert.match(view, /:selected-id="nodeState\.nodeId"/)
-  assert.match(view, /@select="selectNode"/)
+  assert.match(chip, /currentNode/)
+  assert.match(chip, /<UiTag/)
+  assert.match(chip, /:color="statusColor\(status === 'online' \? 'success' : 'neutral'\)"/)
+  assert.match(chip, /\{\{ status === 'online' \? '在线' : '离线' \}\}/)
+  assert.doesNotMatch(chip, /role="listbox"/)
+  assert.doesNotMatch(chip, /<UiModal/)
 })
 
 test('monitor history reuses the shared node context', () => {
@@ -85,7 +67,15 @@ test('AI chat sends node_id and pins retries to the same node', () => {
   const stream = read('src/composables/useChatStream.ts')
   assert.match(stream, /import \{ activeNodeId \} from '\.\/useNodeContext'/)
   assert.match(stream, /lastNodeId = activeNodeId\(\)/)
-  assert.match(stream, /lastNodeId\)\)/)
+  // Retry re-sends to the same node (and the same attachment ids) without
+  // re-reading the selector, so a failed task cannot move because the operator
+  // changed their mind in the meantime.
+  const retry = stream.slice(stream.indexOf('async function retry'))
+  assert.match(
+    retry,
+    /await run\(startChat\(lastUserText[\s\S]*?lastNodeId,\s*lastAttachmentIds\)\)/,
+  )
+  assert.doesNotMatch(retry.slice(0, 800), /lastNodeId = /)
   assert.match(stream, /case 'node_not_found'/)
   assert.match(stream, /case 'node_offline'/)
 })

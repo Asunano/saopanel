@@ -8,12 +8,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type EntranceInfo } from '../../../api'
 import {
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiSkeleton,
+  UiTag,
   reportError,
+  statusColor,
 } from '../../../components/ui'
 
 const router = useRouter()
@@ -50,12 +51,11 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="入口门禁">
+  <UiCard title="入口门禁">
     <template #extra>
-      <StatusTag
-        :tone="info?.enabled ? 'success' : 'warning'"
-        :text="info?.enabled ? '已开启' : '已关闭'"
-      />
+      <UiTag size="small" :color="statusColor(info?.enabled ? 'success' : 'warning')">
+        {{ info?.enabled ? '已开启' : '已关闭' }}
+      </UiTag>
     </template>
 
     <UiAlert v-if="error" type="error" title="读取失败">

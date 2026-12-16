@@ -98,3 +98,59 @@ func TestMessageHistoryIsBoundedAndTextOnly(t *testing.T) {
 		t.Fatalf("tiny messages = %+v", got)
 	}
 }
+
+// TestSaveIfUnchanged pins the optimistic save: the conditional write only
+// lands on the version the caller read, a deleted row is not resurrected, and
+// the two CASE guards still keep a blank model/provider from erasing the name.
+func TestSaveIfUnchanged(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	hs := testStore(t, now)
+	ctx := context.Background()
+	first := Conversation{
+		Summary: Summary{ID: "sess_base", Title: "旧标题", Model: "m1", Provider: "p1"},
+		Items:   []Item{{ID: 1, Role: "user", Text: "hi"}},
+	}
+	if err := hs.SaveIfUnchanged(ctx, first, 0); err != nil {
+		t.Fatalf("create = %v", err)
+	}
+	// base 0 on an existing row means "must be new".
+	if err := hs.SaveIfUnchanged(ctx, first, 0); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second create = %v, want ErrConflict", err)
+	}
+
+	base := now.UnixMilli()
+	now = now.Add(time.Second)
+	hs.now = func() time.Time { return now }
+	next := Conversation{
+		Summary: Summary{ID: "sess_base", Title: "新标题"},
+		Items:   []Item{{ID: 1, Role: "user", Text: "hi"}},
+	}
+	if err := hs.SaveIfUnchanged(ctx, next, base); err != nil {
+		t.Fatalf("conditional update = %v", err)
+	}
+	got, err := hs.Get(ctx, "sess_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "新标题" || got.Model != "m1" || got.Provider != "p1" {
+		t.Fatalf("stored = %+v", got.Summary)
+	}
+	if got.UpdatedAt != now.UnixMilli() {
+		t.Fatalf("updated_at = %d, want %d", got.UpdatedAt, now.UnixMilli())
+	}
+	// The same base is stale now.
+	if err := hs.SaveIfUnchanged(ctx, next, base); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale base = %v, want ErrConflict", err)
+	}
+
+	// A row deleted since the read must not come back through a stale save.
+	if err := hs.Delete(ctx, "sess_base"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.SaveIfUnchanged(ctx, next, now.UnixMilli()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("save after delete = %v, want ErrConflict", err)
+	}
+	if _, err := hs.Get(ctx, "sess_base"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("a stale save resurrected a deleted conversation")
+	}
+}

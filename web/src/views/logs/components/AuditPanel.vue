@@ -15,6 +15,7 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
+  UiDescriptions,
   UiInput,
   UiModal,
   UiSelect,
@@ -22,6 +23,7 @@ import {
   UiTable,
   UiTag,
 } from '../../../components/ui'
+import { useNarrow } from '../../../composables/useNarrow'
 
 const items = ref<AuditRow[]>([])
 const total = ref(0)
@@ -45,7 +47,7 @@ const rangeOptions = [
   { label: '全部（库里保留的部分）', value: 'all' },
 ]
 
-const columns = [
+const desktopColumns = [
   { title: '时间', dataIndex: 'ts', slotName: 'ts', width: 180 },
   { title: '操作者', dataIndex: 'actor', slotName: 'actor', width: 120 },
   { title: '事件', dataIndex: 'event', slotName: 'event', width: 220 },
@@ -53,6 +55,16 @@ const columns = [
   { title: '哈希', dataIndex: 'hash', slotName: 'hash', width: 120 },
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 90 },
 ]
+const narrow = useNarrow()
+// A phone keeps time / event / detail; actor, target and hash live in the
+// click-through dialog, which already shows the whole chain entry.
+const mobileColumns = [
+  { title: '时间', dataIndex: 'ts', slotName: 'ts', width: 150 },
+  { title: '事件', dataIndex: 'event', slotName: 'event' },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 72 },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 360 : 900 }))
 
 const archiveSummary = computed(() => {
   if (!archives.value.length) return '暂无月归档'
@@ -115,6 +127,20 @@ function openDetail(row: AuditRow) {
   detailVisible.value = true
 }
 
+// The dialog reads as Arco's own descriptions; the chain hashes below stay
+// monospace because they are compared character by character.
+const detailFacts = computed(() => {
+  const row = selected.value
+  if (!row) return []
+  return [
+    { label: 'ID', value: row.id },
+    { label: '时间', value: formatTime(row.ts) },
+    { label: '操作者', value: row.actor || '—' },
+    { label: '事件', value: row.event },
+    { label: '目标', value: row.target || '—' },
+  ]
+})
+
 function detailText(row: AuditRow): string {
   return JSON.stringify(row.detail ?? {}, null, 2)
 }
@@ -129,7 +155,7 @@ onMounted(() => load(1))
 <template>
   <Toolbar aria-label="审计筛选">
     <template #start>
-      <div class="range-wrap">
+      <div class="range-wrap" role="group" aria-label="时间范围">
         <UiSelect v-model="range" :options="rangeOptions" />
       </div>
     </template>
@@ -157,7 +183,7 @@ onMounted(() => load(1))
       :loading="loading"
       :pagination="false"
       row-key="id"
-      :scroll="{ x: '100%', minWidth: 900 }"
+      :scroll="scroll"
     >
       <template #ts="{ record }">
         <span class="mono">{{ formatTime(record.ts) }}</span>
@@ -204,18 +230,12 @@ onMounted(() => load(1))
     width="min(720px, calc(100vw - var(--sp-32)))"
   >
     <div v-if="selected" class="detail">
-      <div class="facts">
-        <div class="fact"><span class="fact-label">ID</span><span>{{ selected.id }}</span></div>
-        <div class="fact"><span class="fact-label">时间</span><span>{{ formatTime(selected.ts) }}</span></div>
-        <div class="fact"><span class="fact-label">操作者</span><span>{{ selected.actor || '—' }}</span></div>
-        <div class="fact"><span class="fact-label">事件</span><span>{{ selected.event }}</span></div>
-        <div class="fact"><span class="fact-label">目标</span><span class="mono">{{ selected.target || '—' }}</span></div>
-      </div>
+      <UiDescriptions :data="detailFacts" :column="1" />
       <h3 class="detail-title">detail</h3>
       <pre class="json">{{ detailText(selected) }}</pre>
       <h3 class="detail-title">哈希链</h3>
-      <div class="hash-row"><span class="fact-label">prev_hash</span><code class="mono">{{ selected.prev_hash || '（链首）' }}</code></div>
-      <div class="hash-row"><span class="fact-label">hash</span><code class="mono">{{ selected.hash }}</code></div>
+      <div class="hash-row"><span class="hint">prev_hash</span><code class="mono">{{ selected.prev_hash || '（链首）' }}</code></div>
+      <div class="hash-row"><span class="hint">hash</span><code class="mono">{{ selected.hash }}</code></div>
     </div>
   </UiModal>
 </template>
@@ -230,15 +250,6 @@ onMounted(() => load(1))
   width: var(--size-240);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
 .target {
   word-break: break-all;
 }
@@ -247,26 +258,6 @@ onMounted(() => load(1))
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--sp-8);
-}
-
-.fact {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
-}
-
-.fact-label {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 .detail-title {

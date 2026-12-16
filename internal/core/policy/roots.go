@@ -36,6 +36,11 @@ func (p *Policy) rootsLocked(z Zone) []string {
 	if z == ZoneUnknown {
 		return nil
 	}
+	// The root capability is one synthesised root, not an allowlist entry: "/"
+	// covers every rule the managed/system rings could have named.
+	if z == ZoneRoot && p.fullRoot {
+		return []string{"/"}
+	}
 	out := make([]string, 0, len(p.rules))
 	for _, r := range p.rules {
 		if r.zone == z {

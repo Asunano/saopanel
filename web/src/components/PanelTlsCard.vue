@@ -4,6 +4,8 @@ import type { Health } from '../api'
 import {
   UiAlert,
   UiCard,
+  UiCollapse,
+  UiCollapseItem,
   UiDescriptions,
   UiTag,
 } from './ui'
@@ -84,10 +86,13 @@ const example = `panel_tls:
       证书和私钥只从服务器本地文件读取，面板不提供浏览器上传入口。私钥不会通过 API 返回，
       Linux 下私钥文件不应对其他用户可读。
     </p>
-    <details class="config">
-      <summary>外部证书配置示例</summary>
-      <pre>{{ example }}</pre>
-    </details>
+    <!-- The example is a disclosure. Arco's collapse replaces the native details element: UiCollapseItem
+         gives its header the Enter/Space a native summary answered and ties the header to its region. -->
+    <UiCollapse class="config" :bordered="false">
+      <UiCollapseItem value="example" header="外部证书配置示例">
+        <pre>{{ example }}</pre>
+      </UiCollapseItem>
+    </UiCollapse>
   </UiCard>
 </template>
 
@@ -100,19 +105,10 @@ const example = `panel_tls:
   margin-bottom: var(--sp-12);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
+/* Layout only: the disclosure's surface and type are Arco's. */
 .config {
   margin-top: var(--sp-12);
-}
-
-.config summary {
-  cursor: pointer;
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
 }
 
 .config pre {

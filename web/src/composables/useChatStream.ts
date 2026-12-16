@@ -1,7 +1,7 @@
 // The chat stream state machine: one place that knows what a frame means and
 // what the page should show. The view stays a renderer.
 
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   AiRequestError,
   approve as approveApi,
@@ -9,8 +9,19 @@ import {
   type AiEvent,
   type AiMessage,
 } from '../api/ai'
-import { findApprovalCard, findToolCard, markApprovalCard } from './approval'
-import { readTerminalFields, type ApprovalDecision } from '../types/ai'
+import { findApprovalCard, findToolCard, markApprovalCard, sameCallID } from './approval'
+import {
+  isApprovalExpired,
+  readApprovalPlan,
+  readPendingApproval,
+  readTerminalFields,
+  type ApprovalDecision,
+  type ApprovalPlan,
+  type ApprovalScope,
+} from '../types/ai'
+import { failureCopyFor } from '../components/ai/toolErrors'
+import { accessMode } from './aiModes'
+import type { AttachmentRef } from '../api/aiAttachments'
 import { activeNodeId } from './useNodeContext'
 
 export type ChatState = 'idle' | 'connecting' | 'streaming' | 'waiting_approval' | 'done' | 'error'
@@ -32,6 +43,8 @@ export interface ChatItem {
   argsTruncated?: boolean
   risk?: string
   status?: 'proposed' | 'running' | 'ok' | 'failed' | 'denied'
+  /** User bubbles: the files attached to this message (P9-6). */
+  attachments?: AttachmentRef[]
 }
 
 /** A transcript restored from durable history. */
@@ -40,6 +53,11 @@ export interface RestoredChat {
   items: ChatItem[]
   model?: string
   provider?: string
+  /** Server draft state; streaming/interrupted must not look like a finished chat. */
+  status?: 'streaming' | 'done' | 'error' | 'interrupted'
+  /** `pending_approval` of the stored conversation: a write that outlived its
+   * stream. It is an offer, not a lock — the composer stays usable. */
+  pendingApproval?: unknown
 }
 
 export interface PendingApproval {
@@ -55,6 +73,25 @@ export interface PendingApproval {
   // and the decision both use it, never "the first card with this tool name".
   wireCardId?: string
   cardId?: number
+  /** Plan grant offered by newer servers; absent means one-call approval. */
+  plan?: ApprovalPlan | null
+}
+
+/** A `pending_approval` recovered from a saved conversation. */
+export interface RevivedApproval {
+  approvalId: string
+  tool: string
+  callId: string
+  cardId: string
+  expiresAt?: number
+}
+
+/** `grant_used`: how many calls this turn's plan has auto-allowed. */
+export interface GrantUsage {
+  planId: string
+  tool: string
+  count: number
+  remaining: number
 }
 
 export interface Banner {
@@ -254,7 +291,13 @@ function classify(code: string, msg: string): Banner {
         message: msg || '当前面板没有节点列表；去掉节点选择后可以继续使用最近活跃节点。',
         action: 'none',
       }
-    default:
+    default: {
+      // Modes, plan grants and the session budget already have Chinese,
+      // actionable copy next to the cards; reuse it instead of duplicating.
+      const copy = failureCopyFor(code)
+      if (copy) {
+        return { code, kind: 'error', title: copy.type, message: copy.message, action: 'none' }
+      }
       return {
         code,
         kind: 'error',
@@ -262,6 +305,7 @@ function classify(code: string, msg: string): Banner {
         message: `这次请求没有完成，可以重试。错误码：${code}`,
         action: 'retry',
       }
+    }
   }
 }
 
@@ -285,16 +329,40 @@ const items = ref<ChatItem[]>([])
 const banner = ref<Banner | null>(null)
 const pending = ref<PendingApproval | null>(null)
 const approvalBusy = ref(false)
+// `grant_used` frames of the running turn. A counter, not a dialog: the whole
+// point of a plan grant is that the operator is not asked again.
+const grantUsed = ref<GrantUsage | null>(null)
+// A `pending_approval` read back from history. It never sets `waiting_approval`,
+// so the composer stays usable; answering it is optional.
+const revived = ref<RevivedApproval | null>(null)
 const sessionId = ref<string>('')
 const model = ref<string>('')
 // Provider that produced `model`. The header compares this against the
 // currently selected provider, so switching models never shows the old label.
 const modelProvider = ref<string>('')
 const stopped = ref(false)
+// Bumped only when a live stream ends in `done`. History saves on this counter,
+// so restoring a transcript, stopping a turn or failing one never rewrites the
+// server draft with a browser-side snapshot.
+const turnDone = ref(0)
+// The turn counter that already reached the server. turnDone > turnSaved means
+// "a finished turn is not in the history yet": the page saves it. The flag
+// lives next to the stream (module scope) so a turn that finished while the
+// operator was on another page is still saved when they come back.
+const turnSaved = ref(0)
 
 let controller: AbortController | null = null
 let counter = 0
+// wire card id -> ChatItem.id, only for the cards the current turn created. A
+// wire id is unique inside one server session, and a session restarts its
+// sequence at card_1 after its TTL, so a result must bind through this
+// registry instead of "the first card with this id". decide() keeps it: an
+// approval resumes the same turn; send/retry/clear/restore start a new one.
+let turnCards = new Map<string, number>()
 let lastUserText = ''
+// The files of the last message. Retry resends the same ids: the upload is
+// already on the pinned node and must not disappear because the model failed.
+let lastAttachmentIds: string[] = []
 // The node the last message was sent to. Retry must not silently move a failed
 // task to a node the operator selected in the meantime.
 let lastNodeId = ''
@@ -308,9 +376,142 @@ let lastDecision: ApprovalDecision = ''
 // the first request finished) must never send the same decision twice.
 const sentDecisions = new Set<string>()
 
+// A full reload destroys the module-scope transcript. Persist a bounded draft so
+// the in-flight answer survives the refresh and can be shown as "interrupted"
+// instead of an empty chat. History remains the durable source for finished
+// turns; this snapshot only bridges the gap while a turn is running.
+const DRAFT_KEY = 'saopanel.ai.draft.v1'
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+const DRAFT_MAX_ITEMS = 80
+
+interface ChatDraft {
+  v: 1
+  updatedAt: number
+  state: ChatState
+  sessionId: string
+  model: string
+  modelProvider: string
+  items: ChatItem[]
+  pending: PendingApproval | null
+  lastUserText: string
+  lastNodeId: string
+  lastAttachmentIds: string[]
+}
+
+let draftTimer: number | undefined
+
+function storage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage
+  } catch {
+    return null
+  }
+}
+
+function removeDraft() {
+  if (draftTimer) {
+    window.clearTimeout(draftTimer)
+    draftTimer = undefined
+  }
+  try {
+    storage()?.removeItem(DRAFT_KEY)
+  } catch {
+    // Storage can be unavailable in private mode; the stream still works.
+  }
+}
+
+function saveDraftNow() {
+  const target = storage()
+  if (!target) return
+  if (!items.value.length) {
+    removeDraft()
+    return
+  }
+  const bounded = items.value.slice(-DRAFT_MAX_ITEMS).map((item) => ({
+    ...item,
+    text: item.text.length > 100_000 ? item.text.slice(0, 100_000) : item.text,
+    args: item.args && item.args.length > 40_000 ? item.args.slice(0, 40_000) : item.args,
+  }))
+  const draft: ChatDraft = {
+    v: 1,
+    updatedAt: Date.now(),
+    state: state.value,
+    sessionId: sessionId.value,
+    model: model.value,
+    modelProvider: modelProvider.value,
+    items: bounded,
+    pending: pending.value,
+    lastUserText,
+    lastNodeId,
+    lastAttachmentIds,
+  }
+  try {
+    target.setItem(DRAFT_KEY, JSON.stringify(draft))
+  } catch {
+    // A quota failure must not break the live stream; history still saves on
+    // the terminal frame.
+  }
+}
+
+function scheduleDraftSave() {
+  if (typeof window === 'undefined') return
+  if (draftTimer) window.clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(saveDraftNow, 350)
+}
+
+function loadDraft(): ChatDraft | null {
+  try {
+    const raw = storage()?.getItem(DRAFT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ChatDraft
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.items) || !parsed.items.length) return null
+    if (Date.now() - Number(parsed.updatedAt) > DRAFT_TTL_MS) {
+      storage()?.removeItem(DRAFT_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+// resetTurnCards starts a new turn's registry. Every entry point that begins a
+// new turn (send/retry/clear/restore) calls it; decide() deliberately does not.
+function resetTurnCards() {
+  turnCards = new Map()
+}
+
+// liveTurnIDs is the scope handed to the pure card finders: only a card this
+// turn registered may receive a result or an approval. undefined means "no
+// registry" (a restored draft, a legacy frame), where the finder still scans
+// backwards and skips finished cards.
+function liveTurnIDs(): ReadonlySet<number> | undefined {
+  if (!turnCards.size) return undefined
+  return new Set(turnCards.values())
+}
+
+function cardForWire(wireCard: string, callId = ''): ChatItem | undefined {
+  if (!wireCard) return undefined
+  const id = turnCards.get(wireCard)
+  if (id === undefined) return undefined
+  const card = items.value.find((item) => item.id === id)
+  // A duplicated wire id shares its registry slot; the call id is what tells
+  // the two frames apart, so a mismatch means "not this card".
+  if (!card || !sameCallID(card, callId)) return undefined
+  return card
+}
+
 export function useChatStream(activeProviderId: () => string = () => '') {
   const busy = computed(() => state.value === 'connecting' || state.value === 'streaming')
   const canSend = computed(() => !busy.value && state.value !== 'waiting_approval')
+
+  // Every token mutates items; the deep watch coalesces to one write per 350ms
+  // per tick, and beforeunload flushes the last partial text synchronously.
+  watch(
+    [items, state, pending, sessionId, model, modelProvider],
+    () => scheduleDraftSave(),
+    { deep: true },
+  )
 
   function nextId(): number {
     counter += 1
@@ -321,7 +522,13 @@ export function useChatStream(activeProviderId: () => string = () => '') {
   // in one session, and an unbounded list is a slow tab by lunchtime.
   function push(item: ChatItem) {
     items.value.push(item)
-    if (items.value.length > MAX_ITEMS) items.value.splice(0, items.value.length - MAX_ITEMS)
+    if (items.value.length > MAX_ITEMS) {
+      items.value.splice(0, items.value.length - MAX_ITEMS)
+      // A trimmed card can never receive its result; drop it from the registry
+      // so a later frame cannot resolve to a ChatItem that no longer exists.
+      const live = new Set(items.value.map((entry) => entry.id))
+      for (const [wire, id] of turnCards) if (!live.has(id)) turnCards.delete(wire)
+    }
   }
 
   // textHistory is the small, safe context sent with a message when the
@@ -360,6 +567,9 @@ export function useChatStream(activeProviderId: () => string = () => '') {
 
   function onEvent(event: AiEvent) {
     switch (event.name) {
+      case 'session':
+        onSession(event.data)
+        break
       case 'reasoning':
         onReasoning(String(event.data.text ?? ''))
         break
@@ -375,6 +585,9 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       case 'approval_required':
         onApproval(event.data)
         break
+      case 'grant_used':
+        onGrantUsed(event.data)
+        break
       case 'error':
         onError(event.data)
         break
@@ -384,6 +597,18 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       default:
         break
     }
+  }
+
+  // The server announces the session in the X-AI-Session response header,
+  // which stream() turns into a synthetic `session` frame before the first SSE
+  // frame. Persist it immediately (not on the 350ms debounce) so a reload in
+  // the middle of an answer still finds the conversation instead of starting
+  // a new one.
+  function onSession(data: Record<string, unknown>) {
+    const id = String(data.session_id ?? '')
+    if (!id) return
+    sessionId.value = id
+    saveDraftNow()
   }
 
   // One thinking block per model call. Deltas append to the open block; the
@@ -431,15 +656,33 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     state.value = 'streaming'
   }
 
+  // registerCardId returns the wire id this turn will use for a card. The
+  // server mints card_<epoch>_<n>, but an older server (or a sequence that
+  // restarted) can repeat card_1 inside one turn; the repeat is renamed locally
+  // so its result cannot overwrite the first card.
+  function registerCardId(wire: string): string {
+    if (!wire) return ''
+    if (!turnCards.has(wire)) return wire
+    let n = 2
+    let next = `${wire}_dup${n}`
+    while (turnCards.has(next)) {
+      n += 1
+      next = `${wire}_dup${n}`
+    }
+    console.warn(`[ai] duplicate card_id "${wire}" in one turn; renamed to "${next}"`)
+    return next
+  }
+
   function onToolCall(data: Record<string, unknown>) {
     closeReasoning()
     const risk = String(data.risk ?? 'read')
     const argsBytes = Number(data.args_bytes ?? 0)
-    push({
+    const cardId = registerCardId(String(data.card_id ?? ''))
+    const item: ChatItem = {
       id: nextId(),
       role: 'tool',
       text: '',
-      cardId: String(data.card_id ?? ''),
+      cardId,
       callId: String(data.id ?? ''),
       name: String(data.name ?? ''),
       args: String(data.args ?? '{}'),
@@ -449,24 +692,51 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       // A read runs immediately; a write waits for the human, so its card
       // starts as "proposed" and turns "running" only after approval.
       status: risk === 'read' ? 'running' : 'proposed',
-    })
+    }
+    push(item)
+    if (cardId) turnCards.set(cardId, item.id)
   }
 
   function onToolResult(data: Record<string, unknown>) {
     const callId = String(data.id ?? '')
     const cardId = String(data.card_id ?? '')
-    const item = findToolCard(items.value, cardId, callId)
-    if (!item) return
     const summary = String(data.summary ?? '')
-    if (data.ok) item.status = 'ok'
-    else item.status = /denied/i.test(summary) ? 'denied' : 'failed'
-    item.text = summary
+    const ok = Boolean(data.ok)
+    const status = ok ? 'ok' : /denied/i.test(summary) ? 'denied' : 'failed'
+    // The registry is authoritative: it names the card this turn created, so a
+    // card_1 restored from an older turn can never receive this result.
+    const card = cardForWire(cardId, callId) ?? findToolCard(items.value, cardId, callId, liveTurnIDs())
+    if (!card) {
+      // The tool ran but no card names it: the tool_call frame was lost, or the
+      // transcript was trimmed past it. Warn and show the result on a synthetic
+      // card instead of dropping it and leaving the turn looking unfinished.
+      console.warn(
+        `[ai] tool_result without a card: card_id="${cardId}" id="${callId}" name="${String(data.name ?? '')}"`,
+      )
+      const item: ChatItem = {
+        id: nextId(),
+        role: 'tool',
+        text: summary,
+        cardId,
+        callId,
+        name: String(data.name ?? ''),
+        args: '{}',
+        risk: 'read',
+        status,
+      }
+      push(item)
+      if (cardId) turnCards.set(cardId, item.id)
+      return
+    }
+    card.status = status
+    card.text = summary
   }
 
   // cardFor and decide share the pure binding in approval.ts: the modal and the
   // decision must name the same ChatItem, not merely the same tool name.
   function cardFor(tool: string, callId: string, cardId: string): ChatItem | undefined {
-    return findApprovalCard(items.value, callId, tool, cardId)
+    return cardForWire(cardId, callId) ??
+      findApprovalCard(items.value, callId, tool, cardId, liveTurnIDs())
   }
 
   function onApproval(data: Record<string, unknown>) {
@@ -488,8 +758,27 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       callId: card?.callId || wireCall,
       wireCardId: card?.cardId || wireCard,
       cardId: card?.id,
+      // Absent on a one-call approval (older server, or a destructive tool that
+      // never joins a plan), which the modal renders as the single-call dialog.
+      plan: readApprovalPlan(data.plan),
     }
     state.value = 'waiting_approval'
+  }
+
+  // A plan grant auto-allows the rest of the turn's writes. Showing the count
+  // is the whole feedback loop: no modal, no card flip, just "N calls allowed
+  // by plan X".
+  function onGrantUsed(data: Record<string, unknown>) {
+    const planId = String(data.plan_id ?? '')
+    const remaining = Number(data.remaining)
+    const previous = grantUsed.value
+    const samePlan = !!previous && (!planId || !previous.planId || previous.planId === planId)
+    grantUsed.value = {
+      planId: planId || previous?.planId || '',
+      tool: String(data.tool ?? ''),
+      count: (samePlan ? previous.count : 0) + 1,
+      remaining: Number.isFinite(remaining) && remaining > 0 ? Math.floor(remaining) : 0,
+    }
   }
 
   function onError(data: Record<string, unknown>) {
@@ -536,8 +825,14 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       return
     }
     if (pending.value) {
-      state.value = 'waiting_approval'
-      return
+      // The operator already answered this approval and the decision was sent,
+      // so the done frame closes the turn: the write ran (or was denied) and
+      // the transcript is complete. A second approval in the same batch brings
+      // its own pending id, and that one is still waiting.
+      if (!sentDecisions.has(pending.value.approvalId)) {
+        state.value = 'waiting_approval'
+        return
+      }
     }
     state.value = 'done'
   }
@@ -578,6 +873,9 @@ export function useChatStream(activeProviderId: () => string = () => '') {
         return 'server_error'
       }
       if (state.value === 'connecting') state.value = 'done'
+      // Only a live turn that actually finished is worth saving; restore() and
+      // the error/idle paths never bump this counter.
+      if (state.value === 'done') turnDone.value += 1
       return 'ok'
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -595,21 +893,26 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     }
   }
 
-  async function send(message: string) {
+  async function send(message: string, attachments: AttachmentRef[] = []) {
     const text = message.trim()
     if (!text || !canSend.value) return
+    resetTurnCards()
     sentDecisions.clear()
     lastUserText = text
     banner.value = null
     pending.value = null
+    grantUsed.value = null
+    revived.value = null
     stopped.value = false
     // Build before pushing: the current message travels in `message`, not in
     // the history array.
     const history = textHistory()
     lastNodeId = activeNodeId()
-    push({ id: nextId(), role: 'user', text })
+    lastAttachmentIds = attachments.map((item) => item.id)
+    push({ id: nextId(), role: 'user', text, ...(attachments.length ? { attachments } : {}) })
     state.value = 'connecting'
-    await run(startChat(text, sessionId.value || undefined, history, open().signal, lastNodeId))
+    await run(startChat(text, sessionId.value || undefined, history, open().signal, lastNodeId,
+      lastAttachmentIds, accessMode.value))
   }
 
   // retry re-sends the last user message without adding a second bubble, and
@@ -630,15 +933,19 @@ export function useChatStream(activeProviderId: () => string = () => '') {
 
   async function retry() {
     if (!lastUserText || !canSend.value) return
+    resetTurnCards()
     dropFailedAnswer()
     banner.value = null
+    grantUsed.value = null
+    revived.value = null
     stopped.value = false
     state.value = 'connecting'
     const history = textHistory(true)
-    await run(startChat(lastUserText, sessionId.value || undefined, history, open().signal, lastNodeId))
+    await run(startChat(lastUserText, sessionId.value || undefined, history, open().signal, lastNodeId,
+      lastAttachmentIds, accessMode.value))
   }
 
-  async function decide(decision: 'approve' | 'deny') {
+  async function decide(decision: 'approve' | 'deny', scope: ApprovalScope = 'call') {
     const current = pending.value
     if (!current || approvalBusy.value) return
     if (sentDecisions.has(current.approvalId)) return
@@ -650,22 +957,42 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     banner.value = null
     stopped.value = false
     state.value = 'connecting'
+    // Close the approval modal as soon as the decision is sent: the continuation
+    // can stream for minutes and the modal must not look stuck while it runs.
+    // A request that never reached the server reopens it via restoreApproval.
+    pending.value = null
     let outcome: RunOutcome = 'transport_error'
     try {
-      outcome = await run(approveApi(current.approvalId, decision, open().signal))
+      // scope=turn allows the rest of this turn's plan; call is one call. A
+      // denial is never a grant, so it always travels as `call`.
+      outcome = await run(approveApi(
+        current.approvalId,
+        decision,
+        decision === 'approve' ? scope : 'call',
+        open().signal,
+      ))
+    } catch {
+      // A thrown transport error must not leave the approval in sentDecisions:
+      // otherwise every later click is ignored and the modal has no escape.
+      restoreApproval(current, 'approval_failed')
+      return
     } finally {
       approvalBusy.value = false
     }
+    // `pending` was cleared when the decision was sent; events handled while
+    // awaiting may have installed the next approval, so read it through a
+    // function to defeat the stale null narrowing.
+    const livePending = (): PendingApproval | null => pending.value
     if (outcome === 'ok') {
-      if (pending.value?.approvalId === current.approvalId) pending.value = null
-      if (pending.value) state.value = 'waiting_approval'
+      if (livePending()?.approvalId === current.approvalId) pending.value = null
+      if (livePending()) state.value = 'waiting_approval'
       else if (!banner.value) state.value = 'done'
       return
     }
     if (lastCommitted) {
       // The decision reached the store. Never rewind this card, even when a
       // later step (advanceBatch, a second approval, pick or the model) failed.
-      if (pending.value?.approvalId === current.approvalId) pending.value = null
+      if (livePending()?.approvalId === current.approvalId) pending.value = null
       const card = items.value.find((entry) => entry.id === current.cardId)
       if (card) {
         // The tool_result frame, when it arrived, is the authoritative status.
@@ -673,7 +1000,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
         if (lastDecision === 'denied') card.status = 'denied'
         else if (card.status === 'running' || card.status === 'proposed') card.status = 'ok'
       }
-      state.value = pending.value ? 'waiting_approval' : 'error'
+      state.value = livePending() ? 'waiting_approval' : 'error'
       return
     }
     if (outcome === 'transport_error') {
@@ -691,7 +1018,7 @@ export function useChatStream(activeProviderId: () => string = () => '') {
       code === 'approval_expired' ||
       code === 'approval_session_lost'
     ) {
-      if (pending.value?.approvalId === current.approvalId) pending.value = null
+      if (livePending()?.approvalId === current.approvalId) pending.value = null
       markApprovalCard(items.value, current.cardId, 'failed')
       state.value = 'error'
       return
@@ -702,10 +1029,43 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     restoreApproval(current, retryCode)
   }
 
+  // decideRevived answers the approval a saved conversation still carries. It
+  // is always scope=call: the operator never saw a plan dialog, so there is no
+  // turn-wide grant to inherit, and a grant is exactly what must not be
+  // invented on the client.
+  async function decideRevived(decision: 'approve' | 'deny') {
+    const current = revived.value
+    if (!current || approvalBusy.value) return
+    approvalBusy.value = true
+    banner.value = null
+    stopped.value = false
+    // restore() prefixes stored card ids, so the wire card_id of the approval
+    // will not match; the call id is what names the same card.
+    const card = items.value.find(
+      (item) =>
+        item.role === 'tool' &&
+        (item.cardId === current.cardId ||
+          (!!current.callId && item.callId === current.callId)),
+    )
+    markApprovalCard(items.value, card?.id, decision)
+    revived.value = null
+    state.value = 'connecting'
+    try {
+      await run(approveApi(current.approvalId, decision, 'call', open().signal))
+    } finally {
+      approvalBusy.value = false
+    }
+    // A spent or rejected approval leaves a card that can never finish.
+    if (lastErrorCode && card && card.status === 'running') card.status = 'failed'
+  }
+
   // restoreApproval keeps the same pending object and rewinds only the card.
   function restoreApproval(current: PendingApproval, code: string) {
     sentDecisions.delete(current.approvalId)
-    if (pending.value?.approvalId === current.approvalId) {
+    // The modal was closed optimistically when the decision was sent, so a
+    // request that never reached the server reopens it here. A newer approval
+    // that arrived meanwhile must not be overwritten.
+    if (!pending.value || pending.value.approvalId === current.approvalId) {
       pending.value = current
       markApprovalCard(items.value, current.cardId, 'reset')
       state.value = 'waiting_approval'
@@ -726,23 +1086,146 @@ export function useChatStream(activeProviderId: () => string = () => '') {
   // panel restart cannot silently drop the conversation.
   function restore(input: RestoredChat) {
     clear()
+    const interrupted = input.status === 'streaming' || input.status === 'interrupted'
     const maxID = input.items.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0)
     if (maxID > counter) counter = maxID
-    items.value = input.items.map((item) => ({
-      ...item,
-      id: Number(item.id) || nextId(),
-      // A save happens at a terminal state. If an older save caught a running
-      // card, show it as completed rather than a spinner that can never end.
-      status: item.status === 'running' || item.status === 'proposed' ? 'ok' : item.status,
-    }))
+    let unfinished = 0
+    items.value = input.items.map((item) => {
+      const id = Number(item.id) || nextId()
+      // A running card can never finish once its stream is gone, and it is not
+      // a success either: show it as failed. A proposed write never started —
+      // it stays proposed, so the card still says "等待确认" instead of "已执行".
+      const status = item.status === 'running' ? 'failed' : item.status
+      if (item.status === 'running' || item.status === 'proposed') unfinished += 1
+      return {
+        ...item,
+        id,
+        // History ids belong to another session: prefix them so a new turn's
+        // card_1 can never bind to a card restored from an older turn.
+        cardId: item.cardId ? `hist:${item.cardId}:${id}` : item.cardId,
+        status,
+      }
+    })
     sessionId.value = input.sessionId
     model.value = input.model ?? ''
     modelProvider.value = input.provider ?? ''
     lastUserText = [...items.value].reverse().find((item) => item.role === 'user')?.text ?? ''
-    state.value = 'done'
+    // A stored pending approval outlives its stream (a panel restart, a closed
+    // tab). It is an offer, not a lock: the composer stays usable and the strip
+    // above it answers with scope=call. An expired one is only a sentence.
+    const stored = readPendingApproval(input.pendingApproval)
+    const storedExpired = !!stored && isApprovalExpired(stored.expiresAt)
+    if (stored && !storedExpired) {
+      revived.value = {
+        approvalId: stored.approvalId,
+        tool: stored.tool,
+        callId: stored.callId,
+        cardId: stored.cardId,
+        expiresAt: stored.expiresAt,
+      }
+    }
+    if (storedExpired) {
+      state.value = 'done'
+      banner.value = {
+        code: 'approval_expired',
+        kind: 'settings',
+        title: '审批已过期',
+        message: '这次审批已经过期，操作没有执行，可以重新发起。',
+        action: 'none',
+      }
+    } else if (stored) {
+      // Nothing is blocked: the strip offers 批准 / 拒绝, the next message works.
+      state.value = 'done'
+      banner.value = null
+    } else if (interrupted) {
+      state.value = 'error'
+      banner.value = {
+        code: 'stream_interrupted',
+        kind: 'error',
+        title: '上次回复中断',
+        message: '服务端已保存已收到的内容；连接在完成前断开，可以继续查看或重新发送。',
+        action: 'none',
+      }
+    } else if (unfinished > 0) {
+      // The turn ended while a write still waited for approval: the approval is
+      // gone with the server session, so say so instead of pretending it ran.
+      state.value = 'done'
+      banner.value = {
+        code: 'approval_interrupted',
+        kind: 'settings',
+        title: '有操作停在审批中',
+        message: `这段对话有 ${unfinished} 个工具调用没有执行完（等待审批或执行中被中断），服务端会话已结束；需要时请重新发起。`,
+        action: 'none',
+      }
+    } else {
+      state.value = 'done'
+      banner.value = null
+    }
+    // No save here: restoring a transcript must not rewrite the server draft.
+    scheduleDraftSave()
+  }
+
+  function restoreDraft(): boolean {
+    // Only a fresh page has an empty module state. A route remount already has
+    // the live transcript and may still have a running controller; never
+    // overwrite it with the localStorage snapshot.
+    if (items.value.length || state.value !== 'idle') return false
+    const draft = loadDraft()
+    if (!draft || !draft.items.length) return false
+    clear()
+    const maxID = draft.items.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0)
+    if (maxID > counter) counter = maxID
+    const waiting = draft.state === 'waiting_approval' && !!draft.pending
+    items.value = draft.items.map((item) => ({
+      ...item,
+      id: Number(item.id) || nextId(),
+      // A running card lost its stream; a proposed write never started and keeps
+      // saying "等待确认" (the banner explains that the approval is gone).
+      status: item.status === 'running' && !waiting ? 'failed' : item.status,
+    }))
+    sessionId.value = draft.sessionId
+    model.value = draft.model
+    modelProvider.value = draft.modelProvider
+    pending.value = waiting ? draft.pending : null
+    // The approval resumes this turn, so its card is registered again: the
+    // tool_result of the resumed stream must bind to the card the operator saw.
+    if (waiting && draft.pending?.wireCardId && draft.pending.cardId !== undefined) {
+      turnCards.set(draft.pending.wireCardId, draft.pending.cardId)
+    }
+    lastUserText = draft.lastUserText
+    lastNodeId = draft.lastNodeId
+    lastAttachmentIds = Array.isArray(draft.lastAttachmentIds) ? draft.lastAttachmentIds : []
+    stopped.value = false
+    if (waiting) {
+      state.value = 'waiting_approval'
+      banner.value = null
+    } else if (draft.state === 'connecting' || draft.state === 'streaming') {
+      state.value = 'error'
+      banner.value = {
+        code: 'stream_interrupted',
+        kind: 'error',
+        title: '回复已中断',
+        message: '页面刷新导致连接断开；已保留收到的内容，可以继续查看或重新发送。',
+        action: 'none',
+      }
+    } else {
+      state.value = 'done'
+      banner.value = null
+    }
+    scheduleDraftSave()
+    return true
+  }
+
+  // markTurnSaved records that the history store has the given turn. The turn
+  // number is passed in because a new turn can finish while the previous save
+  // is still in flight; marking the newer one would skip its own save.
+  function markTurnSaved(turn: number) {
+    if (turn > turnSaved.value) turnSaved.value = turn
   }
 
   function clear() {
+    removeDraft()
+    resetTurnCards()
     userStop = false
     controller?.abort()
     controller = null
@@ -750,17 +1233,33 @@ export function useChatStream(activeProviderId: () => string = () => '') {
     items.value = []
     banner.value = null
     pending.value = null
+    grantUsed.value = null
+    revived.value = null
     sessionId.value = ''
     model.value = ''
     modelProvider.value = ''
     stopped.value = false
     lastUserText = ''
+    lastAttachmentIds = []
     lastNodeId = ''
+    // A new conversation starts with nothing to save: the pending turn is
+    // abandoned here, so the page does not write an empty transcript later.
+    turnSaved.value = turnDone.value
     state.value = 'idle'
+  }
+
+  // adoptSession binds the browser to the id an attachment upload minted, so the
+  // first message continues that conversation instead of starting a second one.
+  function adoptSession(id: string) {
+    if (!id || sessionId.value) return
+    sessionId.value = id
   }
 
   return {
     state, items, banner, pending, sessionId, model, modelProvider, stopped, approvalBusy,
-    canSend, busy, send, stop, decide, retry, clear, restore,
+    grantUsed, revived,
+    turnDone, turnSaved, markTurnSaved,
+    canSend, busy, send, stop, decide, decideRevived, retry, clear, restore, restoreDraft,
+    saveDraftNow, adoptSession,
   }
 }

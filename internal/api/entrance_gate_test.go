@@ -144,14 +144,19 @@ func TestGateExpiredWithSessionRedirects(t *testing.T) {
 		t.Fatalf("Location = %q, want %q", loc, want)
 	}
 
-	// Visiting the entrance with the session re-issues the gate and goes back.
+	// The entrance never trusts the session: it shows the login form and issues
+	// nothing, even for the valid session that was just redirected here. The
+	// gate is only handed out by a successful POST.
 	rec = env.do(t, http.MethodGet, "/"+testEntrance+"?next=%2Fsite",
 		map[string]string{auth.SessionCookie: "sess-admin"}, map[string]string{"Accept": "text/html"})
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/site" {
-		t.Fatalf("entrance refresh = %d %q", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("entrance refresh = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
-	if len(rec.Result().Cookies()) == 0 || rec.Result().Cookies()[0].Name != gate.Cookie {
-		t.Fatalf("gate cookie not re-issued: %v", rec.Result().Cookies())
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Fatalf("entrance refresh redirected to %q", loc)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("entrance GET issued cookies: %v", rec.Result().Cookies())
 	}
 
 	// No session either: 404, not a redirect.
@@ -233,9 +238,10 @@ func TestResetInvalidatesOldGate(t *testing.T) {
 	if rec := env.do(t, http.MethodGet, "/"+env.gate.Path(), nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("new entrance = %d, want 200", rec.Code)
 	}
-	// A session survives the reset: only gates are invalidated.
-	if rec := env.do(t, http.MethodGet, "/"+env.gate.Path(), map[string]string{auth.SessionCookie: "sess-admin"}, nil); rec.Code != http.StatusFound {
-		t.Fatalf("session after reset = %d, want 302 through the new door", rec.Code)
+	// A session survives the reset (only gates are invalidated), but the new
+	// entrance still asks for the password instead of minting a gate.
+	if rec := env.do(t, http.MethodGet, "/"+env.gate.Path(), map[string]string{auth.SessionCookie: "sess-admin"}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("session after reset = %d, want the login form", rec.Code)
 	}
 }
 

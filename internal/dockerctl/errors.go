@@ -39,17 +39,62 @@ func CodeOf(err error) string {
 }
 
 // Timeout is the bounded time an agent call may spend on the daemon. Pulls
-// need longer than a status read; the agent sets the outer context too.
-func Timeout(action string) time.Duration {
+// need longer than a status read; the agent sets the outer context too. The
+// optional verb disambiguates the host service actions, which share one action
+// word but not one budget.
+func Timeout(action string, verb ...string) time.Duration {
 	switch action {
-	case protocol.DockerActionPull, protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:
+	case protocol.DockerActionPull, protocol.DockerActionComposeUp, protocol.DockerActionComposeDown,
+		protocol.DockerActionComposeSave, protocol.DockerActionComposeApply:
+		// A compose save with up runs the CLI (and may pull), exactly like apply.
 		return 2 * time.Minute
+	case protocol.DockerActionComposePull, protocol.DockerActionComposeRebuild:
+		// Pulling new layers and recreating a stack is the slowest compose path.
+		return 6 * time.Minute
+	case protocol.DockerActionComposeRestart:
+		return 2 * time.Minute
+	case protocol.DockerActionComposeRemove:
+		// `compose down --remove-orphans [--volumes]` stops and deletes through
+		// the CLI, which waits out every container's grace period. The 20s
+		// default would kill it halfway and leave a half-removed project.
+		return 2 * time.Minute
+	case protocol.DockerActionComposeBackup:
+		return 60 * time.Second
+	case protocol.DockerActionImageSave, protocol.DockerActionImageLoad:
+		// `docker save`/`load` is size-proportional: a multi-GB archive does
+		// not fit the 20s default.
+		return 5 * time.Minute
 	case protocol.DockerActionCreate:
 		return 60 * time.Second
 	case protocol.DockerActionPrune, protocol.DockerActionRemove, protocol.DockerActionImageRemove:
 		return 90 * time.Second
 	case protocol.DockerActionLogs, protocol.DockerActionStats:
 		return 30 * time.Second
+	case protocol.DockerActionStart:
+		return 30 * time.Second
+	case protocol.DockerActionStop:
+		// Lifecycle sends no ?t=, so the daemon waits out the container's own
+		// StopTimeout (compose stop_grace_period). 60s is a ceiling, not a delay:
+		// a container whose grace is longer still answers docker_timeout, and the
+		// daemon still stops it.
+		return 60 * time.Second
+	case protocol.DockerActionRestart:
+		// A restart is a stop plus a start, so it needs both budgets.
+		return 90 * time.Second
+	case protocol.DockerActionHostService:
+		// start and restart wait for the unit to answer; stop only waits for the
+		// daemon to disappear.
+		if len(verb) > 0 && verb[0] == "stop" {
+			return 60 * time.Second
+		}
+		if len(verb) > 0 && verb[0] == "start" {
+			return 90 * time.Second
+		}
+		return 90 * time.Second
+	case protocol.DockerActionHostMirror:
+		return 2 * time.Minute
+	case protocol.DockerActionHostUninstall:
+		return 5 * time.Minute
 	default:
 		return 20 * time.Second
 	}

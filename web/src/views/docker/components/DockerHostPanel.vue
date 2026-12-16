@@ -9,12 +9,27 @@ import {
   getDockerHost,
   installDocker,
   type DockerHostStatus,
+  type DockerMirrorConfig,
 } from '../../../api/docker'
-import { StatusTag, UiAlert, UiButton, UiTag, UiTypedConfirm, toast } from '../../../components/ui'
+import {
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiStep,
+  UiSteps,
+  UiTag,
+  UiTypedConfirm,
+  statusColor,
+  toast,
+} from '../../../components/ui'
 
+const props = defineProps<{ mirrorOverride?: DockerMirrorConfig }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
+// The dialog's typed gate is the operator-facing phrase; the agent's v1
+// installer accepts only this ASCII token, so it is what goes on the wire.
 const HOST_CONFIRM = '安装 Docker'
+const HOST_INSTALL_CONFIRM = 'install'
 
 const host = ref<DockerHostStatus | null>(null)
 const loading = ref(false)
@@ -29,18 +44,39 @@ const steps = computed(() => install.value?.steps ?? [])
 const canInstall = computed(
   () => !!host.value && !!host.value.package_manager && !running.value && !starting.value,
 )
+const installMirror = computed<DockerMirrorConfig | undefined>(() => {
+  // A mirror saved in Settings after this card read the host is still the
+  // operator's current choice: use it for install rather than the stale
+  // snapshot, so the daemon's first start already has the accelerator.
+  if (props.mirrorOverride) return props.mirrorOverride
+  const value = host.value
+  if (!value || value.daemon_config_error) return undefined
+  const mirrors = value.mirrors ?? []
+  const insecure = value.insecure_registries ?? []
+  if (!mirrors.length && !insecure.length && !value.proxy) return undefined
+  return { registry_mirrors: mirrors, insecure_registries: insecure, proxy: value.proxy }
+})
 const missing = computed(() => host.value !== null && !host.value.installed)
 const daemonDown = computed(
   () => host.value !== null && host.value.installed && !host.value.daemon_running,
 )
 
-const stepTone = {
-  pending: 'neutral',
-  running: 'info',
-  done: 'success',
-  failed: 'danger',
-  skipped: 'warning',
-} as const
+// The agent's five step states are Arco's four: a step that has not started
+// waits, one in flight is in process, a finished one is done, a failed one is
+// an error. A skipped step is drawn like one that never ran.
+const STEP_STATUS: Record<string, 'wait' | 'process' | 'finish' | 'error'> = {
+  pending: 'wait',
+  running: 'process',
+  done: 'finish',
+  failed: 'error',
+  skipped: 'wait',
+}
+// Where the plan is: the first step that is not done, or the last one once
+// every step is.
+const currentStep = computed(() => {
+  const index = steps.value.findIndex((step) => step.state !== 'done')
+  return index < 0 ? steps.value.length : index + 1
+})
 
 const PLAN_HINT: Record<string, string> = {
   'apt-get': 'apt-get（Debian/Ubuntu）',
@@ -87,13 +123,13 @@ async function start() {
   starting.value = true
   error.value = ''
   try {
-    host.value = await installDocker(HOST_CONFIRM)
+    host.value = await installDocker(HOST_INSTALL_CONFIRM, installMirror.value)
     confirmOpen.value = false
     toast.success('已开始安装 Docker；安装期间页面会显示每一步')
     syncPolling()
   } catch (e) {
+    // The card's own alert is the single surface; it stays until the next read.
     error.value = messageOf(e)
-    toast.error(`安装失败：${error.value}`)
   } finally {
     starting.value = false
   }
@@ -103,10 +139,15 @@ onMounted(load)
 onBeforeUnmount(() => {
   if (timer !== null) window.clearInterval(timer)
 })
+
+// The page can ask this card to re-read after a settings save, so its facts and
+// mirrors do not stay stale until a manual Refresh.
+defineExpose({ refresh: load })
 </script>
 
 <template>
-  <section class="host" aria-labelledby="docker-host-title">
+  <UiCard class="host" role="group" aria-labelledby="docker-host-title">
+    <div class="host-body">
     <header class="head">
       <div>
         <h2 id="docker-host-title">Docker 主机</h2>
@@ -128,19 +169,15 @@ onBeforeUnmount(() => {
     <div v-if="host" class="facts">
       <div class="fact">
         <span class="fact-label">Docker</span>
-        <StatusTag
-          :tone="host.installed ? 'success' : 'warning'"
-          :text="host.installed ? '已安装' : '未安装'"
-          dot
-        />
+        <UiTag size="small" :color="statusColor(host.installed ? 'success' : 'warning')">
+          {{ host.installed ? '已安装' : '未安装' }}
+        </UiTag>
       </div>
       <div class="fact">
         <span class="fact-label">守护进程</span>
-        <StatusTag
-          :tone="host.daemon_running ? 'success' : 'danger'"
-          :text="host.daemon_running ? '运行中' : '未响应'"
-          dot
-        />
+        <UiTag size="small" :color="statusColor(host.daemon_running ? 'success' : 'danger')">
+          {{ host.daemon_running ? '运行中' : '未响应' }}
+        </UiTag>
       </div>
       <div class="fact">
         <span class="fact-label">版本</span>
@@ -184,8 +221,8 @@ onBeforeUnmount(() => {
       type="warning"
       title="已安装，但守护进程没有响应"
     >
-      socket 存在但连接不上，通常是服务没启动。在宿主机执行
-      <code>systemctl enable --now docker</code>（或对应的 init 命令）后刷新。
+      socket 存在但连接不上，通常是服务没启动。到「设置 → 服务状态」启动 Docker，
+      或直接在宿主机执行对应的 init 命令后刷新。
       <template #action>
         <UiButton size="small" :loading="loading" @click="load">重新检查</UiButton>
       </template>
@@ -198,25 +235,32 @@ onBeforeUnmount(() => {
         <UiTag v-else-if="install?.failed" size="small" color="red">失败</UiTag>
         <UiTag v-else size="small" color="green">完成</UiTag>
       </div>
-      <ol class="steps">
-        <li v-for="(step, index) in steps" :key="`${index}-${step.title}`" class="step">
-          <div class="step-head">
-            <span class="step-index mono">{{ index + 1 }}</span>
-            <span class="step-title">{{ step.title }}</span>
-            <UiTag size="small" :color="step.state === 'failed' ? 'red' : 'gray'">
-              {{ step.state }}
-            </UiTag>
-          </div>
-          <pre v-if="step.output" class="output"><code>{{ step.output }}</code></pre>
-        </li>
-      </ol>
+      <!-- The plan is Arco's step strip. Arco gives it no ARIA; UiSteps adds
+           the list roles and marks the current step, which is what the <ol>
+           and its numbers reported before. -->
+      <UiSteps class="steps" direction="vertical" :current="currentStep" aria-label="安装步骤">
+        <UiStep
+          v-for="(step, index) in steps"
+          :key="`${index}-${step.title}`"
+          :status="STEP_STATUS[step.state] ?? 'wait'"
+        >
+          <span class="step-title">{{ step.title }}</span>
+          <UiTag size="small" :color="step.state === 'failed' ? 'red' : 'gray'">
+            {{ step.state }}
+          </UiTag>
+          <template v-if="step.output" #description>
+            <pre class="output"><code>{{ step.output }}</code></pre>
+          </template>
+        </UiStep>
+      </UiSteps>
       <p v-if="install?.error" class="hint error">{{ install.error }}</p>
     </div>
 
     <p v-if="missing && !host?.package_manager" class="hint">
       没有识别到 apt-get/dnf/yum/apk/pacman/zypper，无法自动安装。请手工安装 Docker 后刷新。
     </p>
-  </section>
+    </div>
+  </UiCard>
 
   <UiTypedConfirm
     v-model:visible="confirmOpen"
@@ -231,14 +275,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .host {
+  flex: 0 0 auto;
+}
+
+.host-body {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
 .head {
@@ -285,6 +329,15 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+/* A socket path or a package manager name is the whole point of its fact: wrap
+   it instead of hiding the tail behind an ellipsis. */
+.fact .mono {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 .plan {
   display: flex;
   flex-direction: column;
@@ -299,37 +352,17 @@ onBeforeUnmount(() => {
   border-color: rgb(var(--danger-6));
 }
 
-.plan-head,
-.step-head {
+.plan-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
 }
 
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step-index {
-  display: inline-flex;
-  width: var(--size-20);
-  height: var(--size-20);
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--border-radius-round);
-  background: var(--color-fill-3);
-  color: var(--color-text-2);
-}
-
+/* Only the gap between a step's title and its state tag is this card's; the
+   strip's own spacing is Arco's. */
 .step-title {
-  flex: 1 1 auto;
-  font-size: var(--fs-body);
+  margin-right: var(--sp-8);
 }
 
 .output {
@@ -356,9 +389,4 @@ onBeforeUnmount(() => {
   color: rgb(var(--danger-6));
 }
 
-@media (max-width: 720px) {
-  .host {
-    padding: var(--sp-12);
-  }
-}
 </style>

@@ -54,6 +54,29 @@ type (
 		Roots     []string `json:"roots,omitempty"`
 		// Node is the node the approved call will run on.
 		Node string `json:"node,omitempty"`
+		// Plan is present in plan approval mode (never for destructive calls).
+		Plan *approvalPlanPayload `json:"plan,omitempty"`
+	}
+	approvalPlanPayload struct {
+		PlanID    string   `json:"plan_id"`
+		Scope     string   `json:"scope"`
+		Tools     []string `json:"tools"`
+		Remaining int      `json:"remaining"`
+		Mode      string   `json:"mode"`
+		ExpiresAt int64    `json:"expires_at"`
+	}
+	grantPayload struct {
+		PlanID    string   `json:"plan_id"`
+		Owners    []string `json:"owners"`
+		Tools     []string `json:"tools"`
+		Remaining int      `json:"remaining"`
+		Mode      string   `json:"mode"`
+		ExpiresAt int64    `json:"expires_at"`
+	}
+	grantUsedPayload struct {
+		PlanID    string `json:"plan_id"`
+		Tool      string `json:"tool"`
+		Remaining int    `json:"remaining"`
 	}
 	deltaPayload struct {
 		Text string `json:"text"`
@@ -191,7 +214,8 @@ func (r *Runner) messages(s *Session, block string, p providerChoice) []client.M
 	if r.skillHints != nil {
 		hints = r.skillHints()
 	}
-	system := client.Message{Role: "system", Content: systemPrompt(block, hints)}
+	content := systemPrompt(block, hints) + attachmentBlock(s.Attachments)
+	system := client.Message{Role: "system", Content: content}
 	limit := r.limits.ContextChars
 	if p.ContextTokens > 0 {
 		if chars := p.ContextTokens * 4; chars <= 4*1024*1024 {
@@ -204,6 +228,15 @@ func (r *Runner) messages(s *Session, block string, p providerChoice) []client.M
 	out := make([]client.Message, 0, len(body)+1)
 	out = append(out, system)
 	return append(out, body...)
+}
+
+// toolNameSet projects the visible catalogue into a lookup for validate.
+func toolNameSet(list []aitools.Tool) map[string]bool {
+	out := make(map[string]bool, len(list))
+	for _, t := range list {
+		out[t.Name] = true
+	}
+	return out
 }
 
 // SetToolFilter installs the scenario filter. It is called once at startup;
@@ -271,10 +304,18 @@ func groupMessages(msgs []client.Message) [][]client.Message {
 	return out
 }
 
+// groupSize is the character budget a group consumes. It counts everything the
+// request carries, not just the prose: a tool call's name and arguments are
+// echoed back on every later request, and DeepSeek requires the assistant's
+// reasoning_content to be resent with its tool calls. Counting only Content let
+// a 100-byte budget keep 200KB of request body (L-1).
 func groupSize(g []client.Message) int {
 	n := 0
 	for _, m := range g {
-		n += len(m.Content)
+		n += len(m.Content) + len(m.ReasoningContent)
+		for _, tc := range m.ToolCalls {
+			n += len(tc.Function.Name) + len(tc.Function.Arguments)
+		}
 	}
 	return n
 }

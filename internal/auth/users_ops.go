@@ -1,7 +1,9 @@
 package auth
 
-// Password reset and account deletion. Kept apart from users.go so each file
-// stays inside the 400-line budget.
+// Account deletion and the last-admin invariant. Kept apart from users.go so
+// each file stays inside the 400-line budget. Password resets live in
+// password_manage.go / password_reset.go and always require re-authentication
+// or a one-time token.
 
 import (
 	"context"
@@ -10,36 +12,6 @@ import (
 
 	"saopanel/internal/core/audit"
 )
-
-// SetUserPassword resets an account password and revokes its sessions. The
-// plaintext password is never logged or stored.
-func (s *Service) SetUserPassword(ctx context.Context, actor string, id int64, password string) error {
-	u, err := s.GetUser(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := ValidatePassword(password, u.Username); err != nil {
-		return err
-	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return err
-	}
-	now := s.now().Unix()
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
-		hash, now, id); err != nil {
-		return fmt.Errorf("auth: reset password: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
-		return fmt.Errorf("auth: revoke reset sessions: %w", err)
-	}
-	audit.Emit(ctx, audit.Event{
-		Event: "auth.user_password_reset", Actor: truncate(actor, 200),
-		Extra: map[string]any{"user_id": id, "username": u.Username},
-	})
-	return nil
-}
 
 // DeleteUser removes an account and its sessions. It refuses to delete the
 // signed-in account or the last active administrator.

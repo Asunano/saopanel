@@ -57,7 +57,9 @@ usage:
   saopanel entrance ensure          migrate a config to security.entrance.* and fill gaps
   saopanel module list              list registered modules (one per line)
   saopanel paths [--check]          print the layout tree (or verify it)
-  saopanel job --spec <file>        run one job process (internal; started by the panel)
+  saopanel auth reset-password --username <name>
+                                    root-only takeover recovery: print a one-time
+                                    temporary password and revoke sessions
   saopanel restore --from <file>    validate and restore a panel database backup
   saopanel backup remote status     show the configured remote backup target
   saopanel backup remote test       write/read/delete one probe object

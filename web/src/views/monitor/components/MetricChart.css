@@ -1,0 +1,108 @@
+.tooltip {
+  position: absolute;
+  top: var(--sp-8);
+  z-index: var(--z-local);
+  display: flex;
+  width: max-content;
+  max-width: var(--size-240);
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-popup);
+  box-shadow: var(--shadow-tooltip);
+  font-size: var(--fs-hint);
+  pointer-events: none;
+  transform: translateX(-50%);
+  /* A pointer-driven reading appears in place; a short fade keeps it from
+     blinking when the cursor crosses the plot. */
+  animation: metric-tooltip-in 0.14s ease-out both;
+}
+
+@keyframes metric-tooltip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
+}
+
+.tooltip-time {
+  color: var(--color-text-3);
+}
+
+.tooltip-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+}
+
+.tooltip-row strong {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.tooltip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--border-radius-round);
+  background: rgb(var(--primary-6));
+}
+
+.tooltip-dot.is-success {
+  background: rgb(var(--success-6));
+}
+
+.tooltip-dot.is-warning {
+  background: rgb(var(--warning-6));
+}
+
+.tooltip-dot.is-danger {
+  background: rgb(var(--danger-6));
+}
+
+.tooltip-dot.is-neutral {
+  background: var(--color-text-3);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding-left: calc(var(--sp-32) + var(--sp-8));
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.axis-middle {
+  flex: 1;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .plot {
+    height: var(--size-160);
+  }
+
+  .y-axis {
+    width: var(--sp-32);
+    flex-basis: var(--sp-32);
+  }
+
+  .axis-middle {
+    display: none;
+  }
+
+  .tooltip {
+    max-width: min(var(--size-240), 70vw);
+  }
+}

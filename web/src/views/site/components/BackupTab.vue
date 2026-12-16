@@ -85,8 +85,7 @@ async function create() {
   busy.value = 'create'
   try {
     const res = await createSiteBackup(props.site.id, includeDB.value)
-    const count = res.backup.databases?.length ?? 0
-    toast.success(count > 0 ? `备份已创建，包含 ${count} 个数据库` : '备份已创建')
+    toast.success(res.backup.db_included ? '备份已创建，包含数据库' : '备份已创建')
     createOpen.value = false
     await load()
   } catch (e) {
@@ -106,13 +105,13 @@ function openRestore(row: SiteBackupMeta) {
 
 async function restore() {
   if (!restoreTarget.value) return
-  if (restoreConfirm.value.trim() !== props.site.id) {
-    restoreError.value = 'confirm_required: 请输入当前站点 ID'
+  if (restoreConfirm.value.trim() !== restoreTarget.value.id) {
+    restoreError.value = 'confirm_required: 请输入这份备份的 ID'
     return
   }
   busy.value = 'restore'
   try {
-    const res = await restoreSiteBackup(restoreTarget.value.id, restoreConfirm.value.trim())
+    const res = await restoreSiteBackup(props.site.id, restoreTarget.value.id, restoreConfirm.value.trim())
     if (res.state === 'partial') {
       restoreResultWarning.value = restoreWarning(res)
       toast.warning('恢复为部分成功，请查看数据库状态')
@@ -153,7 +152,7 @@ async function clone() {
   }
   busy.value = 'clone'
   try {
-    const res = await cloneSiteBackup(cloneTarget.value.id, {
+    const res = await cloneSiteBackup(props.site.id, cloneTarget.value.id, {
       id: cloneID.value.trim(),
       name: cloneName.value.trim() || undefined,
       domains,
@@ -177,7 +176,7 @@ async function clone() {
 async function remove(row: SiteBackupMeta) {
   busy.value = row.id
   try {
-    await deleteSiteBackup(row.id)
+    await deleteSiteBackup(props.site.id, row.id)
     toast.success('备份已删除')
     await load()
   } catch (e) {
@@ -210,7 +209,7 @@ watch(() => props.site.id, load)
       :loading="loading"
       row-key="id"
       :pagination="false"
-      :bordered="false"
+      size="small"
       stripe
     >
       <template #empty>
@@ -290,8 +289,8 @@ watch(() => props.site.id, load)
     >
       <div class="dialog">
         <UiAlert type="warning">
-          恢复会用备份里的配置和文件覆盖当前站点。请输入站点 ID
-          <code>{{ site.id }}</code> 确认。
+          恢复会用备份里的配置和文件覆盖当前站点。请输入这份备份的 ID
+          <code>{{ restoreTarget?.id }}</code> 确认。
         </UiAlert>
         <UiAlert v-if="restoreTarget?.databases?.length" type="warning">
           将覆盖以下数据库：
@@ -305,7 +304,7 @@ watch(() => props.site.id, load)
           每个库导入前会创建安全 dump；任一库失败时站点文件不会被替换。
         </UiAlert>
         <UiAlert v-if="restoreResultWarning" type="warning">{{ restoreResultWarning }}</UiAlert>
-        <UiInput v-model="restoreConfirm" :placeholder="site.id" />
+        <UiInput v-model="restoreConfirm" :placeholder="restoreTarget?.id || ''" />
         <div class="row actions">
           <UiButton @click="restoreOpen = false">取消</UiButton>
           <UiButton type="primary" :loading="busy === 'restore'" @click="restore">确认恢复</UiButton>

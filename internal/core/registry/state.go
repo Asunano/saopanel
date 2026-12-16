@@ -86,9 +86,10 @@ func (r *Registry) Health(name string) string {
 	return "ok"
 }
 
-// Resources reports what a module declared it may touch (01 §7.3). A module
-// that declares nothing, or a name that does not exist, reports the zero value:
-// an undeclared resource is not a granted one.
+// Resources reports what a module or tool provider declared it may touch
+// (01 §7.3). Modules are consulted first: a module keeps its own declaration
+// when a provider shares its namespace. A name that does not exist reports the
+// zero value: an undeclared resource is not a granted one.
 //
 // This is the read side of the declaration; enforcement still happens in
 // policy at call time.
@@ -97,6 +98,11 @@ func (r *Registry) Resources(name string) tool.Resources {
 	defer r.mu.RUnlock()
 	if e, ok := r.mods[name]; ok {
 		return e.Resources
+	}
+	for _, p := range r.providers {
+		if p.owner == name {
+			return p.res
+		}
 	}
 	return tool.Resources{}
 }

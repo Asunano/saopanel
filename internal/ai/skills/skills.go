@@ -18,7 +18,8 @@ import (
 	aitools "saopanel/internal/ai/tools"
 )
 
-// Skill is one scenario definition plus its operator switch.
+// Skill is one scenario definition plus its operator switch and the runtime
+// state the skills page shows (P9-6 §3.7.4: "最近调用/失败").
 type Skill struct {
 	ID             string   `json:"id"`
 	Title          string   `json:"title"`
@@ -28,6 +29,14 @@ type Skill struct {
 	Tools          []string `json:"tools"`
 	Checklist      []string `json:"checklist"`
 	OutputTemplate string   `json:"output_template"`
+	// Runtime counters. They never decide what a skill may do; they only tell
+	// the operator whether its tools have been used and what failed last.
+	CallCount     int64  `json:"call_count"`
+	FailureCount  int64  `json:"failure_count"`
+	LastCallAt    int64  `json:"last_call_at"`
+	LastOKAt      int64  `json:"last_ok_at"`
+	LastFailureAt int64  `json:"last_failure_at"`
+	LastError     string `json:"last_error"`
 }
 
 // Execer is the panel's single-write queue.
@@ -57,35 +66,85 @@ type Update struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// List returns all five skills in stable order with stored switches applied.
+// List returns every defined skill in stable order with the stored switches
+// and the runtime counters applied. Missing rows keep the code defaults: the
+// definitions, not the database, decide what a fresh install offers.
 func (s *Store) List(ctx context.Context) ([]Skill, error) {
 	out := Definitions()
 	if s.db == nil {
 		return out, nil
 	}
+	switches, err := s.enabledSwitches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stats, err := s.runtimeStats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if enabled, ok := switches[out[i].ID]; ok {
+			out[i].Enabled = enabled
+		}
+		if st, ok := stats[out[i].ID]; ok {
+			out[i].CallCount = st.call
+			out[i].FailureCount = st.failure
+			out[i].LastCallAt = st.lastCall
+			out[i].LastOKAt = st.lastOK
+			out[i].LastFailureAt = st.lastFailure
+			out[i].LastError = st.lastError
+		}
+	}
+	return out, nil
+}
+
+// enabledSwitches reads the operator's saved switches.
+func (s *Store) enabledSwitches(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,enabled FROM sp_ai_skills`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	stored := map[string]bool{}
+	out := map[string]bool{}
 	for rows.Next() {
 		var id string
 		var enabled int
 		if err := rows.Scan(&id, &enabled); err != nil {
 			return nil, err
 		}
-		stored[id] = enabled != 0
+		out[id] = enabled != 0
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	return out, rows.Err()
+}
+
+// runtimeStats reads the telemetry table. It is separate from the switches so
+// this query never blocks an operator save and can be missing on an older DB.
+func (s *Store) runtimeStats(ctx context.Context) (map[string]skillStats, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,call_count,failure_count,
+		last_call_at,last_ok_at,last_failure_at,last_error FROM sp_ai_skill_stats`)
+	if err != nil {
+		// A database that has not run migration 0049 yet has no stats table; an
+		// upgrade must not make the skills page unreadable.
+		return map[string]skillStats{}, nil
 	}
-	for i := range out {
-		if enabled, ok := stored[out[i].ID]; ok {
-			out[i].Enabled = enabled
+	defer rows.Close()
+	out := map[string]skillStats{}
+	for rows.Next() {
+		var id string
+		var st skillStats
+		if err := rows.Scan(&id, &st.call, &st.failure, &st.lastCall,
+			&st.lastOK, &st.lastFailure, &st.lastError); err != nil {
+			return nil, err
 		}
+		out[id] = st
 	}
-	return out, nil
+	return out, rows.Err()
+}
+
+// skillStats is the runtime half of one skill row.
+type skillStats struct {
+	call, failure, lastCall, lastOK, lastFailure int64
+	lastError                                    string
 }
 
 // Set applies enabled switches. It validates every id before writing any row,
@@ -134,6 +193,49 @@ func (s *Store) EnabledMap(ctx context.Context) (map[string]bool, error) {
 		out[skill.ID] = skill.Enabled
 	}
 	return out, nil
+}
+
+// RecordTool records one executable tool outcome against its skill. It is
+// best-effort telemetry for the skills page: a metrics write must never fail or
+// delay the operation it measures.
+func (s *Store) RecordTool(ctx context.Context, skill, tool string, ok bool, errMsg string) {
+	if s == nil || s.w == nil {
+		return
+	}
+	id := strings.TrimSpace(skill)
+	if id == "" {
+		return
+	}
+	now := s.now().UTC().UnixMilli()
+	if ok {
+		_ = s.w.Exec(ctx, `INSERT INTO sp_ai_skill_stats
+			(id,call_count,failure_count,last_call_at,last_ok_at,last_failure_at,last_error,updated_at)
+			VALUES (?,1,0,?,?,0,'',?)
+			ON CONFLICT(id) DO UPDATE SET call_count=call_count+1,
+			last_call_at=excluded.last_call_at, last_ok_at=excluded.last_ok_at,
+			updated_at=excluded.updated_at`,
+			id, now, now, now)
+		return
+	}
+	_ = s.w.Exec(ctx, `INSERT INTO sp_ai_skill_stats
+		(id,call_count,failure_count,last_call_at,last_ok_at,last_failure_at,last_error,updated_at)
+		VALUES (?,1,1,?,0,?,'',?)
+		ON CONFLICT(id) DO UPDATE SET call_count=call_count+1, failure_count=failure_count+1,
+		last_call_at=excluded.last_call_at, last_failure_at=excluded.last_failure_at,
+		last_error=excluded.last_error, updated_at=excluded.updated_at`,
+		id, now, now, now)
+	if msg := truncateErr(errMsg); msg != "" {
+		_ = s.w.Exec(ctx, `UPDATE sp_ai_skill_stats SET last_error=? WHERE id=?`, msg, id)
+	}
+}
+
+// truncateErr bounds the stored failure text: it is a hint, not a log.
+func truncateErr(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if len(msg) > 500 {
+		return msg[:500] + "…"
+	}
+	return msg
 }
 
 // Filter hides tools that belong exclusively to disabled scenarios.
@@ -190,91 +292,6 @@ func PromptHints(list []Skill) string {
 		}
 	}
 	return b.String()
-}
-
-// Definitions returns the shipped scenarios. The tool patterns intentionally
-// follow real registry names; a pattern that matches nothing is harmless.
-func Definitions() []Skill {
-	return []Skill{diagnoseSkill(), securitySkill(), deploySkill(), perfSkill(), backupSkill()}
-}
-
-func diagnoseSkill() Skill {
-	return Skill{
-		ID: "diagnose", Title: "故障诊断", Enabled: true,
-		Description:  "网站 502、访问慢、磁盘满，用证据定位根因。",
-		SystemPrompt: "按“现象→证据→根因→建议”排查；先读日志和状态，不要先改配置。",
-		Tools: []string{
-			"logs.*", "site.get", "site.versions", "site.ssl.status",
-			"system.info", "system.services", "system.processes",
-			"monitor.history", "monitor.alerts.list",
-		},
-		Checklist: []string{
-			"确认影响范围与开始时间", "检查服务、端口、证书与磁盘",
-			"从日志找到第一条可复现错误", "给出最小修复建议并标注需审批项",
-		},
-		OutputTemplate: "结论（一句话）\n证据（命令/日志片段）\n根因\n建议修复（风险与回滚）",
-	}
-}
-
-func securitySkill() Skill {
-	return Skill{
-		ID: "security", Title: "安全体检", Enabled: true,
-		Description:  "检查 SSH、防火墙、端口、证书和登录风险。",
-		SystemPrompt: "只读检查优先；发现风险按高/中/低分级，写操作只给预演，不直接执行。",
-		Tools:        []string{"sec.*", "site.ssl.status", "logs.query"},
-		Checklist: []string{
-			"SSH 是否允许密码登录/root", "防火墙是否启用且规则最小化",
-			"公网端口是否必要", "证书是否临期", "登录失败与 2FA 状态",
-		},
-		OutputTemplate: "风险分级\n高风险（影响/证据/修复）\n中风险\n低风险\n建议执行顺序",
-	}
-}
-
-func deploySkill() Skill {
-	return Skill{
-		ID: "deploy", Title: "部署上线", Description: "把新项目或新版本部署到站点。",
-		SystemPrompt: "先列出将改动的文件、站点和服务，逐步执行；每一步都要能在失败时回滚。",
-		Tools: []string{
-			"file.*", "appstore.*", "site.create", "site.update",
-			"site.apply", "cron.*", "system.services",
-		},
-		Checklist: []string{
-			"确认运行时与依赖", "备份现有站点/配置", "写入文件并校验",
-			"重载服务", "访问验证并保留日志证据",
-		},
-		OutputTemplate: "部署计划\n执行结果（逐步）\n访问验证\n失败时的回滚点",
-	}
-}
-
-func perfSkill() Skill {
-	return Skill{
-		ID: "perf", Title: "性能优化", Description: "定位慢请求、资源瓶颈和慢查询。",
-		SystemPrompt: "先测量再优化；区分 CPU、内存、磁盘、网络和应用层瓶颈。",
-		Tools: []string{
-			"monitor.*", "logs.query", "logs.errors", "logs.summary", "site.get",
-		},
-		Checklist: []string{
-			"基线指标与时间窗", "最慢请求/错误 Top N", "资源瓶颈与配置",
-			"逐项优化并复测",
-		},
-		OutputTemplate: "瓶颈结论\n证据与指标\n优化项（收益/风险/审批）\n复测结果",
-	}
-}
-
-func backupSkill() Skill {
-	return Skill{
-		ID: "backup", Title: "备份恢复", Description: "创建、验证和恢复站点/数据库备份。",
-		SystemPrompt: "先确认恢复点和保留策略；恢复前再做一次安全备份，任何覆盖写都要审批。",
-		Tools: []string{
-			"appstore.*", "cron.*", "site.versions", "site.restore",
-			"file.*", "database.server_backup", "database.server_restore",
-		},
-		Checklist: []string{
-			"确认对象、频率与保留份数", "创建一次并校验归档",
-			"演练恢复或列出回滚步骤", "记录最近成功/失败时间",
-		},
-		OutputTemplate: "备份策略\n本次执行结果\n校验证据\n恢复步骤与风险",
-	}
 }
 
 func alwaysVisible(name string) bool {

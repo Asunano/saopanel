@@ -60,6 +60,27 @@ if [ -f "$PANEL_CONF" ]; then
 	chmod 0600 "$PANEL_CONF" 2>/dev/null || true
 fi
 
+# The panel reads the agent's api.token and creates its approval public key in
+# etc/agent, while the agent (root) owns both the token and agent.yaml: the
+# directory is group-writable and the files are not. 1770 root:saopanel — the
+# panel is not given the directory, only the group, and the sticky bit stops
+# that group from renaming or unlinking the root-owned files it cannot write
+# (a group-writable directory without it would let the panel swap agent.yaml
+# or token for its own). install.sh does the same on a host (path-model §4); a
+# container has no installer, so the image does it here before either process
+# starts. The agent re-applies the file modes itself when it loads the token,
+# which is what repairs an older volume.
+mkdir -p "$ROOT/etc/agent"
+chown root:saopanel "$ROOT/etc/agent" 2>/dev/null || true
+chmod 1770 "$ROOT/etc/agent" 2>/dev/null || true
+# A volume that ran the pre-fix workaround (the whole directory handed to the
+# panel) has the agent's config owned by the panel, which would let it rewrite
+# where the node dials. The config stays root-owned 0600 like the credentials
+# next to it; the token file is root-owned by construction and the agent repairs
+# its mode when it loads it.
+[ -f "$AGENT_CONF" ] && chown root:root "$AGENT_CONF" 2>/dev/null || true
+[ -f "$AGENT_CONF" ] && chmod 0600 "$AGENT_CONF" 2>/dev/null || true
+
 # systemd creates RuntimeDirectory= per unit; a direct-run app has no systemd, so
 # the shared socket directories are the image's job. php-fpm binds
 # /run/saopanel/php/php-fpm83.sock and refuses to start if the directory is

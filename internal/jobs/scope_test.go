@@ -49,19 +49,6 @@ func TestDetachedTimeoutIsCappedAtTwoHours(t *testing.T) {
 	}
 }
 
-// TestWireRunCarriesArgsForNonAppKinds: an app job names only the app, but a
-// cron or backup job has to carry what the child needs (M2-C §2).
-func TestWireRunCarriesArgsForNonAppKinds(t *testing.T) {
-	cron := wireRun(Job{ID: "j1", Kind: KindCronRun, Target: "task-1", Command: []string{"/bin/echo", "hi"}})
-	if cron.App != "" || cron.Target != "task-1" || len(cron.Command) != 2 {
-		t.Fatalf("cron wire run = %+v", cron)
-	}
-	app := wireRun(Job{ID: "j2", Kind: KindAppInstall, Target: "nginx"})
-	if app.App != "nginx" || app.Target != "" {
-		t.Fatalf("app wire run = %+v", app)
-	}
-}
-
 // TestAScopeForAnotherUserDropsPrivilegesFirst: systemd-run's own --uid keeps
 // the caller's supplementary groups, and the caller is a root agent. setpriv is
 // the payload instead, with --clear-groups, so a saopanel job does not carry

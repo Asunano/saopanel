@@ -54,9 +54,11 @@ type agentTerminal struct {
 	cmd  *exec.Cmd
 	exec *containerExec
 
-	// target/shellReq come from the open frame; empty target means a host shell.
+	// target/shellReq/cwd come from the open frame; empty target means a host
+	// shell, and empty cwd keeps the agent's safe workdir.
 	target     string
 	shellReq   string
+	cwd        string
 	streamDone chan struct{}
 
 	cols, rows uint16
@@ -97,9 +99,9 @@ func (t *agentTerminal) start() error {
 		}
 		t.user, t.home = u.Username, u.HomeDir
 	}
-	dir, err := safeWorkdir(t.home)
+	dir, err := resolveTerminalCwd(t.cwd, t.home)
 	if err != nil {
-		return codedTerminalError("terminal_no_workdir", err.Error())
+		return err
 	}
 	t.dir = dir
 	env := terminalEnv(t.user, t.home, t.shell, dir)

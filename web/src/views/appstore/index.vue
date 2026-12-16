@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   EmptyState,
-  PageHeader,
   PageShell,
   UiButton,
   UiSkeleton,
@@ -10,10 +9,12 @@ import {
 } from '../../components/ui'
 import {
   act,
+  appConflict,
   getIndex,
   listApps,
   refreshIndex,
   upgradeApp,
+  type AppConflict,
   type AppIndexStatus,
   type AppView,
 } from '../../api/appstore'
@@ -53,8 +54,9 @@ const action = ref<{
   open: boolean
   mode: ActionMode
   app: AppView | null
+  conflict: AppConflict | null
   error: string
-}>({ open: false, mode: 'install', app: null, error: '' })
+}>({ open: false, mode: 'install', app: null, conflict: null, error: '' })
 
 const counts = computed(() => ({
   all: apps.value.length,
@@ -120,7 +122,8 @@ async function refreshSignedIndex() {
 }
 
 function ask(mode: ActionMode, app: AppView) {
-  action.value = { open: true, mode, app, error: '' }
+  const conflict = mode === 'install' ? appConflict(app, apps.value) : null
+  action.value = { open: true, mode, app, conflict, error: '' }
 }
 
 function openDetails(app: AppView) {
@@ -130,7 +133,7 @@ function openDetails(app: AppView) {
 
 async function confirmAction() {
   const target = action.value.app
-  if (!target) return
+  if (!target || (action.value.mode === 'install' && action.value.conflict)) return
   busy.value = target.id
   action.value.error = ''
   try {
@@ -163,6 +166,9 @@ async function run(op: string, app: AppView) {
     apps.value = await act(op, app.id)
     error.value = ''
     toast.success(`${app.name}：操作已提交`)
+    // start/stop/reload keep the row's current state until the job settles, so
+    // refresh once after the queue action to pick up the new running/stopped state.
+    window.setTimeout(() => void loadApps(), 1500)
   } catch (e) {
     error.value = describeApiError(e)
   } finally {
@@ -190,32 +196,19 @@ onUnmounted(() => {
 
 <template>
   <PageShell fill>
-    <PageHeader
-      class="store-header"
-      compact
-      title="应用商店"
-      description="安装、升级和运行面板托管的应用；升级失败会保留旧版本，操作可审计。"
-    >
-      <template #extra>
-        <UiButton :loading="loading" @click="loadApps">刷新状态</UiButton>
-        <UiButton
-          v-if="isAdmin"
-          type="primary"
-          :loading="refreshing"
-          :disabled="!index?.configured"
-          @click="refreshSignedIndex"
-        >
-          更新索引
-        </UiButton>
-      </template>
-    </PageHeader>
     <section class="store-workbench">
       <UiSkeleton
         v-if="indexLoading && !index"
         class="store-status-skeleton"
         :animation="true"
       />
-      <IndexStatusBar v-else-if="index" class="store-index" :status="index" />
+      <IndexStatusBar
+        v-else-if="index"
+        class="store-index"
+        :status="index"
+        :refreshing="refreshing"
+        @refresh="refreshSignedIndex"
+      />
       <StoreNotices
         :index="index"
         :index-error="apps.length === 0 && error ? '' : indexError"
@@ -288,13 +281,13 @@ onUnmounted(() => {
             v-for="app in filteredApps"
             :key="app.id"
             :app="app"
+            :conflict="appConflict(app, apps)"
             :busy="busy === app.id"
             @install="ask('install', $event)"
             @upgrade="ask('upgrade', $event)"
             @uninstall="ask('uninstall', $event)"
             @start="run('start', $event)"
             @stop="run('stop', $event)"
-            @cancel="run('cancel', $event)"
             @details="openDetails"
           />
         </div>
@@ -304,6 +297,7 @@ onUnmounted(() => {
       v-model:visible="action.open"
       :app="action.app"
       :mode="action.mode"
+      :conflict="action.conflict"
       :busy="!!busy"
       :error="action.error"
       @confirm="confirmAction"
@@ -315,45 +309,64 @@ onUnmounted(() => {
 
 <style scoped>
 .store-workbench {
+  --store-gutter: var(--sp-16);
+
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
-.store-header,
 .store-status-skeleton,
 .store-filters {
   flex: 0 0 auto;
 }
 
 .store-status-skeleton {
-  margin: var(--sp-12) var(--sp-16);
+  margin: var(--sp-12) var(--store-gutter);
 }
 
 .store-filter-row {
   flex: 0 0 auto;
-  padding: var(--sp-8) var(--sp-16);
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: var(--sp-8) var(--store-gutter);
   border-bottom: 1px solid var(--color-border-2);
+  /*
+   * The grid below scrolls, so a classic scrollbar would end 8px left of this
+   * row. Reserve the same gutter on the non-scrolling row (overflow: hidden is
+   * required for scrollbar-gutter to apply) and both share one right edge. On
+   * overlay-scrollbar platforms both gutters are zero, so they still line up.
+   */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .store-content {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 0;
-  padding: var(--sp-16);
+  padding: var(--store-gutter);
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .store-content.is-empty {
   display: grid;
   align-items: center;
   justify-items: center;
+  /* Centre the empty state in the full width, not in the width left over from
+     the scrollbar gutter. */
+  scrollbar-gutter: stable both-edges;
 }
 
 .store-content.is-empty > * {
@@ -365,31 +378,21 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--sp-16);
-  align-items: start;
+  align-items: stretch;
+  justify-items: stretch;
   align-content: start;
   width: 100%;
-}
-
-.hint {
-  margin: var(--sp-8) 0 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
+  min-width: 0;
+  max-width: none;
 }
 
 @media (max-width: 480px) {
+  .store-workbench {
+    --store-gutter: var(--sp-12);
+  }
+
   .app-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .store-status-skeleton {
-    margin-right: var(--sp-12);
-    margin-left: var(--sp-12);
-  }
-
-  .store-filter-row,
-  .store-content {
-    padding-right: var(--sp-12);
-    padding-left: var(--sp-12);
   }
 }
 </style>

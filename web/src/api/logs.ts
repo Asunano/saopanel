@@ -1,5 +1,5 @@
 // Read-only client for the 日志 module. Every call names a source id from
-// /api/logs/sources; no path, unit or shell argument is ever built here.
+// /api/v1/logs/sources; no path, unit or shell argument is ever built here.
 import { ApiError, request } from '../api'
 
 export interface LogSource {
@@ -52,7 +52,10 @@ export interface LogErrorBuckets {
 }
 
 export interface LogQueryOptions {
+  // since is accepted for the existing callers but ignored: the v1 read API
+  // has no time filter, so it is never sent.
   since?: string
+  grep?: string
   lines?: number
 }
 
@@ -173,6 +176,7 @@ export interface PanelBackupStatus {
 const LOG_ERROR_HINTS: Record<string, string> = {
   logs_admin_required: '仅管理员可查看日志',
   not_found: '日志源不存在，请刷新后重试',
+  log_source_not_found: '日志源不存在，请刷新后重试',
   args_invalid: '查询参数不合法',
   not_file: '该日志源不是文件日志，无法生成摘要',
   not_access_log: '只有站点访问日志支持摘要',
@@ -187,61 +191,127 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     return await request<T>(path, init)
   } catch (e) {
-    if (!(e instanceof ApiError)) throw e
-    const hint = LOG_ERROR_HINTS[e.code]
-    if (!hint) throw e
-    const detail = e.code === 'internal' || e.code === 'read_failed' ? `：${e.message}` : ''
-    throw new ApiError(e.status, e.code, `${hint}${detail}`)
+    throw withHint(e)
   }
 }
 
+function withHint(e: unknown): unknown {
+  if (!(e instanceof ApiError)) return e
+  const hint = LOG_ERROR_HINTS[e.code]
+  if (!hint) return e
+  const detail = e.code === 'internal' || e.code === 'read_failed' ? `：${e.message}` : ''
+  return new ApiError(e.status, e.code, `${hint}${detail}`)
+}
+
+// --- agent API (/api/v1/logs) --------------------------------------------
+// sources, query, tail, summary, error buckets and the audit trail are the
+// versioned read surface. The log rotation policy and the panel's own
+// self-backup are agent-owned writes and reads too, and the agent answers them
+// with the same {ok,data} envelope; the panel only proxies, so there is no
+// legacy /api/logs shape left to fall back to.
+
+interface V1Error {
+  code: string
+  message: string
+  details?: Record<string, unknown>
+  request_id?: string
+}
+
+interface V1Envelope<T> {
+  ok: boolean
+  data: T
+  error?: V1Error | null
+  request_id?: string
+}
+
+interface V1LogSources {
+  sources: LogSource[]
+}
+
+interface V1LogQuery {
+  source: string
+  grep?: string
+  lines: string[]
+  count: number
+  size?: number
+}
+
+// unwrapV1 keeps a 200 that still carries ok:false on the same error path as
+// request(), so the page reads one ApiError shape either way.
+function unwrapV1<T>(body: V1Envelope<T> | null, fallback: string): T {
+  if (!body || !body.ok) {
+    throw withHint(
+      new ApiError(200, body?.error?.code ?? 'internal', body?.error?.message ?? fallback),
+    )
+  }
+  return body.data
+}
+
+async function callV1<T>(path: string, fallback: string, init: RequestInit = {}): Promise<T> {
+  return unwrapV1(await call<V1Envelope<T>>(path, init), fallback)
+}
+
 export async function listLogSources(): Promise<LogSource[]> {
-  const body = await call<{ sources: LogSource[] }>('/api/logs/sources')
-  return body.sources ?? []
+  const data = await callV1<V1LogSources>('/api/v1/logs/sources', '读取日志源失败')
+  return data.sources ?? []
 }
 
 export async function getLogSummary(source: string, window = 4 * 1024 * 1024): Promise<LogSummary> {
   const query = new URLSearchParams({ source, window: String(window) })
-  return call<LogSummary>(`/api/logs/summary?${query}`)
+  return callV1<LogSummary>(`/api/v1/logs/summary?${query}`, '读取日志摘要失败')
 }
 
 export async function queryLogs(source: string, opts: LogQueryOptions = {}): Promise<LogQuery> {
+  // since is deliberately not sent: the P2a query has no time filter.
   const query = new URLSearchParams({ source })
-  if (opts.since) query.set('since', opts.since)
+  if (opts.grep) query.set('grep', opts.grep)
   if (opts.lines) query.set('lines', String(opts.lines))
-  return call<LogQuery>(`/api/logs/query?${query}`)
+  const data = await callV1<V1LogQuery>(`/api/v1/logs/query?${query}`, '查询日志失败')
+  return {
+    source: data.source || source,
+    lines: data.lines ?? [],
+    count: data.count ?? data.lines?.length ?? 0,
+  }
 }
 
 export async function getErrorBuckets(source: string, opts: LogQueryOptions = {}): Promise<LogErrorBuckets> {
+  // since is deliberately not sent: the v1 errors endpoint has no time filter.
   const query = new URLSearchParams({ source })
-  if (opts.since) query.set('since', opts.since)
   if (opts.lines) query.set('lines', String(opts.lines))
-  return call<LogErrorBuckets>(`/api/logs/errors?${query}`)
+  return callV1<LogErrorBuckets>(`/api/v1/logs/errors?${query}`, '聚合错误日志失败')
 }
 
 // tailUrl is consumed by EventSource, which cannot send the JSON headers the
 // request helper uses. offset is the file position the stream should resume
 // at; 0 means "start at the end" and is also what a journal source ignores.
 export function tailUrl(source: string, offset = 0): string {
-  return `/api/logs/tail?source=${encodeURIComponent(source)}&offset=${offset}`
+  return `/api/v1/logs/tail/stream?source=${encodeURIComponent(source)}&offset=${offset}`
 }
 
+// Lifecycle and panel-backups are agent-owned documents served under the same
+// v1 prefix, so they unwrap like every other read: a body read as the bare
+// status would silently drop the policy and leave the panel editing defaults.
 export async function getLogLifecycle(): Promise<LogLifecycleStatus> {
-  return call<LogLifecycleStatus>('/api/logs/lifecycle')
+  return callV1<LogLifecycleStatus>('/api/v1/logs/lifecycle', '读取日志切割状态失败')
 }
 
 export async function updateLogLifecycle(policy: LogLifecyclePolicy): Promise<LogLifecycleStatus> {
-  return call<LogLifecycleStatus>('/api/logs/lifecycle', {
+  return callV1<LogLifecycleStatus>('/api/v1/logs/lifecycle', '保存日志切割策略失败', {
     method: 'PUT',
     body: JSON.stringify(policy),
   })
 }
 
 export async function runLogLifecycle(): Promise<LogLifecycleReport> {
-  return call<LogLifecycleReport>('/api/logs/lifecycle/run', { method: 'POST' })
+  return callV1<LogLifecycleReport>('/api/v1/logs/lifecycle/run', '执行日志切割失败', {
+    method: 'POST',
+  })
 }
 
 export async function queryAudit(opts: AuditQuery = {}): Promise<AuditPage> {
+  // P2c: the hash chain belongs to the node, so the panel proxies this to the
+  // agent's own audit_logs. The filters are still built here and forwarded as
+  // query parameters; the v1 envelope carries the page.
   const query = new URLSearchParams()
   if (opts.from) query.set('from', opts.from)
   if (opts.to) query.set('to', opts.to)
@@ -249,19 +319,30 @@ export async function queryAudit(opts: AuditQuery = {}): Promise<AuditPage> {
   if (opts.actor) query.set('actor', opts.actor)
   if (opts.page) query.set('page', String(opts.page))
   if (opts.size) query.set('size', String(opts.size))
-  return call<AuditPage>(`/api/logs/audit?${query}`)
+  const data = await callV1<AuditPage>(`/api/v1/logs/audit?${query}`, '查询审计日志失败')
+  return {
+    items: data.items ?? [],
+    total: data.total ?? 0,
+    page: data.page ?? 1,
+    size: data.size ?? 0,
+    retention_days: data.retention_days ?? 90,
+    archive_dir: data.archive_dir ?? '',
+    archives: data.archives ?? [],
+  }
 }
 
 export async function getPanelBackups(): Promise<PanelBackupStatus> {
-  return call<PanelBackupStatus>('/api/logs/panel-backups')
+  return callV1<PanelBackupStatus>('/api/v1/logs/panel-backups', '读取面板备份失败')
 }
 
-export async function runPanelBackup(): Promise<{ ok: boolean; backup: PanelBackup }> {
-  return call<{ ok: boolean; backup: PanelBackup }>('/api/logs/panel-backups/run', {
+// The agent's run answers {ok,data:<backup>}; a failed run throws, so the card
+// only needs the record it should name in its toast.
+export async function runPanelBackup(): Promise<PanelBackup> {
+  return callV1<PanelBackup>('/api/v1/logs/panel-backups/run', '生成面板备份失败', {
     method: 'POST',
   })
 }
 
 export function panelBackupDownloadUrl(name: string): string {
-  return `/api/logs/panel-backups/download?name=${encodeURIComponent(name)}`
+  return `/api/v1/logs/panel-backups/download?name=${encodeURIComponent(name)}`
 }

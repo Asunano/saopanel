@@ -20,8 +20,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"saopanel/internal/core/audit"
@@ -38,6 +36,13 @@ const (
 	OpRemove OpKind = "remove"
 	OpRename OpKind = "rename"
 	OpCopy   OpKind = "copy"
+	// OpCopyTree copies a directory tree (or one non-regular leaf) and
+	// OpMove moves across filesystems with the copy-then-remove fallback.
+	// OpRemoveAll is the permanent recursive delete; the Explorer uses it only
+	// after its own confirmation and outside the trash flow.
+	OpCopyTree  OpKind = "copy_tree"
+	OpMove      OpKind = "move"
+	OpRemoveAll OpKind = "remove_all"
 	// OpChmod and OpChown change metadata, never bytes. They still take a
 	// snapshot and write an audit row: a broken permission mask is a change the
 	// operator must be able to see and, where the snapshot has an owner, undo.
@@ -68,8 +73,15 @@ type Op struct {
 	Data   []byte
 	Reader io.Reader
 	Mode   os.FileMode
-	// UID/GID are only read by OpChown. -1 keeps the current value, matching
-	// os.Chown's contract.
+	// Overwrite lets a batch paste replace an existing destination. It is
+	// explicit because the single-path endpoints keep no-clobber; the tree and
+	// move primitives remove the old name first, in the same snapshot.
+	Overwrite bool
+	// UID/GID are the owner a create operation gives its new inode; -1 keeps
+	// the current value, matching os.Chown's contract. OpChown reads them
+	// directly, OpWrite/OpMkdir/OpCopy/OpRestore as the owner to inherit from
+	// the destination's parent. Only root applies one, so a caller that leaves
+	// the zero value keeps the owner the process already gets.
 	UID int
 	GID int
 }
@@ -155,70 +167,6 @@ func (p *Pipeline) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-// precheck refuses anything the allowlist does not explicitly grant. It runs
-// before the snapshot so a denied path never creates a snapshot directory.
-func (p *Pipeline) precheck(req Request) error {
-	for _, op := range req.Ops {
-		if !filepath.IsAbs(op.Path) || strings.ContainsRune(op.Path, 0) {
-			return fmt.Errorf("%w: path must be absolute: %q", ErrBadOp, op.Path)
-		}
-		if op.Kind == OpWrite && op.Data == nil && op.Reader == nil {
-			return fmt.Errorf("%w: write needs data or a reader", ErrBadOp)
-		}
-		// OpRestore reads from panel-owned storage (the source) and writes the
-		// allowlisted destination. Everything else writes Path.
-		if op.Kind == OpRestore {
-			if op.Dest == "" || !filepath.IsAbs(op.Dest) || strings.ContainsRune(op.Dest, 0) {
-				return fmt.Errorf("%w: restore destination must be absolute: %q", ErrBadOp, op.Dest)
-			}
-			if err := p.pol.AllowCreate(op.Dest, policy.ModeWrite); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := p.pol.AllowCreate(op.Path, policy.ModeWrite); err != nil {
-			return err
-		}
-		if op.Kind == OpTrash {
-			if op.Dest == "" || !filepath.IsAbs(op.Dest) || strings.ContainsRune(op.Dest, 0) {
-				return fmt.Errorf("%w: trash destination must be absolute: %q", ErrBadOp, op.Dest)
-			}
-			continue
-		}
-		if op.Dest != "" {
-			if !filepath.IsAbs(op.Dest) {
-				return fmt.Errorf("%w: destination must be absolute: %q", ErrBadOp, op.Dest)
-			}
-			if err := p.pol.AllowCreate(op.Dest, policy.ModeWrite); err != nil {
-				return err
-			}
-		}
-		if (op.Kind == OpCopy || op.Kind == OpRename) && op.Dest == "" {
-			return fmt.Errorf("%w: %s needs a destination", ErrBadOp, op.Kind)
-		}
-	}
-	return nil
-}
-
-// snapshotPaths lists every path the operation may change. A rename or copy
-// touches both ends; a write touches only its target.
-func snapshotPaths(ops []Op) []string {
-	var out []string
-	for _, op := range ops {
-		// OpRestore's user-visible target is Dest; Path is panel-owned trash or
-		// staging that must never be snapshotted as a user file.
-		if op.Kind == OpRestore {
-			out = append(out, op.Dest)
-			continue
-		}
-		out = append(out, op.Path)
-		if op.Dest != "" && (op.Kind == OpRename || op.Kind == OpCopy) {
-			out = append(out, op.Dest)
-		}
-	}
-	return out
-}
-
 func (p *Pipeline) execute(ctx context.Context, ops []Op, res *Result) error {
 	for _, op := range ops {
 		var err error
@@ -233,6 +181,12 @@ func (p *Pipeline) execute(ctx context.Context, ops []Op, res *Result) error {
 			err = os.Rename(op.Path, op.Dest)
 		case OpCopy:
 			res.SHA256, res.Bytes, err = p.copy(ctx, op)
+		case OpCopyTree:
+			err = p.copyTree(ctx, op)
+		case OpMove:
+			err = p.move(ctx, op)
+		case OpRemoveAll:
+			err = os.RemoveAll(op.Path)
 		case OpChmod:
 			err = os.Chmod(op.Path, op.Mode)
 		case OpChown:
@@ -251,6 +205,12 @@ func (p *Pipeline) execute(ctx context.Context, ops []Op, res *Result) error {
 		if err != nil {
 			return err
 		}
+		// A create leaves the inode owned by the process. Apply the inherited
+		// owner before verify so a bad chown fails the operation and is rolled
+		// back, exactly like a short write.
+		if err := applyCreateOwner(createdPath(op), op); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -259,6 +219,12 @@ func (p *Pipeline) execute(ctx context.Context, ops []Op, res *Result) error {
 // modification shows up here as a hash mismatch.
 func (p *Pipeline) verify(ctx context.Context, ops []Op, res *Result) error {
 	for _, op := range ops {
+		if handled, err := verifyTreeChange(op); handled {
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		switch op.Kind {
 		case OpWrite, OpCopy:
 			target := op.Path
@@ -273,10 +239,6 @@ func (p *Pipeline) verify(ctx context.Context, ops []Op, res *Result) error {
 				return fmt.Errorf("%w: %s sha256 %s, want %s", ErrVerify, target, sum, res.SHA256)
 			}
 			res.SHA256, res.Bytes = sum, n
-		case OpRemove:
-			if _, err := os.Lstat(op.Path); !os.IsNotExist(err) {
-				return fmt.Errorf("%w: %s still exists", ErrVerify, op.Path)
-			}
 		case OpMkdir:
 			if info, err := os.Stat(op.Path); err != nil || !info.IsDir() {
 				return fmt.Errorf("%w: %s is not a directory", ErrVerify, op.Path)

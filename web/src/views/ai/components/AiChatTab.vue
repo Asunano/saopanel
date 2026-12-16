@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiSkeleton, toast } from '../../../components/ui'
 import ApprovalModal from '../../../components/ai/ApprovalModal.vue'
 import ChatThread from './ChatThread.vue'
 import ChatHeader from './ChatHeader.vue'
@@ -14,12 +14,14 @@ import { useAiChatPage } from '../useAiChatPage'
 import { nodeState } from '../../../composables/useNodeContext'
 
 const {
-  chat, history, showHistory, showContext, showSettings, draft, thread,
+  chat, history, files, showHistory, showContext, showSettings, draft, thread,
   needsSetup, headerModel, modelLabel, nodeLabel, visibleBanner,
   bannerActionLabel, latestTools, liveStatus, placeholder, providerState,
   providerMessage, ready, providers, currentProvider, submit, fill, selectModel,
   setThinking, setEffort, newChat, openHistory, removeHistory, decide, stopChat,
-  goSettings, goLogin,
+  goSettings, goLogin, canSend, attachmentNodeLabel, attachmentMismatch,
+  accessMode, grantNote, chooseMode, answerRestored,
+  addFiles, removeAttachment, retryAttachment,
   afterModelSettings, openHistoryDrawer, openContextDrawer, closeDrawers, actOnBanner,
 } = useAiChatPage()
 
@@ -74,6 +76,12 @@ watch(
       toast.warning(`执行节点已切换为 ${label}；当前审批仍会在发起时选择的节点执行。`)
       return
     }
+    if (files.ready.value.length > 0) {
+      const pinned = files.ready.value[0]?.nodeId || ''
+      if (pinned && pinned !== label) {
+        toast.warning(`已有附件上传在节点 ${pinned}；切到 ${label} 后需要先移除或重新上传附件。`)
+      }
+    }
     if (chat.items.value.length > 0) {
       toast.warning(`工具执行目标已切换为 ${label}，本对话后续工具调用都在该节点执行。`)
     }
@@ -117,7 +125,14 @@ function openConversation(id: string) {
             @new-chat="newChat"
             @manage-models="goSettings"
           />
+          <UiSkeleton
+            v-if="history.loading.value && !chat.items.value.length"
+            class="chat-skeleton"
+            :animation="true"
+            :rows="4"
+          />
           <ChatThread
+            v-else
             ref="thread"
             :items="chat.items.value"
             :state="chat.state.value"
@@ -148,13 +163,26 @@ function openConversation(id: string) {
             </UiAlert>
           </div>
 
+          <div v-if="attachmentMismatch" class="chat-alert">
+            <UiAlert type="warning" title="附件不在当前节点">
+              附件固定在上传时的节点 {{ attachmentNodeLabel }}，当前执行节点不同。
+              请切回该节点，或移除附件后在当前节点重新上传。
+            </UiAlert>
+          </div>
+
           <ChatComposer
             ref="composer"
             v-model="draft"
             :ready="ready"
             :busy="chat.busy.value"
-            :can-send="chat.canSend.value"
+            :can-send="canSend"
+            :attachments="files.items.value"
+            :attachment-node-label="attachmentNodeLabel"
+            :can-attach="ready"
             :placeholder="placeholder"
+            :access-mode="accessMode"
+            :grant-note="grantNote"
+            :restored-approval="chat.revived.value"
             :approval-tool="chat.pending.value?.tool ?? ''"
             :providers="providers"
             :current-id="currentProvider?.id ?? ''"
@@ -168,6 +196,12 @@ function openConversation(id: string) {
             @effort="setEffort"
             @more="showSettings = true"
             @manage="goSettings"
+            @attach="addFiles"
+            @remove-attachment="removeAttachment"
+            @retry-attachment="retryAttachment"
+            @access-mode="chooseMode"
+            @approve-restored="answerRestored('approve')"
+            @deny-restored="answerRestored('deny')"
           />
         </div>
       </div>
@@ -186,7 +220,7 @@ function openConversation(id: string) {
       />
     </ChatDrawer>
 
-    <ChatDrawer :visible="showContext" title="对话上下文" @close="closeDrawers">
+    <ChatDrawer :visible="showContext" title="执行面板" @close="closeDrawers">
       <ChatContextPanel
         :model="headerModel"
         :node="nodeLabel"
@@ -211,6 +245,8 @@ function openConversation(id: string) {
       :risk="chat.pending.value?.risk ?? 'write'"
       :node="chat.pending.value?.node ?? ''"
       :busy="chat.approvalBusy.value"
+      :plan="chat.pending.value?.plan ?? null"
+      :mode="accessMode"
       @decide="decide"
     />
   </section>

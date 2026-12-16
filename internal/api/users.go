@@ -21,7 +21,6 @@ type UserAdmin interface {
 	ListUsers(ctx context.Context) ([]auth.UserInfo, error)
 	CreateUser(ctx context.Context, actor string, in auth.UserCreate) (auth.UserInfo, error)
 	UpdateUser(ctx context.Context, actor string, id int64, in auth.UserPatch) (auth.UserInfo, error)
-	SetUserPassword(ctx context.Context, actor string, id int64, password string) error
 	DeleteUser(ctx context.Context, actor string, currentUserID, id int64) error
 }
 
@@ -36,10 +35,6 @@ type userPatchBody struct {
 	Role     *string   `json:"role,omitempty"`
 	Disabled *bool     `json:"disabled,omitempty"`
 	Scopes   *[]string `json:"scopes,omitempty"`
-}
-
-type passwordResetBody struct {
-	Password string `json:"password"`
 }
 
 func (o Options) userAdmin(w http.ResponseWriter) (UserAdmin, bool) {
@@ -119,28 +114,6 @@ func (o Options) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": u})
 }
 
-func (o Options) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
-	ua, ok := o.userAdmin(w)
-	if !ok {
-		return
-	}
-	id, ok := userID(w, r)
-	if !ok {
-		return
-	}
-	var body passwordResetBody
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_args", err.Error())
-		return
-	}
-	me, _ := UserFrom(r.Context())
-	if err := ua.SetUserPassword(r.Context(), me.Username, id, body.Password); err != nil {
-		writeUserError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessions_revoked": true})
-}
-
 func (o Options) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	ua, ok := o.userAdmin(w)
 	if !ok {
@@ -177,9 +150,18 @@ func writeUserError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "last_admin", err.Error())
 	case errors.Is(err, auth.ErrCannotDeleteSelf):
 		writeError(w, http.StatusConflict, "cannot_delete_self", err.Error())
-	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrPasswordPolicy),
-		errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, auth.ErrRoleInvalid),
-		errors.Is(err, auth.ErrScopeInvalid):
+	case errors.Is(err, auth.ErrPasswordPolicy):
+		writeError(w, http.StatusUnprocessableEntity, "password_policy", err.Error())
+	case errors.Is(err, auth.ErrPasswordUnchanged):
+		writeError(w, http.StatusUnprocessableEntity, "password_unchanged", err.Error())
+	case errors.Is(err, auth.ErrInvalidCurrentPassword):
+		writeError(w, http.StatusUnauthorized, "invalid_current_password", err.Error())
+	case errors.Is(err, auth.ErrAdminRequired):
+		writeError(w, http.StatusForbidden, "admin_required", err.Error())
+	case errors.Is(err, auth.ErrResetTokenInvalid):
+		writeError(w, http.StatusUnauthorized, "invalid_reset_token", err.Error())
+	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrInvalidUsername),
+		errors.Is(err, auth.ErrRoleInvalid), errors.Is(err, auth.ErrScopeInvalid):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_args", err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())

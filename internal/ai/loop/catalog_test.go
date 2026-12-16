@@ -149,8 +149,10 @@ func TestCatalogueFitsThirtyToolTier(t *testing.T) {
 	if total := block + specs; total > budget {
 		t.Fatalf("%d tools cost %d bytes, over the %d-byte budget", len(list), total, budget)
 	}
-	if got := len(realTools(t)); got < 20 {
-		t.Fatalf("visible tools = %d, want the store and cron writes included", got)
+	// Site, appstore and database took their tools with them in P7-3; the
+	// remaining modules plus the store still have to be reachable.
+	if got := len(realTools(t)); got < 19 {
+		t.Fatalf("visible tools = %d, want the 19 left after the P7-3 module deletions", got)
 	}
 }
 

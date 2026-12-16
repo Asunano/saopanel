@@ -18,3 +18,18 @@ web/node_modules/
 
 # local build staging
 build/
+
+# local Go toolchain (unpacked here to run tests; not product source)
+.toolchain/
+
+# local build binaries at repo root
+/saopanel
+/agent
+
+# local scratch, test artifacts and helper credentials
+.tmp*/
+.tmp-*
+.askpass/
+.dsh-vision-toolkit/
+web/.tmp*/
+web/.tsc.log

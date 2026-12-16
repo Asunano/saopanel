@@ -28,36 +28,27 @@ import (
 // defaultProcRoot is where Linux exposes the kernel counters.
 const defaultProcRoot = "/proc"
 
-// cpuWindow is the shortest interval between two /proc/stat reads that yields a
-// usable usage percentage. Shorter windows quantise to whole jiffies and bounce
-// between 0% and 100% on a 1C box, so the collector reports warming_up instead.
-const cpuWindow = 5 * time.Second
-
 // Collector turns /proc into a protocol.Snapshot. It keeps the previous CPU
 // tick sample because /proc/stat only publishes monotonic totals: a usage
 // percentage needs a delta.
 type Collector struct {
-	proc string
-	now  func() time.Time
+	proc  string
+	now   func() time.Time
+	sleep func(time.Duration)
 
-	mu     sync.Mutex
-	prev   cpuTicks
-	prevAt time.Time
-	hasPre bool
-	net    netState
-	diskIO diskIOState
+	mu      sync.Mutex
+	prev    cpuTicks
+	prevAt  time.Time
+	hasPre  bool
+	lastPct float64
+	lastOK  bool
+	net     netState
+	diskIO  diskIOState
 
+	primeOnce  sync.Once
 	staticOnce sync.Once
 	static     cpuStatic
 	svc        servicesCache
-}
-
-type cpuTicks struct{ busy, total uint64 }
-
-type cpuStatic struct {
-	model string
-	cores int
-	mhz   float64
 }
 
 // NewCollector returns a collector reading procRoot ("" means /proc).
@@ -65,7 +56,7 @@ func NewCollector(procRoot string) *Collector {
 	if procRoot == "" {
 		procRoot = defaultProcRoot
 	}
-	return &Collector{proc: procRoot, now: time.Now}
+	return &Collector{proc: procRoot, now: time.Now, sleep: time.Sleep}
 }
 
 // Snapshot reads the host state. Missing files degrade to zero values instead
@@ -83,125 +74,6 @@ func (c *Collector) Snapshot() protocol.Snapshot {
 	snap.Net = c.netUsage()
 	snap.Services = c.services()
 	return snap
-}
-
-func (c *Collector) cpu() protocol.CPU {
-	st := c.cpuStaticInfo()
-	out := protocol.CPU{Model: st.model, Cores: st.cores, MHz: st.mhz}
-
-	ticks, ok := c.statTicks()
-	if !ok {
-		return out
-	}
-
-	now := c.now()
-	c.mu.Lock()
-	prev, had, prevAt := c.prev, c.hasPre, c.prevAt
-	if !had {
-		// Anchor the window; there is no delta to report yet.
-		c.prev, c.prevAt, c.hasPre = ticks, now, true
-		c.mu.Unlock()
-		out.WarmingUp = true
-		return out
-	}
-	if now.Sub(prevAt) < cpuWindow || ticks.total <= prev.total {
-		// Too short to be meaningful (a dashboard refresh right after the
-		// handshake, for example). Do not move the anchor: the next sample
-		// keeps measuring from the previous good one, so the window keeps
-		// growing instead of restarting every second.
-		c.mu.Unlock()
-		out.WarmingUp = true
-		return out
-	}
-	c.prev, c.prevAt = ticks, now
-	c.mu.Unlock()
-
-	dTotal := ticks.total - prev.total
-	dBusy := ticks.busy - prev.busy
-	if dBusy > dTotal {
-		dBusy = dTotal
-	}
-	out.UsagePct = round1(100 * float64(dBusy) / float64(dTotal))
-	return out
-}
-
-// cpuStaticInfo reads /proc/cpuinfo once: model, core count and clock do not
-// change under a running agent often enough to re-read every 10s.
-func (c *Collector) cpuStaticInfo() cpuStatic {
-	c.staticOnce.Do(func() {
-		f, err := os.Open(filepath.Join(c.proc, "cpuinfo"))
-		if err != nil {
-			c.static.cores = 0
-			return
-		}
-		defer f.Close()
-
-		var st cpuStatic
-		var mhzSum float64
-		var mhzN int
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			line := sc.Text()
-			key, val, ok := strings.Cut(line, ":")
-			if !ok {
-				continue
-			}
-			key = strings.TrimSpace(key)
-			val = strings.TrimSpace(val)
-			switch key {
-			case "processor":
-				st.cores++
-			case "model name":
-				if st.model == "" {
-					st.model = val
-				}
-			case "cpu MHz":
-				if v, err := strconv.ParseFloat(val, 64); err == nil {
-					mhzSum += v
-					mhzN++
-				}
-			}
-		}
-		if mhzN > 0 {
-			st.mhz = round1(mhzSum / float64(mhzN))
-		}
-		c.static = st
-	})
-	return c.static
-}
-
-// statTicks parses the aggregate "cpu" line of /proc/stat.
-// Fields: user nice system idle iowait irq softirq steal guest guest_nice.
-func (c *Collector) statTicks() (cpuTicks, bool) {
-	f, err := os.Open(filepath.Join(c.proc, "stat"))
-	if err != nil {
-		return cpuTicks{}, false
-	}
-	defer f.Close()
-
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := sc.Text()
-		if !strings.HasPrefix(line, "cpu ") {
-			continue
-		}
-		fields := strings.Fields(line)[1:]
-		var t cpuTicks
-		for i, s := range fields {
-			v, err := strconv.ParseUint(s, 10, 64)
-			if err != nil {
-				return cpuTicks{}, false
-			}
-			t.total += v
-			// iowait (index 4) is not busy time: the CPU is idle waiting.
-			if i == 3 || i == 4 {
-				continue
-			}
-			t.busy += v
-		}
-		return t, t.total > 0
-	}
-	return cpuTicks{}, false
 }
 
 func (c *Collector) mem() protocol.Mem {

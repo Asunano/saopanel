@@ -32,6 +32,15 @@ type Deps struct {
 	SampleInterval time.Duration
 	EvalInterval   time.Duration
 	Now            func() time.Time
+	// Notifier overrides the webhook tester in tests. Nil builds the default
+	// metrics.Notifier with the production SSRF-safe client.
+	Notifier ChannelTester
+}
+
+// ChannelTester is the notification test surface used by channel tools and
+// the HTTP test endpoint. *metrics.Notifier implements it.
+type ChannelTester interface {
+	Test(context.Context, metrics.Channel) error
 }
 
 // NodeLister is the nodehub read surface used by the sampler and overview.
@@ -146,6 +155,13 @@ func (m *Module) ready() error {
 		return metrics.CodeError("monitor_unavailable", "监控存储未接线")
 	}
 	return nil
+}
+
+func (m *Module) channelTester() ChannelTester {
+	if m.deps.Notifier != nil {
+		return m.deps.Notifier
+	}
+	return metrics.NewNotifier(nil)
 }
 
 // Routes declares the built-in monitor page.

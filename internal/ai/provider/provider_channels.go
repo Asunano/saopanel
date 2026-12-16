@@ -10,6 +10,7 @@ import (
 	"saopanel/internal/ai/endpoint"
 	"saopanel/internal/ai/providerpolicy"
 	"saopanel/internal/core/audit"
+	"saopanel/internal/store/writer"
 )
 
 // Channel and model writes. The settings page edits a channel once and then
@@ -44,31 +45,53 @@ func (s *Service) SaveChannel(ctx context.Context, in ChannelSave) (Channel, err
 }
 
 func (s *Service) createOrTouchChannel(ctx context.Context, in ChannelSave, baseURL string) (Channel, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM ai_channels WHERE kind=? AND base_url=?`,
-		in.Kind, baseURL).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Channel{}, fmt.Errorf("provider: find channel: %w", err)
+	blob, last, err := s.sealKey(in.Key)
+	if err != nil {
+		return Channel{}, err
 	}
 	now := s.now().UTC().UnixMilli()
-	if errors.Is(err, sql.ErrNoRows) {
-		blob, last, err := s.sealKey(in.Key)
-		if err != nil {
-			return Channel{}, err
-		}
-		id = newChannelID()
-		if err := s.w.Exec(ctx, `INSERT INTO ai_channels
-			(id, name, kind, base_url, key_cipher, key_last4, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?)`,
-			id, in.Name, in.Kind, baseURL, blob, last, now, now); err != nil {
-			return Channel{}, fmt.Errorf("provider: create channel: %w", err)
-		}
-	} else if err := s.touchChannel(ctx, id, in.Name, in.Key, now); err != nil {
+	// One statement, not SELECT-then-INSERT. Two saves of the same new channel
+	// both read "missing", both inserted, and both failed on
+	// idx_ai_channels_endpoint — and because the writer commits a batch as one
+	// transaction, that collision also rolled back every unrelated write in the
+	// same batch. The upsert lets the database arbitrate instead.
+	//
+	// RETURNING id is not an option here: the single-writer queue reports row
+	// counts only, so the id is read back by the unique key the statement above
+	// has just made stable.
+	if err := s.w.Exec(ctx, `INSERT INTO ai_channels
+		(id, name, kind, base_url, key_cipher, key_last4, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(kind, base_url) DO UPDATE SET
+			name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END,
+			key_cipher = CASE WHEN excluded.key_cipher <> '' THEN excluded.key_cipher ELSE key_cipher END,
+			key_last4 = CASE WHEN excluded.key_cipher <> '' THEN excluded.key_last4 ELSE key_last4 END,
+			updated_at = excluded.updated_at`,
+		newChannelID(), in.Name, in.Kind, baseURL, blob, last, now, now); err != nil {
+		return Channel{}, fmt.Errorf("provider: save channel: %w", err)
+	}
+	id, err := s.channelIDByEndpoint(ctx, in.Kind, baseURL)
+	if err != nil {
 		return Channel{}, err
 	}
 	audit.Emit(ctx, audit.Event{Event: "ai.channel_saved", Module: "ai",
 		Extra: map[string]any{"channel_id": id, "kind": in.Kind}})
 	return s.channel(ctx, id)
+}
+
+// channelIDByEndpoint resolves the row the upsert just wrote. The unique index
+// makes this the only channel with that kind and endpoint.
+func (s *Service) channelIDByEndpoint(ctx context.Context, kind, baseURL string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM ai_channels WHERE kind=? AND base_url=?`,
+		kind, baseURL).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("%w: the channel for %s %s disappeared while saving", ErrNotFound, kind, baseURL)
+	}
+	if err != nil {
+		return "", fmt.Errorf("provider: find channel: %w", err)
+	}
+	return id, nil
 }
 
 func (s *Service) updateChannel(ctx context.Context, in ChannelSave, baseURL string) (Channel, error) {
@@ -105,28 +128,18 @@ func (s *Service) updateChannel(ctx context.Context, in ChannelSave, baseURL str
 	return s.channel(ctx, in.ID)
 }
 
-// touchChannel updates the display name and, when supplied, the key.
-func (s *Service) touchChannel(ctx context.Context, id, name, key string, now int64) error {
-	if key == "" {
-		return s.w.Exec(ctx, `UPDATE ai_channels SET name=?, updated_at=? WHERE id=?`, name, now, id)
-	}
-	blob, last, err := s.sealKey(key)
-	if err != nil {
-		return err
-	}
-	return s.w.Exec(ctx, `UPDATE ai_channels SET name=?, key_cipher=?, key_last4=?, updated_at=?
-		WHERE id=?`, name, blob, last, now, id)
-}
-
-// DeleteChannel removes the channel and every model under it.
+// DeleteChannel removes the channel and every model under it. Both deletes are
+// one transaction: a channel that lost its models but kept its key (or the
+// reverse) is a half-deleted credential, and the key must not outlive the row
+// it belongs to.
 func (s *Service) DeleteChannel(ctx context.Context, id string) error {
 	if _, err := s.channel(ctx, id); err != nil {
 		return err
 	}
-	if err := s.w.Exec(ctx, "DELETE FROM ai_models WHERE channel_id=?", id); err != nil {
-		return fmt.Errorf("provider: delete channel models: %w", err)
-	}
-	if err := s.w.Exec(ctx, "DELETE FROM ai_channels WHERE id=?", id); err != nil {
+	if err := s.w.ExecGroup(ctx, []writer.Stmt{
+		{Query: "DELETE FROM ai_models WHERE channel_id=?", Args: []any{id}},
+		{Query: "DELETE FROM ai_channels WHERE id=?", Args: []any{id}},
+	}); err != nil {
 		return fmt.Errorf("provider: delete channel: %w", err)
 	}
 	audit.Emit(ctx, audit.Event{Event: "ai.channel_deleted", Module: "ai",
@@ -173,7 +186,8 @@ func (s *Service) AddModels(ctx context.Context, channelID string, in []ModelSav
 
 // UpdateModel changes one model's display name, per-model knobs and enabled
 // flag. Enabling also disables every other model, so the chat path keeps
-// resolving exactly one.
+// resolving exactly one — both writes in one transaction, because a half-applied
+// switch leaves two enabled rows and the chat path then keeps the old model.
 func (s *Service) UpdateModel(ctx context.Context, in ModelSave) (Model, error) {
 	if strings.TrimSpace(in.ID) == "" {
 		return Model{}, fmt.Errorf("%w: model id is required", ErrNotFound)
@@ -181,8 +195,9 @@ func (s *Service) UpdateModel(ctx context.Context, in ModelSave) (Model, error) 
 	if err := normalizeSettings(in.Settings); err != nil {
 		return Model{}, err
 	}
+	now := s.now().UTC().UnixMilli()
 	sets := []string{"updated_at=?"}
-	args := []any{s.now().UTC().UnixMilli()}
+	args := []any{now}
 	if in.DisplayName != nil {
 		sets = append(sets, "display_name=?")
 		args = append(args, strings.TrimSpace(*in.DisplayName))
@@ -193,13 +208,12 @@ func (s *Service) UpdateModel(ctx context.Context, in ModelSave) (Model, error) 
 	}
 	appendSettings(&sets, &args, in.Settings)
 	query := "UPDATE ai_models SET " + strings.Join(sets, ", ") + " WHERE id=?"
-	if err := s.w.Exec(ctx, query, append(args, in.ID)...); err != nil {
-		return Model{}, fmt.Errorf("provider: update model: %w", err)
-	}
+	stmts := []writer.Stmt{{Query: query, Args: append(args, in.ID)}}
 	if in.Enabled != nil && *in.Enabled {
-		if err := s.disableOtherModels(ctx, in.ID); err != nil {
-			return Model{}, err
-		}
+		stmts = append(stmts, disableOtherStmt(in.ID, now))
+	}
+	if err := s.w.ExecGroup(ctx, stmts); err != nil {
+		return Model{}, fmt.Errorf("provider: update model: %w", err)
 	}
 	return s.model(ctx, in.ID)
 }

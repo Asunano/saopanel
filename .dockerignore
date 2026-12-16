@@ -11,3 +11,7 @@ m04-screens
 *.db-shm
 web/node_modules
 deploy/install.sh
+
+# Host toolchain/cache is huge and not part of the image.
+.toolchain
+.tmp-*

@@ -3,14 +3,19 @@ import { computed } from 'vue'
 import type { SecurityBaseline, SecurityFinding, Severity } from '../../../api/security'
 import {
   EmptyState,
-  StatusTag,
   UiButton,
   UiCard,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
 import ProtectionGrid from './ProtectionGrid.vue'
 
-const props = defineProps<{ baseline: SecurityBaseline; refreshing?: boolean }>()
+const props = defineProps<{
+  baseline: SecurityBaseline
+  refreshing?: boolean
+  refreshedAt?: string
+}>()
 const emit = defineEmits<{
   (e: 'open-tab', key: string): void
   (e: 'refresh'): void
@@ -77,9 +82,11 @@ function rowKey(finding: SecurityFinding): string {
 <template>
   <div class="overview-stack">
     <section class="overview-top">
-      <UiCard class="risk-card" :bordered="false" title="风险发现">
+      <UiCard class="risk-card" title="风险发现">
         <template #extra>
-          <StatusTag :tone="overallTone" :text="overallText[baseline.overall] ?? baseline.overall" dot />
+          <UiTag size="small" :color="statusColor(overallTone)">
+            {{ overallText[baseline.overall] ?? baseline.overall }}
+          </UiTag>
         </template>
         <div class="risk-strip">
           <div
@@ -95,6 +102,7 @@ function rowKey(finding: SecurityFinding): string {
         <div class="risk-foot">
           <span class="hint">
             共 {{ baseline.findings.length }} 项发现 · 扫描 {{ generatedAt(baseline.generated_at) }}
+            <template v-if="refreshedAt"> · 基线刷新 {{ refreshedAt }}</template>
           </span>
           <UiButton size="small" @click="emit('open-tab', 'findings')">全部发现</UiButton>
         </div>
@@ -103,11 +111,7 @@ function rowKey(finding: SecurityFinding): string {
       <ProtectionGrid :baseline="baseline" @open-tab="emit('open-tab', $event)" />
     </section>
 
-    <UiCard
-      class="recent-card"
-      :bordered="false"
-      title="最近安全事件"
-    >
+    <UiCard class="recent-card" title="最近安全事件">
       <template #extra>
         <UiButton size="small" @click="emit('open-tab', 'findings')">查看全部</UiButton>
       </template>
@@ -122,7 +126,9 @@ function rowKey(finding: SecurityFinding): string {
       />
       <div v-else class="event-list">
         <article v-for="item in recent" :key="rowKey(item)" class="event-row">
-          <StatusTag :tone="tone(item.severity)" :text="labels[item.severity] ?? item.severity" />
+          <UiTag size="small" :color="statusColor(tone(item.severity))">
+            {{ labels[item.severity] ?? item.severity }}
+          </UiTag>
           <div class="event-main">
             <strong>{{ item.title }}</strong>
             <span class="hint">{{ item.detail }}</span>
@@ -170,34 +176,25 @@ function rowKey(finding: SecurityFinding): string {
   margin-top: var(--sp-16);
 }
 
+/* Severity is the number's colour, not a second card per count: the card that
+   holds the strip is already Arco's. */
 .risk-item {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-left-width: 3px;
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
-.risk-item.is-high {
-  border-left-color: rgb(var(--danger-6));
-  background: rgba(var(--danger-6), 0.05);
+.risk-item.is-high .risk-value {
+  color: rgb(var(--danger-6));
 }
 
-.risk-item.is-medium {
-  border-left-color: rgb(var(--warning-6));
-  background: rgba(var(--warning-6), 0.05);
+.risk-item.is-medium .risk-value {
+  color: rgb(var(--warning-6));
 }
 
-.risk-item.is-low {
-  border-left-color: rgb(var(--primary-6));
-}
-
-.risk-item.is-info {
-  border-left-color: var(--color-border-3);
+.risk-item.is-low .risk-value {
+  color: rgb(var(--primary-6));
 }
 
 .risk-value {
@@ -229,6 +226,7 @@ function rowKey(finding: SecurityFinding): string {
   min-height: 0;
   flex-direction: column;
   gap: var(--sp-8);
+  margin: 0;
 }
 
 .event-row {
@@ -236,10 +234,13 @@ function rowKey(finding: SecurityFinding): string {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.event-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .event-main {
@@ -254,15 +255,6 @@ function rowKey(finding: SecurityFinding): string {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
   overflow-wrap: anywhere;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 1200px) {

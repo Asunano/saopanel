@@ -17,8 +17,11 @@ import (
 	"saopanel/internal/auth"
 	"saopanel/internal/config"
 	"saopanel/internal/core/approval"
+	"saopanel/internal/core/dbpassword"
+	"saopanel/internal/core/dockerregistry"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/sse"
+	"saopanel/internal/core/sshtargets"
 	"saopanel/pkg/tool"
 )
 
@@ -40,11 +43,15 @@ type Options struct {
 	Commit  string
 	DataDir string
 	DB      Pinger
-	Invoker Invoker
-	Nodes   NodeLister
-	Modules ModuleLister
-	Auth    Auth
-	Limiter *auth.Limiter
+	// DBPasswords is the panel's encrypted store of database passwords it
+	// created. Nil answers 503 on reveal; writes still work and simply cannot be
+	// revealed later.
+	DBPasswords *dbpassword.Store
+	Invoker     Invoker
+	Nodes       NodeLister
+	Modules     ModuleLister
+	Auth        Auth
+	Limiter     *auth.Limiter
 	// Require2FAOnPublic is the effective public-bind policy: a non-loopback
 	// listener with security.require_2fa_on_public (the default) turned on.
 	// It is computed at startup so the transport never re-implements the
@@ -59,15 +66,30 @@ type Options struct {
 	DevMode bool
 	// Agent handles the /agent WebSocket upgrade (the node hub).
 	Agent http.Handler
+	// Tunnel handles the /agent/tunnel WebSocket upgrade (P8-3 data plane).
+	// Nil answers 503; no caller reaches it without an authenticated nct_.
+	Tunnel http.Handler
 	// Gate is the one-time entrance (06 §3.2.1). Nil disables it entirely,
 	// which is what the router tests and `-dev` builds want.
-	Gate Entrance
-	// Jobs is the job runtime; nil answers 503 instead of pretending to queue.
-	Jobs JobService
+	ClientKeys ClientKeySource
+	Gate       Entrance
 	// Streams bounds the SSE connections (01 §1.7).
 	Streams *sse.Hub
 	// Approvals is the human gate for write tools; nil answers 503.
 	Approvals ApprovalService
+	// BFF proxies node-scoped reads to the agent's loopback API. Nil answers
+	// 503: a panel without it must not pretend the node is offline.
+	BFF InventoryBFF
+	// Docker is the panel policy the v1 Docker routes must resolve, copied from
+	// the module's configuration at startup. Nil is treated as disabled, so a
+	// wiring mistake closes the surface instead of opening it.
+	Docker *DockerPolicy
+	// Registries is the panel-owned private registry catalogue (P10 T3). It is
+	// panel state, not agent state: nil answers 503 without touching a node.
+	Registries *dockerregistry.Store
+	// SSH serves external SSH targets. They are not nodes: the panel dials
+	// them itself, so the service lives in the panel process. Nil answers 503.
+	SSH *sshtargets.Service
 	// PHPMyAdminURL overrides the loopback phpMyAdmin vhost. An empty value
 	// uses the app package's 127.0.0.1:8081; tests point it at an httptest
 	// server. Only loopback targets are accepted.
@@ -83,6 +105,19 @@ type Options struct {
 	// PanelTLS reports the optional HTTPS listener. A nil provider omits the
 	// field; startup passes a live snapshot even when the feature is off.
 	PanelTLS PanelTLSStatusFunc
+	// PanelListen is the configured host:port the panel serves on. The firewall
+	// BFF reads only its port to guard the panel itself across a scheduled
+	// change; an unparsable or empty value falls back to 22/80/443.
+	PanelListen string
+	// PanelID is the configured panel.id (P8-4). A forced writer-lease takeover
+	// names this identity as the new holder, never a client-supplied one. An
+	// empty value is a wiring bug: the force handler refuses it instead of
+	// leasing under an empty holder.
+	PanelID string
+	// OverviewTimeout bounds the master's read-only pull from a direct node's
+	// secondary panel. Zero keeps the 5s default; tests shorten it to prove the
+	// timeout mapping without a slow case.
+	OverviewTimeout time.Duration
 	// network is built from AllowedIPs/TrustedProxies. networkErr is a
 	// fail-closed state: startup config validation should make it impossible,
 	// but a directly constructed Options must not silently become unrestricted.
@@ -112,8 +147,11 @@ func New(o Options) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer) // per-request recover: one panic never kills the panel
+	// RequestID/Recoverer wrap everything. Host-based Relay-Panel sits before
+	// every master middleware: a visitor to a secondary panel's subdomain must
+	// get that panel's own login page, not the master entrance gate/CSRF/
+	// security headers. Unknown Hosts fall through unchanged.
+	r.Use(middleware.RequestID, middleware.Recoverer, o.relayHostMiddleware())
 	r.Use(securityHeaders)
 	// The access log sits outside the gate so a 404 at the door is recorded
 	// (with the entrance segment scrubbed); activity sits inside it so a
@@ -136,13 +174,12 @@ func New(o Options) http.Handler {
 	// imports modules.
 	r.HandleFunc("/mcp", o.handleRootMCP)
 
-	// Agents dial out to this endpoint; the token is the only credential.
+	// Agents dial out to these endpoints; the token is the only credential.
+	// /agent is the control link and /agent/tunnel the data plane (P8-3).
 	r.Get("/agent", o.handleAgent)
+	r.Get("/agent/tunnel", o.handleTunnel)
 
-	// phpMyAdmin is a loopback-only vhost from the app store. The panel is the
-	// authenticated front door: it strips /phpmyadmin before proxying, so the
-	// database login page and its cookies never need to be exposed directly.
-	mountPHPMyAdmin(r, o)
+	mountFrontProxies(r, o)
 
 	// Everything else is the SPA. A path under /api never falls through to it:
 	// an unknown endpoint must be a JSON 404, not an HTML page.
@@ -152,6 +189,45 @@ func New(o Options) http.Handler {
 		r.NotFound(notFound)
 	}
 	return r
+}
+
+// mountFrontProxies registers the forwarder that is neither the API nor the
+// SPA. phpMyAdmin is a loopback-only vhost from the app store: the panel is its
+// authenticated front door and strips /phpmyadmin before proxying, so the
+// database login page is never exposed directly.
+//
+// Relay-Panel is not here: P8-4b2b dispatches it on Host before the master's
+// middleware chain (relayHostMiddleware), because a subdomain entry must not
+// carry the master's session/CSRF/gate semantics. The old /relay/{nodeID}/
+// path proxy is retired and answers 404.
+func mountFrontProxies(r chi.Router, o Options) {
+	mountPHPMyAdmin(r, o)
+	mountRelayPathRetired(r)
+	mountRetiredPageRoutes(r)
+}
+
+// mountRelayPathRetired keeps a stale bookmark from falling through to the SPA
+// with a confusing HTML page. It never proxies: Host-based Relay-Panel is the
+// only relay entry.
+func mountRelayPathRetired(r chi.Router) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "relay_path_proxy_removed",
+			"Relay-Panel now uses an independent Host; use https://<relay_host>/")
+	})
+	r.Handle("/relay", h)
+	r.Handle("/relay/*", h)
+}
+
+// mountRetiredPageRoutes answers 404 for a page the panel no longer has. Without
+// this the SPA fallback returns index.html and the client-side catch-all
+// redirects to the home page, which hides the removal instead of reporting it.
+func mountRetiredPageRoutes(r chi.Router) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "page_removed",
+			"this page has been removed; use the sidebar")
+	})
+	r.Handle("/takeover", h)
+	r.Handle("/takeover/*", h)
 }
 
 // withApprovalActor carries the authenticated principal (name, role, and the
@@ -181,16 +257,24 @@ func mountAPI(r chi.Router, o Options) {
 		r.Post("/auth/login", o.handleLogin)
 		r.Post("/auth/login/2fa", o.handleLoginSecondFactor)
 		r.Post("/auth/logout", o.handleLogout)
+		// Token reset is intentionally outside requireAuth (the user cannot log
+		// in) and outside CSRF: the token in the body is the credential, not a
+		// cookie. The entrance form is the second, gate-native path.
+		r.Post("/auth/password/reset", o.handleResetWithToken)
 
 		r.Group(func(r chi.Router) {
 			r.Use(o.requireAuth)
-			r.Get("/nodes", o.handleNodes)
+			mountNodes(r, o)
 			r.Get("/modules", o.handleModules)
 			r.Post("/invoke", o.handleInvoke)
 			r.Post("/nodes/{id}/invoke", o.handleNodeInvoke)
+			r.Get("/nodes/{id}/inventory", o.handleNodeInventory)
+			mountAgentUploadRoutes(r, o)
+			mountAgentReadRoutes(r, o)      // P2a node file/log reads proxy to the agent
+			mountSSHTargetRoutes(r, o)      // P9-4 external SSH targets and their terminal
+			mountDockerRegistryRoutes(r, o) // P10 T3 panel-owned registry catalogue
 			mountApprovals(r, o)
 			mountModuleHandlers(r, o)
-			mountJobs(r, o)
 			r.Get("/stream/metrics", o.handleStreamMetrics)
 
 			// Entrance settings (06 §3.2.1). The path is read-only here; only
@@ -199,19 +283,7 @@ func mountAPI(r chi.Router, o Options) {
 			r.With(o.requireAdminSession).Put("/security/entrance", o.handleEntrancePut)
 			r.With(o.requireAdminSession).Post("/security/entrance/reset", o.handleEntranceReset)
 
-			// Per-account TOTP. Every signed-in human may manage its own
-			// factor, including viewer/operator accounts; an API key may not.
-			// A restricted session may reach exactly these routes.
-			r.With(o.requireInteractiveSession).Get("/auth/2fa/status", o.handleTOTPStatus)
-			r.With(o.requireInteractiveSession).Post("/auth/2fa/setup", o.handleTOTPSetup)
-			r.With(o.requireInteractiveSession).Post("/auth/2fa/enable", o.handleTOTPEnable)
-			r.With(o.requireInteractiveSession).Post("/auth/2fa/disable", o.handleTOTPDisable)
-			r.With(o.requireInteractiveSession).Post("/auth/2fa/recovery-codes", o.handleRegenerateRecoveryCodes)
-
-			// Device inventory for the signed-in administrator. The public id
-			// is opaque and unrelated to the cookie (0031).
-			r.With(o.requireAdminSession).Get("/auth/sessions", o.handleListSessions)
-			r.With(o.requireAdminSession).Delete("/auth/sessions/{id}", o.handleRevokeSession)
+			mountAccountRoutes(r, o)
 
 			// Multi-user accounts and script API keys (v1.x). Every route is
 			// administrator-only: an operator cannot mint a stronger identity.
@@ -220,6 +292,7 @@ func mountAPI(r chi.Router, o Options) {
 			r.With(o.requireAdminSession).Patch("/auth/users/{id}", o.handleUpdateUser)
 			r.With(o.requireAdminSession).Delete("/auth/users/{id}", o.handleDeleteUser)
 			r.With(o.requireAdminSession).Post("/auth/users/{id}/password", o.handleResetUserPassword)
+			r.With(o.requireAdminSession).Post("/auth/users/{id}/password-reset-token", o.handleIssuePasswordResetToken)
 			r.With(o.requireAdminSession).Get("/auth/api-keys", o.handleListAPIKeys)
 			r.With(o.requireAdminSession).Post("/auth/api-keys", o.handleCreateAPIKey)
 			r.With(o.requireAdminSession).Delete("/auth/api-keys/{id}", o.handleRevokeAPIKey)
@@ -242,8 +315,8 @@ func mountModuleHandlers(r chi.Router, o Options) {
 	}
 	for name, h := range hp.HTTPHandlers() {
 		// chi Mount only rewrites the path for chi sub-routers. A module's
-		// plain http.ServeMux would still see "/api/file/upload" and answer
-		// 404 on its own patterns ("POST /upload"), so strip the mount prefix
+		// plain http.ServeMux would still see "/api/docker/status" and answer
+		// 404 on its own patterns ("GET /status"), so strip the mount prefix
 		// before handing the request over.
 		// The actor travels with the mount: a module may not import this
 		// package, so this is the only place that knows both the session and
@@ -256,22 +329,18 @@ func mountModuleHandlers(r chi.Router, o Options) {
 
 // Modules whose HTTP write surface stays administrator-only even for an
 // operator. Most modules already hardcode this; centralising it here also
-// covers site/appstore/cron, which used to trust "authenticated" alone.
+// covers modules whose handler trusts "authenticated" alone. Only modules that
+// still exist belong here: a P7 deletion removes both the module and its entry,
+// so this map cannot silently keep gating a mount nobody serves.
 var moduleAdminWrites = map[string]bool{
-	"ai": true, "appstore": true, "cron": true, "site": true,
-	"file": true, "database": true, "security": true, "docker": true,
-	"monitor": true, "redis": true, "system": true, "takeover": true,
-	"terminal": true, "logs": true,
+	"ai": true, "security": true, "docker": true,
+	"monitor": true, "terminal": true,
 }
 
 // Modules that are administrator-session-only for every method. AI turns run
 // tools with the in-process principal, so an operator must not reach the chat
 // at all until role is threaded through the loop.
 var moduleAdminOnly = map[string]bool{"ai": true, "settings": true}
-
-// Interactive-only writes: a script key must not run shell tasks or rewrite
-// panel.yaml, even with the destructive scope.
-var moduleInteractiveWrites = map[string]bool{"cron": true, "settings": true}
 
 // moduleHTTPGate is the one place that knows a module's HTTP method risk. It
 // is deliberately conservative: a viewer never writes, a non-destructive key
@@ -305,11 +374,6 @@ func (o Options) moduleHTTPGate(module string, next http.Handler) http.Handler {
 		if u.APIKey && !auth.AllowsDestructive(u.Scopes) {
 			writeError(w, http.StatusForbidden, "permission_denied",
 				"this api key may not write module HTTP endpoints without the destructive scope")
-			return
-		}
-		if moduleInteractiveWrites[module] && u.APIKey {
-			writeError(w, http.StatusForbidden, "session_required",
-				"this module requires an interactive administrator session")
 			return
 		}
 		if moduleAdminWrites[module] && !auth.IsAdmin(u.Role) {

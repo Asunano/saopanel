@@ -1,16 +1,11 @@
 package main
 
 // Docker management needs the node link but not the security center. Keeping
-// this handover in its own file mirrors the Redis wiring and avoids touching
-// unrelated module assembly.
+// this handover in its own file avoids touching unrelated module assembly.
 
 import (
-	"context"
-	"sort"
-
 	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/registry"
-	appstorepkg "saopanel/internal/modules/appstore"
 	dockerpkg "saopanel/internal/modules/docker"
 	terminalpkg "saopanel/internal/modules/terminal"
 )
@@ -29,45 +24,25 @@ func wireDockerNode(reg *registry.Registry, hub *nodehub.Hub) {
 	}
 	m.SetAgent(hub)
 	m.SetTerminal(terminalIssuerFor(reg))
-	wireAppstoreDocker(reg, m)
+	// The docker module owns the container allowlist, so it also answers the
+	// terminal socket's re-check. A missing terminal module is harmless: the
+	// issuer handover above already reports it.
+	setTerminalContainerPolicy(reg, m)
 }
 
-// wireAppstoreDocker gives runtime: docker app cards a live state projection
-// without making either module import the other. The adapter owns the mapping;
-// the appstore module only sees the small ContainerStatus value.
-func wireAppstoreDocker(reg *registry.Registry, dockerModule *dockerpkg.Module) {
-	module, ok := reg.Get(appstorepkg.Name)
+// setTerminalContainerPolicy hands the terminal module the docker module's
+// AuthorizeContainer. Without this handover a container ticket is refused at
+// the WebSocket instead of dialled, which is the fail-closed default.
+func setTerminalContainerPolicy(reg *registry.Registry, policy terminalpkg.ContainerPolicy) {
+	module, ok := reg.Get(terminalpkg.Name)
 	if !ok {
 		return
 	}
-	store, ok := module.(*appstorepkg.Module)
+	t, ok := module.(*terminalpkg.Module)
 	if !ok {
 		return
 	}
-	store.SetContainerStatus(appDockerStatus{module: dockerModule})
-}
-
-type appDockerStatus struct {
-	module *dockerpkg.Module
-}
-
-func (a appDockerStatus) AppContainerStatus(ctx context.Context, appID, name string) (appstorepkg.ContainerStatus, error) {
-	detail, err := a.module.AppContainer(ctx, appID, name)
-	if err != nil {
-		return appstorepkg.ContainerStatus{}, err
-	}
-	ports := make([]int, 0, len(detail.Ports))
-	seen := map[int]bool{}
-	for _, port := range detail.Ports {
-		if port.PublicPort > 0 && !seen[port.PublicPort] {
-			seen[port.PublicPort] = true
-			ports = append(ports, port.PublicPort)
-		}
-	}
-	sort.Ints(ports)
-	return appstorepkg.ContainerStatus{
-		State: detail.State, Health: detail.Health, Image: detail.Image, Ports: ports,
-	}, nil
+	t.SetContainerPolicy(policy)
 }
 
 // terminalIssuerFor adapts the terminal module to the docker module's one-method

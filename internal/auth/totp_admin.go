@@ -95,11 +95,15 @@ func (s *Service) hasTOTPCiphertext(ctx context.Context) (bool, error) {
 // account. User disable/delete calls it directly as well as relying on the
 // foreign-key cascade, so an older database handle cannot keep a stale factor.
 func (s *Service) clearUserSecondFactor(ctx context.Context, userID int64) error {
-	if _, err := s.db.ExecContext(ctx,
+	return clearUserSecondFactorOn(ctx, s.db, userID)
+}
+
+func clearUserSecondFactorOn(ctx context.Context, ex passwordResetExecer, userID int64) error {
+	if _, err := ex.ExecContext(ctx,
 		`DELETE FROM auth_totp WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("auth: clear TOTP: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := ex.ExecContext(ctx,
 		`DELETE FROM auth_recovery_codes WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("auth: clear recovery codes: %w", err)
 	}

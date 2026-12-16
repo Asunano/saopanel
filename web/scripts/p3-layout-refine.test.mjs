@@ -57,13 +57,17 @@ test('settings keeps categories close to the page header and drops the two-colum
 })
 
 test('dangerous docker settings keep a typed confirmation and a warning surface', () => {
-  const docker = read('src/views/settings/components/DockerAccessCard.vue')
+  // Docker access is a module switch on the Docker page now; the typed
+  // confirmation moved with it and the settings access tab carries no Docker
+  // surface at all.
+  const docker = read('src/views/docker/components/DockerAccessSettings.vue')
   const access = read('src/views/settings/components/AccessNetworkCard.vue')
-  assert.match(docker, /class="docker-access-section"/)
-  assert.match(docker, /docker-access-section[\s\S]*?border-color/)
-  assert.match(access, /<UiTypedConfirm/)
-  assert.match(access, /允许所有容器/)
-  assert.match(access, /@confirm="confirmAllowAll"/)
+  assert.match(docker, /Docker socket 等同 root 权限/)
+  assert.match(docker, /<UiTypedConfirm/)
+  assert.match(docker, /允许所有容器/)
+  assert.match(docker, /@confirm="confirmAllowAll"/)
+  assert.match(docker, /class="allow-all"/)
+  assert.doesNotMatch(access, /<DockerAccess|allow_all_containers/)
 })
 
 test('system tabs fill the viewport and both tables share one internal-scroll surface', () => {

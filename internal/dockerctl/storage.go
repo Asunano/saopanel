@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -60,6 +61,7 @@ func (c *Client) ListVolumesPage(ctx context.Context, q string, limit, offset in
 	if err := decodeResponse(resp, &body); err != nil {
 		return protocol.DockerVolumeList{}, err
 	}
+	users, _ := c.volumeUsers(ctx)
 	rows := make([]protocol.DockerVolume, 0, len(body.Volumes))
 	for _, row := range body.Volumes {
 		if q != "" && !strings.Contains(strings.ToLower(row.Name), strings.ToLower(q)) {
@@ -68,10 +70,76 @@ func (c *Client) ListVolumesPage(ctx context.Context, q string, limit, offset in
 		rows = append(rows, protocol.DockerVolume{
 			Name: row.Name, Driver: row.Driver, Mountpoint: row.Mountpoint,
 			CreatedAt: row.CreatedAt, Scope: row.Scope, Labels: row.Labels,
+			UsedBy: users[row.Name], Anonymous: anonymousVolume(row),
 		})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	return pageVolumes(rows, limit, offset), nil
+}
+
+// dockerVolumeAnonymousLabel is the label Docker sets on a volume it created
+// for one container. The 64-hex name check covers older daemons.
+const dockerVolumeAnonymousLabel = "com.docker.volume.anonymous"
+
+var volumeHexName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func anonymousVolume(row dockerVolumeRaw) bool {
+	if _, ok := row.Labels[dockerVolumeAnonymousLabel]; ok {
+		return true
+	}
+	return volumeHexName.MatchString(row.Name)
+}
+
+// volumeUsers maps each named volume to the container names that mount it. The
+// scan is one all=1 container list; a failure is not fatal (the page still
+// shows the volume, just without attribution).
+func (c *Client) volumeUsers(ctx context.Context) (map[string][]string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/containers/json",
+		url.Values{"all": {"1"}}, nil, protocol.CodeDockerContainerNotFound)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Names  []string `json:"Names"`
+		Mounts []struct {
+			Type string `json:"Type"`
+			Name string `json:"Name"`
+		} `json:"Mounts"`
+	}
+	if err := decodeResponse(resp, &rows); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, 8)
+	for _, row := range rows {
+		name := ""
+		if len(row.Names) > 0 {
+			name = cleanName(row.Names[0])
+		}
+		for _, mount := range row.Mounts {
+			if mount.Type != "volume" || mount.Name == "" || name == "" {
+				continue
+			}
+			out[mount.Name] = append(out[mount.Name], name)
+		}
+	}
+	for name := range out {
+		sort.Strings(out[name])
+		out[name] = dedupeStrings(out[name])
+	}
+	return out, nil
+}
+
+func dedupeStrings(values []string) []string {
+	if len(values) < 2 {
+		return values
+	}
+	out := values[:1]
+	for _, value := range values[1:] {
+		if value != out[len(out)-1] {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func pageVolumes(rows []protocol.DockerVolume, limit, offset int) protocol.DockerVolumeList {
@@ -87,7 +155,6 @@ func pageVolumes(rows []protocol.DockerVolume, limit, offset int) protocol.Docke
 		end = len(rows)
 	}
 	out.Volumes = rows[offset:end]
-	out.Count = len(out.Volumes)
 	out.Limit, out.Offset, out.HasMore = limit, offset, end < len(rows)
 	return out
 }
@@ -113,7 +180,8 @@ func (c *Client) CreateVolume(ctx context.Context, name string) (protocol.Docker
 	}, nil
 }
 
-// RemoveVolume requires the volume name as typed confirmation.
+// RemoveVolume requires the volume name as typed confirmation. A 404 keeps
+// docker_container_not_found: the protocol has no volume-specific code.
 func (c *Client) RemoveVolume(ctx context.Context, name, confirm string, force bool) (protocol.DockerVolumeRemoveResult, error) {
 	name, err := NormalizeStorageName(name, "存储卷名")
 	if err != nil {
@@ -166,6 +234,10 @@ func (c *Client) CreateNetwork(ctx context.Context, name, driver string) (protoc
 	if err := decodeResponse(resp, &out); err != nil {
 		return protocol.DockerNetworkCreateResult{}, err
 	}
+	// The next list must show the network this call just created; a cached
+	// three-second-old list would also make RemoveNetwork resolve a name that
+	// is not there yet.
+	c.invalidateNetworkCache()
 	return protocol.DockerNetworkCreateResult{
 		ID: out.ID, Name: name, Driver: "bridge", Warning: out.Warning,
 	}, nil

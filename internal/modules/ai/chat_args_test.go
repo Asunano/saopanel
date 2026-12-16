@@ -42,7 +42,7 @@ func TestApprovalFrameCarriesFullArgs(t *testing.T) {
 // the model is told to split it, and the UI can never approve an invisible tail.
 func TestOversizeApprovalArgsAreRefused(t *testing.T) {
 	dir := t.TempDir()
-	content := strings.Repeat("y", 20000)
+	content := strings.Repeat("y", 70000)
 	args := `{"path":"` + dir + `/demo.txt","content":"` + content + `"}`
 	model := newModel(t, toolCall("call_1", "file.write", args), text("split it"))
 	h := newHarnessAt(t, dir, model, nil)

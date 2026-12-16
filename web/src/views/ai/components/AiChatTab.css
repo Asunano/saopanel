@@ -25,7 +25,7 @@
 }
 
 .chat-main.has-history {
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: var(--size-260) minmax(0, 1fr);
 }
 
 .chat-main > * {
@@ -33,18 +33,17 @@
   min-height: 0;
 }
 
-/* The transcript and the composer share one readable column. At 1440px the
-   page no longer gives half of it away to a context sidebar that only names
-   the model; that panel is a drawer now. */
+/* The transcript and the composer share one full-width column. The history
+   rail is the only fixed column; everything else uses the remaining width
+   with one shared inline gutter so header, thread and composer line up. */
 .chat-column {
   display: flex;
   width: 100%;
-  max-width: 880px;
   min-width: 0;
   min-height: 0;
-  margin-inline: auto;
+  padding-inline: var(--sp-24);
   flex-direction: column;
-  gap: var(--sp-8);
+  gap: var(--sp-12);
 }
 
 .chat-alert {
@@ -67,7 +66,11 @@
   }
 
   .chat-column {
-    max-width: none;
+    padding-inline: 0;
     gap: var(--sp-8);
   }
+}
+
+.chat-skeleton {
+  padding: var(--sp-16);
 }

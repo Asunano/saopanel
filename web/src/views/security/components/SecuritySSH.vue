@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import type { SSHAudit } from '../../../api/security'
-import { StatusTag, UiAlert, UiCard, UiDescriptions, UiEmpty, type StatusTone } from '../../../components/ui'
+import {
+  UiAlert,
+  UiCard,
+  UiDescriptions,
+  UiEmpty,
+  UiTag,
+  statusColor,
+  type StatusTone,
+} from '../../../components/ui'
 import SecuritySSHHarden from './SecuritySSHHarden.vue'
 
 const props = withDefaults(
@@ -38,7 +46,7 @@ function settingsRows() {
 
 <template>
   <div class="ssh-stack">
-    <UiCard v-if="audit" :bordered="false" title="SSH 配置审计">
+    <UiCard v-if="audit" title="SSH 配置审计">
       <UiAlert v-if="!ssh.available" type="warning" title="SSH 配置不可用">
         {{ ssh.reason }}
       </UiAlert>
@@ -55,10 +63,9 @@ function settingsRows() {
         <div v-else class="check-list">
           <article v-for="check in ssh.checks" :key="check.key" class="check">
             <div class="check-head">
-              <StatusTag
-                :tone="tone[check.status] ?? 'neutral'"
-                :text="label[check.status] ?? check.status"
-              />
+              <UiTag size="small" :color="statusColor(tone[check.status] ?? 'neutral')">
+                {{ label[check.status] ?? check.status }}
+              </UiTag>
               <strong class="mono">{{ check.key }}</strong>
               <span class="mono">{{ check.value }}</span>
             </div>
@@ -100,10 +107,13 @@ function settingsRows() {
 }
 
 .check {
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
+  padding-bottom: var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.check:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .check-head {
@@ -117,8 +127,4 @@ function settingsRows() {
   margin: var(--sp-8) 0;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

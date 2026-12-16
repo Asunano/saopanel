@@ -16,6 +16,13 @@ type errorEnvelope struct {
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// The writer-lease conflict is the one error the client can act on without
+	// a second request: the current holder, epoch and expiry travel with it
+	// (P8-4). Omitted for every other error, so existing bodies are unchanged.
+	NodeID        string `json:"node_id,omitempty"`
+	HolderPanelID string `json:"holder_panel_id,omitempty"`
+	Epoch         int64  `json:"epoch,omitempty"`
+	ExpiresAt     string `json:"expires_at,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

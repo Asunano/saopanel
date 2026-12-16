@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Account creation for one server-first database. Unlike the legacy source
-// dialog there is no approval nonce: a signed-in administrator is the gate.
+// dialog there is no approval nonce: a signed-in administrator is the gate. The
+// password is stored encrypted after the agent accepts the account, so the
+// account row can reveal it again (P9-2 §3.1.3).
 import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
@@ -93,7 +95,7 @@ watch(
     <template v-if="created">
       <UiAlert type="success">
         账号 {{ created.user }}<span v-if="created.host">@{{ created.host }}</span>
-        已创建。密码只显示这一次，关闭后无法取回。
+        已创建。密码已加密保存在面板，之后可在账号列表反复点击显示。
       </UiAlert>
       <MaskedSecret :value="created.password" />
       <p class="hint">下一步去「授权」为该账号选择数据库和权限。</p>
@@ -123,7 +125,7 @@ watch(
           <UiInputPassword v-model="password" autocomplete="new-password" />
           <UiButton size="small" @click="password = randomPassword()">随机生成</UiButton>
         </div>
-        <span class="hint">8..256 字节；面板不会记录或回显已保存的密码。</span>
+        <span class="hint">8..256 字节；创建成功后密码加密保存在面板，可反复显示。</span>
       </div>
       <UiAlert type="info">
         创建会直接提交给数据库服务器，不经过 AI 审批。账号创建后不会自动授权。
@@ -170,8 +172,4 @@ watch(
   margin-top: var(--sp-16);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

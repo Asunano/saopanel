@@ -5,6 +5,7 @@ package docker
 // the other: the composition root hands one an issuer.
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -24,6 +25,22 @@ func (m *Module) SetTerminal(issuer TerminalIssuer) {
 	m.mu.Lock()
 	m.terminal = issuer
 	m.mu.Unlock()
+}
+
+// AuthorizeContainer is the terminal module's socket-time re-check. It re-reads
+// the container and applies the same allowedDetail rule handleTerminal used
+// before minting, so a ticket can never open a shell on a container this module
+// would not manage now. *terminal.Module's ContainerPolicy interface is this
+// method.
+func (m *Module) AuthorizeContainer(ctx context.Context, container string) error {
+	detail, err := m.inspectContainer(ctx, container)
+	if err != nil {
+		return err
+	}
+	if !m.allowedDetail(detail) {
+		return notAllowed(detail.Name)
+	}
+	return nil
 }
 
 func (m *Module) terminalIssuer() TerminalIssuer {

@@ -1,10 +1,37 @@
-// Host service and process management. Every call is an administrator-only
-// request to /api/system; the agent validates the same fixed vocabulary again.
+// Host service and process management. The agent owns both tables: every call
+// is the node's v1 API, proxied by /api/v1/services and /api/v1/processes. The
+// views still speak the row types they spoke before, so this file unwraps the
+// agent envelope and keeps the old error codes.
 
 import { ApiError, request } from '../api'
 
 const READ_TIMEOUT_MS = 30_000
 const ACTION_TIMEOUT_MS = 60_000
+
+interface V1Error {
+  code: string
+  message: string
+}
+
+interface V1Envelope<T> {
+  ok: boolean
+  data: T
+  error?: V1Error | null
+}
+
+// unwrapV1 is the one translation from the agent envelope to the old return
+// type. A 4xx/5xx already arrives as an ApiError from request(); the ok:false
+// branch covers a 200 the agent used to report a refused action.
+function unwrapV1<T>(body: V1Envelope<T> | null): T {
+  if (!body || body.ok !== true) {
+    throw new ApiError(
+      0,
+      body?.error?.code ?? 'internal',
+      body?.error?.message ?? '系统操作失败',
+    )
+  }
+  return body.data
+}
 
 export type ServiceAction =
   | 'start'
@@ -85,11 +112,12 @@ export async function listServices(
     limit: String(limit),
   })
   if (query.trim()) params.set('query', query.trim())
-  return request<SystemServicesResponse>(
-    `/api/system/services?${params.toString()}`,
+  const body = await request<V1Envelope<SystemServicesResponse>>(
+    `/api/v1/services?${params.toString()}`,
     {},
     READ_TIMEOUT_MS,
   )
+  return unwrapV1(body)
 }
 
 export async function serviceAction(
@@ -97,14 +125,15 @@ export async function serviceAction(
   action: ServiceAction,
   confirm = '',
 ): Promise<SystemServiceResult> {
-  return request<SystemServiceResult>(
-    `/api/system/services/${encodeURIComponent(unit)}/${action}`,
+  const body = await request<V1Envelope<SystemServiceResult>>(
+    `/api/v1/services/${encodeURIComponent(unit)}/${action}`,
     {
       method: 'POST',
       ...(confirm ? { body: JSON.stringify({ confirm }) } : {}),
     },
     ACTION_TIMEOUT_MS,
   )
+  return unwrapV1(body)
 }
 
 export async function listProcesses(
@@ -114,20 +143,22 @@ export async function listProcesses(
 ): Promise<SystemProcessesResponse> {
   const params = new URLSearchParams({ sort, limit: String(limit) })
   if (query.trim()) params.set('query', query.trim())
-  return request<SystemProcessesResponse>(
-    `/api/system/processes?${params.toString()}`,
+  const body = await request<V1Envelope<SystemProcessesResponse>>(
+    `/api/v1/processes?${params.toString()}`,
     {},
     READ_TIMEOUT_MS,
   )
+  return unwrapV1(body)
 }
 
 export async function killProcess(pid: number, confirm: string): Promise<SystemKillResult> {
   const params = new URLSearchParams({ confirm })
-  return request<SystemKillResult>(
-    `/api/system/processes/${pid}?${params.toString()}`,
+  const body = await request<V1Envelope<SystemKillResult>>(
+    `/api/v1/processes/${pid}?${params.toString()}`,
     { method: 'DELETE' },
     ACTION_TIMEOUT_MS,
   )
+  return unwrapV1(body)
 }
 
 const HINTS: Record<string, string> = {

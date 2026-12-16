@@ -13,10 +13,11 @@ import {
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiSkeleton,
+  UiTag,
+  statusColor,
   toast,
 } from '../../../components/ui'
 import { formatBytes } from '../../logs/format'
@@ -56,8 +57,8 @@ async function load() {
 async function runNow() {
   running.value = true
   try {
-    const res = await runPanelBackup()
-    toast.success(`已生成 ${res.backup.name}`)
+    const backup = await runPanelBackup()
+    toast.success(`已生成 ${backup.name}`)
     await load()
   } catch (e) {
     toast.error(e instanceof Error ? e.message : String(e))
@@ -95,11 +96,9 @@ onMounted(load)
         </template>
         <SettingsRow label="自动备份">
           <template #status>
-            <StatusTag
-              :tone="status.enabled ? 'success' : 'neutral'"
-              :text="status.enabled ? '已启用' : '已停用'"
-              dot
-            />
+            <UiTag size="small" :color="statusColor(status.enabled ? 'success' : 'neutral')">
+              {{ status.enabled ? '已启用' : '已停用' }}
+            </UiTag>
           </template>
           <span>默认保留 {{ status.keep }} 份，每日 {{ status.at }} 运行。</span>
         </SettingsRow>
@@ -123,7 +122,7 @@ onMounted(load)
               </span>
             </div>
             <div class="backup-side">
-              <StatusTag tone="success" :text="backup.integrity || '未校验'" />
+              <UiTag size="small" color="green">{{ backup.integrity || '未校验' }}</UiTag>
               <span class="hint mono">{{ shortHash(backup.sha256) }}</span>
               <a class="download" :href="panelBackupDownloadUrl(backup.name)">下载</a>
             </div>
@@ -131,22 +130,23 @@ onMounted(load)
         </div>
       </SettingsSection>
 
-      <div class="danger-zone">
-        <SettingsSection
-          title="恢复（危险）"
-          description="恢复会替换当前数据库；面板不会在运行中执行这一步。"
-          :show-footer="false"
-        >
-          <UiAlert type="warning" title="恢复前先停服务">
-            确认源文件 sha256、完整性检查和 schema 兼容后才会写入，并把当前库移到
-            <code>.pre-restore-*</code> 作为回滚点。
-          </UiAlert>
-          <pre class="command">{{ status.backups[0] ? restoreCommand(status.backups[0]) : 'sudo saopanel restore --recover --yes' }}</pre>
-          <p class="hint">
-            <code>--recover</code> 不带 <code>--from</code> 时会选择最新一份通过校验的备份；它不会静默创建空库。
-          </p>
-        </SettingsSection>
-      </div>
+      <!-- The danger boundary is the section's own header tone, not a border
+           drawn from this page's stylesheet. -->
+      <SettingsSection
+        title="恢复（危险）"
+        description="恢复会替换当前数据库；面板不会在运行中执行这一步。"
+        :show-footer="false"
+        header-tone="danger"
+      >
+        <UiAlert type="warning" title="恢复前先停服务">
+          确认源文件 sha256、完整性检查和 schema 兼容后才会写入，并把当前库移到
+          <code>.pre-restore-*</code> 作为回滚点。
+        </UiAlert>
+        <pre class="command">{{ status.backups[0] ? restoreCommand(status.backups[0]) : 'sudo saopanel restore --recover --yes' }}</pre>
+        <p class="hint">
+          <code>--recover</code> 不带 <code>--from</code> 时会选择最新一份通过校验的备份；它不会静默创建空库。
+        </p>
+      </SettingsSection>
     </div>
   </template>
 </template>
@@ -165,11 +165,6 @@ onMounted(load)
   line-height: 1.5;
 }
 
-.danger-zone {
-  padding-top: var(--sp-8);
-  border-top: 1px solid rgba(var(--danger-6), 0.24);
-}
-
 .backups {
   display: flex;
   flex-direction: column;
@@ -182,9 +177,12 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
-  padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--color-border-1);
+}
+
+.backup:last-child {
+  border-bottom: 0;
 }
 
 .backup-main,

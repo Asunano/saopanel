@@ -8,6 +8,8 @@
 // provider_not_configured, 422 args_invalid) and is thrown as AiRequestError so
 // the view can show a banner instead of an empty answer.
 
+import type { AttachmentRef } from './aiAttachments'
+
 export interface AiEvent {
   name: string
   data: Record<string, unknown>
@@ -18,6 +20,9 @@ export class AiRequestError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The decoded error body, when the server sent one. A 409
+     * conversation_conflict carries the current `updated_at` here. */
+    readonly payload: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -32,7 +37,13 @@ async function* stream(path: string, body: unknown, signal?: AbortSignal): Async
     signal,
   })
   if (!response.ok) throw await failure(response)
+  const sessionId = (response.headers.get('X-AI-Session') ?? '').trim()
   if (!response.body) throw new AiRequestError(response.status, 'no_stream', '响应没有可读取的流')
+  // The server names the conversation in this response header before the
+  // first SSE frame, so the browser can bind its draft to the session while
+  // the answer is still streaming. Older servers omit it: no synthetic frame,
+  // and the id still arrives on the `done` frame.
+  if (sessionId) yield { name: 'session', data: { session_id: sessionId } }
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -74,14 +85,17 @@ function parseFrame(raw: string): AiEvent | null {
 async function failure(response: Response): Promise<AiRequestError> {
   let code = `http_${response.status}`
   let message = response.statusText || '请求失败'
+  let payload: Record<string, unknown> = {}
   try {
-    const body = (await response.json()) as { error?: { code?: string; msg?: string } }
-    if (body.error?.code) code = body.error.code
-    if (body.error?.msg) message = body.error.msg
+    const body = (await response.json()) as Record<string, unknown>
+    if (body && typeof body === 'object') payload = body
+    const error = body?.error as { code?: string; msg?: string } | undefined
+    if (error?.code) code = error.code
+    if (error?.msg) message = error.msg
   } catch {
     // A proxy answered with HTML; the status is all we have.
   }
-  return new AiRequestError(response.status, code, message)
+  return new AiRequestError(response.status, code, message, payload)
 }
 
 /** Start (or continue) a conversation. `history` is only used when the server
@@ -97,18 +111,36 @@ export function startChat(
   history: AiMessage[] = [],
   signal?: AbortSignal,
   nodeId = '',
+  attachmentIds: string[] = [],
+  // Access mode for this turn. Empty means "whatever the conversation saved",
+  // which is what an older backend understands too (it ignores the field).
+  accessMode = '',
 ) {
   return stream('/api/ai/chat', {
     message,
     session_id: sessionId,
     ...(history.length ? { messages: history } : {}),
     ...(nodeId ? { node_id: nodeId } : {}),
+    // P9-6: files travel by id. The bytes already live on the pinned node, so
+    // the chat body never grows with an attachment.
+    ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
+    ...(accessMode ? { access_mode: accessMode } : {}),
   }, signal)
 }
 
-/** Answer a pending approval; the same stream continues the turn. */
-export function approve(approvalId: string, decision: 'approve' | 'deny', signal?: AbortSignal) {
-  return stream('/api/ai/approve', { approval_id: approvalId, decision }, signal)
+/** Answer a pending approval; the same stream continues the turn.
+ * `scope=turn` allows the rest of this turn's plan, `call` allows one call. */
+export function approve(
+  approvalId: string,
+  decision: 'approve' | 'deny',
+  scope: '' | 'turn' | 'call' = '',
+  signal?: AbortSignal,
+) {
+  return stream('/api/ai/approve', {
+    approval_id: approvalId,
+    decision,
+    ...(scope ? { scope } : {}),
+  }, signal)
 }
 
 // ---------------------------------------------------------------------------
@@ -357,6 +389,8 @@ export async function testProvider(input: ProviderTestInput): Promise<ProviderTe
 export interface ConversationItem {
   id: number
   role: 'user' | 'assistant' | 'tool' | 'reasoning'
+  /** P9-6: files a user bubble carried; display metadata only. */
+  attachments?: AttachmentRef[]
   startedAt?: number
   endedAt?: number
   text: string
@@ -376,6 +410,8 @@ export interface ConversationSummary {
   preview: string
   model: string
   provider: string
+  /** streaming = live server draft; interrupted = stream ended without done. */
+  status?: 'streaming' | 'done' | 'error' | 'interrupted'
   created_at: number
   updated_at: number
 }
@@ -383,6 +419,10 @@ export interface ConversationSummary {
 export interface ConversationDetail extends ConversationSummary {
   items: ConversationItem[]
   messages?: AiMessage[]
+  /** Saved access mode (read|workspace|full); absent on older servers. */
+  access_mode?: string
+  /** An approval that outlived its stream, e.g. after a panel restart. */
+  pending_approval?: unknown
 }
 
 export interface ConversationSave {
@@ -391,6 +431,10 @@ export interface ConversationSave {
   model: string
   provider: string
   items: ConversationItem[]
+  access_mode?: string
+  /** The updated_at this editor loaded. A mismatch is a 409 conflict, not a
+   * silent overwrite of another tab's work. */
+  base_updated_at?: number
 }
 
 export async function listConversations(limit = 30): Promise<ConversationSummary[]> {
@@ -421,6 +465,27 @@ export async function saveConversation(id: string, input: ConversationSave): Pro
     }),
   )
   return body.conversation
+}
+
+/** The current `updated_at` carried by a 409 conversation_conflict body. The
+ * wire nests it differently by handler (`updated_at` at the top level, under
+ * `conversation`, or inside `error`), so read all three. */
+export function conflictUpdatedAt(error: unknown): number | undefined {
+  if (!(error instanceof AiRequestError)) return undefined
+  const pick = (value: unknown): number | undefined => {
+    if (!value || typeof value !== 'object') return undefined
+    const record = value as Record<string, unknown>
+    const raw = record.updated_at ?? record.updatedAt
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw
+    if (typeof raw === 'string' && raw.trim() && Number.isFinite(Number(raw))) return Number(raw)
+    return undefined
+  }
+  return (
+    pick(error.payload) ??
+    pick(error.payload.conversation) ??
+    pick(error.payload.error) ??
+    undefined
+  )
 }
 
 export async function deleteConversation(id: string): Promise<void> {

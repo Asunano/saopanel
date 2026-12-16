@@ -4,9 +4,12 @@
 // that becomes a stop button in place. Model, thinking mode and effort all live
 // in this box because they apply to the next message, not to the whole page.
 import { computed, ref } from 'vue'
-import { UiTextarea } from '../../../components/ui'
+import { UiButton, UiCard, UiIcon, UiProgress, UiTextarea, UiTooltip } from '../../../components/ui'
 import ModelPanel from './ModelPanel.vue'
 import type { Provider } from '../../../api/ai'
+import { formatBytes } from '../../../api/aiAttachments'
+import type { ComposerAttachment } from '../../../composables/useChatAttachments'
+import { ACCESS_MODES, accessModeOption, type AccessMode } from '../../../composables/aiModes'
 
 const draft = defineModel<string>({ required: true })
 
@@ -21,6 +24,16 @@ const props = defineProps<{
   modelLabel: string
   thinking: 'auto' | 'on' | 'off'
   effort: string
+  // P9-6: the files queued for the next message, and the node they are pinned to.
+  attachments: ComposerAttachment[]
+  attachmentNodeLabel?: string
+  canAttach?: boolean
+  /** Access mode the next chat request will carry. */
+  accessMode: AccessMode
+  /** "已自动放行 N 次（计划 …）" once a plan grant has fired; '' otherwise. */
+  grantNote?: string
+  /** A `pending_approval` restored from history. It never locks the field. */
+  restoredApproval?: { approvalId: string; tool: string } | null
 }>()
 
 const emit = defineEmits<{
@@ -31,12 +44,50 @@ const emit = defineEmits<{
   (e: 'effort', value: string): void
   (e: 'more'): void
   (e: 'manage'): void
+  (e: 'attach', files: FileList): void
+  (e: 'remove-attachment', key: string): void
+  (e: 'retry-attachment', key: string): void
+  (e: 'access-mode', mode: AccessMode): void
+  (e: 'approve-restored'): void
+  (e: 'deny-restored'): void
 }>()
 
 const input = ref<{ $el?: HTMLTextAreaElement } | null>(null)
+const root = ref<HTMLElement | null>(null)
+const picker = ref<HTMLInputElement | null>(null)
+const uploading = computed(() => props.attachments.some((item) => item.status === 'uploading'))
+const modes = ACCESS_MODES
+const activeMode = computed(() => accessModeOption(props.accessMode))
+const attachmentNode = computed(() => {
+  const nodes = new Set<string>()
+  for (const item of props.attachments) if (item.nodeId) nodes.add(item.nodeId)
+  return nodes.size === 1 ? props.attachmentNodeLabel || [...nodes][0] : ''
+})
+
+// A hidden input is the only way a browser reveals a file. It is reset after
+// every pick so selecting the same file twice still fires `change`.
+function openPicker() {
+  if (!props.canAttach || props.busy) return
+  picker.value?.click()
+}
+
+function onPick(event: Event) {
+  const target = event.target as HTMLInputElement
+  const files = target.files
+  if (files && files.length) emit('attach', files)
+  target.value = ''
+}
 const composing = ref(false)
-const canSubmit = computed(() => props.ready && props.canSend && draft.value.trim().length > 0)
+const canSubmit = computed(
+  () => props.ready && props.canSend && !uploading.value && draft.value.trim().length > 0,
+)
 const thinkingOn = computed(() => props.thinking === 'on')
+
+// iOS keeps the layout viewport behind the keyboard. After the focus animation
+// starts, pull the composer to the nearest edge so the caret is not under it.
+function onFieldFocus() {
+  window.setTimeout(() => root.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 150)
+}
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey) return
@@ -58,227 +109,181 @@ function sendOrStop() {
 }
 
 function focus() {
-  const el = input.value?.$el
-  if (el instanceof HTMLElement) el.focus()
+  // Arco's Textarea exposes its wrapper <div> as $el, so focusing it does
+  // nothing; the real control is the <textarea> inside.
+  input.value?.$el?.querySelector('textarea')?.focus()
 }
 
 defineExpose({ focus })
 </script>
 
 <template>
-  <div class="composer" :class="{ 'is-busy': busy }">
-    <p v-if="approvalTool" class="approval">
-      AI 正在等待你批准 <code>{{ approvalTool }}</code>
-    </p>
-    <UiTextarea
-      ref="input"
-      v-model="draft"
-      class="field"
-      aria-label="消息内容"
-      allow-clear
-      :placeholder="placeholder"
-      :disabled="!ready || approvalTool !== ''"
-      :auto-size="{ minRows: 1, maxRows: 8 }"
-      @keydown="onKeydown"
-      @compositionstart="composing = true"
-      @compositionend="composing = false"
-    />
-    <div class="bar">
-      <button
-        type="button"
-        class="pill"
-        :class="{ on: thinkingOn, auto: thinking === 'auto' }"
-        :aria-pressed="thinkingOn"
-        :title="
-          thinking === 'auto'
-            ? '深度思考：跟随模型（点击开启）'
-            : thinkingOn
-              ? '深度思考：已开启（点击关闭）'
-              : '深度思考：已关闭（点击开启）'
-        "
-        @click="toggleThinking"
-      >
-        <span class="pill-dot" aria-hidden="true" />
-        深度思考
-        <span v-if="thinking === 'auto'" class="pill-state">自动</span>
-      </button>
+  <UiCard class="composer" :class="{ 'is-busy': busy }" :bordered="false" flush>
+    <div ref="root" class="composer-body">
+      <p v-if="approvalTool" class="approval">
+        AI 正在等待你批准 <code>{{ approvalTool }}</code>
+      </p>
+      <!-- A restored approval is an offer, not a lock: the field below stays
+           usable, and answering it is always scope=call. -->
+      <div v-if="restoredApproval && !approvalTool" class="restored-approval">
+        <span class="restored-text">
+          待审批：<code>{{ restoredApproval.tool || '写操作' }}</code>
+        </span>
+        <span class="restored-actions">
+          <UiButton size="small" :disabled="busy" @click="emit('deny-restored')">拒绝</UiButton>
+          <UiButton size="small" type="primary" :disabled="busy" @click="emit('approve-restored')">
+            批准
+          </UiButton>
+        </span>
+      </div>
+      <p v-if="grantNote" class="grant-note">{{ grantNote }}</p>
+      <div v-if="attachments.length" class="attachments">
+        <div v-for="item in attachments" :key="item.key" class="attachment" :class="item.status">
+          <UiIcon name="file-text" :size="14" />
+          <span class="attachment-name" :title="item.filename">{{ item.filename }}</span>
+          <span class="attachment-size">{{ formatBytes(item.size) }}</span>
+          <span v-if="item.status === 'uploading'" class="attachment-state">
+            {{ item.percent }}%
+          </span>
+          <span v-else-if="item.status === 'failed'" class="attachment-state failed" :title="item.error">
+            失败
+          </span>
+          <button
+            v-if="item.status === 'failed'"
+            type="button"
+            class="attachment-action"
+            @click="emit('retry-attachment', item.key)"
+          >
+            重试
+          </button>
+          <button
+            type="button"
+            class="attachment-action"
+            :aria-label="`移除附件 ${item.filename}`"
+            @click="emit('remove-attachment', item.key)"
+          >
+            ×
+          </button>
+          <!-- Arco's percent is a 0–1 ratio; item.percent is 0–100. -->
+          <UiProgress
+            v-if="item.status === 'uploading'"
+            class="attachment-progress"
+            :percent="Math.min(1, Math.max(0, item.percent / 100))"
+            :show-text="false"
+            size="mini"
+          />
+        </div>
+        <p v-if="attachmentNode" class="attachment-node">
+          附件固定在上传节点 {{ attachmentNode }}；切换节点后本轮附件不可用。
+        </p>
+      </div>
+      <UiTextarea
+        ref="input"
+        v-model="draft"
+        class="field"
+        aria-label="消息内容"
+        allow-clear
+        :placeholder="placeholder"
+        :disabled="!ready || approvalTool !== ''"
+        :auto-size="{ minRows: 1, maxRows: 8 }"
+        @focus="onFieldFocus"
+        @keydown="onKeydown"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
+      />
+      <div class="bar">
+        <div class="left">
+          <div class="mode-group" role="group" :aria-label="`权限模式：${activeMode.label}`">
+            <UiTooltip
+              v-for="mode in modes"
+              :key="mode.value"
+              :content="mode.detail"
+              position="top"
+              mini
+            >
+              <button
+                type="button"
+                class="mode-btn"
+                :class="{ active: mode.value === accessMode }"
+                :aria-pressed="mode.value === accessMode"
+                :title="mode.summary"
+                @click="emit('access-mode', mode.value)"
+              >
+                {{ mode.label }}
+              </button>
+            </UiTooltip>
+          </div>
+          <UiButton
+            class="thinking-btn"
+            size="small"
+            :type="thinkingOn ? 'primary' : 'secondary'"
+            :aria-pressed="thinkingOn"
+            :title="
+              thinking === 'auto'
+                ? '深度思考：跟随模型（点击开启）'
+                : thinkingOn
+                  ? '深度思考：已开启（点击关闭）'
+                  : '深度思考：已关闭（点击开启）'
+            "
+            @click="toggleThinking"
+          >
+            深度思考
+            <span v-if="thinking === 'auto'" class="pill-state">自动</span>
+          </UiButton>
+        </div>
 
-      <div class="right">
-        <ModelPanel
-          :providers="providers"
-          :current-id="currentId"
-          :label="modelLabel"
-          :ready="ready"
-          :thinking="thinking"
-          :effort="effort"
-          @select="emit('select', $event)"
-          @thinking="emit('thinking', $event)"
-          @effort="emit('effort', $event)"
-          @more="emit('more')"
-          @manage="emit('manage')"
+        <input
+          ref="picker"
+          class="picker"
+          type="file"
+          multiple
+          tabindex="-1"
+          aria-hidden="true"
+          @change="onPick"
         />
-        <button
-          type="button"
-          class="send"
-          :class="{ stop: busy }"
-          :disabled="!busy && !canSubmit"
-          :aria-label="busy ? '停止回答' : '发送消息'"
-          :title="busy ? '停止回答' : '发送（Enter）'"
-          @click="sendOrStop"
-        >
-          <span v-if="busy" class="stop-mark" aria-hidden="true" />
-          <span v-else aria-hidden="true">↑</span>
-        </button>
+
+        <div class="right">
+          <UiButton
+            class="attach-btn"
+            size="small"
+            :disabled="!canAttach || busy"
+            aria-label="添加附件"
+            title="添加附件（任意代码/压缩包，上传到当前节点）"
+            @click="openPicker"
+          >
+            <UiIcon name="file-text" :size="14" />
+            <span class="attach-label">附件</span>
+          </UiButton>
+          <ModelPanel
+            :providers="providers"
+            :current-id="currentId"
+            :label="modelLabel"
+            :ready="ready"
+            :thinking="thinking"
+            :effort="effort"
+            @select="emit('select', $event)"
+            @thinking="emit('thinking', $event)"
+            @effort="emit('effort', $event)"
+            @more="emit('more')"
+            @manage="emit('manage')"
+          />
+          <UiButton
+            class="send-btn"
+            shape="circle"
+            type="primary"
+            :status="busy ? 'danger' : undefined"
+            :disabled="!busy && !canSubmit"
+            :aria-label="busy ? '停止回答' : '发送消息'"
+            :title="busy ? '停止回答' : '发送（Enter）'"
+            @click="sendOrStop"
+          >
+            <span v-if="busy" class="stop-mark" aria-hidden="true" />
+            <span v-else aria-hidden="true">↑</span>
+          </UiButton>
+        </div>
       </div>
     </div>
-  </div>
+  </UiCard>
 </template>
 
-<style scoped>
-.composer {
-  display: flex;
-  flex: 0 0 auto;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-12) var(--sp-12) var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
-  box-shadow: var(--shadow-card);
-  transition: border-color 0.15s ease;
-}
-
-.composer:focus-within {
-  border-color: rgba(var(--primary-6), 0.45);
-}
-
-.field {
-  min-width: 0;
-}
-
-.bar {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.pill {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-round);
-  background: transparent;
-  color: var(--color-text-2);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.pill:hover {
-  border-color: rgba(var(--primary-6), 0.45);
-  color: var(--color-text-1);
-}
-
-.pill.on {
-  border-color: rgb(var(--primary-6));
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-}
-
-.pill-dot {
-  width: var(--sp-8);
-  height: var(--sp-8);
-  flex: none;
-  border-radius: var(--border-radius-circle);
-  background: var(--color-text-3);
-}
-
-.pill.on .pill-dot {
-  background: rgb(var(--primary-6));
-}
-
-.pill-state {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.pill.on .pill-state {
-  color: rgb(var(--primary-6));
-}
-
-.right {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-.send {
-  display: grid;
-  width: var(--control-height);
-  height: var(--control-height);
-  flex: none;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-circle);
-  background: rgb(var(--primary-6));
-  color: #fff;
-  font-size: var(--fs-section);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.send:hover:not(:disabled) {
-  background: rgb(var(--primary-5));
-}
-
-.send:disabled {
-  background: var(--color-fill-3);
-  color: var(--color-text-3);
-  cursor: default;
-}
-
-.send.stop {
-  background: rgb(var(--danger-6));
-}
-
-.stop-mark {
-  width: var(--sp-8);
-  height: var(--sp-8);
-  border-radius: var(--border-radius-small);
-  background: #fff;
-}
-
-.approval {
-  margin: 0;
-  padding: var(--sp-4) var(--sp-8);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.approval code {
-  font-family: var(--font-mono);
-}
-
-@media (max-width: 720px) {
-  .composer {
-    padding: var(--sp-8);
-  }
-
-  .pill {
-    padding: var(--sp-4) var(--sp-8);
-  }
-
-  .send {
-    width: var(--control-height);
-    height: var(--control-height);
-  }
-}
-</style>
+<style scoped src="./ChatComposer.css"></style>

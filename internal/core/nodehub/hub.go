@@ -15,6 +15,7 @@
 package nodehub
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -72,8 +73,14 @@ type Options struct {
 	// TerminalOpenTimeout bounds how long the panel waits for an agent to
 	// allocate a PTY. Zero keeps the 10s default.
 	TerminalOpenTimeout time.Duration
-	Now                 func() time.Time
-	Upgrader            *websocket.Upgrader
+	// Registry is the durable node table. A nil registry keeps the hub in
+	// memory-only mode (tests and dev builds); production always passes one.
+	Registry *Registry
+	// Tunnels is the P8-3 data-plane endpoint. When set, retiring or revoking a
+	// node also closes its live tunnel, so the durable state and the wire agree.
+	Tunnels  *TunnelHub
+	Now      func() time.Time
+	Upgrader *websocket.Upgrader
 }
 
 // Hub owns every connected node.
@@ -86,6 +93,8 @@ type Hub struct {
 	sampleEvery         time.Duration
 	ringPoints          int
 	terminalOpenTimeout time.Duration
+	registry            *Registry
+	tunnels             *TunnelHub
 	now                 func() time.Time
 	up                  websocket.Upgrader
 	seq                 atomic.Uint64
@@ -93,6 +102,10 @@ type Hub struct {
 
 	mu    sync.RWMutex
 	nodes map[string]*node
+	// apiAddrs is the self-reported loopback agent API base URL per node. It is
+	// deliberately memory-only: panel restart loses it until the agent
+	// reconnects, and a disconnected node must not expose a stale proxy target.
+	apiAddrs map[string]string
 }
 
 type node struct {
@@ -108,6 +121,9 @@ type node struct {
 	hasSnapshot bool
 	ring        *snapshotRing
 	sess        *session
+	// lastSeenPersist is the throttle clock for the DB write: at most one
+	// last_seen UPDATE per node per lastSeenWriteEvery.
+	lastSeenPersist time.Time
 }
 
 // New builds a hub. No node is trusted until it presents the token.
@@ -145,8 +161,11 @@ func New(o Options) *Hub {
 		sampleEvery:         o.SampleEvery,
 		ringPoints:          o.RingPoints,
 		terminalOpenTimeout: o.TerminalOpenTimeout,
+		registry:            o.Registry,
+		tunnels:             o.Tunnels,
 		now:                 o.Now,
 		nodes:               make(map[string]*node),
+		apiAddrs:            make(map[string]string),
 	}
 	h.up = websocket.Upgrader{
 		HandshakeTimeout: handshakeTimeout,
@@ -161,6 +180,109 @@ func New(o Options) *Hub {
 		h.up = *o.Upgrader
 	}
 	return h
+}
+
+// lastSeenWriteEvery is the minimum spacing of the durable last_seen UPDATE.
+// Heartbeats arrive every defaultHeartbeat (10s), so the DB sees at most one
+// write per node per interval while the in-memory clock moves on every frame.
+const lastSeenWriteEvery = 10 * time.Second
+
+// HomeNodeID reports the persisted home node while it is still live.
+func (h *Hub) HomeNodeID() (string, bool) {
+	if h == nil || h.registry == nil {
+		return "", false
+	}
+	return h.registry.HomeID()
+}
+
+// SetHomeNode persists the home node; "" clears it. Validation lives in the
+// registry so the API, the hub and future compatibility paths agree.
+func (h *Hub) SetHomeNode(id string) error {
+	if h == nil || h.registry == nil {
+		return ErrRegistryDisabled
+	}
+	return h.registry.SetHome(context.Background(), id)
+}
+
+// AgentAPIAddr returns the loopback agent HTTP base URL learned from the last
+// Hello. It exists only while the node has a live session: a stale address
+// after a disconnect would send a proxy to a port that may now belong to
+// something else.
+func (h *Hub) AgentAPIAddr(id string) (string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if n, ok := h.nodes[id]; ok && n.sess != nil && h.statusLocked(n) == "online" {
+		if addr, ok := h.apiAddrs[id]; ok && addr != "" {
+			return addr, true
+		}
+	}
+	if h.registry != nil {
+		return h.registry.AgentAPIAddr(id)
+	}
+	return "", false
+}
+
+// DropNode closes the live socket and forgets its agent API address. The
+// durable row is untouched; DELETE has already marked it retired before this
+// runs, so the agent's automatic reconnect is rejected by the Hello gate.
+func (h *Hub) DropNode(id string) {
+	h.mu.Lock()
+	var sess *session
+	if n := h.nodes[id]; n != nil {
+		sess = n.sess
+		n.sess = nil
+	}
+	delete(h.apiAddrs, id)
+	h.mu.Unlock()
+	if h.tunnels != nil {
+		h.tunnels.Close(id)
+	}
+	if h.registry != nil {
+		_ = h.registry.DeleteAgentAPIAddr(context.Background(), id)
+	}
+	if sess != nil {
+		sess.close()
+	}
+}
+
+// CreateNode reserves a pending/native placeholder row.
+func (h *Hub) CreateNode(ctx context.Context, in CreateInput) (NodeRecord, error) {
+	if h == nil || h.registry == nil {
+		return NodeRecord{}, ErrRegistryDisabled
+	}
+	return h.registry.Create(ctx, in)
+}
+
+// SetAPITransport persists the operator's desired data-plane choice. It is the
+// hub's thin forwarding of Registry.SetAPITransport: routing reads the same
+// validated row, and the API never writes nodes.api_transport directly.
+func (h *Hub) SetAPITransport(ctx context.Context, nodeID, transport string) error {
+	if h == nil || h.registry == nil {
+		return ErrRegistryDisabled
+	}
+	return h.registry.SetAPITransport(ctx, nodeID, transport)
+}
+
+// RetireNode marks the row retired and closes any live session.
+func (h *Hub) RetireNode(ctx context.Context, id string) error {
+	if h == nil || h.registry == nil {
+		return ErrRegistryDisabled
+	}
+	if err := h.registry.Retire(ctx, id); err != nil {
+		return err
+	}
+	h.DropNode(id)
+	return nil
+}
+
+// View returns the merged projection of one node, or false if it is unknown.
+func (h *Hub) View(id string) (NodeView, bool) {
+	for _, v := range h.List() {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return NodeView{}, false
 }
 
 // Heartbeat is the cadence dictated to agents in Welcome.

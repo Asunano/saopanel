@@ -24,13 +24,25 @@ changing a unit function in `install.sh`.
 |---|---|---|---|---|
 | `saopanel.service` | standard | 50 / 64MiB | 96M | 160M |
 | `saopanel-tiny.service` | tiny | 25 / 48MiB | 48M | 96M |
-| `saopanel-agent.service` | standard | 40 / 32MiB | 48M | 96M |
-| `saopanel-agent-tiny.service` | tiny | 25 / 20MiB | 32M | 64M |
+| `saopanel-agent.service` | standard | 40 / 32MiB | — (unset) | — (unset) |
+| `saopanel-agent-tiny.service` | tiny | 25 / 20MiB | — (unset) | — (unset) |
 
-All four set `TasksMax=256` and `LimitNOFILE=8192` (01 §1.5). `CPUQuota=100%`
-pins one core; `IOWeight=100` keeps a backup burst from starving the panel.
+The two panel units set `TasksMax=256`; all four set `LimitNOFILE=8192`
+(01 §1.5). `CPUQuota=100%` pins one core; `IOWeight=100` keeps a backup burst
+from starving the panel.
 MemoryHigh is the throttle line, MemoryMax is the kill line: a runaway panel is
 reclaimed before the kernel OOM-killer picks a random victim on a 1G box.
+
+The agent units deliberately carry **no** `MemoryHigh`, `MemoryMax` or
+`TasksMax` (P9-4 / L-2). The administrator's terminal is a full root shell and
+its processes are children in the agent's cgroup: the old 48M/96M (tiny
+32M/64M) ceilings OOM-killed `apt upgrade`, compiles and `npm install` started
+from that shell. They keep `CPUQuota=100%`, `IOWeight=100` and
+`LimitNOFILE=8192`; the agent's own Go heap is still bounded by
+`SAOPANEL_GOMEMLIMIT`. Memory and process count are host-scale by design — a
+root shell is allowed to consume host resources (plan 21 §1.1), so size the
+host from its workload, not from the panel's tiny profile. `make units-check`
+fails if either half of this split drifts.
 
 `-tiny` is not just an env-var shortcut. It also selects 60s sampling and
 disables persistent metric history (`profile.Panel(true)`), so the unit and the

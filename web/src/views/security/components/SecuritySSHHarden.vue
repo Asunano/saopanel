@@ -176,7 +176,7 @@ onMounted(loadNodes)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="SSH 加固">
+  <UiCard title="SSH 加固">
     <div class="toolbar">
       <div>
         <p class="hint">
@@ -199,13 +199,13 @@ onMounted(loadNodes)
       <div class="form">
         <div class="grid">
           <div class="field">
-            <label>SSH 新端口</label>
-            <UiInput v-model.number="port" type="number" :min="1" :max="65535" />
+            <label for="ssh-harden-port">SSH 新端口</label>
+            <UiInput id="ssh-harden-port" v-model.number="port" type="number" :input-attrs="{ min: 1, max: 65535 }" />
             <span class="hint">保持当前端口可只加固认证；改端口会保留旧端口 24h。</span>
           </div>
           <div class="field">
-            <label>已有公钥的管理用户</label>
-            <UiInput v-model="adminUser" placeholder="例如 deploy，不能是 root" autocomplete="off" />
+            <label for="ssh-harden-admin-user">已有公钥的管理用户</label>
+            <UiInput id="ssh-harden-admin-user" v-model="adminUser" placeholder="例如 deploy，不能是 root" autocomplete="off" />
             <span class="hint">只读检查该用户的 authorized_keys；不会创建或修改密钥。</span>
           </div>
         </div>
@@ -255,8 +255,8 @@ onMounted(loadNodes)
             旧端口到期前保持当前会话，并在新端口验证公钥登录。
           </UiAlert>
           <div v-if="plan.changed && !applied" class="field">
-            <label>输入主机名确认：<span class="mono">{{ plan.hostname }}</span></label>
-            <UiInput v-model="confirm" :placeholder="plan.hostname" autocomplete="off" />
+            <label for="ssh-harden-confirm">输入主机名确认：<span class="mono">{{ plan.hostname }}</span></label>
+            <UiInput id="ssh-harden-confirm" v-model="confirm" :placeholder="plan.hostname" autocomplete="off" />
             <span class="hint">只有完全一致时“应用”按钮才会启用。</span>
           </div>
         </template>
@@ -324,10 +324,6 @@ onMounted(loadNodes)
 .actions {
   justify-content: flex-end;
   margin-top: var(--sp-16);
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 
 .hint {

@@ -20,7 +20,9 @@ export function formatTime(iso?: string): string {
   if (!iso) return '—'
   const time = new Date(iso)
   if (Number.isNaN(time.getTime())) return '—'
-  return time.toLocaleString()
+  // The panel is Chinese: pin the locale so an en-US browser does not render
+  // "12/2/2026, 3:03:02 PM" in the middle of a Chinese table.
+  return time.toLocaleString('zh-CN', { hour12: false })
 }
 
 export function baseName(path: string): string {

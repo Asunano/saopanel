@@ -6,12 +6,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getPanelSettings, type PanelSettingsResponse } from '../../../api/settings'
 import {
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiSkeleton,
+  UiTag,
   reportError,
+  statusColor,
 } from '../../../components/ui'
 
 const router = useRouter()
@@ -45,12 +46,11 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="IP 白名单与受信代理">
+  <UiCard title="IP 白名单与受信代理">
     <template #extra>
-      <StatusTag
-        :tone="allowed.length ? 'success' : 'warning'"
-        :text="allowed.length ? `${allowed.length} 条规则` : '不限制来源'"
-      />
+      <UiTag size="small" :color="statusColor(allowed.length ? 'success' : 'warning')">
+        {{ allowed.length ? `${allowed.length} 条规则` : '不限制来源' }}
+      </UiTag>
     </template>
 
     <UiAlert v-if="error" type="error" title="读取失败">
@@ -82,7 +82,7 @@ onMounted(load)
           <span class="hint">127.0.0.1 与 ::1 始终放行，作为本机救援路径。</span>
         </div>
         <div v-if="allowed.length" class="chips">
-          <span v-for="item in allowed" :key="item" class="chip mono">{{ item }}</span>
+          <UiTag v-for="item in allowed" :key="item" class="mono">{{ item }}</UiTag>
         </div>
         <p v-else class="hint">未设置来源限制。</p>
       </section>
@@ -93,7 +93,7 @@ onMounted(load)
           <span class="hint">只有这些地址可以携带 X-Forwarded-For。</span>
         </div>
         <div v-if="proxies.length" class="chips">
-          <span v-for="item in proxies" :key="item" class="chip mono">{{ item }}</span>
+          <UiTag v-for="item in proxies" :key="item" class="mono">{{ item }}</UiTag>
         </div>
         <p v-else class="hint">不信任任何代理头。</p>
       </section>
@@ -156,13 +156,10 @@ onMounted(load)
   gap: var(--sp-4);
 }
 
-.chip {
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-small);
-  background: var(--color-fill-1);
-  font-size: var(--fs-hint);
-  overflow-wrap: anywhere;
+/* Arco's tag is nowrap: a long CIDR is clipped inside its own box instead of
+   pushing the row wider than the card. */
+.chips > * {
+  max-width: 100%;
 }
 
 .mono {

@@ -76,6 +76,14 @@ type Hello struct {
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agent_version"`
 	StartedAt    int64  `json:"started_at"` // unix seconds
+	// Hostname is os.Hostname(). Name above stays the panel's label for the
+	// node; this is the machine's own name, which a BFF needs before it can
+	// call the HTTP API.
+	Hostname string `json:"hostname,omitempty"`
+	// APIAddr is the loopback base URL of the agent HTTP API ("http://ip:port"),
+	// empty when the listener is disabled. Both fields are additive: an older
+	// panel ignores unknown keys, so Version stays 1.
+	APIAddr string `json:"api_addr,omitempty"`
 }
 
 // Welcome acknowledges the handshake and dictates the heartbeat cadence, so a
@@ -88,6 +96,10 @@ type Welcome struct {
 	// tiny profile). Zero means "use the agent default", so an old panel and a
 	// new agent still interoperate.
 	SampleSec int `json:"sample_sec,omitempty"`
+	// Credential is the one-time nct_ secret minted when this handshake spent
+	// an enr_ enrollment token. It is absent on every other handshake and on
+	// reconnects; the agent persists it for the next dial.
+	Credential string `json:"credential,omitempty"`
 }
 
 // Heartbeat proves liveness. It is deliberately tiny: snapshots are separate
@@ -145,9 +157,16 @@ type CPU struct {
 	Cores    int     `json:"cores"`
 	MHz      float64 `json:"mhz,omitempty"`
 	UsagePct float64 `json:"usage_pct"` // busy share since the previous sample
-	// WarmingUp is true when the sample window is too short to be meaningful
-	// (<5s between two /proc/stat reads). Clients must render "—", not 0%.
+	// WarmingUp is true only when no CPU percentage has ever been measured.
+	// Clients must render "—", not 0%. A collector that has a previous valid
+	// value reports it with Estimated instead.
 	WarmingUp bool `json:"warming_up,omitempty"`
+	// Estimated is true when UsagePct is useful but not a full-window reading:
+	// it came from the short startup prime, or was carried over because the
+	// current delta is shorter than the 5s sampling window. Clients should
+	// render the value (not "waiting"), optionally marking it as the last
+	// sample; it must not be presented as a freshly measured current value.
+	Estimated bool `json:"estimated,omitempty"`
 }
 
 // Mem is /proc/meminfo, in kibibytes.
@@ -241,6 +260,11 @@ type JobRun struct {
 	// Cron is set only by a cron_run whose task type is not shell. A shell task
 	// keeps using Command (an argv, never a shell line).
 	Cron *CronTask `json:"cron,omitempty"`
+	// KeepData is an app uninstall's data choice. DeleteData records that the
+	// choice was explicit and false; without it a zero KeepData means "the body
+	// said nothing" and the child preserves the data tree.
+	KeepData   bool `json:"keep_data"`
+	DeleteData bool `json:"delete_data,omitempty"`
 }
 
 // BackupRun is the wire shape of one backup job. Conf and SiteJSON are data,

@@ -117,8 +117,8 @@ watch(() => props.site.version, load)
     </div>
 
     <div class="compare">
-      <div class="row">
-        <span>与旧版本比较</span>
+      <div class="row" role="group" aria-labelledby="site-config-compare-label">
+        <span id="site-config-compare-label">与旧版本比较</span>
         <UiSelect
           :model-value="selectedVersion"
           :options="choices"
@@ -129,7 +129,6 @@ watch(() => props.site.version, load)
         <UiButton size="small" :disabled="!selectedVersion" @click="showSelected">查看该版本</UiButton>
         <UiPopconfirm
           content="仅恢复配置字节，不恢复站点行字段；会生成新版本，继续？"
-          :disabled="!selectedVersion"
           @ok="restore"
         >
           <UiButton size="small" status="warning" :loading="restoring" :disabled="!selectedVersion">
@@ -179,6 +178,23 @@ watch(() => props.site.version, load)
   border-radius: var(--border-radius-medium);
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
+  animation: diff-in 0.18s ease both;
+}
+
+@keyframes diff-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diff {
+    animation: none;
+  }
 }
 
 .line {
@@ -200,8 +216,6 @@ watch(() => props.site.version, load)
   width: var(--sp-12);
   flex: none;
 }
-
-.hint,
 
 .hint {
   color: var(--color-text-3);

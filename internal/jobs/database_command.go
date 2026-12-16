@@ -8,6 +8,9 @@ import (
 )
 
 func dumpCommand(d *protocol.DatabaseRun) (string, []string) {
+	if d.AllDatabases {
+		return instanceDumpCommand(d)
+	}
 	switch d.Engine {
 	case "mysql":
 		args := mysqlConnectionArgs(d)
@@ -23,6 +26,30 @@ func dumpCommand(d *protocol.DatabaseRun) (string, []string) {
 			"--clean", "--if-exists", "--format=plain",
 		)
 		return dumpTool(d), args
+	default:
+		return "", nil
+	}
+}
+
+// instanceDumpCommand is the whole-instance half: mysqldump --all-databases
+// covers every schema and the mysql system tables; pg_dumpall is the only
+// PostgreSQL client that includes roles and tablespaces. Neither names a
+// database, which is what AllDatabases on the payload means.
+func instanceDumpCommand(d *protocol.DatabaseRun) (string, []string) {
+	switch d.Engine {
+	case "mysql":
+		args := mysqlConnectionArgs(d)
+		args = append(args,
+			"--single-transaction", "--quick", "--skip-lock-tables",
+			"--no-tablespaces", "--routines", "--events", "--all-databases",
+		)
+		return dumpTool(d), args
+	case "postgres":
+		args := postgresConnectionArgs(d)
+		args = append(args,
+			"--clean", "--if-exists", "--no-owner", "--no-privileges",
+		)
+		return instanceDumpTool(d), args
 	default:
 		return "", nil
 	}
@@ -57,6 +84,15 @@ func dumpTool(d *protocol.DatabaseRun) string {
 		return "pg_dump"
 	}
 	return "mysqldump"
+}
+
+// instanceDumpTool is dumpTool for a whole PostgreSQL instance: pg_dumpall is a
+// different binary from pg_dump, and an explicit DumpBin already names it.
+func instanceDumpTool(d *protocol.DatabaseRun) string {
+	if d != nil && d.Engine == "postgres" && strings.TrimSpace(d.DumpBin) == "" {
+		return "pg_dumpall"
+	}
+	return dumpTool(d)
 }
 
 func importTool(d *protocol.DatabaseRun) string {

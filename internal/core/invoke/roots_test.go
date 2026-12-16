@@ -3,6 +3,7 @@ package invoke
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"saopanel/internal/core/registry"
@@ -11,10 +12,11 @@ import (
 
 // rooted is a module that declares one ring, the way file does with $managed.
 type rooted struct {
-	name string
-	res  tool.Resources
-	run  bool
-	two  bool // add a rename-shaped tool with two path arguments
+	name   string
+	res    tool.Resources
+	run    bool
+	two    bool // add a rename-shaped tool with two path arguments
+	nested bool // add a batch tool with a nested items[].path argument
 }
 
 func (m *rooted) Name() string                      { return m.name }
@@ -39,6 +41,10 @@ func (m *rooted) Tools() []tool.Tool {
 	if m.two {
 		out = append(out, tool.Tool{Name: "mod.two", Risk: tool.RiskWrite,
 			PathParams: []string{"path", "dest"}, Validate: noValidate, Call: call})
+	}
+	if m.nested {
+		out = append(out, tool.Tool{Name: "mod.nested", Risk: tool.RiskRead,
+			PathParams: []string{"items[].path"}, Validate: noValidate, Call: call})
 	}
 	return out
 }
@@ -99,9 +105,64 @@ func TestOutsideDeclaredRootsIsDenied(t *testing.T) {
 		if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots {
 			t.Fatalf("%s (%s): ok=%v status=%d err=%+v", path, why, env.OK, status, env.Error)
 		}
+		if want := path + " is outside mod's declared roots (allowed: /var/www)"; env.Error.Msg != want {
+			t.Fatalf("%s (%s): msg = %q, want %q", path, why, env.Error.Msg, want)
+		}
 		if mod.run {
 			t.Fatalf("%s (%s): the tool ran anyway", path, why)
 		}
+	}
+}
+
+// TestOutsideRootsMessageListsAllowedRootsBounded: the refusal names allowed
+// roots, lists at most six before an ellipsis, and stays within 400 bytes.
+func TestOutsideRootsMessageListsAllowedRootsBounded(t *testing.T) {
+	roots := []string{"/var/www", "/var/www", "/srv/a", "/srv/b", "/srv/c",
+		"/srv/d", "/srv/e", "/srv/f"}
+	exp := expander{roots: map[string][]string{"$managed": roots}}
+	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
+	env, _ := call(t, rootedDispatcher(t, mod, exp), "mod.read", `{"path":"/tmp/x"}`)
+	if env.Error == nil || env.Error.Code != CodeOutsideToolRoots {
+		t.Fatalf("err = %+v", env.Error)
+	}
+	msg := env.Error.Msg
+	if !strings.HasPrefix(msg, "/tmp/x is outside mod's declared roots (allowed: ") ||
+		!strings.Contains(msg, "/srv/e") || !strings.Contains(msg, "…") ||
+		strings.Contains(msg, "/srv/f") {
+		t.Fatalf("root list is not capped at six: %q", msg)
+	}
+	if len(msg) > 400 {
+		t.Fatalf("message is %d bytes, over 400: %q", len(msg), msg)
+	}
+
+	long := make([]string, 0, 10)
+	for i := 0; i < 10; i++ {
+		long = append(long, "/"+strings.Repeat("long-root-", 20)+string(rune('a'+i)))
+	}
+	longExp := expander{roots: map[string][]string{"$managed": long}}
+	path := "/" + strings.Repeat("very-long-path-", 40)
+	env, _ = call(t, rootedDispatcher(t, mod, longExp), "mod.read", `{"path":"`+path+`"}`)
+	if env.Error == nil || env.Error.Code != CodeOutsideToolRoots {
+		t.Fatalf("long err = %+v", env.Error)
+	}
+	if len(env.Error.Msg) > 400 {
+		t.Fatalf("long message is %d bytes, over 400", len(env.Error.Msg))
+	}
+}
+
+// TestOutsideRootsMessageForAllowRoots: the per-call override uses the same
+// bounded wording with the roots the caller allowed.
+func TestOutsideRootsMessageForAllowRoots(t *testing.T) {
+	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}}
+	d := rootedDispatcher(t, mod, managed())
+	env, _ := d.Invoke(context.Background(), Request{
+		Tool: "mod.read", Args: json.RawMessage(`{"path":"/etc/x"}`),
+		AllowRoots: []string{"/srv/allowed", "/srv/other"},
+	})
+	if env.OK || env.Error.Code != CodeOutsideToolRoots ||
+		!strings.Contains(env.Error.Msg, "(allowed: /srv/allowed, /srv/other)") ||
+		len(env.Error.Msg) > 400 {
+		t.Fatalf("allow-roots refusal = ok=%v err=%+v", env.OK, env.Error)
 	}
 }
 
@@ -157,5 +218,41 @@ func TestSecondPathParamIsChecked(t *testing.T) {
 		`{"path":"/var/www/a","dest":"/etc/cron.d/x"}`)
 	if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots {
 		t.Fatalf("dest outside roots must be denied: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+}
+
+// TestNestedArrayObjectPathParamIsChecked: a declared token such as
+// items[].path checks every object's path; one outside entry refuses the batch.
+func TestNestedArrayObjectPathParamIsChecked(t *testing.T) {
+	mod := &rooted{name: "mod", res: tool.Resources{Roots: []string{"$managed"}}, nested: true}
+	d := rootedDispatcher(t, mod, managed())
+	env, status := call(t, d, "mod.nested",
+		`{"items":[{"path":"/var/www/a"},{"name":"no-path"},{"path":"/etc/x"}]}`)
+	if env.OK || status != 403 || env.Error.Code != CodeOutsideToolRoots || mod.run {
+		t.Fatalf("nested outside path must be denied: ok=%v status=%d err=%+v",
+			env.OK, status, env.Error)
+	}
+	env, status = call(t, d, "mod.nested",
+		`{"items":[{"path":"/var/www/a"},{"name":"no-path"},{"path":"/var/www/b"}]}`)
+	if !env.OK || status != 200 || !mod.run {
+		t.Fatalf("nested inside paths must pass: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+}
+
+// TestPathArgsReadsNestedArrayObject: the exported helper keeps declaration
+// order and skips empty/non-string shapes.
+func TestPathArgsReadsNestedArrayObject(t *testing.T) {
+	tl := tool.Tool{PathParams: []string{"items[].path", "paths", "dest"}}
+	args := json.RawMessage(`{"items":[{"path":"/a"},{"path":""},{"path":3},
+		{"path":"/b"}],"paths":["/c","/d"],"dest":"/e"}`)
+	got := PathArgs(tl, args)
+	want := []string{"/a", "/b", "/c", "/d", "/e"}
+	if len(got) != len(want) {
+		t.Fatalf("PathArgs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("PathArgs = %v, want %v", got, want)
+		}
 	}
 }

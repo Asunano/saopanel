@@ -13,10 +13,23 @@ const (
 	streamLimit     = 20
 )
 
-// Value reads one key with hard response bounds. Every string that leaves this
-// function has been made valid UTF-8; malformed bytes become U+FFFD instead of
-// breaking JSON or panicking.
+// Value reads one key from db 0 with hard response bounds. Every string that
+// leaves this function has been made valid UTF-8; malformed bytes become
+// U+FFFD instead of breaking JSON or panicking.
 func (c *Client) Value(ctx context.Context, key string) (protocol.RedisValue, error) {
+	return c.value(ctx, key)
+}
+
+// ValueDB reads one key from the selected database. All subcommands run on
+// the db-bound client so TYPE/TTL/MEMORY/STRLEN/GETRANGE/HSCAN/... agree.
+func (c *Client) ValueDB(ctx context.Context, db int, key string) (protocol.RedisValue, error) {
+	if err := validateDB(db); err != nil {
+		return protocol.RedisValue{}, err
+	}
+	return c.atDB(db).value(ctx, key)
+}
+
+func (c *Client) value(ctx context.Context, key string) (protocol.RedisValue, error) {
 	var out protocol.RedisValue
 	key, err := NormalizeKey(key)
 	if err != nil {

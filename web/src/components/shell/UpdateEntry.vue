@@ -5,7 +5,7 @@
 import { onMounted, ref } from 'vue'
 import { getUpdateSettings, type UpdateStatus } from '../../api/settings'
 import { session } from '../../state'
-import { UiButton, UiIcon } from '../ui'
+import { UiBadge, UiButton, UiIcon } from '../ui'
 import UpdateDialog from '../../views/settings/components/UpdateDialog.vue'
 
 defineProps<{ version: string }>()
@@ -48,74 +48,52 @@ onMounted(() => {
 </script>
 
 <template>
-  <button
+  <!-- The version chip is Arco's round button: secondary while the panel is
+       current, outline once an update is waiting. It stays a real button, so
+       it keeps the focus, Enter and Space a hand-written chip had.
+       The red dot is Arco's badge: `dot` alone draws a count badge in 2.59
+       (the source falls through to the number shape), so a count is what
+       selects the dot, and UiBadge gives that dot the name Arco does not. -->
+  <UiButton
     v-if="version"
-    type="button"
     class="update-version"
-    :class="{ 'has-update': available }"
+    shape="round"
+    size="mini"
+    :type="available ? 'outline' : 'secondary'"
     :title="available ? '发现新版本，查看更新' : '面板版本，检查更新'"
     @click="show"
   >
     v{{ version }}
     <UiIcon name="download" :size="12" />
-    <span v-if="available" class="update-dot" aria-hidden="true" />
-  </button>
+    <UiBadge v-if="available" :count="1" dot label="有新版本可用" />
+  </UiButton>
   <UiButton
     v-if="isAdmin()"
     class="update-trigger"
     type="text"
     size="small"
-    aria-label="检查更新"
+    :aria-label="available ? '检查更新，有新版本可用' : '检查更新'"
     title="检查更新"
     @click="show"
   >
     <template #icon>
       <UiIcon name="download" :size="16" />
     </template>
-    <span v-if="available" class="update-dot" aria-hidden="true" />
+    <UiBadge v-if="available" :count="1" dot label="有新版本可用" />
   </UiButton>
 
   <UpdateDialog v-model:open="open" @checked="checked" />
 </template>
 
 <style scoped>
+/* Layout only: the chip's surface, type and pill radius are Arco's. */
 .update-version {
-  display: inline-flex;
-  align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-round);
-  background: transparent;
-  color: var(--color-text-3);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.update-version:hover {
-  border-color: var(--color-border-2);
-  background: var(--color-fill-2);
-  color: var(--color-text-1);
-}
-
-.update-version.has-update {
-  border-color: rgba(var(--primary-6), 0.3);
-  background: rgba(var(--primary-6), 0.08);
-  color: rgb(var(--primary-6));
 }
 
 .update-trigger {
   position: relative;
   display: none;
-}
-
-.update-dot {
-  width: var(--sp-8);
-  height: var(--sp-8);
-  flex: none;
-  border-radius: var(--border-radius-circle);
-  background: rgb(var(--danger-6));
 }
 
 @media (max-width: 720px) {

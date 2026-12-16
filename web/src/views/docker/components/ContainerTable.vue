@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { DockerContainer } from '../../../api/docker'
-import { EmptyState, StatusTag, UiButton, UiTable } from '../../../components/ui'
+import {
+  EmptyState,
+  RowActions,
+  UiTable,
+  UiTag,
+  statusColor,
+  type RowActionItem,
+} from '../../../components/ui'
 import {
   composeName,
   containerState,
@@ -12,19 +19,32 @@ import {
   stateTone,
 } from '../format'
 
-defineProps<{
+const props = defineProps<{
   containers: DockerContainer[]
   loading: boolean
   busyId: string
+  busyName?: string
+  actionsLocked?: boolean
   filtered?: boolean
+  selectedKeys?: (string | number)[]
 }>()
 const emit = defineEmits<{
-  (e: 'inspect', container: DockerContainer): void
-  (e: 'logs', container: DockerContainer): void
-  (e: 'more', container: DockerContainer): void
-  (e: 'lifecycle', container: DockerContainer, action: 'start' | 'stop'): void
+  (e: 'update:selectedKeys', keys: (string | number)[]): void
+  (e: 'action', container: DockerContainer, key: string): void
   (e: 'reset'): void
 }>()
+
+const selected = computed({
+  get: () => props.selectedKeys ?? [],
+  set: (keys: (string | number)[]) => emit('update:selectedKeys', keys),
+})
+// Selection is per-container id; the checkbox column stays outside the fixed
+// action column so it cannot be clipped by the horizontal scroll.
+const rowSelection = {
+  type: 'checkbox' as const,
+  showCheckedAll: true,
+  onlyCurrent: false,
+}
 
 const desktopColumns = [
   { title: '容器', slotName: 'name', width: 260 },
@@ -32,18 +52,18 @@ const desktopColumns = [
   { title: '状态', slotName: 'state', width: 160 },
   { title: '端口', slotName: 'ports', width: 220 },
   { title: 'Compose', slotName: 'compose', width: 160 },
-  { title: '操作', slotName: 'actions', width: 200, fixed: 'right' as const },
+  { title: '操作', slotName: 'actions', width: 112, fixed: 'right' as const },
 ]
 const mobileColumns = [
   { title: '容器', slotName: 'name', width: 144 },
   { title: '状态', slotName: 'state', width: 88 },
-  { title: '操作', slotName: 'actions', width: 84, fixed: 'right' as const },
+  { title: '操作', slotName: 'actions', width: 112, fixed: 'right' as const },
 ]
 
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 316 : 1220))
+const scrollX = computed(() => (compact.value ? 344 : 1140))
 
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
@@ -63,6 +83,51 @@ function isRunning(container: DockerContainer): boolean {
     container.state === 'paused'
   )
 }
+
+function actionItems(container: DockerContainer): RowActionItem[] {
+  const running = isRunning(container)
+  const locked = props.actionsLocked === true
+  const hint = locked
+    ? props.busyId === container.id
+      ? '正在操作该容器，请等待完成'
+      : `正在操作 ${props.busyName || '其他容器'}，请等待完成`
+    : undefined
+  const item = (key: string, label: string): RowActionItem => ({
+    key,
+    label,
+    disabled: locked,
+    title: hint,
+  })
+  return [
+    item('inspect', '查看详情'),
+    item('logs', '查看日志'),
+    item('stats', '资源占用'),
+    // Export stops the container it packs, so it sits after the read-only
+    // actions and before the lifecycle pair it briefly shares.
+    item('backup', '备份容器'),
+    item(running ? 'stop' : 'start', running ? '停止' : '启动'),
+    item('restart', '重启'),
+    item('rename', '重命名'),
+    {
+      key: 'terminal',
+      label: '容器终端',
+      disabled: locked || container.state !== 'running',
+      title: container.state !== 'running' ? '容器未运行，无法打开终端' : hint,
+    },
+    {
+      key: 'remove',
+      label: '删除',
+      danger: true,
+      dividerBefore: true,
+      disabled: locked,
+      title: hint,
+    },
+  ]
+}
+
+function onAction(container: DockerContainer, key: string) {
+  emit('action', container, key)
+}
 </script>
 
 <template>
@@ -71,10 +136,12 @@ function isRunning(container: DockerContainer): boolean {
     :data="containers"
     :loading="loading"
     :pagination="false"
-    :bordered="false"
     :scroll="{ x: '100%', minWidth: scrollX }"
     row-key="id"
     stripe
+    size="small"
+    v-model:selected-keys="selected"
+    :row-selection="rowSelection"
   >
     <template #empty>
       <EmptyState
@@ -88,12 +155,14 @@ function isRunning(container: DockerContainer): boolean {
     </template>
 
     <template #name="{ record }">
-      <button type="button" class="name" @click="emit('inspect', record)">
+      <button type="button" class="name" @click="onAction(record, 'inspect')">
         <span class="mono">{{ record.name || shortID(record.id) }}</span>
         <span v-if="compact" class="id mono" :title="record.image">{{ record.image || '—' }}</span>
         <span v-else class="id mono">{{ shortID(record.id) }}</span>
       </button>
-      <StatusTag v-if="record.managed && !compact" tone="info" :text="`应用 ${record.app_id || '托管'}`" class="origin" />
+      <UiTag v-if="record.managed && !compact" size="small" color="arcoblue" class="origin">
+        {{ `应用 ${record.app_id || '托管'}` }}
+      </UiTag>
     </template>
 
     <template #image="{ record }">
@@ -102,16 +171,12 @@ function isRunning(container: DockerContainer): boolean {
 
     <template #state="{ record }">
       <div class="state">
-        <StatusTag
-          :tone="stateTone(record.state)"
-          :text="containerState(record.state).label"
-          dot
-        />
-        <StatusTag
-          v-if="record.health && !compact"
-          :tone="healthTone(record.health)"
-          :text="healthLabel(record.health)"
-        />
+        <UiTag size="small" :color="statusColor(stateTone(record.state))">
+          {{ containerState(record.state).label }}
+        </UiTag>
+        <UiTag v-if="record.health && !compact" size="small" :color="statusColor(healthTone(record.health))">
+          {{ healthLabel(record.health) }}
+        </UiTag>
         <span v-if="record.restart_count && !compact" class="hint">
           重启 {{ record.restart_count }} 次
         </span>
@@ -120,7 +185,9 @@ function isRunning(container: DockerContainer): boolean {
 
     <template #ports="{ record }">
       <div v-if="portsText(record.ports).length" class="ports">
-        <code v-for="port in portsText(record.ports)" :key="port" class="mono">{{ port }}</code>
+        <span v-for="port in portsText(record.ports)" :key="port" class="port-pill mono" :title="port">
+          {{ port }}
+        </span>
       </div>
       <span v-else class="hint">未发布端口</span>
     </template>
@@ -131,34 +198,13 @@ function isRunning(container: DockerContainer): boolean {
     </template>
 
     <template #actions="{ record }">
-      <UiButton
-        v-if="compact"
-        size="small"
-        @click="emit('more', record)"
-      >
-        管理
-      </UiButton>
-      <div v-else class="actions">
-        <UiButton
-          v-if="isRunning(record)"
-          size="small"
-          :loading="busyId === record.id"
-          @click="emit('lifecycle', record, 'stop')"
-        >
-          停止
-        </UiButton>
-        <UiButton
-          v-else
-          size="small"
-          type="primary"
-          :loading="busyId === record.id"
-          @click="emit('lifecycle', record, 'start')"
-        >
-          启动
-        </UiButton>
-        <UiButton size="small" @click="emit('logs', record)">日志</UiButton>
-        <UiButton size="small" @click="emit('more', record)">更多</UiButton>
-      </div>
+      <RowActions
+        :actions="actionItems(record)"
+        :max-visible="0"
+        trigger-text="操作"
+        menu-label="容器操作"
+        @action="onAction(record, $event)"
+      />
     </template>
   </UiTable>
 </template>
@@ -183,8 +229,7 @@ function isRunning(container: DockerContainer): boolean {
 }
 
 .id,
-.image,
-.hint {
+.image {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
@@ -209,8 +254,7 @@ function isRunning(container: DockerContainer): boolean {
 }
 
 .state,
-.ports,
-.actions {
+.ports {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -218,13 +262,20 @@ function isRunning(container: DockerContainer): boolean {
 }
 
 .ports {
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: flex-start;
 }
 
-.actions {
-  gap: var(--sp-4);
-  flex-wrap: nowrap;
+.port-pill {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0 var(--sp-8);
+  border: 1px solid rgba(var(--primary-6), 0.24);
+  border-radius: var(--border-radius-medium);
+  background: rgba(var(--primary-6), 0.1);
+  color: rgb(var(--primary-6));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .mono {

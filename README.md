@@ -21,7 +21,7 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 
 它由两个 Go 二进制组成：
 
-- **`saopanel`**：控制面，负责 Web UI、REST/SSE API、模块注册、AI 编排、SQLite、审计与调度。
+- **`saopanel`**：控制面，负责 Web UI、REST/SSE API、模块注册、AI 编排、SQLite、审计与面板自备份。
 - **`saopanel-agent`**：节点，主动外连控制面，在所在主机执行落盘、`nginx -t`、reload、启停服务等特权操作。
 
 控制面不直接修改系统文件，节点不开放入站端口。一个控制面可以管理多台节点；没有节点时面板仍可启动并管理已有数据，但需要节点的操作会明确提示不可用。
@@ -41,7 +41,7 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 ### 2. AI 助手：能执行，也能收住
 
 - **BYOK，永久免费**：按渠道保存 OpenAI 兼容 `base_url` 与 `key`，一个渠道下可以拉取上游 `/v1/models` 多选添加多个模型，也可以手动填写模型名；Key 加密落库，日志与 API 只返回掩码。
-- **强类型工具与风险分级**：每个能力都是注册过的工具，内部只拼 `argv`，不经过 `sh -c`；`read` 自动放行，`write` / `destructive` 需要审批并输入确认名称；工具清单按真实能力生成，没装 Nginx 时 `site.*` 不会出现。
+- **强类型工具与风险分级**：每个能力都是注册过的工具，内部只拼 `argv`，不经过 `sh -c`；`read` 自动放行，`write` / `destructive` 需要审批并输入确认名称；工具清单按真实能力生成，没启用 Docker 时 `docker.*` 不会出现。
 - **可回滚的写链路**：白名单检查 → 审批或确认 → 写前快照 → 写后校验；失败自动回滚，审计记录操作与审批人。
 - **会话与扩展**：对话和工具调用可回放；提供文档记忆、任务看板、技能包、统计、每日只读巡检与 webhook，并支持 MCP 出口。
 - **MCP 受同一套权限约束**：`/mcp` 接受登录会话或 `Authorization: Bearer pk_...` API Key；viewer 只读，operator 普通写需审批，destructive 需要对应 scope。
@@ -53,11 +53,11 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 - **能力登记与数据分离**：`nginx` 提供 `web-server` 能力，站点模块声明依赖；程序在 `/opt/saopanel/apps/<id>/`（版本化、不可变），可变数据在 `/opt/saopanel/data/<id>/`，卸载应用不删除数据。
 - **应用清单独立维护**：可安装应用与模板位于 [saopanel-apps](https://github.com/Asunano/saopanel-apps)。
 
-### 4. 十六个模块，一套导航
+### 4. 十六个页面，八个模块
 
-菜单、标题、图标、分组和顺序全部由后端模块注册表投影，前端不硬编码。
+页面目录（`internal/panelnav`）是静态的：菜单、标题、图标、分组和顺序都来自它，前端不硬编码，删掉一个后端模块也不会删掉页面。面板只保留八个模块——AI、概览、容器、监控、安全、设置、终端、接管；网站、应用商店、数据库、Redis、文件、日志、计划任务、系统这些页面继续存在，能力由 agent 的 `/api/v1` 提供，面板只做 BFF 代理。
 
-| 分组 | 模块 |
+| 分组 | 页面 |
 |---|---|
 | 概览 | 首页、监控 |
 | 站点 | 网站、应用商店、数据库、Redis、容器 |
@@ -220,7 +220,9 @@ sudo bash deploy/install.sh --uninstall --purge
 
 配置文件默认是 `/opt/saopanel/etc/panel.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
 
-常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。
+常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。
+
+`SAOPANEL_PANEL_ID`（对应 `panel.id`）是面板在节点单写 lease 中的身份，必须跨重启稳定；留空时使用主机名。容器每次重建会换主机名，写入共享节点时应显式设置。
 
 整个安装只有一棵树 `/opt/saopanel`（可用 `--root` 替换）。树外只留三处指针：`/etc/systemd/system/saopanel-*.service`、接管宿主 Nginx 时的 `/etc/nginx/conf.d/saopanel.conf`，以及 `/run/saopanel` 的 socket。`saopanel paths` 会打印路径表，`saopanel paths --check` 核对属主与模式。
 
@@ -234,7 +236,7 @@ sudo bash deploy/install.sh --uninstall --purge
 ## 快速开始
 
 1. 安装面板，打开脚本打印的 `http://<ip>:<port>/<随机路径>`，创建管理员账号。
-2. 打开 **应用商店**，安装 Nginx、PHP、MariaDB/PostgreSQL 和 Redis；网站和数据库模块分别依赖 `web-server` 与数据库能力。
+2. 打开 **应用商店**，安装 Nginx、PHP、MariaDB/PostgreSQL 和 Redis；网站和数据库页面分别依赖 `web-server` 与数据库能力（安装由节点 agent 执行）。
 3. 打开 **网站**，创建静态站、PHP 站或反向代理站。
 4. 打开 **数据库**，从已安装的服务器建库、建用户；需要时把站点绑定到数据库。
 5. 修改站点配置并观察 diff；保存走六步协议，失败会保留 `nginx -t` 原文并自动回滚。
@@ -269,14 +271,15 @@ Vite 开发服务器会把 `/api` 代理到 `127.0.0.1:8080`；控制面用 `-de
 
 ```text
 install.sh             一键引导脚本：构建或获取发布包后调用 deploy/install.sh
-cmd/saopanel/          控制面入口（serve / job / healthcheck / url / entrance）
+cmd/saopanel/          控制面入口（serve / restore / backup / paths / module / healthcheck / url）
 cmd/agent/             节点入口
 internal/api/          HTTP/SSE 路由与中间件
-internal/modules/      16 个模块（菜单、路由、工具、权限、校验）
+internal/modules/      8 个面板模块（能力、工具、权限、校验）
+internal/panelnav/     16 个页面的静态目录（路由、侧栏、分组、顺序）
 internal/core/         注册表、路径策略、安全网、运行时、存储、supervisor
 internal/site/         站点模型、模板、版本、回收站、Nginx 适配
 internal/agentcore/    agent 侧工具与文件操作
-internal/jobs/         job 状态机、队列、子进程隔离
+internal/jobs/         agent 侧 job 状态机、子进程隔离、应用安装（panel 已无队列）
 web/src/               Vue 应用（api / views / components / composables / types）
 web/dist/              构建产物，嵌入 Go 二进制
 deploy/                install.sh、Dockerfile、Compose、systemd unit
@@ -284,7 +287,7 @@ docs/plan/             产品、架构、网站、AI、安装等设计文档
 docs/design/           里程碑设计文档
 ```
 
-模块扩展入口是 `internal/modules/<name>/`：一个模块通常包含 `module.go`、`tools.go` 和对应的 handler/service 文件。模块之间不互相 import，共享能力下沉到 `internal/core`。
+模块扩展入口是 `internal/modules/<name>/`：一个模块通常包含 `module.go`、`tools.go` 和对应的 handler/service 文件。页面入口是 `internal/panelnav/default.go`，加一行就是一个菜单项；模块之间不互相 import，共享能力下沉到 `internal/core`。
 
 ## 设计原则
 
@@ -306,6 +309,9 @@ docs/design/           里程碑设计文档
 | [`docs/plan/02-网站管理模块.md`](docs/plan/02-网站管理模块.md) | 站点模型、Nginx 接管、六步协议、SSL、备份 |
 | [`docs/plan/03-AI管理模块.md`](docs/plan/03-AI管理模块.md) | 编排、工具体系、安全网、记忆、技能、观测 |
 | [`docs/plan/06-安装与部署.md`](docs/plan/06-安装与部署.md) | 目录约定、install.sh、Docker、systemd、升级回滚 |
+| [`docs/plan/10-完成状态矩阵.md`](docs/plan/10-完成状态矩阵.md) | 当前完成度、已验证/未验证边界 |
+| [`docs/plan/11-开发入口与代码地图.md`](docs/plan/11-开发入口与代码地图.md) | 常见改动入口、代码地图、验证命令 |
+| [`docs/plan/12-面板与Agent职责重构计划.md`](docs/plan/12-面板与Agent职责重构计划.md) | agent 拥有节点领域、panel 收缩为 BFF/UI 的分阶段计划 |
 | [`deploy/README.md`](deploy/README.md) | 安装器、发布包、签名与验签 |
 | [`web/README.md`](web/README.md) | 前端结构、构建与 lint 规则 |
 

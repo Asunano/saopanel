@@ -7,13 +7,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { listLogSources, type LogSource } from '../../api/logs'
 import {
   EmptyState,
-  PageHeader,
   PageShell,
-  StatusTag,
   UiAlert,
   UiButton,
   UiPageTabs,
   UiSkeleton,
+  UiTag,
 } from '../../components/ui'
 import { session } from '../../state'
 import type { TailState } from './useLogTail'
@@ -104,13 +103,6 @@ watch(
 
 <template>
   <PageShell class="logs-page" :fill="isAdmin">
-    <PageHeader
-      title="日志"
-      description="查看实时日志、查询与错误聚合，管理切割归档和审计记录。仅管理员可用。"
-      compact
-      description-collapsible
-    />
-
     <UiAlert v-if="!isAdmin" type="warning" title="仅管理员可用">
       日志可能包含请求路径与客户端地址，只对管理员开放；当前账号不会发起任何日志请求。
     </UiAlert>
@@ -160,7 +152,7 @@ watch(
                   <div class="log-side" :class="{ 'is-query-only': !isAccess }">
                     <LogSummaryPanel v-if="isAccess" :source="current" />
                     <div v-else-if="current" class="log-note">
-                      <StatusTag tone="neutral" text="查询模式" />
+                      <UiTag size="small" color="gray">查询模式</UiTag>
                       <span class="hint">当前源没有访问摘要，右侧显示查询与错误聚合。</span>
                     </div>
                     <LogQueryPanel :key="`query-${selected}`" :source="current" />

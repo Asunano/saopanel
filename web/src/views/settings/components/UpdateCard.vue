@@ -10,14 +10,15 @@ import {
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiInput,
   UiSelect,
   UiSkeleton,
   UiSwitch,
+  UiTag,
   UiTextarea,
+  statusColor,
   toast,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
@@ -115,8 +116,9 @@ async function save() {
     )
     toast.success('更新设置已保存')
   } catch (e) {
-    error.value = messageOf(e)
-    toast.error(error.value)
+    // One click, one message: the section bar is the load state, not an action
+    // log. The toast explains the failure without leaving a stale red bar.
+    toast.error(messageOf(e))
   } finally {
     saving.value = false
   }
@@ -132,8 +134,7 @@ async function check() {
     else if (status.value?.error) toast.error('检查完成，但发布源返回错误')
     else toast.success('已是最新版本')
   } catch (e) {
-    error.value = messageOf(e)
-    toast.error(error.value)
+    toast.error(messageOf(e))
   } finally {
     checking.value = false
   }
@@ -164,10 +165,9 @@ onMounted(load)
     @discard="discard"
   >
     <template #header>
-      <StatusTag
-        :tone="status?.available ? 'success' : 'neutral'"
-        :text="`当前 ${status?.current || '未知'} · ${status?.arch || '—'}`"
-      />
+      <UiTag size="small" :color="statusColor(status?.available ? 'success' : 'neutral')">
+        {{ `当前 ${status?.current || '未知'} · ${status?.arch || '—'}` }}
+      </UiTag>
       <UiButton :disabled="saving" :loading="checking" @click="check">立即检查</UiButton>
     </template>
 
@@ -232,10 +232,11 @@ onMounted(load)
       <SettingsRow
         label="更新通道"
         hint="beta 可能包含未完成的迁移，生产默认 stable。"
-        control-id="settings-update-channel"
       >
         <template #control>
-          <UiSelect id="settings-update-channel" v-model="form.channel" :options="channelOptions" />
+          <div role="group" aria-label="更新通道">
+            <UiSelect v-model="form.channel" :options="channelOptions" />
+          </div>
         </template>
       </SettingsRow>
       <SettingsRow

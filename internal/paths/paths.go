@@ -122,29 +122,114 @@ func (l Layout) AgentDir() string    { return l.join("etc", "agent") }
 func (l Layout) AgentConfig() string { return l.join("etc", "agent", "agent.yaml") }
 func (l Layout) AgentToken() string  { return l.join("etc", "agent", "token") }
 
+// AgentAPIToken is the bearer token the agent's loopback HTTP API accepts. It
+// is separate from the node credential in state/node.token.
+func (l Layout) AgentAPIToken() string { return l.join("etc", "agent", "api.token") }
+
 // NginxInclude is the file a host nginx includes. /etc/nginx/conf.d holds a
 // symlink to it; the panel never writes into the host's directory itself.
 func (l Layout) NginxInclude() string { return l.join("etc", "nginx", "saopanel.conf") }
 
 // Panel state.
 func (l Layout) DB() string              { return l.join("state", "saopanel.db") }
+func (l Layout) NodeDB() string          { return l.join("state", "node.db") }
 func (l Layout) NodeToken() string       { return l.join("state", "node.token") }
 func (l Layout) AI() string              { return l.join("state", "ai") }
 func (l Layout) AIKey() string           { return l.join("state", "ai", "master.key") }
 func (l Layout) Secrets() string         { return l.join("state", "secrets") }
 func (l Layout) DatabaseSecrets() string { return l.join("state", "secrets", "databases") }
 
+// DatabasePasswordKey encrypts the database passwords the panel itself created.
+// It is a credential like AuthKey: losing it makes every stored password
+// unreadable, so it belongs in the same backup as the password store file.
+func (l Layout) DatabasePasswordKey() string {
+	return l.join("state", "secrets", "database-passwords.key")
+}
+
+// DatabasePasswordStore is the ciphertext file next to that key. It never holds
+// a plaintext password.
+func (l Layout) DatabasePasswordStore() string {
+	return l.join("state", "secrets", "database-passwords.json")
+}
+
 // AuthKey encrypts the administrator TOTP secret. It is a credential file:
 // losing it makes an enabled second factor unverifiable, so it belongs in the
 // same backup as state/saopanel.db.
-func (l Layout) AuthKey() string   { return l.join("state", "secrets", "auth.key") }
-func (l Layout) SiteConf() string  { return l.join("state", "site-conf") }
+func (l Layout) AuthKey() string { return l.join("state", "secrets", "auth.key") }
+
+// SSHKey encrypts the credentials of external SSH targets. It is a credential
+// in the same class as AuthKey: 0600 under state/secrets, written once before
+// the first target row exists and never derived from the database.
+func (l Layout) SSHKey() string { return l.join("state", "secrets", "ssh.key") }
+
+// DockerRegistryKey encrypts the private registry passwords the panel stores.
+// It is a credential like SSHKey: a backup of saopanel.db alone must not reveal
+// a registry password, and losing the key must be reported instead of silently
+// minting a new one.
+func (l Layout) DockerRegistryKey() string {
+	return l.join("state", "secrets", "docker-registry.key")
+}
+
+// Docker-owned data. P11 fixes one tree for everything the panel itself creates
+// for Docker; the old <root>/compose root is not read or written any more.
+func (l Layout) DockerRoot() string { return l.join("docker") }
+func (l Layout) DockerData() string { return l.join("docker", "data") }
+func (l Layout) ComposeRoot() string {
+	return l.join("docker", "compose")
+}
+func (l Layout) BindsRoot() string { return l.join("docker", "binds") }
+func (l Layout) ComposeBackupsRoot() string {
+	return l.join("docker", "backups", "compose")
+}
+
+// ProjectBackupsRoot is the P12 project bundle tree:
+// docker/backups/projects/<project>/<timestamp>.tar.gz.
+func (l Layout) ProjectBackupsRoot() string {
+	return l.join("docker", "backups", "projects")
+}
+
+// ContainerBackupsRoot is the P12 standalone-container bundle tree:
+// docker/backups/containers/<container>/<timestamp>.tar.gz.
+func (l Layout) ContainerBackupsRoot() string {
+	return l.join("docker", "backups", "containers")
+}
+
+func (l Layout) SiteConf() string { return l.join("state", "site-conf") }
+
+// PanelPrivateKey is the Ed25519 seed the panel signs approval tokens with.
+// It is a credential in the same class as AuthKey: 0600, under state/secrets,
+// and never copied to the agent or the browser.
+func (l Layout) PanelPrivateKey() string { return l.join("state", "secrets", "panel_ed25519.key") }
+
+// AgentPanelPubKey is the public half of PanelPrivateKey, published where the
+// agent reads its trust anchor. It is public material and may be 0644.
+func (l Layout) AgentPanelPubKey() string {
+	return l.join("etc", "agent", "panel_ed25519.pub")
+}
 func (l Layout) SiteTrash() string { return l.join("state", "site-trash") }
 func (l Layout) Certs() string     { return l.join("state", "certs") }
 func (l Layout) Acme() string      { return l.join("state", "acme") }
 func (l Layout) Backups() string   { return l.join("state", "backups") }
 func (l Layout) Snapshots() string { return l.join("state", "snapshots") }
 func (l Layout) Work() string      { return l.join("state", "work") }
+
+// Uploads is the staging directory of chunked uploads. It is agent-owned
+// state, not a user path: a session's bytes live here until complete() streams
+// them through the write pipeline, and a cancel/expiry removes them. Nothing
+// else may use it as a target.
+func (l Layout) Uploads() string { return l.join("state", "uploads") }
+
+// AIAttachments is the agent-owned storage root of chat attachments (P9-6,
+// §3.7.5). The panel keeps only metadata and a hash; the bytes stay on the node
+// the attachment was uploaded to. The session and attachment ids are path
+// segments, so callers must validate them before joining (AIAttachment does).
+func (l Layout) AIAttachments() string { return l.join("state", "ai", "attachments") }
+
+// AIAttachment is one attachment directory:
+// state/ai/attachments/<session>/<attachment-id>/.
+func (l Layout) AIAttachment(session, id string) string {
+	return l.join("state", "ai", "attachments", session, id)
+}
 
 // SiteConfFile is the rendered configuration of one site.
 func (l Layout) SiteConfFile(id string) string { return l.join("state", "site-conf", id+".conf") }
@@ -210,30 +295,53 @@ func State() string     { return Default().State() }
 func WWW() string       { return Default().WWW() }
 func Log() string       { return Default().Log() }
 
-func LayoutFile() string   { return Default().LayoutFile() }
-func PanelConfig() string  { return Default().PanelConfig() }
-func AgentDir() string     { return Default().AgentDir() }
-func AgentConfig() string  { return Default().AgentConfig() }
-func AgentToken() string   { return Default().AgentToken() }
-func NginxInclude() string { return Default().NginxInclude() }
+func LayoutFile() string    { return Default().LayoutFile() }
+func PanelConfig() string   { return Default().PanelConfig() }
+func AgentDir() string      { return Default().AgentDir() }
+func AgentConfig() string   { return Default().AgentConfig() }
+func AgentToken() string    { return Default().AgentToken() }
+func AgentAPIToken() string { return Default().AgentAPIToken() }
+func NginxInclude() string  { return Default().NginxInclude() }
 
-func DB() string              { return Default().DB() }
-func NodeToken() string       { return Default().NodeToken() }
-func AI() string              { return Default().AI() }
-func AIKey() string           { return Default().AIKey() }
-func Secrets() string         { return Default().Secrets() }
-func DatabaseSecrets() string { return Default().DatabaseSecrets() }
-func AuthKey() string         { return Default().AuthKey() }
-func SiteConf() string        { return Default().SiteConf() }
-func SiteTrash() string       { return Default().SiteTrash() }
-func Certs() string           { return Default().Certs() }
-func Acme() string            { return Default().Acme() }
-func Backups() string         { return Default().Backups() }
-func Snapshots() string       { return Default().Snapshots() }
-func Work() string            { return Default().Work() }
+func DB() string                 { return Default().DB() }
+func NodeDB() string             { return Default().NodeDB() }
+func NodeToken() string          { return Default().NodeToken() }
+func AI() string                 { return Default().AI() }
+func AIKey() string              { return Default().AIKey() }
+func Secrets() string            { return Default().Secrets() }
+func DockerRegistryKey() string  { return Default().DockerRegistryKey() }
+func DockerRoot() string         { return Default().DockerRoot() }
+func DockerData() string         { return Default().DockerData() }
+func ComposeRoot() string        { return Default().ComposeRoot() }
+func BindsRoot() string          { return Default().BindsRoot() }
+func ComposeBackupsRoot() string { return Default().ComposeBackupsRoot() }
+
+// ProjectBackupsRoot is Default().ProjectBackupsRoot().
+func ProjectBackupsRoot() string { return Default().ProjectBackupsRoot() }
+
+// ContainerBackupsRoot is Default().ContainerBackupsRoot().
+func ContainerBackupsRoot() string { return Default().ContainerBackupsRoot() }
+func DatabaseSecrets() string      { return Default().DatabaseSecrets() }
+func AuthKey() string              { return Default().AuthKey() }
+func SSHKey() string               { return Default().SSHKey() }
+func PanelPrivateKey() string      { return Default().PanelPrivateKey() }
+func AgentPanelPubKey() string {
+	return Default().AgentPanelPubKey()
+}
+func SiteConf() string  { return Default().SiteConf() }
+func SiteTrash() string { return Default().SiteTrash() }
+func Certs() string     { return Default().Certs() }
+func Acme() string      { return Default().Acme() }
+func Backups() string   { return Default().Backups() }
+func Snapshots() string { return Default().Snapshots() }
+func Work() string      { return Default().Work() }
 
 func SiteConfFile(id string) string    { return Default().SiteConfFile(id) }
 func DatabaseBackups(id string) string { return Default().DatabaseBackups(id) }
+func AIAttachments() string            { return Default().AIAttachments() }
+func AIAttachment(session, id string) string {
+	return Default().AIAttachment(session, id)
+}
 func SiteRoot(id string) string        { return Default().SiteRoot(id) }
 func SiteLogs() string                 { return Default().SiteLogs() }
 func SiteLog(id, kind string) string   { return Default().SiteLog(id, kind) }

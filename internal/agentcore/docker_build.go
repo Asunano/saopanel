@@ -59,7 +59,7 @@ func (m *buildManager) Start(uploadPath, tag, dockerfile string) (protocol.Docke
 		return protocol.DockerBuildProgress{}, dockerctl.Coded(protocol.CodeDockerRequestInvalid,
 			"Dockerfile 名无效（只能是文件名，不含目录）")
 	}
-	source, err := m.images.stateFile(uploadPath, m.images.inbox)
+	source, err := m.images.inboxFile(uploadPath)
 	if err != nil {
 		return protocol.DockerBuildProgress{}, err
 	}

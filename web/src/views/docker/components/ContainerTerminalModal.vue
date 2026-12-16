@@ -8,7 +8,7 @@ import {
   describeDockerError,
   type DockerContainer,
 } from '../../../api/docker'
-import { StatusTag, UiAlert, UiButton, UiModal, UiSelect } from '../../../components/ui'
+import { UiAlert, UiButton, UiModal, UiSelect, UiTag, statusColor } from '../../../components/ui'
 import { useTerminalSession } from '../../terminal/session'
 
 const props = defineProps<{ visible: boolean; container: DockerContainer | null }>()
@@ -107,17 +107,19 @@ watch(
     </UiAlert>
 
     <div class="bar">
-      <StatusTag
-        :tone="status === 'connected' ? 'success' : status === 'error' ? 'danger' : 'neutral'"
-        :text="statusText"
-        dot
-      />
-      <UiSelect
-        v-model="shell"
-        class="shell"
-        :options="shellOptions"
-        :disabled="busy"
-      />
+      <UiTag
+        size="small"
+        :color="statusColor(status === 'connected' ? 'success' : status === 'error' ? 'danger' : 'neutral')"
+      >
+        {{ statusText }}
+      </UiTag>
+      <div class="shell" role="group" aria-label="Shell 选择">
+        <UiSelect
+          v-model="shell"
+          :options="shellOptions"
+          :disabled="busy"
+        />
+      </div>
       <span class="hint">{{ sessionNote }}</span>
       <div class="bar-actions">
         <UiButton size="small" @click="focusTerminal">聚焦</UiButton>
@@ -207,10 +209,6 @@ watch(
   resize: none;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 720px) {
   .frame {

@@ -16,16 +16,19 @@ const props = defineProps<{
   busy: boolean
   error: string
   progress?: DockerPullProgress | null
+  /** Prefilled reference (the catalogue row's pull string); empty keeps the blank form. */
+  initialReference?: string
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{
   (e: 'submit', reference: string): void
   (e: 'cancel-pull'): void
+  (e: 'retry'): void
 }>()
 const reference = ref('')
 
 watch(visible, (open) => {
-  if (open) reference.value = ''
+  if (open) reference.value = props.initialReference ?? ''
 })
 
 const running = computed(() => props.progress?.running === true)
@@ -85,7 +88,7 @@ function submit() {
       {{ error }}
     </UiAlert>
 
-    <div v-if="progress && (running || progress.done || finished)" class="progress">
+    <div v-if="progress && (running || progress.done || finished)" class="progress" aria-live="polite">
       <div class="progress-head">
         <span class="mono">{{ progress.reference }}</span>
         <UiTag v-if="progress.done" size="small" color="green">完成</UiTag>
@@ -94,7 +97,12 @@ function submit() {
         <UiTag v-else size="small" color="arcoblue">{{ phaseText }}</UiTag>
       </div>
 
-      <UiProgress :percent="percent" :show-text="false" size="large" />
+      <!-- Arco's percent is a 0–1 ratio; the agent reports 0–100. -->
+      <UiProgress
+        :percent="Math.min(1, Math.max(0, percent / 100))"
+        :show-text="false"
+        size="large"
+      />
       <div class="progress-facts">
         <span>{{ percent }}%</span>
         <span>
@@ -110,7 +118,10 @@ function submit() {
         <UiButton v-if="running" size="small" :loading="busy" @click="emit('cancel-pull')">
           取消拉取
         </UiButton>
-        <UiButton v-else size="small" @click="visible = false">关闭</UiButton>
+        <template v-else>
+          <UiButton size="small" @click="emit('retry')">重新拉取</UiButton>
+          <UiButton size="small" @click="visible = false">关闭</UiButton>
+        </template>
       </div>
     </div>
 

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-// Server-first grant/revoke for one account. MySQL can reach any database from
-// one admin session; PostgreSQL switches to the selected database and only
-// operates on its public schema in this slice.
-import { computed, ref, watch } from 'vue'
+// Server-first grant/revoke for one account. A grant is a string: the whole
+// database or one named table of it. The page never lists rows or columns.
+// MySQL can reach any database from one admin session; PostgreSQL switches to
+// the selected database, so a table grant is resolved in that database.
+import { computed, ref, useId, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
   UiSelect,
+  UiSpin,
   reportError,
   toast,
 } from '../../../components/ui'
@@ -40,6 +42,10 @@ const READ_WRITE = ['SELECT', 'INSERT', 'UPDATE', 'DELETE']
 
 const databases = ref<string[]>([])
 const database = ref('')
+// A grant is either database-wide or one table of it. This is a grant string,
+// not a row editor: the table name is the only object the page names.
+const scope = ref<'database' | 'table'>('database')
+const table = ref('')
 const privileges = ref<string[]>(READ_WRITE)
 const grants = ref<DatabaseGrant[]>([])
 const loadingCatalog = ref(false)
@@ -53,12 +59,19 @@ const privilegeOptions = computed(() =>
   (isPg.value ? PG_PRIVILEGES : MYSQL_PRIVILEGES).map((p) => ({ label: p, value: p })),
 )
 const databaseOptions = computed(() => databases.value.map((d) => ({ label: d, value: d })))
-const canApply = computed(() => !!database.value && privileges.value.length > 0)
+const canApply = computed(
+  () =>
+    !!database.value &&
+    privileges.value.length > 0 &&
+    (scope.value === 'database' || !!table.value.trim()),
+)
 const canRevoke = computed(() => canApply.value && confirm.value.trim() === props.user.name)
 
 function reset() {
   databases.value = []
   database.value = ''
+  scope.value = 'database'
+  table.value = ''
   privileges.value = READ_WRITE
   grants.value = []
   error.value = ''
@@ -110,6 +123,7 @@ function input() {
   return {
     host: isPg.value ? '' : props.user.host ?? '',
     database: database.value,
+    table: scope.value === 'table' ? table.value.trim() : undefined,
     privileges: privileges.value,
   }
 }
@@ -119,7 +133,7 @@ async function grant() {
   busy.value = 'grant'
   try {
     await grantServerUser(props.server.id, props.user.name, input())
-    toast.success(`已授权 ${database.value}`)
+    toast.success(`已授权 ${targetLabel()}`)
     await loadGrants()
   } catch (e) {
     reportError(e)
@@ -136,7 +150,7 @@ async function revoke() {
       ...input(),
       confirm: confirm.value.trim(),
     })
-    toast.success(`已撤销 ${database.value} 的授权`)
+    toast.success(`已撤销 ${targetLabel()} 的授权`)
     confirm.value = ''
     await loadGrants()
   } catch (e) {
@@ -144,6 +158,12 @@ async function revoke() {
   } finally {
     busy.value = ''
   }
+}
+
+function targetLabel(): string {
+  return scope.value === 'table'
+    ? `${database.value}.${table.value.trim()}`
+    : database.value
 }
 
 function describe(grant: DatabaseGrant): string {
@@ -165,6 +185,11 @@ watch(
   },
 )
 
+// The panel can be mounted twice (advanced section open), so the label id
+// the privileges group points at is per instance.
+const uid = useId()
+const fieldId = (name: string) => `${name}-${uid}`
+
 watch(database, () => {
   if (props.visible) void loadGrants()
 })
@@ -179,11 +204,29 @@ watch(database, () => {
     @cancel="close"
   >
     <div class="toolbar">
-      <UiSelect
-        v-model="database"
-        :options="databaseOptions"
-        :loading="loadingCatalog"
-        placeholder="选择数据库"
+      <div role="group" aria-label="数据库选择">
+        <UiSelect
+          v-model="database"
+          :options="databaseOptions"
+          :loading="loadingCatalog"
+          placeholder="选择数据库"
+        />
+      </div>
+      <div class="scope-field" role="group" aria-label="授权范围">
+        <UiSelect
+          v-model="scope"
+          :options="[
+            { label: '整个数据库', value: 'database' },
+            { label: '单张表', value: 'table' },
+          ]"
+        />
+      </div>
+      <UiInput
+        v-if="scope === 'table'"
+        v-model="table"
+        class="table-input"
+        placeholder="表名，例如 orders"
+        autocomplete="off"
       />
       <UiButton size="small" :loading="loadingGrants" @click="loadGrants">刷新授权</UiButton>
     </div>
@@ -191,12 +234,12 @@ watch(database, () => {
       PostgreSQL 会连接到所选数据库，只操作 <code>public</code> schema 的现有表，并为当前管理账号创建的新表设置默认权限。
     </UiAlert>
     <UiAlert v-else type="info">
-      MariaDB/MySQL 的授权作用于所选数据库；下方列出该账号在服务器上的全部授权。
+      MariaDB/MySQL 的授权作用于所选数据库或其中一张表；下方列出该账号在服务器上的全部授权。
     </UiAlert>
     <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
 
-    <div class="field">
-      <label>权限</label>
+    <div class="field" role="group" :aria-labelledby="fieldId('privileges')">
+      <label :id="fieldId('privileges')">权限</label>
       <div class="row">
         <UiButton size="small" @click="preset(READ)">只读</UiButton>
         <UiButton size="small" @click="preset(READ_WRITE)">读写</UiButton>
@@ -234,7 +277,8 @@ watch(database, () => {
       <div v-if="isPg" class="hint">
         列表显示现有对象授权；默认权限会随授权写入，但不在 information_schema 中单列。
       </div>
-      <div v-if="loadingGrants" class="hint">正在读取当前授权…</div>
+      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+      <UiSpin v-if="loadingGrants" tip="正在读取当前授权…" />
       <div v-else-if="grants.length" class="grant-list">
         <code v-for="(g, i) in grants" :key="i">{{ describe(g) }}</code>
       </div>
@@ -262,9 +306,16 @@ watch(database, () => {
   margin-bottom: var(--sp-8);
 }
 
-.toolbar > *:first-child {
+.toolbar > *:first-child,
+.table-input {
   flex: 1;
   min-width: var(--size-180);
+}
+
+/* The scope select is a full-width row of its own in this toolbar (the select
+   fills the row), so the group wrapper around it has to keep that width. */
+.scope-field {
+  width: 100%;
 }
 
 .field,
@@ -304,10 +355,6 @@ watch(database, () => {
   overflow-wrap: anywhere;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .actions {
   justify-content: flex-end;

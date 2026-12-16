@@ -28,9 +28,23 @@ type gateAuth struct {
 	challenge  string
 	validCode  string
 	totpStatus auth.TOTPStatus
+	apiKeys    map[string]auth.User
+	// Password reset stubs: gateAuth doubles as a PasswordManager so the
+	// entrance forgot form can be driven without argon2 or SQL.
+	resetErr      error
+	resetCalls    int
+	resetUsername string
+	resetToken    string
+	resetPassword string
 }
 
-func newGateAuth() *gateAuth { return &gateAuth{hasUsers: true, sessions: map[string]bool{}} }
+func newGateAuth() *gateAuth {
+	return &gateAuth{
+		hasUsers: true,
+		sessions: map[string]bool{},
+		apiKeys:  map[string]auth.User{},
+	}
+}
 
 func (f *gateAuth) HasUsers(context.Context) (bool, error) { return f.hasUsers, nil }
 
@@ -96,6 +110,11 @@ func (f *gateAuth) TOTPStatusFor(context.Context, int64) (auth.TOTPStatus, error
 	return f.totpStatus, nil
 }
 
+func (f *gateAuth) AuthenticateAPIKey(_ context.Context, token string) (auth.User, bool, error) {
+	u, ok := f.apiKeys[token]
+	return u, ok, nil
+}
+
 func (f *gateAuth) BeginTOTPSetupFor(context.Context, int64) (auth.TOTPSetup, error) {
 	return auth.TOTPSetup{}, nil
 }
@@ -114,6 +133,27 @@ func (f *gateAuth) RevokeSession(context.Context, string, string) error { return
 
 func (f *gateAuth) RegenerateRecoveryCodesFor(context.Context, int64, string, string) (auth.TOTPRecoveryResult, error) {
 	return auth.TOTPRecoveryResult{}, nil
+}
+
+func (f *gateAuth) ChangeOwnPassword(context.Context, int64, string, string, string) (int64, error) {
+	return 0, f.resetErr
+}
+
+func (f *gateAuth) AdminResetPassword(context.Context, int64, int64, string, string, bool) (int64, error) {
+	return 0, f.resetErr
+}
+
+func (f *gateAuth) IssuePasswordResetToken(context.Context, int64, int64, string) (auth.PasswordResetGrant, error) {
+	return auth.PasswordResetGrant{}, f.resetErr
+}
+
+func (f *gateAuth) ResetPasswordWithToken(_ context.Context, username, token, password string) (int64, error) {
+	f.resetCalls++
+	f.resetUsername, f.resetToken, f.resetPassword = username, token, password
+	if f.resetErr != nil {
+		return 0, f.resetErr
+	}
+	return 1, nil
 }
 
 type gateTestEnv struct {
@@ -142,6 +182,10 @@ func newGateEnv(t *testing.T, enabled bool) *gateTestEnv {
 		Limiter: auth.NewLimiter(),
 		Gate:    g,
 		Agent:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }),
+		Nodes:   fakeNodes{},
+		Modules: fakeModules{mcp: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		})},
 		SPA: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			env.spaHi = true
 			_, _ = w.Write([]byte(`<div id="app"></div>`))

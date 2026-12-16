@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  describeDockerError,
-  listImagesPage,
-  pruneImages,
+  listDockerImages,
   type DockerImage,
   type DockerPullProgress,
 } from '../../../api/docker'
@@ -19,15 +17,17 @@ import {
   toast,
 } from '../../../components/ui'
 import { formatBytes, formatUnix, imageReference, shortID } from '../format'
-import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerNote from './DockerNote.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import ImageBuildEntry from './ImageBuildEntry.vue'
 import ImageLoadEntry from './ImageLoadEntry.vue'
+import DockerCreateEntry from './DockerCreateEntry.vue'
 import ImageRowMenu from './ImageRowMenu.vue'
 import ImagePullModal from './ImagePullModal.vue'
 import { useImagePull } from '../useImagePull'
 import { usePagedList } from '../usePagedList'
 
+const props = defineProps<{ refreshToken?: number }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const {
@@ -41,7 +41,7 @@ const {
   reload,
   loadMore,
 } = usePagedList<DockerImage>(async (options) => {
-  const result = await listImagesPage(options)
+  const result = await listDockerImages(options)
   return {
     rows: result.images ?? [],
     total: result.total ?? result.count,
@@ -61,17 +61,16 @@ const {
   reset: resetPull,
 } = useImagePull(onPullFinished)
 
-const pruneVisible = ref(false)
-const pruneBusy = ref(false)
-const pruneError = ref('')
-
 const desktopColumns = [
   { title: '镜像 / 标签', slotName: 'reference', width: 340 },
   { title: 'ID', slotName: 'id', width: 140 },
   { title: '大小', slotName: 'size', width: 120 },
   { title: '创建时间', slotName: 'created', width: 190 },
   { title: '容器', slotName: 'containers', width: 100 },
-  { title: '操作', slotName: 'actions', width: 100, fixed: 'right' as const },
+  // The row holds two controls side by side (menu trigger + 创建容器): two mini
+  // buttons are 48 + 72 plus the gap, and the cell's own padding is 32, so 168
+  // is the first width that keeps them on one line instead of stacking.
+  { title: '操作', slotName: 'actions', width: 168, fixed: 'right' as const },
 ]
 const mobileColumns = [
   { title: '镜像 / 标签', slotName: 'reference', width: 152 },
@@ -82,7 +81,9 @@ const mobileColumns = [
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 316 : 990))
+// The declared minimum must equal the column widths, or the table stops
+// scrolling before the widest row is fully visible.
+const scrollX = computed(() => (compact.value ? 316 : 1058))
 
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
@@ -113,48 +114,40 @@ function onPullFinished(status: DockerPullProgress) {
     emit('changed')
     return
   }
-  if (status.failed) {
-    toast.error(`拉取镜像失败：${status.error || '未知原因'}`)
-  }
+  // A failed or canceled pull stays in the dialog, which already shows
+  // pullError inline; a second toast would repeat the same sentence.
 }
 
-function openPull() {
+async function afterPrune() {
+  await reload()
+  emit('changed')
+}
+
+// Both prune entries moved to the tab-strip menu; the shell bumps the token
+// after one of them ran, which is the reload the toolbar used to do.
+watch(
+  () => props.refreshToken,
+  () => {
+    void afterPrune()
+  },
+)
+
+async function openPull() {
   pullError.value = ''
   pullVisible.value = true
-  void resumePull()
+  // A finished failure/canceled progress stays on the agent only until the
+  // operator retries. Reset before showing the form unless a pull is actually
+  // running, so closing and reopening is never a dead end.
+  const attached = await resumePull()
+  if (!attached) resetPull()
 }
 
 async function submitPull(reference: string) {
   if (pullBusy.value) return
   try {
     await startPull(reference)
-  } catch (e) {
-    toast.error(`拉取镜像失败：${describeDockerError(e)}`)
-  }
-}
-
-async function submitPrune(_force: boolean, confirm: string) {
-  if (pruneBusy.value) return
-  pruneBusy.value = true
-  pruneError.value = ''
-  try {
-    const result = await pruneImages(confirm)
-    const deleted = result.deleted ?? []
-    if (deleted.length) {
-      toast.success(
-        `已清理 ${deleted.length} 个悬空镜像，释放 ${formatBytes(result.space_reclaimed)}`,
-      )
-    } else {
-      toast.info('没有可清理的悬空镜像')
-    }
-    pruneVisible.value = false
-    await reload()
-    emit('changed')
-  } catch (e) {
-    pruneError.value = describeDockerError(e)
-    toast.error(`清理镜像失败：${pruneError.value}`)
-  } finally {
-    pruneBusy.value = false
+  } catch {
+    // useImagePull already put the reason in pullError, which the dialog shows.
   }
 }
 
@@ -167,7 +160,6 @@ async function submitPrune(_force: boolean, confirm: string) {
         <ImageBuildEntry @built="() => { void reload(); emit('changed') }" />
         <ImageLoadEntry @loaded="() => { void reload(); emit('changed') }" />
         <UiButton type="primary" @click="openPull">拉取镜像</UiButton>
-        <UiButton @click="pruneError = ''; pruneVisible = true">清理悬空</UiButton>
       </template>
       <template #end>
         <UiInput
@@ -180,10 +172,10 @@ async function submitPrune(_force: boolean, confirm: string) {
       </template>
     </Toolbar>
 
-    <UiAlert type="info" title="宿主机级镜像管理">
-      拉取、删除和清理都作用于本机 Docker daemon；不会按容器白名单过滤。
-      删除镜像前需要输入 tag 或 ID，清理悬空镜像需要输入 PRUNE。
-    </UiAlert>
+    <DockerNote title="宿主机级镜像管理">
+      <p>拉取、删除和清理都作用于本机 Docker daemon；不会按容器白名单过滤。</p>
+      <p>删除镜像前需要输入 tag 或 ID，清理悬空镜像需要输入 PRUNE。</p>
+    </DockerNote>
 
     <UiAlert v-if="error" type="error" title="读取镜像列表失败">
       {{ error }}
@@ -198,10 +190,10 @@ async function submitPrune(_force: boolean, confirm: string) {
         :data="images"
         :loading="loading"
         :pagination="false"
-        :bordered="false"
         :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
+        size="small"
       >
       <template #empty>
         <EmptyState
@@ -238,15 +230,40 @@ async function submitPrune(_force: boolean, confirm: string) {
       </template>
       <template #created="{ record }">{{ formatUnix(record.created) }}</template>
       <template #containers="{ record }">
-        <UiTag :color="record.containers ? 'orange' : 'gray'" size="small">
+        <div
+          v-if="(record.used_by || []).length"
+          class="tags"
+          :title="(record.used_by || []).join(', ')"
+        >
+          <UiTag
+            v-for="name in (record.used_by || []).slice(0, 3)"
+            :key="name"
+            size="small"
+            color="arcoblue"
+          >
+            {{ name.length > 18 ? `${name.slice(0, 18)}…` : name }}
+          </UiTag>
+          <span v-if="(record.used_by || []).length > 3" class="hint">
+            +{{ (record.used_by || []).length - 3 }}
+          </span>
+        </div>
+        <UiTag v-else-if="record.containers" :color="'orange'" size="small">
           {{ record.containers }}
         </UiTag>
+        <span v-else class="hint">—</span>
       </template>
       <template #actions="{ record }">
-        <ImageRowMenu
-          :image="record"
-          @changed="() => { void reload(); emit('changed') }"
-        />
+        <div class="row-actions">
+          <ImageRowMenu
+            :image="record"
+            @changed="() => { void reload(); emit('changed') }"
+          />
+          <DockerCreateEntry
+            :initial-image="imageReference(record)"
+            trigger-label="创建容器"
+            trigger-size="mini"
+          />
+        </div>
       </template>
       </UiTable>
     </div>
@@ -268,17 +285,7 @@ async function submitPrune(_force: boolean, confirm: string) {
     :progress="pullProgress"
     @submit="submitPull"
     @cancel-pull="cancelPull"
-  />
-
-  <DockerConfirmModal
-    v-model:visible="pruneVisible"
-    title="清理悬空镜像"
-    expected="PRUNE"
-    description="只删除没有 tag、也没有容器引用的悬空镜像层；不会删除有 tag 的镜像。"
-    confirm-label="清理悬空镜像"
-    :busy="pruneBusy"
-    :error="pruneError"
-    @confirm="submitPrune"
+    @retry="resetPull"
   />
 </template>
 
@@ -290,10 +297,6 @@ async function submitPrune(_force: boolean, confirm: string) {
   gap: var(--sp-8);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .search {
   width: var(--size-300);
@@ -318,9 +321,28 @@ async function submitPrune(_force: boolean, confirm: string) {
   white-space: nowrap;
 }
 
+.row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--sp-8);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
 @media (max-width: 720px) {
   .search {
     width: 100%;
+  }
+  /* The narrow layout gives the action column 74px, which cannot hold the two
+     controls on one line; wrap them there instead of spilling sideways. */
+  .row-actions {
+    flex-wrap: wrap;
   }
 }
 </style>

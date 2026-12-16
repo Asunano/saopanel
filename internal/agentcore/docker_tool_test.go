@@ -228,3 +228,152 @@ func TestDockerToolCreateRequiresSpec(t *testing.T) {
 		t.Fatalf("invalid create reached manager: %d", mgr.calls)
 	}
 }
+
+// TestAgentDockerComposeMemberFallback pins CP-5 / DC-17: a project the daemon
+// has no container for is not a 404 while the agent stores its file. up applies
+// the stored file, down answers an empty result, and a project with neither
+// containers nor a file stays docker_compose_not_found.
+func TestAgentDockerComposeMemberFallback(t *testing.T) {
+	client := newDockerTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1.45/containers/json" {
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		t.Errorf("unexpected request %s", r.URL.RequestURI())
+	})
+	compose, calls := newComposeAt(t, t.TempDir())
+	if _, err := compose.Save(context.Background(), "demo", goodCompose, false); err != nil {
+		t.Fatal(err)
+	}
+	*calls = nil
+	mgr := &agentDocker{client: client, compose: compose, now: time.Now,
+		stats: map[string]dockerStatsCache{}}
+
+	out, err := mgr.Do(context.Background(), protocol.DockerManageRequest{
+		Action: protocol.DockerActionComposeUp, Project: "demo", Confirm: "demo",
+	})
+	saved, ok := out.(protocol.DockerComposeSaveResult)
+	if err != nil || !ok || !saved.Started || saved.Project != "demo" {
+		raw, _ := json.Marshal(out)
+		t.Fatalf("up fallback = %s err=%v", raw, err)
+	}
+	if len(*calls) != 1 || !strings.Contains((*calls)[0], "up -d") {
+		t.Fatalf("up fallback ran %v", *calls)
+	}
+
+	out, err = mgr.Do(context.Background(), protocol.DockerManageRequest{
+		Action: protocol.DockerActionComposeDown, Project: "demo", Confirm: "demo",
+	})
+	result, ok := out.(protocol.DockerComposeResult)
+	if err != nil || !ok || result.Project != "demo" ||
+		result.Action != protocol.DockerActionComposeDown ||
+		len(result.Started) != 0 || len(result.Stopped) != 0 || len(result.Failed) != 0 {
+		raw, _ := json.Marshal(out)
+		t.Fatalf("down fallback = %s err=%v", raw, err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("down fallback ran the CLI: %v", *calls)
+	}
+
+	_, err = mgr.Do(context.Background(), protocol.DockerManageRequest{
+		Action: protocol.DockerActionComposeUp, Project: "other", Confirm: "other",
+	})
+	if dockerctl.CodeOf(err) != protocol.CodeDockerComposeNotFound {
+		t.Fatalf("unknown project = %v, want docker_compose_not_found", err)
+	}
+	// A manager without a compose tree keeps the daemon's answer.
+	_, err = (&agentDocker{client: client, now: time.Now}).Do(context.Background(),
+		protocol.DockerManageRequest{
+			Action: protocol.DockerActionComposeUp, Project: "demo", Confirm: "demo",
+		})
+	if dockerctl.CodeOf(err) != protocol.CodeDockerComposeNotFound {
+		t.Fatalf("no compose manager = %v, want docker_compose_not_found", err)
+	}
+}
+
+// budgetManager records the deadline one tool call ran under.
+type budgetManager struct {
+	calls    int
+	deadline time.Time
+	has      bool
+}
+
+func (m *budgetManager) Do(ctx context.Context, _ protocol.DockerManageRequest) (any, error) {
+	m.calls++
+	m.deadline, m.has = ctx.Deadline()
+	return map[string]any{"ok": true}, nil
+}
+
+// TestDockerToolComposeSavePullUsesPullBudget pins CP-10 on the tool-call path:
+// a compose.save that pulls before starting gets the 6-minute pull budget, the
+// same one the HTTP path uses, while a plain save keeps its 2 minutes.
+func TestDockerToolComposeSavePullUsesPullBudget(t *testing.T) {
+	const yaml = `services:\n  web:\n    image: nginx:alpine\n`
+	cases := []struct {
+		name, body string
+		want       time.Duration
+	}{
+		{"save with pull", `{"action":"compose.save","project":"shop","yaml":"` + yaml + `","pull":true}`,
+			dockerctl.Timeout(protocol.DockerActionComposePull)},
+		{"save without pull", `{"action":"compose.save","project":"shop","yaml":"` + yaml + `"}`,
+			dockerctl.Timeout(protocol.DockerActionComposeSave)},
+		{"compose pull", `{"action":"compose.pull","project":"shop"}`,
+			dockerctl.Timeout(protocol.DockerActionComposePull)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := &budgetManager{}
+			start := time.Now()
+			frame, ok := execDockerToolWith(context.Background(), "1", &protocol.ToolCall{
+				Tool: protocol.DockerTool, Args: []byte(tc.body),
+			}, mgr)
+			if !ok || frame.ToolResult == nil || !frame.ToolResult.OK || !mgr.has || mgr.calls != 1 {
+				t.Fatalf("frame = %+v calls=%d", frame.ToolResult, mgr.calls)
+			}
+			if got := mgr.deadline.Sub(start); got < tc.want-time.Second || got > tc.want+time.Second {
+				t.Fatalf("budget = %s, want about %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestAgentDockerStatsNowReplacesCache pins the uncached half of AG-6: an
+// explicit refresh samples the daemon again and the next cached read sees that
+// sample instead of the stale one.
+func TestAgentDockerStatsNowReplacesCache(t *testing.T) {
+	var hits atomic.Int32
+	client := newDockerTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1.45/containers/web/stats" {
+			t.Errorf("unexpected request %s", r.URL.RequestURI())
+		}
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{
+			"id":"abc","cpu_stats":{"cpu_usage":{"total_usage":200},"system_cpu_usage":2000,"online_cpus":1},
+			"precpu_stats":{"cpu_usage":{"total_usage":100},"system_cpu_usage":1000}
+		}`)
+	})
+	now := time.Unix(1_700_000_000, 0)
+	mgr := &agentDocker{client: client, now: func() time.Time { return now },
+		stats: map[string]dockerStatsCache{}}
+	req := protocol.DockerManageRequest{Action: protocol.DockerActionStats, ID: "web"}
+	for i := 0; i < 2; i++ {
+		if _, err := mgr.Do(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("stats requests = %d, want one cached sample", hits.Load())
+	}
+	if _, err := mgr.StatsNow(context.Background(), "web"); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("StatsNow did not sample: hits=%d", hits.Load())
+	}
+	if _, err := mgr.Do(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("StatsNow did not replace the cached sample: hits=%d", hits.Load())
+	}
+}

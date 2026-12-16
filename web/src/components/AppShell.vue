@@ -5,13 +5,22 @@ import { api } from '../api'
 import { menu, session } from '../state'
 import { isDark, toggleTheme } from '../theme'
 import { useNodeContext } from '../composables/useNodeContext'
+import { useRouteSkeleton } from '../composables/useRouteSkeleton'
 import NodeChip from './NodeChip.vue'
 import UpdateEntry from './shell/UpdateEntry.vue'
 import CommandPalette from './shell/CommandPalette.vue'
 import NotificationCenter from './shell/NotificationCenter.vue'
 import QuickActionsMenu from './shell/QuickActionsMenu.vue'
 import ShellSearchButton from './shell/ShellSearchButton.vue'
-import { UiButton, UiIcon } from './ui'
+import {
+  UiBreadcrumb,
+  UiBreadcrumbItem,
+  UiButton,
+  UiIcon,
+  UiSkeleton,
+  UiSkeletonLine,
+  UiSkeletonShape,
+} from './ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +34,7 @@ const priorOverflow = ref('')
 const paletteOpen = ref(false)
 const notificationsOpen = ref(false)
 const contentKey = ref(0)
+const pageSwitching = useRouteSkeleton()
 
 const compactQuery = window.matchMedia('(max-width: 1200px)')
 const mobileQuery = window.matchMedia('(max-width: 900px)')
@@ -193,16 +203,19 @@ onBeforeUnmount(() => {
       <div class="brand">
         <span v-if="!rail" class="brand-mark">S</span>
         <span v-if="!rail" class="brand-name">saopanel</span>
-        <button
+        <UiButton
           v-if="!mobile"
-          type="button"
           class="rail-toggle"
+          type="text"
+          size="small"
           :aria-label="rail ? '展开导航' : '折叠导航'"
           :aria-expanded="!rail"
           @click="toggleRail"
         >
-          <UiIcon :name="rail ? 'menu-unfold' : 'menu-fold'" :size="16" />
-        </button>
+          <template #icon>
+            <UiIcon :name="rail ? 'menu-unfold' : 'menu-fold'" :size="16" />
+          </template>
+        </UiButton>
         <UiButton
           v-if="drawerOpen"
           id="drawer-close"
@@ -288,13 +301,20 @@ onBeforeUnmount(() => {
             </template>
           </UiButton>
 
-          <nav v-if="pageTitle" class="crumbs" aria-label="面包屑">
-            <template v-if="groupTitle && groupTitle !== pageTitle">
-              <span class="crumb-group">{{ groupTitle }}</span>
-              <span class="crumb-sep" aria-hidden="true">/</span>
-            </template>
-            <span class="crumb-current" aria-current="page">{{ pageTitle }}</span>
-          </nav>
+          <!-- The trail is Arco's breadcrumb: UiBreadcrumb owns the <nav> landmark and marks the last
+               crumb as the current page, which the hand-written spans did by hand. The group is a
+               label, not a route (a menu group has no path in /api/modules), so no crumb here is a
+               link. `.crumbs` stays the box the shell stylesheet hides under 720px. -->
+          <div v-if="pageTitle" class="crumbs">
+            <UiBreadcrumb label="面包屑">
+              <UiBreadcrumbItem v-if="groupTitle && groupTitle !== pageTitle">
+                <span class="crumb-group">{{ groupTitle }}</span>
+              </UiBreadcrumbItem>
+              <UiBreadcrumbItem>
+                <span class="crumb-current">{{ pageTitle }}</span>
+              </UiBreadcrumbItem>
+            </UiBreadcrumb>
+          </div>
 
           <div class="topbar-end">
             <ShellSearchButton @open="openPalette" />
@@ -317,7 +337,32 @@ onBeforeUnmount(() => {
         </div>
       </header>
       <div id="main-content" class="content">
-        <RouterView :key="contentKey" />
+        <div v-if="pageSwitching" class="route-skeleton" aria-hidden="true">
+          <!-- Any page can land here, so the placeholder is a page in outline:
+               a title, a row of icon-and-text tiles, then body lines. The
+               rhythm comes from the shared .stack/.card-grid/.row utilities. -->
+          <UiSkeleton :animation="true">
+            <div class="stack">
+              <UiSkeletonLine :rows="1" :widths="[280]" :line-height="28" />
+              <div class="card-grid">
+                <div v-for="index in 3" :key="index" class="row">
+                  <UiSkeletonShape size="small" />
+                  <UiSkeletonLine :rows="1" :widths="[160]" />
+                </div>
+              </div>
+              <!-- The four body lines keep their own spacing: a bare wrapper
+                   keeps .stack's gap from stacking on the line spacing. -->
+              <div>
+                <UiSkeletonLine :rows="4" />
+              </div>
+            </div>
+          </UiSkeleton>
+        </div>
+        <RouterView v-slot="{ Component }">
+          <Transition name="route-fade" mode="out-in">
+            <component :is="Component" :key="contentKey" />
+          </Transition>
+        </RouterView>
       </div>
     </main>
 

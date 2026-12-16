@@ -2,11 +2,11 @@
 // Named volumes. Deleting one destroys the data that lives in it, so removal
 // takes the same typed confirmation as a container and the page says so twice:
 // in the description and in the force switch.
-import { onBeforeUnmount, onMounted, ref, computed } from 'vue'
+import { onBeforeUnmount, onMounted, ref, computed, h, watch } from 'vue'
 import {
   createVolume,
   describeDockerError,
-  listVolumesPage,
+  listDockerVolumes,
   removeVolume,
   type DockerVolume,
 } from '../../../api/docker'
@@ -22,9 +22,18 @@ import {
   UiTag,
   toast,
 } from '../../../components/ui'
+import {
+  formatCreated,
+  isAnonymousVolume,
+  labelsText,
+  volumeUsedByNames,
+} from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerNote from './DockerNote.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import { usePagedList } from '../usePagedList'
+
+const props = defineProps<{ refreshToken?: number }>()
 
 const {
   items: volumes,
@@ -37,7 +46,7 @@ const {
   reload,
   loadMore,
 } = usePagedList<DockerVolume>(async (options) => {
-  const result = await listVolumesPage(options)
+  const result = await listDockerVolumes(options)
   return {
     rows: result.volumes ?? [],
     total: result.total ?? result.count,
@@ -46,20 +55,32 @@ const {
 })
 
 const desktopColumns = [
-  { title: '存储卷', slotName: 'name', width: 260 },
-  { title: '驱动', slotName: 'driver', width: 120 },
-  { title: '挂载点', slotName: 'mountpoint', width: 420 },
+  { title: '存储卷', slotName: 'name', width: 210 },
+  { title: '挂载点', slotName: 'mountpoint', width: 240 },
+  { title: '所属容器', slotName: 'usedby', width: 180 },
+  { title: '驱动', slotName: 'driver', width: 100 },
   { title: '操作', slotName: 'actions', width: 96, fixed: 'right' as const },
 ]
 const mobileColumns = [
   { title: '存储卷', slotName: 'name', width: 160 },
-  { title: '驱动', slotName: 'driver', width: 80 },
+  { title: '所属容器', slotName: 'usedby', width: 100 },
   { title: '操作', slotName: 'actions', width: 76, fixed: 'right' as const },
 ]
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 316 : 896))
+// 5 columns + the 44px expand column; 创建时间 and 标签 now live in the row detail.
+const scrollX = computed(() => (compact.value ? 380 : 870))
+
+// Arco renders the expanded <tr>; the trigger is ours so it can carry aria-expanded.
+const expandedKeys = ref<string[]>([])
+function toggleDetail(key: string) {
+  const open = expandedKeys.value.includes(key)
+  expandedKeys.value = open ? expandedKeys.value.filter((item) => item !== key) : [...expandedKeys.value, key]
+}
+const detailTrigger = (record: DockerVolume) =>
+  h(UiButton, { size: 'mini', type: 'text', 'aria-expanded': expandedKeys.value.includes(record.name), 'aria-label': `${record.name} 详情`, onClick: () => toggleDetail(record.name) }, () => (expandedKeys.value.includes(record.name) ? '▾' : '▸'))
+const tableComponents = { operations: () => [{ name: 'expand', width: 44, fixed: true, render: detailTrigger }] }
 
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
@@ -76,6 +97,16 @@ const createVisible = ref(false)
 const createName = ref('')
 const createBusy = ref(false)
 const createError = ref('')
+
+const removeDescription = computed(() => {
+  const volume = removeTarget.value
+  if (!volume) return ''
+  const used = volumeUsedByNames(volume)
+  const usage = used.length
+    ? `正在被 ${used.length} 个容器使用（${used.join('、')}）；Docker 会拒绝删除仍在使用中的卷。`
+    : '当前没有容器使用这个卷。'
+  return `删除存储卷 ${volume.name} 会同时删除里面的数据，且不可恢复。${usage} 请输入完整卷名确认。`
+})
 
 const removeVisible = ref(false)
 const removeTarget = ref<DockerVolume | null>(null)
@@ -99,8 +130,8 @@ async function submitCreate() {
     createVisible.value = false
     await reload()
   } catch (e) {
+    // The create dialog stays open with its own alert; one surface is enough.
     createError.value = describeDockerError(e)
-    toast.error(`创建存储卷失败：${createError.value}`)
   } finally {
     createBusy.value = false
   }
@@ -124,8 +155,8 @@ async function submitRemove(force: boolean, typedValue: string) {
     removeTarget.value = null
     await reload()
   } catch (e) {
+    // The typed gate stays open and shows removeError.
     removeError.value = describeDockerError(e)
-    toast.error(`删除存储卷失败：${removeError.value}`)
   } finally {
     removeBusy.value = false
   }
@@ -139,6 +170,15 @@ function resetSearch() {
   search.value = ''
   void reload()
 }
+
+// The prune entry moved to the tab-strip menu; the shell bumps the token after
+// a cleanup, which is the reload the toolbar used to do.
+watch(
+  () => props.refreshToken,
+  () => {
+    void reload()
+  },
+)
 </script>
 
 <template>
@@ -154,10 +194,12 @@ function resetSearch() {
       </template>
     </Toolbar>
 
-    <UiAlert type="info" title="命名卷是数据的位置">
-      应用与容器把数据写在命名卷里；删除存储卷会连同其中的数据一起删除，且不可恢复。
-      正在被容器使用的卷需要显式打开“强制删除”。
-    </UiAlert>
+    <DockerNote title="命名卷是数据的位置">
+      <p>
+        应用与容器把数据写在命名卷里；删除存储卷会连同其中的数据一起删除，且不可恢复。
+        正在被容器使用的卷需要显式打开“强制删除”。
+      </p>
+    </DockerNote>
 
     <UiAlert v-if="error" type="error" title="读取存储卷失败">
       {{ error }}
@@ -172,10 +214,12 @@ function resetSearch() {
         :data="volumes"
         :loading="loading"
         :pagination="false"
-        :bordered="false"
         :scroll="{ x: '100%', minWidth: scrollX }"
+        :components="tableComponents"
+        v-model:expanded-keys="expandedKeys"
         row-key="name"
         stripe
+        size="small"
       >
         <template #empty>
           <EmptyState
@@ -192,8 +236,20 @@ function resetSearch() {
         <template #name="{ record }">
           <div class="name">
             <strong class="mono">{{ record.name }}</strong>
-            <UiTag v-if="record.scope" size="small" color="gray">{{ record.scope }}</UiTag>
+            <span class="tags">
+              <UiTag v-if="record.scope" size="small" color="gray">{{ record.scope }}</UiTag>
+              <UiTag v-if="isAnonymousVolume(record)" size="small" color="orange">匿名</UiTag>
+            </span>
           </div>
+        </template>
+        <template #usedby="{ record }">
+          <div v-if="volumeUsedByNames(record).length" class="tags" :title="volumeUsedByNames(record).join(', ')">
+            <UiTag v-for="name in volumeUsedByNames(record).slice(0, 3)" :key="name" size="small">
+              {{ name }}
+            </UiTag>
+            <span v-if="volumeUsedByNames(record).length > 3" class="hint">+{{ volumeUsedByNames(record).length - 3 }}</span>
+          </div>
+          <span v-else class="hint">—</span>
         </template>
         <template #driver="{ record }">
           <span class="mono">{{ record.driver }}</span>
@@ -203,6 +259,13 @@ function resetSearch() {
         </template>
         <template #actions="{ record }">
           <UiButton size="mini" status="danger" @click="openRemove(record)">删除</UiButton>
+        </template>
+        <template #expand-row="{ record }">
+          <dl class="detail">
+            <dt>创建时间</dt><dd>{{ formatCreated(record.created_at) }}</dd>
+            <dt>标签</dt><dd>{{ labelsText(record.labels) }}</dd>
+            <dt>挂载点</dt><dd class="mono">{{ record.mountpoint || '—' }}</dd>
+          </dl>
         </template>
       </UiTable>
     </div>
@@ -222,6 +285,7 @@ function resetSearch() {
     title="创建存储卷"
     :width="520"
     :mask-closable="false"
+    :on-before-cancel="() => !createBusy"
     @cancel="!createBusy && (createVisible = false)"
   >
     <UiAlert v-if="createError" type="error" title="创建失败">{{ createError }}</UiAlert>
@@ -255,7 +319,7 @@ function resetSearch() {
     v-model:visible="removeVisible"
     title="删除存储卷"
     :expected="removeTarget?.name ?? ''"
-    :description="`删除存储卷 ${removeTarget?.name ?? ''} 会同时删除里面的数据，且不可恢复。请输入完整卷名确认。`"
+    :description="removeDescription"
     confirm-label="删除存储卷"
     allow-force
     force-label="强制删除仍被容器使用的卷（force）"
@@ -311,6 +375,19 @@ function resetSearch() {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.detail { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); margin: 0; }
+
+.detail dt { color: var(--color-text-3); font-size: var(--fs-hint); }
+
+.detail dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {
   .search {

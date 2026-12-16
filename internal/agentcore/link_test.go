@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -119,5 +120,48 @@ func pingEvery(conn *websocket.Conn, every time.Duration, stop <-chan struct{}) 
 				return
 			}
 		}
+	}
+}
+
+// TestHelloReportsHostnameAndAPIAddr pins the two additive P1 fields. An old
+// panel ignores them; a new one no longer has to shell out to `hostname` or
+// guess which loopback port the HTTP API took.
+func TestHelloReportsHostnameAndAPIAddr(t *testing.T) {
+	l := newAgentLink(t, Options{Version: "test", APIAddr: "http://127.0.0.1:7443"})
+	defer l.stop()
+
+	if l.hello.Hello == nil {
+		t.Fatal("hello has no payload")
+	}
+	want, _ := os.Hostname()
+	if want == "" {
+		want = "unknown"
+	}
+	if got := l.hello.Hello.Hostname; got != want {
+		t.Fatalf("hello.hostname = %q, want %q", got, want)
+	}
+	if got := l.hello.Hello.APIAddr; got != "http://127.0.0.1:7443" {
+		t.Fatalf("hello.api_addr = %q", got)
+	}
+	// The protocol version must not move for an additive field: an older panel
+	// has to keep accepting this agent.
+	if l.hello.Hello.Protocol != protocol.Version {
+		t.Fatalf("hello.protocol = %d, want %d", l.hello.Hello.Protocol, protocol.Version)
+	}
+}
+
+// TestAgentAPIAddrPrecedence: the constructor value is a default, the listener's
+// real bound address wins once Start has run.
+func TestAgentAPIAddrPrecedence(t *testing.T) {
+	a := &Agent{opts: Options{APIAddr: "http://127.0.0.1:7443"}}
+	if got := a.APIAddr(); got != "http://127.0.0.1:7443" {
+		t.Fatalf("default APIAddr = %q", got)
+	}
+	a.SetAPIAddr("http://127.0.0.1:17443")
+	if got := a.APIAddr(); got != "http://127.0.0.1:17443" {
+		t.Fatalf("bound APIAddr = %q", got)
+	}
+	if got := (&Agent{}).APIAddr(); got != "" {
+		t.Fatalf("disabled APIAddr = %q, want empty", got)
 	}
 }

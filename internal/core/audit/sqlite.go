@@ -1,12 +1,18 @@
 package audit
 
-// SQLite audit sink: a hash-chained table with a single writer goroutine.
+// SQLite audit sink: a hash-chained table with one committed head.
 //
 // Every event gets a hash over the previous hash and its own fixed fields. A
 // later reader can therefore detect a deleted or edited row. Writes are
 // buffered and flushed in batches: audit must never turn a normal request into
 // a synchronous disk write, and a full queue must drop rather than block the
 // operation being audited.
+//
+// The head lives in audit_head, not in this process. A flush updates that row
+// first (taking SQLite's writer lock across processes), reads the committed
+// hash, inserts the batch, and moves the head in the same transaction. Two
+// panels on one database therefore append to one chain instead of forking from
+// their own cached copy.
 
 import (
 	"context"
@@ -14,7 +20,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -22,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"saopanel/internal/core/panellock"
 	"saopanel/internal/core/rt"
 )
 
@@ -36,6 +42,9 @@ type SQLOptions struct {
 	Logger        *slog.Logger
 	ArchiveDir    string
 	RetentionDays int
+	// PanelID identifies this process in the archive lock holder. An empty
+	// value is allowed; tests and embedders do not need a panel identity.
+	PanelID string
 }
 
 type pending struct {
@@ -57,10 +66,12 @@ type SQLSink struct {
 	dropped atomic.Uint64
 	failed  atomic.Uint64
 
-	prev string
+	lockHolder string
 }
 
-// NewSQLSink loads the last hash so a restart continues the same chain.
+// NewSQLSink verifies that the DB carries the 0046 chain head. The head is
+// read from audit_head on every flush; nothing is cached here, so a restart (or
+// a second panel) continues from what is actually committed.
 func NewSQLSink(o SQLOptions) (*SQLSink, error) {
 	if o.DB == nil {
 		return nil, fmt.Errorf("audit: database handle is required")
@@ -74,10 +85,11 @@ func NewSQLSink(o SQLOptions) (*SQLSink, error) {
 	s := &SQLSink{
 		db: o.DB, log: o.Logger, archive: o.ArchiveDir, retain: o.RetentionDays,
 		ch: make(chan pending, 1024), done: make(chan struct{}),
+		lockHolder: panellock.Holder(o.PanelID),
 	}
-	if err := s.db.QueryRow(`SELECT hash FROM audit_logs ORDER BY id DESC LIMIT 1`).Scan(&s.prev); err != nil &&
-		!errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("audit: read last hash: %w", err)
+	var head string
+	if err := s.db.QueryRow(`SELECT hash FROM audit_head WHERE id = 1`).Scan(&head); err != nil {
+		return nil, fmt.Errorf("audit: read chain head: %w", err)
 	}
 	return s, nil
 }
@@ -166,13 +178,45 @@ func (s *SQLSink) loop(ctx context.Context) {
 func (s *SQLSink) flush(batch []pending) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// A second panel can hold SQLite's writer lock for a moment. Retry the
+	// whole transaction instead of dropping the batch: the audit trail is the
+	// product, and a busy database is not a reason to lose an event.
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		if lastErr = s.flushOnce(ctx, batch); lastErr == nil {
+			return
+		}
+		if !isBusy(lastErr) || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Duration(attempt+1) * 50 * time.Millisecond):
+		}
+	}
+	s.failed.Add(1)
+	s.log.Error("audit batch failed", "err", lastErr)
+}
+
+// flushOnce appends the batch and moves the head in one transaction. The first
+// statement is an UPDATE on the single audit_head row: SQLite grants the
+// write lock before the head is read, so the SELECT below sees every batch
+// committed before this one and no other process can interleave an insert.
+func (s *SQLSink) flushOnce(ctx context.Context, batch []pending) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		s.failed.Add(1)
-		s.log.Error("audit batch begin failed", "err", err)
-		return
+		return err
 	}
-	prev := s.prev
+	if _, err := tx.ExecContext(ctx, `UPDATE audit_head SET hash = hash WHERE id = 1`); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	var prev string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT hash FROM audit_head WHERE id = 1`).Scan(&prev); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("audit: read chain head: %w", err)
+	}
 	for _, p := range batch {
 		hash := chainHash(prev, p.ev, p.detail)
 		target := p.ev.Path
@@ -186,18 +230,30 @@ func (s *SQLSink) flush(batch []pending) {
 			p.detail, prev, hash)
 		if err != nil {
 			_ = tx.Rollback()
-			s.failed.Add(1)
-			s.log.Error("audit insert failed", "err", err)
-			return
+			return err
 		}
 		prev = hash
 	}
-	if err := tx.Commit(); err != nil {
-		s.failed.Add(1)
-		s.log.Error("audit batch commit failed", "err", err)
-		return
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE audit_head SET hash = ?, updated_at = ? WHERE id = 1`,
+		prev, time.Now().UTC().Format(tsLayout)); err != nil {
+		_ = tx.Rollback()
+		return err
 	}
-	s.prev = prev
+	return tx.Commit()
+}
+
+// isBusy reports SQLITE_BUSY/LOCKED without importing the driver's error type;
+// modernc.org/sqlite wraps the message and the string is stable.
+func isBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "sqlite_busy") ||
+		strings.Contains(msg, "sqlite_locked")
 }
 
 func chainHash(prev string, ev Event, detail string) string {
@@ -222,7 +278,7 @@ func chainHash(prev string, ev Event, detail string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Query is the filter for GET /api/logs/audit.
+// Query is the filter for the agent's GET /v1/logs/audit.
 type Query struct {
 	From  time.Time
 	To    time.Time

@@ -31,10 +31,15 @@ type Entrance interface {
 // M0-5 memory harness and `saopanel healthcheck` predate /healthz; it exposes
 // no user data.
 var gateExempt = map[string]bool{
-	"/healthz":     true,
-	"/api/health":  true,
-	"/agent":       true,
-	"/favicon.ico": true,
+	"/healthz":      true,
+	"/api/health":   true,
+	"/agent":        true,
+	"/agent/tunnel": true,
+	"/favicon.ico":  true,
+	// Token reset cannot rely on a session and must work when the gate cookie
+	// has expired. The single-use 256-bit token plus the per-IP limiter are the
+	// authorization; the entrance page remains the only UI that displays it.
+	"/api/auth/password/reset": true,
 }
 
 // gateMiddleware is the whole gate: one door, one cookie, everything else 404.
@@ -65,15 +70,28 @@ func (o Options) gateMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// A script API key is itself the credential, so an API/MCP request
+		// may pass the entrance without an interactive gate cookie. The key
+		// is not validated here: requireAuth (and CSRF for unsafe methods)
+		// still rejects a forged pk_ token with 401. The bypass is limited to
+		// machine paths, so an HTML navigation or "/" with a stray bearer
+		// header stays behind the gate.
+		if apiKeyAtAPIOrMCP(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		if c, err := r.Cookie(gate.Cookie); err == nil && o.Gate.Valid(c.Value) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
 		// Gate expired (or never passed). A still-valid session means this is
-		// the same person, not a scanner: send the browser through the
-		// entrance, which re-issues the gate and bounces it back. A user who is
-		// also logged out gets a plain 404, exactly like an unknown path.
+		// the same person, not a scanner, so a browser navigation is sent to
+		// the entrance instead of the anonymous 404. The entrance shows the
+		// login form; it never turns the session into a gate by itself, so the
+		// user must authenticate again to reopen the panel. A user who is also
+		// logged out gets a plain 404, exactly like an unknown path.
 		if o.hasSession(r) && isNavigation(r) {
 			target := "/" + path + "?next=" + url.QueryEscape(safeNext(r.URL.Path))
 			http.Redirect(w, r, target, http.StatusFound)
@@ -81,6 +99,19 @@ func (o Options) gateMiddleware(next http.Handler) http.Handler {
 		}
 		o.notFoundOrLimited(w, r)
 	})
+}
+
+// apiKeyAtAPIOrMCP reports a request that presents a script API key on a
+// machine endpoint. It only decides whether the gate lets the request reach
+// auth; it never authenticates the key. Requiring a pk_ prefix keeps a random
+// bearer token from turning a gate 404 into an auth probe, and the path check
+// keeps the exemption away from the SPA and the root page.
+func apiKeyAtAPIOrMCP(r *http.Request) bool {
+	if !strings.HasPrefix(bearerToken(r), "pk_") {
+		return false
+	}
+	p := r.URL.Path
+	return p == "/mcp" || p == "/api" || strings.HasPrefix(p, "/api/")
 }
 
 // isEntrance matches "/<path>" and its trailing-slash spelling only. A deeper

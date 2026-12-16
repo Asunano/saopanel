@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	"saopanel/internal/ai/attachments"
 	"saopanel/internal/ai/automation"
 	aidocs "saopanel/internal/ai/docs"
+	aiexec "saopanel/internal/ai/exec"
 	"saopanel/internal/ai/mcp"
 	"saopanel/internal/ai/observability"
 	"saopanel/internal/ai/skills"
@@ -26,6 +28,11 @@ func (m *Module) initStores() {
 	m.docs = aidocs.New(db, w, nil)
 	m.skills = skills.New(db, w, nil)
 	m.stats = observability.New(db, w, nil)
+	m.attach = attachments.New(db, w, nil)
+	m.exec = aiexec.New(aiexec.Options{
+		Recorder: skillRecorder{m.skills}, Logger: m.log(), Link: m.deps.Link,
+		Allow: m.deps.ExecAllow,
+	})
 
 	autoStore := automation.New(db, w, nil)
 	survey := automation.DBSurveyor{DB: db, Modules: m.moduleStatus}
@@ -59,15 +66,35 @@ func (m *Module) mcpServer() *mcp.Server {
 	return srv
 }
 
+// skillRecorder writes executable-tool outcomes into the skills table. It is
+// best-effort: the skills page shows "最近调用/失败", and a metrics write must
+// never fail the operation it measures.
+type skillRecorder struct{ s *skills.Store }
+
+func (r skillRecorder) RecordTool(ctx context.Context, skill, tool string, ok bool, errMsg string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	r.s.RecordTool(ctx, skill, tool, ok, errMsg)
+}
+
+// moduleStatus projects the registered module roster, not the panelnav page
+// catalog: deleting a domain module (P7-3) must remove it from the inspection
+// report instead of leaving an "enabled/ok" row for a module that no longer
+// exists. Pages keep their own state in /api/modules.
 func (m *Module) moduleStatus() []automation.ModuleStatus {
 	if m.reg == nil {
 		return []automation.ModuleStatus{}
 	}
-	menus := m.reg.AllMenus()
-	out := make([]automation.ModuleStatus, 0, len(menus))
-	for _, menu := range menus {
+	names := m.reg.Names()
+	out := make([]automation.ModuleStatus, 0, len(names))
+	for _, name := range names {
+		mod, ok := m.reg.Get(name)
+		if !ok {
+			continue
+		}
 		out = append(out, automation.ModuleStatus{
-			Name: menu.Name, Title: menu.Title, Enabled: menu.Enabled, Health: menu.Health,
+			Name: name, Title: mod.Meta().Title,
+			Enabled: !m.reg.IsDisabled(name), Health: m.reg.Health(name),
 		})
 	}
 	return out

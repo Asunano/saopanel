@@ -43,6 +43,12 @@ func (f *fakeDockerAgent) Call(_ context.Context, name string, raw json.RawMessa
 	return "node-1", out, err
 }
 
+func (f *fakeDockerAgent) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.requests)
+}
+
 func (f *fakeDockerAgent) last() protocol.DockerManageRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()

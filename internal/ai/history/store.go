@@ -23,17 +23,29 @@ import (
 // ErrNotFound is returned when a conversation id is unknown.
 var ErrNotFound = errors.New("ai history: conversation not found")
 
+// ErrConflict means a conditional save was based on an updated_at another
+// writer already replaced. The caller re-reads and asks the human to retry
+// instead of overwriting the other tab's transcript.
+var ErrConflict = errors.New("ai history: conversation was changed by another save")
+
 // Item is one rendered chat item. The JSON field names are the browser's
 // ChatItem names (cardId, callId, argsBytes) so the saved transcript can be
 // replayed without a translation layer.
 type Item struct {
-	ID            int    `json:"id"`
-	Role          string `json:"role"`
-	Text          string `json:"text"`
+	ID   int    `json:"id"`
+	Role string `json:"role"`
+	Text string `json:"text"`
+	// Reasoning is the model's thinking for this bubble. DeepSeek requires it
+	// back on the next request when the assistant message also carries tool
+	// calls, so the transcript has to keep it: a rebuilt session that drops it
+	// is refused by the provider (F-02). The browser does not send it; the
+	// server's own draft writes it, and the browser's own thinking block is
+	// stored as a "reasoning" item instead.
+	Reasoning string `json:"reasoning,omitempty"`
 	// Reasoning items: wall-clock bounds used to render "用时 N 秒" after a
 	// reload. Other roles leave them zero.
-	StartedAt int64 `json:"startedAt,omitempty"`
-	EndedAt   int64 `json:"endedAt,omitempty"`
+	StartedAt     int64  `json:"startedAt,omitempty"`
+	EndedAt       int64  `json:"endedAt,omitempty"`
 	CardID        string `json:"cardId,omitempty"`
 	CallID        string `json:"callId,omitempty"`
 	Name          string `json:"name,omitempty"`
@@ -42,15 +54,34 @@ type Item struct {
 	ArgsTruncated bool   `json:"argsTruncated,omitempty"`
 	Risk          string `json:"risk,omitempty"`
 	Status        string `json:"status,omitempty"`
+	// Attachments are the files a user bubble carried (P9-6). They are display
+	// metadata only: the bytes live on the node and may already have expired, so
+	// a reopened transcript never promises the file is still there.
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
+}
+
+// AttachmentRef is the saved form of one chat attachment chip.
+type AttachmentRef struct {
+	ID       string `json:"id"`
+	Filename string `json:"filename"`
+	Mime     string `json:"mime,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	NodeID   string `json:"node_id,omitempty"`
 }
 
 // Summary is what the sidebar needs; it deliberately carries no transcript.
 type Summary struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Preview   string `json:"preview"`
-	Model     string `json:"model"`
-	Provider  string `json:"provider"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Preview  string `json:"preview"`
+	Model    string `json:"model"`
+	Provider string `json:"provider"`
+	// AccessMode is the conversation's saved mode (read|workspace|full),
+	// defaulting to workspace.
+	AccessMode string `json:"access_mode,omitempty"`
+	// Status is "streaming" for a live draft and "done" for a finished turn.
+	// Interrupted drafts keep "interrupted"; the browser can offer a retry.
+	Status    string `json:"status,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
 }
@@ -126,8 +157,8 @@ func (s *Store) List(ctx context.Context, limit int) ([]Summary, error) {
 	if limit > 100 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, title, preview, model, provider,
-		created_at, updated_at
+	rows, err := s.db.QueryContext(ctx, `SELECT id, title, preview, model, provider, status,
+		access_mode, created_at, updated_at
 		FROM ai_conversations
 		ORDER BY updated_at DESC
 		LIMIT ?`, limit)
@@ -138,10 +169,11 @@ func (s *Store) List(ctx context.Context, limit int) ([]Summary, error) {
 	out := make([]Summary, 0, limit)
 	for rows.Next() {
 		var c Summary
-		if err := rows.Scan(&c.ID, &c.Title, &c.Preview, &c.Model, &c.Provider,
-			&c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.Preview, &c.Model, &c.Provider, &c.Status,
+			&c.AccessMode, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
+		c.AccessMode = defaultAccessMode(c.AccessMode)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -151,11 +183,11 @@ func (s *Store) List(ctx context.Context, limit int) ([]Summary, error) {
 func (s *Store) Get(ctx context.Context, id string) (Conversation, error) {
 	var c Conversation
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT id, title, preview, model, provider,
-		created_at, updated_at, items_json
+	err := s.db.QueryRowContext(ctx, `SELECT id, title, preview, model, provider, status,
+		access_mode, created_at, updated_at, items_json
 		FROM ai_conversations WHERE id = ?`, id).
-		Scan(&c.ID, &c.Title, &c.Preview, &c.Model, &c.Provider,
-			&c.CreatedAt, &c.UpdatedAt, &raw)
+		Scan(&c.ID, &c.Title, &c.Preview, &c.Model, &c.Provider, &c.Status,
+			&c.AccessMode, &c.CreatedAt, &c.UpdatedAt, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Conversation{}, ErrNotFound
 	}
@@ -168,45 +200,25 @@ func (s *Store) Get(ctx context.Context, id string) (Conversation, error) {
 	if c.Items == nil {
 		c.Items = []Item{}
 	}
+	c.AccessMode = defaultAccessMode(c.AccessMode)
 	c.Messages = MessageHistory(c.Items, 24, 16<<10)
 	return c, nil
-}
-
-// Save upserts a transcript. CreatedAt is preserved on update; UpdatedAt is
-// refreshed by the store.
-func (s *Store) Save(ctx context.Context, c Conversation) error {
-	if strings.TrimSpace(c.ID) == "" {
-		return errors.New("ai history: id is required")
-	}
-	items, err := json.Marshal(c.Items)
-	if err != nil {
-		return err
-	}
-	now := s.now().UnixMilli()
-	if c.CreatedAt == 0 {
-		c.CreatedAt = now
-	}
-	if c.UpdatedAt == 0 {
-		c.UpdatedAt = now
-	}
-	return s.w.Exec(ctx, `INSERT INTO ai_conversations
-		(id, title, preview, model, provider, items_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			title = excluded.title,
-			preview = excluded.preview,
-			model = excluded.model,
-			provider = excluded.provider,
-			items_json = excluded.items_json,
-			updated_at = excluded.updated_at`,
-		c.ID, c.Title, c.Preview, c.Model, c.Provider, string(items),
-		c.CreatedAt, now)
 }
 
 // Delete removes one conversation. It is idempotent; deleting a missing id is
 // not an error.
 func (s *Store) Delete(ctx context.Context, id string) error {
 	return s.w.Exec(ctx, `DELETE FROM ai_conversations WHERE id = ?`, id)
+}
+
+// defaultAccessMode keeps a missing/blank column readable as the workspace
+// default even on a database migrated from an older shape.
+func defaultAccessMode(mode string) string {
+	mode = strings.TrimSpace(mode)
+	if mode == "" {
+		return "workspace"
+	}
+	return mode
 }
 
 // MessageHistory turns the rendered transcript into the text-only history a

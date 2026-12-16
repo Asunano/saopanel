@@ -34,31 +34,30 @@ test('settings page exposes an admin-only access category', () => {
   assert.match(tabs, /return items\.filter\(\(item\) => item\.key === 'account'\)/)
 })
 
-test('access form covers allowlist, proxies, 2FA, TLS and Docker', () => {
+test('access tab covers allowlist, proxies, 2FA, TLS and the entrance gate', () => {
   const card = [
     'src/views/settings/components/AccessNetworkCard.vue',
     'src/views/settings/components/AccessSourcesCard.vue',
     'src/views/settings/components/PanelHttpsCard.vue',
-    'src/views/settings/components/DockerAccessCard.vue',
+    'src/components/EntranceGateCard.vue',
   ]
     .map(read)
     .join('\n')
   for (const text of [
     '允许的来源 IP / CIDR',
     '受信反向代理',
-    '公网强制两步验证',
+    '公网要求两步验证',
     '面板 HTTPS',
     '证书文件路径',
     '私钥文件路径',
-    '容器白名单',
-    '允许所有容器',
+    '门禁有效期',
   ]) {
     assert.match(card, new RegExp(text))
   }
   assert.match(card, /allowed_ips/)
   assert.match(card, /trusted_proxies/)
   assert.match(card, /require_2fa_on_public/)
-  assert.match(card, /allow_all_containers/)
+  assert.match(card, /gate_ttl/)
 })
 
 test('empty allowlist is explained as unrestricted and saving says restart', () => {
@@ -66,7 +65,6 @@ test('empty allowlist is explained as unrestricted and saving says restart', () 
     'src/views/settings/components/AccessNetworkCard.vue',
     'src/views/settings/components/AccessSourcesCard.vue',
     'src/views/settings/components/PanelHttpsCard.vue',
-    'src/views/settings/components/DockerAccessCard.vue',
   ]
     .map(read)
     .join('\n')
@@ -79,12 +77,24 @@ test('empty allowlist is explained as unrestricted and saving says restart', () 
   assert.doesNotMatch(card, /restartPanel|systemctl restart/)
 })
 
-test('the access tab is split into sources, HTTPS and Docker surfaces', () => {
+test('the access tab is split into sources, entrance gate and HTTPS surfaces', () => {
   const container = read('src/views/settings/components/AccessNetworkCard.vue')
   assert.match(container, /AccessSourcesCard/)
   assert.match(container, /PanelHttpsCard/)
-  assert.match(container, /DockerAccessCard/)
+  assert.match(container, /<EntranceGateCard @update:dirty="entranceDirty = \$event" \/>/)
+  assert.doesNotMatch(container, /<DockerAccess/)
   assert.doesNotMatch(container, /v-model="form\.allowed_ips"/)
+})
+
+test('docker access settings live on the docker page that they open', () => {
+  const page = read('src/views/docker/index.vue')
+  assert.match(page, /import DockerAccessSettings from '\.\/components\/DockerAccessSettings\.vue'/)
+  assert.match(page, /<DockerAccessSettings v-model:visible="accessVisible" @saved="loadStatus" \/>/)
+  const docker = read('src/views/docker/components/DockerAccessSettings.vue')
+  assert.match(docker, /allow_all_containers/)
+  // The settings page owns no second Docker writer: one form, one save target.
+  const settings = read('src/views/settings/index.vue')
+  assert.doesNotMatch(settings, /<DockerAccess/)
 })
 
 test('settings warns before leaving with unsaved sections', () => {

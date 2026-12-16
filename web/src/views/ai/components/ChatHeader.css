@@ -7,7 +7,10 @@
   justify-content: space-between;
   gap: var(--sp-8);
   min-width: 0;
-  min-height: var(--control-height-sm);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
 }
 
 .left,
@@ -23,34 +26,46 @@
 }
 
 .node-chip {
+  display: inline-flex;
   max-width: var(--size-260);
-  overflow: hidden;
-  color: var(--color-text-3);
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-8);
+  border-radius: var(--border-radius-round);
+  background: var(--color-fill-2);
+  color: var(--color-text-2);
   font-size: var(--fs-hint);
+  white-space: nowrap;
+}
+
+.node-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.node-dot {
+  width: var(--sp-4);
+  height: var(--sp-4);
+  flex: none;
+  border-radius: var(--border-radius-circle);
+  background: rgb(var(--success-6));
+}
+
 .node-label {
-  margin-right: var(--sp-4);
+  flex: none;
+  color: var(--color-text-3);
 }
 
 .more {
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  padding: 0;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-1);
-  color: var(--color-text-2);
-  font: inherit;
-  cursor: pointer;
+  min-width: var(--control-height-sm);
 }
 
-.more:hover {
-  border-color: rgba(var(--primary-6), 0.4);
-}
-
+/* The overflow menu is a page-local popup: Arco's dropdown is not wrapped by
+   components/ui, so this keeps the layout and borrows the shared elevation
+   rung. The fade is scoped to the menu, not the page. */
 .more-menu {
   position: absolute;
   top: calc(100% + var(--sp-4));
@@ -65,6 +80,16 @@
   border-radius: var(--border-radius-large);
   background: var(--color-bg-popup);
   box-shadow: var(--shadow-menu);
+  animation: more-menu-in 0.12s ease-out both;
+}
+
+@keyframes more-menu-in {
+  from { opacity: 0; transform: translateY(calc(-1 * var(--sp-4))); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more-menu { animation: none; }
 }
 
 .menu-item {
@@ -87,12 +112,18 @@
 @media (max-width: 720px) {
   .chat-head {
     gap: var(--sp-4);
+    padding: var(--sp-8);
   }
 
   /* One row on a phone: the node (truncated) and the two actions. History moves
      into the overflow menu. */
   .history-btn {
     display: none;
+  }
+
+  .exec-btn {
+    padding: 0 var(--sp-8);
+    font-size: var(--fs-hint);
   }
 
   .node-chip {

@@ -183,8 +183,8 @@ watch(
         <UiAlert v-else-if="readonlyCount" type="info">
           下拉框中有 {{ readonlyCount }} 个只读服务器已禁用，只读服务器不能绑定。
         </UiAlert>
-        <div class="field">
-          <label>数据库服务器</label>
+        <div class="field" role="group" aria-labelledby="bind-site-db-server-label">
+          <label id="bind-site-db-server-label">数据库服务器</label>
           <UiSelect
             v-model="serverID"
             :options="serverOptions"
@@ -193,8 +193,8 @@ watch(
           />
         </div>
         <template v-if="writableCount">
-          <div class="field">
-            <label>数据库</label>
+          <div class="field" role="group" aria-labelledby="bind-site-db-database-label">
+            <label id="bind-site-db-database-label">数据库</label>
             <UiSelect
               v-model="databaseID"
               :options="databaseOptions"
@@ -207,7 +207,7 @@ watch(
           </div>
           <div class="field">
             <label>用途（可选）</label>
-            <UiInput v-model="purpose" placeholder="例如：主站 / 缓存 / 日志" maxlength="200" />
+            <UiInput v-model="purpose" placeholder="例如：主站 / 缓存 / 日志" :max-length="200" />
           </div>
           <UiAlert v-if="warning" type="warning">{{ warning }}</UiAlert>
           <UiAlert type="info">
@@ -249,8 +249,4 @@ watch(
   margin-top: var(--sp-16);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

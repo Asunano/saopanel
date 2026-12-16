@@ -9,11 +9,20 @@ import (
 	"saopanel/pkg/protocol"
 )
 
-// Scan reads one bounded SCAN page. The cursor and pattern are normalized
-// again here so a caller that bypasses NormalizeManageRequest cannot smuggle a
-// non-numeric cursor or an oversized glob.
+// Scan reads one bounded SCAN page from db 0. The cursor and pattern are
+// normalized again here so a caller that bypasses NormalizeManageRequest cannot
+// smuggle a non-numeric cursor or an oversized glob.
 func (c *Client) Scan(ctx context.Context, match, cursor string) (protocol.RedisScanResult, error) {
+	return c.ScanDB(ctx, 0, match, cursor)
+}
+
+// ScanDB reads one bounded SCAN page from the selected database.
+func (c *Client) ScanDB(ctx context.Context, db int, match, cursor string) (protocol.RedisScanResult, error) {
 	result := protocol.RedisScanResult{Keys: []string{}}
+	if err := validateDB(db); err != nil {
+		return result, err
+	}
+	c = c.atDB(db)
 	cursor, err := NormalizeCursor(cursor)
 	if err != nil {
 		return result, err

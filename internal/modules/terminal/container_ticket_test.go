@@ -37,6 +37,9 @@ func containerTicketServer(t *testing.T, m *Module, container, shell string) *ht
 func TestContainerTicketDialsContainer(t *testing.T) {
 	dialer := &fakeDialer{node: "n1"}
 	m, _ := testModule(t, dialer)
+	// The socket re-checks the container; production wiring hands it the
+	// docker module's allowlist.
+	m.SetContainerPolicy(&fakeContainerPolicy{allowed: map[string]bool{"web-1": true}})
 	srv := containerTicketServer(t, m, "web-1", "bash")
 	defer srv.Close()
 

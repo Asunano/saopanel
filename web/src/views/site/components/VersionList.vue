@@ -90,7 +90,7 @@ watch(() => props.site.version, load)
       :loading="loading"
       row-key="version"
       :pagination="false"
-      :bordered="false"
+      size="small"
       stripe
     >
       <template #empty>
@@ -119,7 +119,6 @@ watch(() => props.site.version, load)
         <UiButton size="small" @click="view(record)">查看</UiButton>
         <UiPopconfirm
           content="仅恢复配置字节，不恢复站点行字段；会生成新版本，继续？"
-          :disabled="record.version === site.version"
           @ok="restore(record)"
         >
           <UiButton
@@ -150,8 +149,6 @@ watch(() => props.site.version, load)
   gap: var(--sp-4);
   font-size: var(--fs-hint);
 }
-
-.hint,
 
 .hint {
   color: var(--color-text-3);

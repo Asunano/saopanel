@@ -7,6 +7,8 @@ export type ProviderState =
   | 'invalid'
   | 'unavailable'
   | 'unauthorized'
+  // 403 from /api/ai/*: the role, not the configuration, is the problem.
+  | 'forbidden'
   | 'error'
 
 // The client speaks the OpenAI-compatible API only. base_url_valid is the
@@ -28,7 +30,20 @@ export function offlineBannerFor(
   hasMessages: boolean,
   hasBanner: boolean,
 ): Banner | null {
-  if (hasBanner || state === 'ready' || !hasMessages) return null
+  if (hasBanner) return null
+  // A permission problem is not a transient read failure, and it is worth
+  // saying even on an empty transcript: retrying can never fix it.
+  if (state === 'forbidden') {
+    return {
+      code: 'admin_required',
+      kind: 'fatal',
+      title: '需要管理员权限',
+      message: 'AI 助手只对管理员开放；当前账号没有 /api/ai 的访问权限，重试不会改变这一点。',
+      action: 'none',
+    }
+  }
+  // loading is not an error: a refresh in flight must not paint a red banner.
+  if (state === 'ready' || state === 'loading' || !hasMessages) return null
   if (state === 'unauthorized') {
     return {
       code: 'login_required',

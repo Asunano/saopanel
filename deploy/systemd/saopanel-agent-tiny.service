@@ -16,39 +16,28 @@ Environment=SAOPANEL_GOMEMLIMIT=20MiB
 Restart=always
 RestartSec=2
 
-# Resource ceiling (06 §3.6). tiny: 32M / 64M
-MemoryHigh=32M
-MemoryMax=64M
+# P9-4 (L-2): the agent unit deliberately has **no** MemoryHigh/MemoryMax or
+# TasksMax. The terminal is a child in this cgroup, so the old 48M/96M
+# (tiny 32M/64M) ceilings OOM-killed apt, builds and other host-scale work
+# started from the root shell. The agent's own Go heap stays bounded by
+# SAOPANEL_GOMEMLIMIT above and one core by CPUQuota; the shell shares the
+# host's memory and task budget by design (plan 21 §1.1, systemd/README.md).
 CPUQuota=100%
 IOWeight=100
-TasksMax=256
 LimitNOFILE=8192
 
-# The agent is the privileged half: it installs app packages, writes the units
-# it manages and edits site config. strict makes /etc read-only even for root,
-# so each directory it needs is granted explicitly instead of widening /etc:
-#   state/          site configs, the trash, certs, ACME tokens
-#   log/            site and application logs (nginx opens them, conf names them)
-#   www/            site roots; the agent creates them and chowns them to www-php
-#   apps/ data/     the store's version tree and an application's mutable data
-#   units/          the unit bodies it writes; /etc/systemd/system holds only
-#                   the symlinks to them (both are granted for that reason)
-#   etc/agent/      its config, the node token and the node id it persists
-#                   (agent.id). 0700 root:root: the panel user cannot enter it,
-#                   and the agent is root already, so this grants no new power.
-#   /etc/nginx      the conf.d pointer and host nginx.conf takeover writes
-#   /run            nginx -t creates and removes its pid file there
-#   /var/log/nginx  nginx -t also opens the logs its own nginx.conf declares.
-#                   Under strict they are read-only and -t fails with open()
-#                   EROFS before it ever reads a site file. These are nginx's
-#                   own paths, not ours: the agent is root and already writes
-#                   systemd units, which is a far larger grant.
-# It still cannot touch /etc/shadow, /etc/ssh, the panel's own unit or its config.
-ProtectSystem=strict
-ProtectHome=read-only
-PrivateTmp=true
-ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/apps -/opt/saopanel/data -/opt/saopanel/units -/opt/saopanel/etc/agent -/opt/saopanel/etc/nginx -/etc/nginx -/etc/systemd/system -/run -/var/log/nginx
-NoNewPrivileges=true
+# P9-4: the administrator's terminal is a full root shell. The agent used to
+# run under ProtectSystem=strict with a fixed ReadWritePaths allowlist, which
+# made the rest of the host read-only even for root: mkdir outside those slots,
+# apt and most systemctl operations failed from the advertised root shell. The
+# panel administrator is root by design (plan 21 §1.1), so the sandbox is
+# removed instead of pretending: a shell that cannot write /etc is not root.
+# CPU and file-descriptor ceilings remain; the service's own start and restart
+# policy also remains. Memory and process-count are host-scale on purpose.
+ProtectSystem=no
+ProtectHome=no
+PrivateTmp=no
+NoNewPrivileges=false
 
 [Install]
 WantedBy=multi-user.target

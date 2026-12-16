@@ -1,10 +1,10 @@
 package docker
 
 import (
-	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,40 +91,68 @@ func TestDockerImageExportDownload(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("traversal = %d %s", rec.Code, rec.Body.String())
 	}
+
+	// A disabled module answers docker_disabled like every other non-status
+	// route, even when the tar is still on disk.
+	disabled := New(Deps{Root: root})
+	rec = serveDocker(t, disabled, dockerRequest(http.MethodGet, "/images/export?name="+name, "", true))
+	if rec.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(rec.Body.String(), protocol.CodeDockerDisabled) {
+		t.Fatalf("disabled export = %d %s", rec.Code, rec.Body.String())
+	}
 }
 
-func TestDockerImageLoadUploadsToInbox(t *testing.T) {
+func TestDockerImageLoadUsesAgentInboxPath(t *testing.T) {
 	agent := imageAgent()
 	m := enabledModule(agent, "web")
-	m.deps.Root = t.TempDir()
+	agentPath := filepath.Join(t.TempDir(), "state", "images", "inbox", "a.tar")
 
-	req := dockerRequest(http.MethodPost, "/images/load", "", true)
-	req.Body = http.NoBody
-	req = req.Clone(req.Context())
-	req.Body = nopCloser{bytes.NewReader([]byte("tarball"))}
-	rec := serveDocker(t, m, req)
+	rec := serveDocker(t, m, dockerRequest(http.MethodPost, "/images/load",
+		`{"path":`+strconv.Quote(agentPath)+`}`, true))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"loaded":["alpine:3.20"]`) {
 		t.Fatalf("load = %d %s", rec.Code, rec.Body.String())
 	}
-	path := agent.last().Path
-	if !strings.HasPrefix(path, filepath.Join(m.deps.Root, "state", "images", "inbox")) {
-		t.Fatalf("upload path = %q", path)
+	if agent.last().Path != agentPath || agent.last().Action != protocol.DockerActionImageLoad {
+		t.Fatalf("request = %+v", agent.last())
 	}
-	if agent.last().Action != protocol.DockerActionImageLoad {
-		t.Fatalf("action = %q", agent.last().Action)
+}
+
+func TestDockerImageLoadRejectsMissingPath(t *testing.T) {
+	agent := imageAgent()
+	m := enabledModule(agent, "web")
+	rec := serveDocker(t, m, dockerRequest(http.MethodPost, "/images/load", `{}`, true))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("missing path = %d %s", rec.Code, rec.Body.String())
+	}
+	if agent.count() != 0 {
+		t.Fatalf("agent called %d time(s) without a path", agent.count())
 	}
 }
 
 func TestDockerImageBuildNeedsContext(t *testing.T) {
-	m := enabledModule(imageAgent(), "web")
-	m.deps.Root = t.TempDir()
-	req := dockerRequest(http.MethodPost, "/images/build?tag=app:1.0", "", true)
-	rec := serveDocker(t, m, req)
+	agent := imageAgent()
+	m := enabledModule(agent, "web")
+	rec := serveDocker(t, m, dockerRequest(http.MethodPost, "/images/build?tag=app:1.0", `{}`, true))
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("empty build = %d %s", rec.Code, rec.Body.String())
 	}
+	if agent.count() != 0 {
+		t.Fatalf("agent called %d time(s) without a context path", agent.count())
+	}
 }
 
-type nopCloser struct{ *bytes.Reader }
-
-func (nopCloser) Close() error { return nil }
+func TestDockerImageBuildPassesAgentPath(t *testing.T) {
+	agent := imageAgent()
+	m := enabledModule(agent, "web")
+	agentPath := filepath.Join(t.TempDir(), "state", "images", "inbox", "ctx.tar.gz")
+	rec := serveDocker(t, m, dockerRequest(http.MethodPost,
+		"/images/build?tag=app:1.0&dockerfile=Dockerfile",
+		`{"path":`+strconv.Quote(agentPath)+`}`, true))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("build = %d %s", rec.Code, rec.Body.String())
+	}
+	if agent.last().Path != agentPath || agent.last().Reference != "app:1.0" ||
+		agent.last().Dockerfile != "Dockerfile" {
+		t.Fatalf("request = %+v", agent.last())
+	}
+}

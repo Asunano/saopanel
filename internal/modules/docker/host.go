@@ -15,7 +15,8 @@ import (
 // dockerHostAction reports whether an action belongs to host provisioning. Only
 // these may reach the agent while docker.enabled is false.
 func dockerHostAction(action string) bool {
-	return action == protocol.DockerActionHost || action == protocol.DockerActionHostInstall
+	return action == protocol.DockerActionHost || action == protocol.DockerActionHostInstall ||
+		action == protocol.DockerActionHostService
 }
 
 func (m *Module) hostStatus(ctx context.Context) (protocol.DockerHostStatus, error) {

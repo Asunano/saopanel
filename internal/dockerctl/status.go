@@ -27,7 +27,7 @@ func (c *Client) Status(ctx context.Context) (protocol.DockerRuntimeStatus, erro
 		ComposeProjects: compose.Count, Socket: c.Socket(),
 	}
 	for _, ctr := range containers.Containers {
-		if ctr.State == "running" {
+		if containerIsRunning(ctr.State) {
 			out.ContainersRunning++
 		}
 	}

@@ -2,11 +2,11 @@
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiInput,
   UiSelect,
   UiSwitch,
+  UiTag,
   UiTextarea,
 } from '../../../components/ui'
 import { logLevelOptions, type AccessNetworkForm } from './useAccessNetwork'
@@ -36,7 +36,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
     @discard="emit('discard')"
   >
     <template #header>
-      <StatusTag tone="warning" text="需重启生效" dot />
+      <UiTag size="small" color="orange">需重启生效</UiTag>
     </template>
     <template #state>
       配置文件：{{ configPath || '未配置' }} · 当前 IP：{{ currentIp || '未知' }}
@@ -78,10 +78,11 @@ const emit = defineEmits<{ save: []; discard: [] }>()
     <SettingsRow
       label="日志级别"
       hint="保存后需要重启面板，新的日志级别才会应用到新写入的日志。"
-      control-id="settings-log-level"
     >
       <template #control>
-        <UiSelect id="settings-log-level" v-model="form.log_level" :options="logLevelOptions" />
+        <div role="group" aria-label="日志级别">
+          <UiSelect v-model="form.log_level" :options="logLevelOptions" />
+        </div>
       </template>
     </SettingsRow>
     <SettingsRow
@@ -94,7 +95,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
           id="settings-http-port"
           v-model="form.http_port"
           type="number"
-          inputmode="numeric"
+          :input-attrs="{ inputmode: 'numeric' }"
         />
       </template>
     </SettingsRow>

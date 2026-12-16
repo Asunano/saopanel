@@ -143,22 +143,29 @@ func (m *Module) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := m.deps.Update.CheckNow(r.Context())
+	if httpStatus, code, msg, ok := updateCheckError(err); ok {
+		writeError(w, httpStatus, code, msg)
+		return
+	}
+	// A network/signature failure is a completed check with an error in
+	// the status; the UI shows the reason and keeps the last result.
+	writeJSON(w, http.StatusOK, updateResponse{Status: status})
+}
+
+func updateCheckError(err error) (int, string, string, bool) {
 	switch {
 	case errors.Is(err, update.ErrDisabled):
-		writeError(w, http.StatusConflict, "update_disabled", "automatic update checks are disabled")
+		return http.StatusConflict, "update_disabled", "automatic update checks are disabled", true
 	case errors.Is(err, update.ErrNoURL):
-		writeError(w, http.StatusConflict, "update_url_empty", "update.url is empty")
+		return http.StatusConflict, "update_url_empty", "update.url is empty", true
 	case errors.Is(err, update.ErrNoPubKey):
-		writeError(w, http.StatusConflict, "update_pubkey_missing", "no release public key is pinned")
+		return http.StatusConflict, "update_pubkey_missing", "no release public key is pinned", true
 	case errors.Is(err, update.ErrRateLimited):
-		writeError(w, http.StatusTooManyRequests, "update_rate_limited", "check again shortly")
+		return http.StatusTooManyRequests, "update_rate_limited", "check again shortly", true
 	case errors.Is(err, update.ErrBusy):
-		writeError(w, http.StatusConflict, "update_in_progress", "a check is already running")
-	default:
-		// A network/signature failure is a completed check with an error in
-		// the status; the UI shows the reason and keeps the last result.
-		writeJSON(w, http.StatusOK, updateResponse{Status: status})
+		return http.StatusConflict, "update_in_progress", "a check is already running", true
 	}
+	return 0, "", "", false
 }
 
 func (req updateRequest) settings(interval int) (config.UpdateSettings, error) {

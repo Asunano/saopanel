@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saopanel · 单节点：首页 / 监控 / 设置 布局提案</title>
+<style>
+  :root {
+    --primary: #165dff;
+    --primary-1: rgba(22, 93, 255, .1);
+    --success: #00b42a;
+    --warning: #ff7d00;
+    --danger: #f53f3f;
+    --text: #1d2129;
+    --text-2: #4e5969;
+    --text-3: #86909c;
+    --border: #e5e6eb;
+    --border-2: #c9cdd4;
+    --bg: #f2f3f5;
+    --card: #fff;
+    --fill: #f7f8fa;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .10);
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #e9ebef;
+    color: var(--text);
+    font: 14px/1.55 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, p { margin: 0; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  a { color: var(--primary); text-decoration: none; }
+
+  .doc-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 26px 24px 14px;
+  }
+  .doc-head h1 { font-size: 20px; font-weight: 650; letter-spacing: .2px; }
+  .doc-head p { margin-top: 4px; color: var(--text-3); font-size: 12px; }
+  .doc-head code { font-family: var(--mono); font-size: 11px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .doc-label { color: var(--text-3); font-size: 12px; }
+  .seg {
+    display: inline-flex;
+    overflow: hidden;
+    border: 1px solid var(--border-2);
+    border-radius: 999px;
+    background: #fff;
+  }
+  .seg button {
+    min-height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-right: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-selected="true"] { background: var(--primary); color: #fff; }
+  .seg button:hover:not([aria-selected="true"]) { background: var(--fill); }
+
+  .page-view { display: none; }
+  .page-view.is-active { display: block; }
+  .stage { max-width: 1280px; margin: 0 auto; padding: 0 24px 10px; }
+  .frame {
+    container-type: inline-size;
+    overflow: hidden;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 18px 60px rgba(16, 24, 40, .14);
+  }
+  .frame.phone { width: 390px; margin: 0 auto; }
+
+  /* chrome */
+  .app { display: flex; min-height: 760px; }
+  .rail {
+    display: flex; width: 56px; flex: 0 0 56px; flex-direction: column;
+    align-items: center; gap: 6px; padding: 14px 0;
+    border-right: 1px solid var(--border); background: #fff;
+  }
+  .rail-mark {
+    display: grid; width: 28px; height: 28px; margin-bottom: 8px; place-items: center;
+    border-radius: 8px; background: var(--primary); color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .rail-item { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 8px; color: var(--text-3); }
+  .rail-item.on { background: var(--primary-1); color: var(--primary); }
+  .rail-dot { width: 14px; height: 14px; border: 2px solid currentColor; border-radius: 4px; }
+  .main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+  .topbar {
+    display: flex; flex: 0 0 56px; align-items: center; gap: 12px; padding: 0 20px;
+    border-bottom: 1px solid var(--border); background: #fff;
+  }
+  .icon-btn {
+    display: grid; width: 32px; height: 32px; place-items: center;
+    border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-2);
+  }
+  .icon-btn:hover { background: var(--fill); }
+  .search {
+    display: flex; width: 220px; height: 30px; align-items: center; gap: 6px;
+    padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text-3); font-size: 12px;
+  }
+  .node-chip {
+    display: inline-flex; height: 30px; align-items: center; gap: 6px;
+    padding: 0 10px; border: 1px solid var(--border-2); border-radius: 999px;
+    color: var(--text-2); font-size: 12px; white-space: nowrap;
+  }
+  .dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--success); }
+  .dot.warn { background: var(--warning); }
+  .dot.bad { background: var(--danger); }
+  .dot.idle { background: var(--text-3); }
+  .topbar-spacer { flex: 1; }
+
+  .content { min-width: 0; flex: 1; overflow: auto; padding: 20px 24px 28px; }
+
+  /* primitives */
+  .page-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px;
+  }
+  .page-head h2 { font-size: 20px; font-weight: 650; }
+  .page-head .sub { color: var(--text-3); font-size: 12px; }
+  .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .btn {
+    display: inline-flex; min-height: 30px; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 12px; border: 1px solid var(--border-2); border-radius: 7px;
+    background: #fff; color: var(--text); font-size: 12px; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn.primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .btn.small { min-height: 26px; padding: 0 9px; font-size: 12px; }
+  .btn:disabled { color: var(--text-3); cursor: default; }
+  .card {
+    min-width: 0; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--card); box-shadow: var(--shadow);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+  }
+  .card-head h3 { font-size: 15px; font-weight: 620; }
+  .card-body { padding: 14px 16px; }
+  .card-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 16px; border-top: 1px solid var(--border);
+    color: var(--text-3); font-size: 12px;
+  }
+  .tag {
+    display: inline-flex; min-height: 20px; align-items: center; gap: 4px;
+    padding: 0 7px; border: 1px solid var(--border-2); border-radius: 999px;
+    color: var(--text-2); font-size: 11px; white-space: nowrap;
+  }
+  .tag.success { border-color: rgba(0, 180, 42, .25); background: rgba(0, 180, 42, .1); color: var(--success); }
+  .tag.warning { border-color: rgba(255, 125, 0, .25); background: rgba(255, 125, 0, .1); color: var(--warning); }
+  .tag.danger { border-color: rgba(245, 63, 63, .25); background: rgba(245, 63, 63, .1); color: var(--danger); }
+  .tag.info { border-color: rgba(22, 93, 255, .22); background: var(--primary-1); color: var(--primary); }
+  .tag.neutral { background: var(--fill); }
+  .muted { color: var(--text-3); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .live {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--success); font-size: 12px;
+  }
+  .live::before {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--success);
+    box-shadow: 0 0 0 3px rgba(0, 180, 42, .14); content: "";
+  }
+
+  /* stats */
+  .stat-strip {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px; margin-bottom: 14px;
+  }
+  .stat {
+    min-width: 0; padding: 13px 15px; border: 1px solid var(--border);
+    border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+  }
+  .stat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-3); font-size: 12px; }
+  .stat-value { margin-top: 8px; font-size: 26px; font-variant-numeric: tabular-nums; font-weight: 640; line-height: 1.1; }
+  .stat-value small { color: var(--text-3); font-size: 12px; font-weight: 400; }
+  .stat-hint { margin-top: 5px; overflow: hidden; color: var(--text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .meter { height: 4px; margin-top: 9px; overflow: hidden; border-radius: 99px; background: var(--fill); }
+  .meter > span { display: block; height: 100%; border-radius: 99px; background: var(--success); }
+  .meter.warning > span { background: var(--warning); }
+  .meter.danger > span { background: var(--danger); }
+  .meter.info > span { background: var(--primary); }
+
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  /* live ranges */
+  .rate-row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: baseline; }
+  .rate { display: flex; align-items: baseline; gap: 5px; }
+  .rate b { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 640; }
+  .rate small { color: var(--text-3); font-size: 11px; }
+  .rate.down b { color: var(--primary); }
+  .rate.up b { color: var(--success); }
+
+  .iface-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  .iface-table th, .iface-table td {
+    padding: 7px 8px; border-top: 1px solid var(--border); text-align: left;
+    font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .iface-table th { color: var(--text-3); font-size: 11px; font-weight: 500; }
+  .iface-table .right { text-align: right; }
+
+  .app-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; color: var(--text-3); font-size: 12px; }
+  .app-list { display: flex; flex-direction: column; }
+  .app-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .app-row:last-child { border-bottom: 0; }
+  .app-avatar {
+    display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center;
+    border-radius: 7px; background: var(--primary-1); color: var(--primary);
+    font-size: 11px; font-weight: 700;
+  }
+  .app-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+  .app-version { color: var(--text-3); font-size: 11px; white-space: nowrap; }
+
+  .chart-wrap { position: relative; margin-top: 10px; }
+  .chart-wrap svg { display: block; width: 100%; height: 170px; }
+  .chart-wrap.short svg { height: 130px; }
+  .grid-line { stroke: #eef0f3; stroke-width: 1; }
+  .axis-text { fill: var(--text-3); font-size: 10px; }
+  .line-rx { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; }
+  .line-tx { fill: none; stroke: var(--success); stroke-width: 2; stroke-linejoin: round; }
+  .line-cpu { fill: none; stroke: var(--primary); stroke-width: 2; }
+  .line-mem { fill: none; stroke: var(--success); stroke-width: 2; }
+  .line-disk { fill: none; stroke: var(--warning); stroke-width: 2; }
+  .threshold { stroke: var(--danger); stroke-width: 1; stroke-dasharray: 4 4; }
+  .chart-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--text-3); font-size: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--text-3); font-size: 11px; }
+  .legend i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--primary); }
+  .legend i.green { background: var(--success); }
+  .legend i.orange { background: var(--warning); }
+  .legend i.red { background: var(--danger); }
+
+  /* alerts */
+  .alert-list { display: flex; flex-direction: column; }
+  .alert-row {
+    display: flex; align-items: flex-start; gap: 9px; padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .alert-row:last-child { border-bottom: 0; }
+  .alert-main { min-width: 0; flex: 1; }
+  .alert-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 550; }
+  .alert-meta { margin-top: 3px; color: var(--text-3); font-size: 11px; }
+  .alert-time { color: var(--text-3); font-size: 11px; white-space: nowrap; }
+
+  /* status bar */
+  .status-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
+    margin-bottom: 14px; padding: 11px 14px; border: 1px solid var(--border);
+    border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+  }
+  .status-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .status-label { color: var(--text-3); font-size: 11px; }
+  .status-value { font-size: 12px; }
+  .status-spacer { flex: 1; }
+
+  /* tabs / chips */
+  .tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .tabs button {
+    position: relative; padding: 9px 0 10px; border: 0; background: transparent;
+    color: var(--text-2); font-size: 13px;
+  }
+  .tabs button[aria-selected="true"] { color: var(--primary); font-weight: 600; }
+  .tabs button[aria-selected="true"]::after {
+    position: absolute; right: 0; bottom: -1px; left: 0; height: 2px;
+    border-radius: 2px; background: var(--primary); content: "";
+  }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chip {
+    min-height: 26px; padding: 0 10px; border: 1px solid var(--border-2);
+    border-radius: 999px; background: #fff; color: var(--text-2); font-size: 12px;
+  }
+  .chip.on { border-color: var(--primary); background: var(--primary-1); color: var(--primary); }
+
+  /* tables */
+  .table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .table th, .table td {
+    padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left;
+    vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .table th { color: var(--text-3); font-size: 11px; font-weight: 500; background: var(--fill); }
+  .table td { font-size: 12px; }
+  .table tr:last-child td { border-bottom: 0; }
+  .table .right { text-align: right; }
+  .table .name { font-weight: 550; }
+  .table .sub { display: block; overflow: hidden; color: var(--text-3); font-size: 11px; text-overflow: ellipsis; }
+  .pager {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px 12px; padding: 10px 16px; border-top: 1px solid var(--border);
+    color: var(--text-3); font-size: 12px;
+  }
+  .pager-btns { display: flex; align-items: center; gap: 6px; }
+  .pager-btns button {
+    min-width: 26px; height: 26px; border: 1px solid var(--border-2); border-radius: 6px;
+    background: #fff; color: var(--text-2); font-size: 12px;
+  }
+  .pager-btns button.on { border-color: var(--primary); color: var(--primary); }
+
+  /* settings */
+  .settings-wrap { max-width: 960px; }
+  .settings-panel { display: flex; flex-direction: column; gap: 14px; }
+  .settings-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
+  .settings-card-head {
+    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+    gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border);
+  }
+  .settings-card-head h3 { font-size: 15px; font-weight: 620; }
+  .settings-card-head p { margin-top: 3px; color: var(--text-3); font-size: 12px; }
+  .setting-row {
+    display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px;
+    gap: 8px 16px; align-items: start; padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .setting-row:last-child { border-bottom: 0; }
+  .setting-label { color: var(--text); font-size: 13px; font-weight: 500; }
+  .setting-control { display: flex; min-width: 0; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .setting-hint { color: var(--text-3); font-size: 11px; line-height: 1.5; }
+  .input {
+    display: flex; min-height: 30px; min-width: 120px; flex: 1 1 180px;
+    align-items: center; padding: 0 10px; border: 1px solid var(--border-2);
+    border-radius: 7px; background: #fff; color: var(--text-2); font-size: 12px;
+  }
+  .switch { display: inline-flex; width: 36px; height: 20px; align-items: center; padding: 2px; border-radius: 99px; background: var(--primary); }
+  .switch::after { width: 16px; height: 16px; margin-left: auto; border-radius: 50%; background: #fff; content: ""; }
+  .switch.off { background: var(--border-2); }
+  .switch.off::after { margin-left: 0; }
+  .settings-save {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border);
+    background: var(--fill); color: var(--text-3); font-size: 12px;
+  }
+
+  /* annotations */
+  .num {
+    display: inline-grid; width: 17px; height: 17px; margin-left: 6px; place-items: center;
+    border-radius: 50%; background: var(--primary); color: #fff; font-size: 10px;
+    font-weight: 700; vertical-align: 2px;
+  }
+  .stage-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 24px 0; }
+  .change { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; }
+  .change.merge { background: rgba(22, 93, 255, .1); color: var(--primary); }
+  .change.new { background: rgba(0, 180, 42, .1); color: var(--success); }
+  .change.remove { background: rgba(245, 63, 63, .1); color: var(--danger); }
+  .change.move { background: rgba(255, 125, 0, .12); color: var(--warning); }
+  .notes {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px;
+    max-width: 1280px; margin: 14px auto 0; padding: 0 24px 28px;
+  }
+  .note { display: flex; gap: 9px; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+  .note b {
+    display: grid; width: 18px; height: 18px; flex: 0 0 18px; margin-top: 1px;
+    place-items: center; border-radius: 50%; background: var(--primary); color: #fff;
+    font-size: 10px;
+  }
+
+  @container (max-width: 720px) {
+    .rail { display: none; }
+    .topbar { padding: 0 12px; gap: 6px; }
+    .search { display: none; }
+    .node-chip { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+    .content { padding: 14px 14px 22px; }
+    .page-head { margin-bottom: 10px; }
+    .page-head h2 { font-size: 18px; }
+    .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .stat { padding: 11px 12px; }
+    .stat-value { font-size: 22px; }
+    .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .tabs { gap: 14px; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .table .hide-sm { display: none; }
+    .table th, .table td { padding: 8px 6px; }
+    .chart-wrap svg { height: 150px; }
+    .notes { grid-template-columns: minmax(0, 1fr); padding: 0 16px 22px; }
+    .stage-tags { margin: 10px 16px 0; }
+    .status-bar { gap: 6px 12px; padding: 10px; }
+    .status-spacer { display: none; }
+    .setting-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; }
+    .setting-hint { grid-column: 1; }
+    .settings-wrap { max-width: none; }
+    .page-actions .hide-sm { display: none; }
+  }
+
+  @media (max-width: 900px) {
+    .doc-head { padding: 18px 16px 12px; }
+    .stage { padding: 0 10px 8px; }
+    .frame { border-radius: 12px; }
+    .notes { padding: 0 16px 22px; grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header class="doc-head">
+  <div>
+    <h1>saopanel · 单节点：首页 / 监控 / 设置 布局提案</h1>
+    <p>修正版：首页=当前节点实时；监控=历史；设置=仅配置。静态示意，不是已实现页面；审查报告见 <code>docs/design/ops-pages-layout-review.md</code>。</p>
+  </div>
+  <div class="controls">
+    <span class="doc-label">页面</span>
+    <div class="seg" id="page-switch" role="tablist" aria-label="页面">
+      <button type="button" role="tab" aria-selected="true" data-page="dash">首页</button>
+      <button type="button" role="tab" aria-selected="false" data-page="monitor">监控</button>
+      <button type="button" role="tab" aria-selected="false" data-page="settings">设置</button>
+    </div>
+    <span class="doc-label">宽度</span>
+    <div class="seg" id="view-switch" role="group" aria-label="视口">
+      <button type="button" aria-pressed="true" data-view="desktop">桌面</button>
+      <button type="button" aria-pressed="false" data-view="phone">手机</button>
+    </div>
+  </div>
+</header>
+
+<!-- ============================== 首页 ============================== -->
+<section class="page-view is-active" data-view="dash">
+  <div class="stage-tags">
+    <span class="change new">网络 / 磁盘 IO 合成双形态卡</span>
+    <span class="change new">已安装软件回到首页右侧</span>
+    <span class="change remove">删除当前告警 / 资产 / 节点管理</span>
+    <span class="change merge">节点身份合并为一行</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true">
+          <div class="rail-mark">S</div>
+          <div class="rail-item on"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button>
+            <div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip" title="当前节点"><span class="dot"></span>debian-server</div>
+            <div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button>
+            <button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="page-head">
+              <div>
+                <h2>概览</h2>
+                <p class="sub">当前节点实时状态</p>
+              </div>
+              <div class="page-actions">
+                <span class="live">实时 2s</span>
+                <span class="muted">更新于 15:41:09</span>
+                <button class="btn">刷新</button>
+              </div>
+            </div>
+
+            <div class="status-bar">
+              <div class="status-group">
+                <span class="status-label">节点</span>
+                <span class="status-value">debian-server</span>
+                <span class="tag success">在线</span>
+              </div>
+              <div class="status-group">
+                <span class="muted">Debian 12 · x86_64 · agent 0.2.0 · 已运行 3 天 4 小时</span>
+              </div>
+              <div class="status-spacer"></div>
+              <a href="#">历史趋势 → 监控</a>
+            </div>
+
+            <div class="stat-strip">
+              <div class="stat">
+                <div class="stat-head"><span>CPU</span><span class="tag success">正常</span></div>
+                <div class="stat-value">42<small>%</small></div>
+                <div class="stat-hint">4 核 · Intel Xeon E5</div>
+                <div class="meter"><span style="width:42%"></span></div>
+              </div>
+              <div class="stat">
+                <div class="stat-head"><span>内存</span><span class="tag warning">注意</span></div>
+                <div class="stat-value">78<small>%</small></div>
+                <div class="stat-hint">6.2 GB / 7.8 GB</div>
+                <div class="meter warning"><span style="width:78%"></span></div>
+              </div>
+              <div class="stat">
+                <div class="stat-head"><span>根盘</span><span class="tag success">正常</span></div>
+                <div class="stat-value">61<small>%</small></div>
+                <div class="stat-hint">23 GB / 38 GB</div>
+                <div class="meter"><span style="width:61%"></span></div>
+              </div>
+              <div class="stat">
+                <div class="stat-head"><span>负载</span><span class="tag success">正常</span></div>
+                <div class="stat-value">1.2</div>
+                <div class="stat-hint">1m 1.2 · 5m 1.1 · 15m 0.9</div>
+                <div class="meter info"><span style="width:30%"></span></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h3>网络 / 磁盘 IO <span class="num">1</span></h3>
+                    <div class="legend"><span><i></i>下行 / 读</span><span><i class="green"></i>上行 / 写</span></div>
+                  </div>
+                  <div class="chips" data-io-switch>
+                    <button type="button" class="chip on" data-io="net">网络</button>
+                    <button type="button" class="chip" data-io="disk">磁盘 IO</button>
+                    <span class="live">实时</span>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div data-iopanel="net">
+                    <div class="rate-row">
+                      <span class="rate down"><b>1.2</b><small>MiB/s 下行</small></span>
+                      <span class="rate up"><b>240</b><small>KiB/s 上行</small></span>
+                      <span class="muted">2 分钟窗口 · 60 点</span>
+                    </div>
+                    <div class="chart-wrap short">
+                      <svg viewBox="0 0 640 130" preserveAspectRatio="none" role="img" aria-label="网络实时曲线">
+                        <line class="grid-line" x1="0" y1="32" x2="640" y2="32" />
+                        <line class="grid-line" x1="0" y1="65" x2="640" y2="65" />
+                        <line class="grid-line" x1="0" y1="98" x2="640" y2="98" />
+                        <polyline class="line-rx" points="0,88 60,74 120,82 180,60 240,70 300,52 360,64 420,44 480,58 540,38 600,52 640,46" />
+                        <polyline class="line-tx" points="0,104 60,100 120,102 180,96 240,98 300,94 360,96 420,90 480,94 540,88 600,92 640,88" />
+                      </svg>
+                    </div>
+                    <table class="iface-table">
+                      <thead><tr><th>网卡</th><th class="right">下行</th><th class="right">上行</th><th class="hide-sm">累计</th></tr></thead>
+                      <tbody>
+                        <tr><td class="mono">eth0</td><td class="right">1.2 MiB/s</td><td class="right">240 KiB/s</td><td class="hide-sm muted">1.8 TiB / 640 GiB</td></tr>
+                        <tr><td class="mono">lo</td><td class="right">0 B/s</td><td class="right">0 B/s</td><td class="hide-sm muted">—</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div data-iopanel="disk" hidden>
+                    <div class="rate-row">
+                      <span class="rate down"><b>12.4</b><small>MiB/s 读</small></span>
+                      <span class="rate up"><b>3.1</b><small>MiB/s 写</small></span>
+                      <span class="muted">IOPS 420 · await 1.2 ms</span>
+                    </div>
+                    <table class="iface-table">
+                      <thead><tr><th>磁盘</th><th class="right">读</th><th class="right">写</th><th class="hide-sm right">await</th></tr></thead>
+                      <tbody>
+                        <tr><td class="mono">sda</td><td class="right">11.8 MiB/s</td><td class="right">2.9 MiB/s</td><td class="hide-sm right">1.1 ms</td></tr>
+                        <tr><td class="mono">sdb</td><td class="right">0.6 MiB/s</td><td class="right">0.2 MiB/s</td><td class="hide-sm right">2.0 ms</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h3>已安装软件 <span class="num">2</span></h3>
+                    <div class="legend"><span><i class="green"></i>运行</span><span><i class="orange"></i>停止</span></div>
+                  </div>
+                  <a href="#">应用商店 →</a>
+                </div>
+                <div class="card-body">
+                  <div class="app-summary">
+                    <span class="tag success">运行 3</span>
+                    <span class="tag neutral">停止 1</span>
+                    <span class="tag warning">异常 0</span>
+                  </div>
+                  <div class="app-list">
+                    <div class="app-row"><span class="app-avatar">N</span><span class="app-name">nginx</span><span class="app-version">1.24.0</span><span class="tag success">运行</span></div>
+                    <div class="app-row"><span class="app-avatar">M</span><span class="app-name">MySQL</span><span class="app-version">8.0.36</span><span class="tag success">运行</span></div>
+                    <div class="app-row"><span class="app-avatar">R</span><span class="app-name">Redis</span><span class="app-version">7.2.4</span><span class="tag success">运行</span></div>
+                    <div class="app-row"><span class="app-avatar">P</span><span class="app-name">phpMyAdmin</span><span class="app-version">5.2.1</span><span class="tag neutral">停止</span></div>
+                  </div>
+                </div>
+                <div class="card-foot"><span>共 4 个应用 · 2 个未安装</span><a href="#">管理 →</a></div>
+              </section>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>网络 / 磁盘 IO 一张卡、两种形态</strong>：默认网络（下行/上行、网卡选择、2 分钟实时曲线、每网卡速率）；切到磁盘 IO 显示读/写/IOPS/await。</span></div>
+    <div class="note"><b>2</b><span><strong>右侧改为已安装软件</strong>：运行/停止/异常计数 + 应用列表 + 应用商店入口；不在首页做启停，启停仍在应用商店。</span></div>
+    <div class="note"><b>3</b><span><strong>首页不展示告警</strong>：当前告警按你的决定从首页删除；通知中心保留入口，历史事件在监控的“告警历史”。</span></div>
+    <div class="note"><b>4</b><span><strong>节点身份一行</strong>：hostname / OS / agent / 运行时长；顶栏只显示静态当前节点名，不做切换。</span></div>
+    <div class="note"><b>5</b><span><strong>删除</strong>：资产概览、节点与接入 Tab、5 张节点设置卡、在线数/节点徽标。多节点相关留到专属页面；应用启停不在首页。</span></div>
+    <div class="note"><b>6</b><span><strong>刷新</strong>：实时页只有一个刷新入口 + “实时 2s”状态；历史范围不在这里出现。</span></div>
+  </div>
+</section>
+
+<!-- ============================== 监控 ============================== -->
+<section class="page-view" data-view="monitor">
+  <div class="stage-tags">
+    <span class="change remove">删除当前快照 / 节点 chips</span>
+    <span class="change new">默认指标历史</span>
+    <span class="change new">主图 + 阈值 + 区间摘要</span>
+    <span class="change remove">删除告警设置界面</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true">
+          <div class="rail-mark">S</div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item on"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button>
+            <div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip" title="当前节点"><span class="dot"></span>debian-server</div>
+            <div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button>
+            <button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="page-head">
+              <div>
+                <h2>监控</h2>
+                <p class="sub">历史趋势与告警记录</p>
+              </div>
+              <div class="page-actions">
+                <div class="chips">
+                  <button class="chip on">1h</button>
+                  <button class="chip">24h</button>
+                  <button class="chip">7d</button>
+                </div>
+                <button class="btn">刷新</button>
+              </div>
+            </div>
+
+            <div class="status-bar">
+              <div class="status-group"><span class="status-label">节点</span><span class="status-value">debian-server</span></div>
+              <div class="status-group"><span class="tag info">历史数据</span><span class="muted">60s 采样 · 60 点 · 最近 15:40</span></div>
+              <div class="status-spacer"></div>
+              <span class="muted">不自动刷新</span>
+            </div>
+
+            <div class="tabs" data-tabs="monitor">
+              <button type="button" aria-selected="true" data-tab="m-history">指标历史</button>
+              <button type="button" aria-selected="false" data-tab="m-alerts">告警历史</button>
+            </div>
+
+            <div data-panel="m-history">
+              <div class="chips" style="margin-bottom:10px">
+                <button class="chip on">CPU</button>
+                <button class="chip on">内存</button>
+                <button class="chip on">根盘</button>
+                <button class="chip">负载</button>
+                <button class="chip">网络</button>
+                <span class="muted" style="margin-left:4px">阈值线来自当前生效的告警规则</span>
+              </div>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h3>CPU / 内存 / 根盘 <span class="num">1</span></h3>
+                    <div class="legend"><span><i></i>CPU</span><span><i class="green"></i>内存</span><span><i class="orange"></i>根盘</span><span><i class="red"></i>阈值 90%</span></div>
+                  </div>
+                  <span class="muted">最近 1 小时</span>
+                </div>
+                <div class="card-body" style="padding-top:6px">
+                  <div class="chart-wrap">
+                    <svg viewBox="0 0 640 170" preserveAspectRatio="none" role="img" aria-label="历史趋势示意">
+                      <line class="grid-line" x1="0" y1="36" x2="640" y2="36" />
+                      <line class="grid-line" x1="0" y1="78" x2="640" y2="78" />
+                      <line class="grid-line" x1="0" y1="120" x2="640" y2="120" />
+                      <line class="threshold" x1="0" y1="30" x2="640" y2="30" />
+                      <polyline class="line-cpu" points="0,110 60,102 120,108 180,88 240,96 300,78 360,84 420,66 480,80 540,62 600,74 640,70" />
+                      <polyline class="line-mem" points="0,76 60,72 120,78 180,70 240,66 300,68 360,60 420,56 480,62 540,54 600,58 640,52" />
+                      <polyline class="line-disk" points="0,92 60,92 120,90 180,90 240,88 300,88 360,86 420,86 480,84 540,84 600,82 640,82" />
+                    </svg>
+                  </div>
+                  <div class="chart-axis"><span>14:40</span><span>15:10</span><span>15:40</span></div>
+                </div>
+              </section>
+
+              <section class="card" style="margin-top:14px">
+                <div class="card-head"><h3>区间摘要 <span class="num">2</span></h3><span class="muted">最近 1 小时</span></div>
+                <table class="table">
+                  <thead><tr><th>指标</th><th>最小</th><th>平均</th><th>最大</th><th class="hide-sm">p95</th></tr></thead>
+                  <tbody>
+                    <tr><td>CPU</td><td>18%</td><td>42%</td><td>91%</td><td class="hide-sm">88%</td></tr>
+                    <tr><td>内存</td><td>61%</td><td>74%</td><td>78%</td><td class="hide-sm">77%</td></tr>
+                    <tr><td>根盘</td><td>58%</td><td>61%</td><td>92%</td><td class="hide-sm">90%</td></tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <section class="card" style="margin-top:14px">
+                <div class="card-head"><h3>网络历史 <span class="num">3</span></h3><div class="legend"><span><i></i>下行</span><span><i class="green"></i>上行</span></div></div>
+                <div class="card-body" style="padding-top:6px">
+                  <div class="chart-wrap short">
+                    <svg viewBox="0 0 640 130" preserveAspectRatio="none" role="img" aria-label="网络历史示意">
+                      <line class="grid-line" x1="0" y1="32" x2="640" y2="32" />
+                      <line class="grid-line" x1="0" y1="65" x2="640" y2="65" />
+                      <line class="grid-line" x1="0" y1="98" x2="640" y2="98" />
+                      <polyline class="line-rx" points="0,88 60,74 120,82 180,60 240,70 300,52 360,64 420,44 480,58 540,38 600,52 640,46" />
+                      <polyline class="line-tx" points="0,104 60,100 120,102 180,96 240,98 300,94 360,96 420,90 480,94 540,88 600,92 640,88" />
+                    </svg>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div data-panel="m-alerts" hidden>
+              <div class="chips" style="margin-bottom:10px">
+                <button class="chip on">最近 24 小时</button>
+                <button class="chip">严重</button>
+                <button class="chip">警告</button>
+                <button class="chip">已确认</button>
+                <button class="chip">已恢复</button>
+              </div>
+              <section class="card">
+                <table class="table">
+                  <thead><tr><th style="width:110px">时间</th><th>规则</th><th class="hide-sm">值 / 阈值</th><th class="hide-sm">级别</th><th>状态</th><th class="hide-sm">确认人</th><th class="right">操作</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">15:38</td><td class="name">根盘 &gt; 90%<span class="sub">持续 5 分钟</span></td><td class="hide-sm">92% / 90%</td><td class="hide-sm"><span class="tag danger">严重</span></td><td><span class="tag danger">触发中</span></td><td class="hide-sm">—</td><td class="right"><button class="btn small">确认</button></td></tr>
+                    <tr><td class="mono">15:29</td><td class="name">内存 &gt; 75%<span class="sub">持续 10 分钟</span></td><td class="hide-sm">78% / 75%</td><td class="hide-sm"><span class="tag warning">警告</span></td><td><span class="tag warning">已确认</span></td><td class="hide-sm">admin</td><td class="right"><button class="btn small">关闭</button></td></tr>
+                    <tr><td class="mono">14:51</td><td class="name">证书 &lt; 7 天<span class="sub">saopanel.losn.cc</span></td><td class="hide-sm">7 天 / 7</td><td class="hide-sm"><span class="tag warning">警告</span></td><td><span class="tag danger">触发中</span></td><td class="hide-sm">—</td><td class="right"><button class="btn small">确认</button></td></tr>
+                    <tr><td class="mono">13:02</td><td class="name">unit failed<span class="sub">php8.3-fpm</span></td><td class="hide-sm">failed</td><td class="hide-sm"><span class="tag info">提示</span></td><td><span class="tag neutral">已恢复</span></td><td class="hide-sm">—</td><td class="right"><button class="btn small">详情</button></td></tr>
+                  </tbody>
+                </table>
+                <div class="pager"><span>共 12 条 · 未关闭 3</span><div class="pager-btns"><button>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
+              </section>
+              <p class="muted" style="margin-top:10px">告警规则/通知渠道界面已删除；这里只保留历史事件。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>默认指标历史</strong>：不再有“概览”当前快照；打开监控直接看时间序列。节点固定为当前节点，不做选择。</span></div>
+    <div class="note"><b>2</b><span><strong>主图 + 摘要</strong>：CPU/内存/根盘同 0–100 轴 + 阈值虚线；摘要表补 min/avg/max/p95，替代 4 张同构小图。</span></div>
+    <div class="note"><b>3</b><span><strong>网络历史单独一图</strong>：RX/TX 按所选时间范围；实时网络只在首页。</span></div>
+    <div class="note"><b>4</b><span><strong>告警历史只留事件</strong>：时间/规则/阈值/状态/确认人；告警规则/通知渠道界面删除，KPI 当前计数删除。</span></div>
+    <div class="note"><b>5</b><span><strong>删除</strong>：6 项 Descriptions、节点 chips、节点快照（当前值）、告警 KPI、5 张等权图中的 4 张。</span></div>
+    <div class="note"><b>6</b><span><strong>刷新</strong>：历史页不自动刷新；范围变化时重新取数，页头一个刷新入口。</span></div>
+  </div>
+</section>
+
+<!-- ============================== 设置 ============================== -->
+<section class="page-view" data-view="settings">
+  <div class="stage-tags">
+    <span class="change remove">删除告警设置分区</span>
+    <span class="change remove">删除面板健康 / 最近操作 / 模块入口</span>
+    <span class="change new">仅配置 + 保存条</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true">
+          <div class="rail-mark">S</div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+          <div class="rail-item on"><span class="rail-dot"></span></div>
+          <div class="rail-item"><span class="rail-dot"></span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button>
+            <div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip" title="当前节点"><span class="dot"></span>debian-server</div>
+            <div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button>
+            <button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="page-head">
+              <div>
+                <h2>设置</h2>
+                <p class="sub">仅配置；不显示节点实时/历史数据</p>
+              </div>
+              <div class="page-actions">
+                <span class="tag warning">有未保存修改</span>
+              </div>
+            </div>
+
+            <div class="tabs" data-tabs="settings">
+              <button type="button" aria-selected="true" data-tab="set-access">访问与 HTTPS</button>
+              <button type="button" aria-selected="false" data-tab="set-account">账户与安全</button>
+              <button type="button" aria-selected="false" data-tab="set-users">用户与密钥</button>
+              <button type="button" aria-selected="false" data-tab="set-update">更新与备份</button>
+            </div>
+
+            <div class="settings-wrap">
+              <!-- 访问与 HTTPS -->
+              <div class="settings-panel" data-panel="set-access">
+                <section class="settings-card">
+                  <div class="settings-card-head">
+                    <div><h3>监听与入口 <span class="num">1</span></h3><p>修改端口、入口门禁或白名单后需要重启面板。</p></div>
+                    <span class="tag warning">需重启</span>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-label">监听端口</div>
+                    <div class="setting-control"><span class="input">29872</span></div>
+                    <div class="setting-hint">0.0.0.0:29872；反代场景可改为 127.0.0.1。</div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-label">入口门禁</div>
+                    <div class="setting-control"><span class="input">/ga9CA6FidM/</span></div>
+                    <div class="setting-hint">只减少扫描噪音，不能替代密码与 2FA。</div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-label">允许来源</div>
+                    <div class="setting-control"><span class="input">0.0.0.0/0, ::/0</span></div>
+                    <div class="setting-hint">留空表示不限制；支持 CIDR。</div>
+                  </div>
+                  <div class="settings-save"><span>有未保存的更改</span><span><button class="btn">放弃</button> <button class="btn primary">保存更改</button></span></div>
+                </section>
+
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>HTTPS</h3><p>面板自身的 TLS；证书与私钥只写入 state/secrets。</p></div><span class="tag success">已启用</span></div>
+                  <div class="setting-row">
+                    <div class="setting-label">启用 HTTPS</div>
+                    <div class="setting-control"><span class="switch"></span></div>
+                    <div class="setting-hint">启用后 HTTP 端口仍保留给反代健康检查。</div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-label">证书</div>
+                    <div class="setting-control"><span class="input">/opt/saopanel/state/secrets/panel.crt</span></div>
+                    <div class="setting-hint">到期时间 2027-03-01 · 自动续期未开启。</div>
+                  </div>
+                  <div class="settings-save"><span>已与当前配置同步</span><span><button class="btn">放弃</button> <button class="btn primary">保存更改</button></span></div>
+                </section>
+              </div>
+
+              <!-- 账户与安全 -->
+              <div class="settings-panel" data-panel="set-account" hidden>
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>账户安全</h3><p>密码、两步验证与登录设备。</p></div></div>
+                  <div class="setting-row"><div class="setting-label">修改密码</div><div class="setting-control"><button class="btn">修改密码…</button></div><div class="setting-hint">至少 12 位；修改后其他会话下线。</div></div>
+                  <div class="setting-row"><div class="setting-label">两步验证</div><div class="setting-control"><span class="switch"></span></div><div class="setting-hint">已启用 · 恢复码剩余 8 个。</div></div>
+                  <div class="setting-row"><div class="setting-label">活跃会话</div><div class="setting-control"><span class="muted">当前 2 个设备</span> <button class="btn small">管理…</button></div><div class="setting-hint">可单独踢下线；当前会话不可踢。</div></div>
+                </section>
+              </div>
+
+              <!-- 用户与密钥 -->
+              <div class="settings-panel" data-panel="set-users" hidden>
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>用户 <span class="num">2</span></h3><p>管理员全权；运维可写但禁危险操作；只读不能修改。</p></div><button class="btn primary">新建用户</button></div>
+                  <table class="table">
+                    <thead><tr><th>用户名</th><th>角色</th><th>状态</th><th class="hide-sm">最近登录</th><th class="right">操作</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">admin</td><td><span class="tag danger">管理员</span></td><td><span class="tag success">正常</span></td><td class="hide-sm">15:20</td><td class="right"><button class="btn small">改角色</button><button class="btn small" aria-label="更多">⋯</button></td></tr>
+                      <tr><td class="mono">ops</td><td><span class="tag info">运维</span></td><td><span class="tag success">正常</span></td><td class="hide-sm">12-08 18:02</td><td class="right"><button class="btn small">改角色</button><button class="btn small" aria-label="更多">⋯</button></td></tr>
+                    </tbody>
+                  </table>
+                </section>
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>API 密钥</h3><p>脚本使用 Bearer 密钥；明文只在创建时显示一次。</p></div><button class="btn primary">新建密钥</button></div>
+                  <table class="table">
+                    <thead><tr><th>前缀</th><th>角色</th><th class="hide-sm">最近使用</th><th class="right">操作</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">pk_8f3a…</td><td><span class="tag info">运维</span></td><td class="hide-sm">12-09 14:20</td><td class="right"><button class="btn small">撤销</button></td></tr>
+                    </tbody>
+                  </table>
+                </section>
+              </div>
+
+              <!-- 更新与备份 -->
+              <div class="settings-panel" data-panel="set-update" hidden>
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>更新与备份 <span class="num">3</span></h3><p>签名发布源、自动安装与远端备份保留。</p></div></div>
+                  <div class="setting-row"><div class="setting-label">通道</div><div class="setting-control"><span class="input">stable（稳定）</span></div><div class="setting-hint">当前 0.2.0-dev；发布源签名验证已开启。</div></div>
+                  <div class="setting-row"><div class="setting-label">自动安装</div><div class="setting-control"><span class="switch off"></span></div><div class="setting-hint">关闭；有更新时只提示。</div></div>
+                  <div class="settings-save"><span>已与当前配置同步</span><span><button class="btn">放弃</button> <button class="btn primary">保存更改</button></span></div>
+                </section>
+                <section class="settings-card">
+                  <div class="settings-card-head"><div><h3>云备份</h3><p>远端对象存储与保留策略。</p></div><span class="tag success">测试连接成功</span></div>
+                  <div class="setting-row"><div class="setting-label">端点</div><div class="setting-control"><span class="input">s3.example.com</span></div><div class="setting-hint">只保存配置；立即备份是运维动作。</div></div>
+                  <div class="setting-row"><div class="setting-label">保留天数</div><div class="setting-control"><span class="input">30</span></div><div class="setting-hint">超过 30 天的远端对象会被清理。</div></div>
+                  <div class="settings-save"><span>有未保存的更改</span><span><button class="btn">放弃</button> <button class="btn primary">保存更改</button></span></div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>访问与 HTTPS</strong>：端口、入口门禁、白名单、TLS、证书路径；写明“需重启/立即生效”。</span></div>
+    <div class="note"><b>2</b><span><strong>用户与密钥</strong>：用户表 + API 密钥表；角色/状态/最近登录/操作，复用现有 SettingsSection 与表格。</span></div>
+    <div class="note"><b>3</b><span><strong>更新与备份</strong>：更新通道、自动安装、云备份端点与保留天数；立即备份/恢复是运维动作，不在此页。</span></div>
+    <div class="note"><b>4</b><span><strong>删除</strong>：面板健康/版本/数据目录、模块入口、最近审计、右栏状态、告警规则/通知渠道；设置页不再展示任何实时/历史数据或告警配置。</span></div>
+    <div class="note"><b>5</b><span><strong>服务/进程/应用启停、立即备份/恢复</strong>：都是运维动作，不是设置；保留独立的「系统运维」页或独立动作入口，不并入设置。</span></div>
+    <div class="note"><b>6</b><span><strong>保存模型</strong>：逐区保存 + 未保存提示 + 离页拦截；动作按钮（立即备份等）与配置项分开。</span></div>
+  </div>
+</section>
+
+<script>
+  (function () {
+    var pageButtons = document.querySelectorAll('#page-switch button');
+    var pages = document.querySelectorAll('.page-view');
+    pageButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        pageButtons.forEach(function (b) { b.setAttribute('aria-selected', String(b === btn)); });
+        pages.forEach(function (p) { p.classList.toggle('is-active', p.dataset.view === btn.dataset.page); });
+      });
+    });
+
+    var viewButtons = document.querySelectorAll('#view-switch button');
+    var frames = document.querySelectorAll('[data-frame]');
+    viewButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        viewButtons.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+        var phone = btn.dataset.view === 'phone';
+        frames.forEach(function (f) { f.classList.toggle('phone', phone); });
+      });
+    });
+
+    function wireTabs(name) {
+      var root = document.querySelector('[data-tabs="' + name + '"]');
+      if (!root) return;
+      var buttons = root.querySelectorAll('button[data-tab]');
+      var scope = root.parentElement;
+      var panels = scope.querySelectorAll('[data-panel]');
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          buttons.forEach(function (b) { b.setAttribute('aria-selected', String(b === btn)); });
+          panels.forEach(function (p) { p.hidden = p.dataset.panel !== btn.dataset.tab; });
+        });
+      });
+    }
+    wireTabs('monitor');
+    wireTabs('settings');
+
+    var ioSwitch = document.querySelector('[data-io-switch]');
+    if (ioSwitch) {
+      var ioButtons = ioSwitch.querySelectorAll('button[data-io]');
+      var ioPanels = document.querySelectorAll('[data-iopanel]');
+      ioButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          ioButtons.forEach(function (b) { b.classList.toggle('on', b === btn); });
+          ioPanels.forEach(function (p) { p.hidden = p.dataset.iopanel !== btn.dataset.io; });
+        });
+      });
+    }
+  })();
+</script>
+</body>
+</html>

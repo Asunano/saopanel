@@ -74,11 +74,13 @@ watch(
 </template>
 
 <style scoped>
+/* A tonal strip inside the transcript rhythm: the thinking stream is quieter
+   than an answer card, so it keeps a hairline border instead of elevation. */
 .reasoning {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
+  border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
 }
 
@@ -90,6 +92,7 @@ watch(
   gap: var(--sp-8);
   padding: var(--sp-8) var(--sp-12);
   border: 0;
+  border-radius: var(--border-radius-large);
   background: transparent;
   color: var(--color-text-2);
   font: inherit;

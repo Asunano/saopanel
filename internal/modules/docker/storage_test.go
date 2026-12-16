@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -84,6 +86,54 @@ func TestDockerStorageRoutesNeedEnabled(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable ||
 			!strings.Contains(rec.Body.String(), protocol.CodeDockerDisabled) {
 			t.Fatalf("%s %s = %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestDockerStorageToolsCallThroughModule pins the AI tool path for every
+// storage tool: Validate must pass normalization and Call must dispatch to the
+// storage service instead of answering docker_unsupported.
+func TestDockerStorageToolsCallThroughModule(t *testing.T) {
+	agent := storageAgent()
+	m := enabledModule(agent, "web")
+	cases := []struct {
+		name   string
+		args   string
+		action string
+		check  func(protocol.DockerManageRequest) bool
+	}{
+		{"docker.volumes", `{"q":"app","limit":10,"offset":2}`, protocol.DockerActionVolumes,
+			func(r protocol.DockerManageRequest) bool {
+				return r.Query == "app" && r.Limit == 10 && r.Offset == 2
+			}},
+		{"docker.volume_create", `{"name":"app-data"}`, protocol.DockerActionVolumeCreate,
+			func(r protocol.DockerManageRequest) bool { return r.Name == "app-data" }},
+		{"docker.volume_rm", `{"id":"app-data","confirm":"app-data","force":true}`,
+			protocol.DockerActionVolumeRemove,
+			func(r protocol.DockerManageRequest) bool {
+				return r.ID == "app-data" && r.Confirm == "app-data" && r.Force
+			}},
+		{"docker.network_create", `{"name":"front","driver":"bridge"}`,
+			protocol.DockerActionNetworkCreate,
+			func(r protocol.DockerManageRequest) bool {
+				return r.Name == "front" && r.Driver == "bridge"
+			}},
+		{"docker.network_rm", `{"id":"net-1","confirm":"front"}`,
+			protocol.DockerActionNetworkRemove,
+			func(r protocol.DockerManageRequest) bool {
+				return r.ID == "net-1" && r.Confirm == "front"
+			}},
+	}
+	for _, tc := range cases {
+		tl := findDockerTool(t, m, tc.name)
+		if err := tl.Validate(json.RawMessage(tc.args)); err != nil {
+			t.Fatalf("%s validate: %v", tc.name, err)
+		}
+		if _, err := tl.Call(context.Background(), json.RawMessage(tc.args)); err != nil {
+			t.Fatalf("%s call: %v", tc.name, err)
+		}
+		if req := agent.last(); req.Action != tc.action || !tc.check(req) {
+			t.Fatalf("%s request = %+v", tc.name, req)
 		}
 	}
 }

@@ -37,6 +37,7 @@ type sessionResponse struct {
 	SetupRequired          bool       `json:"setup_required"`
 	TwoFactorEnabled       bool       `json:"two_factor_enabled,omitempty"`
 	TwoFactorSetupRequired bool       `json:"two_factor_setup_required"`
+	MustChangePassword     bool       `json:"must_change_password"`
 	Dev                    bool       `json:"dev,omitempty"`
 	User                   *auth.User `json:"user,omitempty"`
 }
@@ -76,6 +77,7 @@ func (o Options) handleSession(w http.ResponseWriter, r *http.Request) {
 		resp.Authenticated = true
 		resp.User = &u
 		resp.TwoFactorSetupRequired = u.Restricted
+		resp.MustChangePassword = u.MustChangePassword
 		if st, err := o.Auth.TOTPStatusFor(r.Context(), u.ID); err == nil {
 			resp.TwoFactorEnabled = st.Enabled
 			if o.Require2FAOnPublic && !st.Enabled {
@@ -125,9 +127,10 @@ func (o Options) handleSetup(w http.ResponseWriter, r *http.Request) {
 		IP: o.clientIP(r), UserAgent: r.UserAgent(),
 		RestrictedIfNoSecondFactor: o.Require2FAOnPublic,
 	})
-	resp := map[string]any{"user": u}
+	resp := map[string]any{"user": u, "must_change_password": false}
 	if err == nil && !res.TwoFactorRequired {
 		setSessionCookie(w, r, res.Token, res.Expires)
+		resp["must_change_password"] = res.User.MustChangePassword
 		if res.User.Restricted {
 			resp["two_factor_setup_required"] = true
 		}
@@ -185,7 +188,7 @@ func (o Options) handleLogin(w http.ResponseWriter, r *http.Request) {
 		o.Limiter.Succeed(ip)
 	}
 	setSessionCookie(w, r, res.Token, res.Expires)
-	body := map[string]any{"user": res.User}
+	body := map[string]any{"user": res.User, "must_change_password": res.User.MustChangePassword}
 	if res.User.Restricted {
 		body["two_factor_setup_required"] = true
 	}
@@ -233,7 +236,9 @@ func (o Options) handleLoginSecondFactor(w http.ResponseWriter, r *http.Request)
 		o.Limiter.Succeed(ip)
 	}
 	setSessionCookie(w, r, res.Token, res.Expires)
-	writeJSON(w, http.StatusOK, map[string]any{"user": res.User})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user": res.User, "must_change_password": res.User.MustChangePassword,
+	})
 }
 
 func (o Options) handleLogout(w http.ResponseWriter, r *http.Request) {

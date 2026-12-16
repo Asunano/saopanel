@@ -13,7 +13,6 @@ import (
 	"time"
 
 	bkp "saopanel/internal/backup"
-	"saopanel/internal/jobs/appinstall"
 )
 
 // backupRate is the code-level IO cap from 01 §1.5: 50MB/s keeps a backup from
@@ -27,15 +26,8 @@ type ReportFunc func(percent int, message string)
 // execute runs one job kind. It never touches SQLite: the caller owns the
 // progress sink and the log, which keeps this function testable with a temp
 // directory and no database.
-func execute(ctx context.Context, cs childSpec, rep ReportFunc, logw io.Writer) error {
-	spec := cs.Spec
+func execute(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) error {
 	switch spec.Kind {
-	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload:
-		return appinstall.RunForJob(ctx, appinstall.JobRequest{
-			AppID: spec.Target, Kind: string(spec.Kind), AppsRoot: spec.AppsRoot,
-			UnitDir: spec.UnitDir, ManifestDir: spec.ManifestDir, DBPath: cs.DBPath,
-			DockerSocket: os.Getenv("SAOPANEL_DOCKER_SOCKET"),
-		}, rep, logw)
 	case KindBackup:
 		return backup(ctx, spec.Target, spec.Dest, rep, logw)
 	case KindScan:
@@ -97,7 +89,7 @@ func siteBackup(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer) 
 		BackupID: b.ID, SiteID: b.SiteID, SiteName: snap.Name,
 		Domains: snap.Domains, Runtime: snap.Runtime, Template: snap.Template,
 		TemplateV: snap.TemplateVersion, SiteJSON: b.SiteJSON, Conf: b.Conf,
-		Root: b.Root, Archive: b.Archive, Node: "local", Actor: b.Actor,
+		Root: b.Root, Archive: b.Archive, Node: spec.Node, Actor: b.Actor,
 		Tool: b.Tool, Rate: backupRate, Databases: databases,
 	})
 	if err != nil {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { UiTag } from '../../../components/ui'
+import { UiButton, UiCollapse, UiCollapseItem, UiTag } from '../../../components/ui'
 import type { AppIndexStatus } from '../../../api/appstore'
 
-const props = defineProps<{ status: AppIndexStatus }>()
+const props = defineProps<{ status: AppIndexStatus; refreshing?: boolean }>()
+const emit = defineEmits<{ (e: 'refresh'): void }>()
 
 const label = computed(() => {
   if (props.status.mode === 'signed') return { text: '已签名', color: 'green' }
@@ -43,25 +44,43 @@ function dateText(raw: string): string {
       <span v-if="status.cached">{{ status.manifest_count }} 个应用</span>
     </div>
 
-    <details v-if="status.last_error" class="error-row">
-      <summary>索引错误</summary>
-      <p>
-        <span v-if="status.last_error_code" class="mono code">{{ status.last_error_code }}</span>
-        <span>{{ status.last_error }}</span>
-      </p>
-    </details>
+    <!-- Only a configured signed index can be refreshed. When it is not
+         configured the bar offers no disabled button: StoreNotices explains
+         what to set instead. -->
+    <div v-if="status.configured" class="action">
+      <UiButton type="primary" size="small" :loading="refreshing" @click="emit('refresh')">
+        更新索引
+      </UiButton>
+    </div>
+
+    <!-- The last error is a disclosure across the whole bar. Arco's collapse
+         replaces the native details element: UiCollapseItem gives its header
+         the Enter/Space a summary answered, and borderless keeps a second box
+         out of the status row. -->
+    <UiCollapse v-if="status.last_error" class="error-row" :bordered="false">
+      <UiCollapseItem value="error" header="索引错误">
+        <p>
+          <span v-if="status.last_error_code" class="mono code">{{ status.last_error_code }}</span>
+          <span>{{ status.last_error }}</span>
+        </p>
+      </UiCollapseItem>
+    </UiCollapse>
   </section>
 </template>
 
 <style scoped>
 .index-bar {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-8) var(--sp-24);
-  padding: var(--sp-8) var(--sp-16);
+  padding: var(--sp-8) var(--store-gutter, var(--sp-16));
   border-bottom: 1px solid var(--color-border-2);
   background: var(--color-fill-1);
+  /* The card grid below is a scroll container with the same stable gutter, so
+     this fixed row ends on the same right edge as the filter row and cards. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .identity,
@@ -82,6 +101,12 @@ function dateText(raw: string): string {
   justify-content: flex-end;
 }
 
+.action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .source {
   max-width: var(--size-420);
 }
@@ -95,24 +120,16 @@ function dateText(raw: string): string {
   margin-right: var(--sp-8);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
+/* Layout only: the disclosure's surface and type are Arco's. The message
+   itself stays in the danger colour it has always been read in. */
 .error-row {
   grid-column: 1 / -1;
-  color: rgb(var(--danger-6));
-  font-size: var(--fs-hint);
-}
-
-.error-row summary {
-  cursor: pointer;
-  font-weight: 500;
 }
 
 .error-row p {
-  margin: var(--sp-8) 0 0;
+  margin: 0;
+  color: rgb(var(--danger-6));
   overflow-wrap: anywhere;
 }
 
@@ -121,7 +138,8 @@ function dateText(raw: string): string {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .meta {
+  .meta,
+  .action {
     justify-content: flex-start;
   }
 

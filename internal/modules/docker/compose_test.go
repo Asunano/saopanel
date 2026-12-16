@@ -16,8 +16,9 @@ func composeAgent() *fakeDockerAgent {
 		switch req.Action {
 		case protocol.DockerActionComposeSave, protocol.DockerActionComposeApply:
 			return protocol.DockerComposeSaveResult{
-				Project: req.Project, Path: "/opt/saopanel/compose/" + req.Project + "/compose.yaml",
+				Project: req.Project, Path: "/opt/saopanel/docker/compose/" + req.Project + "/compose.yaml",
 				Bytes: len(req.YAML), Services: []string{"web"}, Output: "started",
+				Warnings: []string{"服务 web: privileged（容器获得接近宿主 root 的权限）"},
 			}, nil
 		case protocol.DockerActionComposeFile:
 			return protocol.DockerComposeFile{
@@ -29,6 +30,13 @@ func composeAgent() *fakeDockerAgent {
 		case protocol.DockerActionComposeRemove:
 			return protocol.DockerComposeRemoveResult{
 				Project: req.Project, Removed: true, RemovedVolumes: req.RemoveVolumes,
+			}, nil
+		case protocol.DockerActionComposeStorage:
+			return protocol.DockerComposeStorage{
+				DockerRoot: "/opt/saopanel/docker", DataRoot: "/opt/saopanel/docker/data",
+				ComposeRoot: "/opt/saopanel/docker/compose",
+				BindsRoot:   "/opt/saopanel/docker/binds",
+				BackupsRoot: "/opt/saopanel/docker/backups/compose",
 			}, nil
 		default:
 			return nil, nil
@@ -46,11 +54,18 @@ func TestDockerComposeFileRoutes(t *testing.T) {
 		agent.last().Project != "shop" || agent.last().YAML != testCompose {
 		t.Fatalf("create = %d %s req=%+v", rec.Code, rec.Body.String(), agent.last())
 	}
+	// The BFF returns the agent's warnings unchanged: the UI reads the same
+	// field from the direct agent route and from the module route.
+	if !strings.Contains(rec.Body.String(), "privileged") {
+		t.Fatalf("compose warnings missing from the module response: %s", rec.Body.String())
+	}
 
 	rec = serveDocker(t, m, dockerRequest(http.MethodPut, "/compose/shop",
-		`{"yaml":`+jsonString(testCompose)+`}`, true))
+		`{"yaml":`+jsonString(testCompose)+`,"env":"TZ=UTC","project_dir":"/srv/shop","pull":true,"up":false}`,
+		true))
 	if rec.Code != http.StatusOK || agent.last().Action != protocol.DockerActionComposeSave ||
-		agent.last().Project != "shop" {
+		agent.last().Project != "shop" || agent.last().ProjectDir != "/srv/shop" ||
+		!agent.last().Pull || agent.last().Up == nil || *agent.last().Up {
 		t.Fatalf("update = %d %s req=%+v", rec.Code, rec.Body.String(), agent.last())
 	}
 
@@ -67,6 +82,12 @@ func TestDockerComposeFileRoutes(t *testing.T) {
 	rec = serveDocker(t, m, dockerRequest(http.MethodGet, "/compose/shop/logs?tail=50", "", true))
 	if rec.Code != http.StatusOK || agent.last().Tail != 50 {
 		t.Fatalf("logs = %d %s tail=%d", rec.Code, rec.Body.String(), agent.last().Tail)
+	}
+
+	rec = serveDocker(t, m, dockerRequest(http.MethodGet, "/compose/storage", "", true))
+	if rec.Code != http.StatusOK || agent.last().Action != protocol.DockerActionComposeStorage ||
+		!strings.Contains(rec.Body.String(), "/opt/saopanel/docker/compose") {
+		t.Fatalf("storage = %d %s req=%+v", rec.Code, rec.Body.String(), agent.last())
 	}
 
 	rec = serveDocker(t, m, dockerRequest(http.MethodDelete,

@@ -5,6 +5,7 @@ import {
   inspectContainer,
   type DockerContainer,
   type DockerContainerDetail,
+  type DockerEnvVar,
   type DockerMount,
 } from '../../../api/docker'
 import {
@@ -18,6 +19,7 @@ import {
 } from '../../../components/ui'
 import {
   containerState,
+  formatBytes,
   formatDockerTime,
   formatUnix,
   healthLabel,
@@ -40,6 +42,15 @@ const mountColumns = [
   { title: '权限', slotName: 'mode', width: 120 },
 ]
 
+const envColumns = [
+  { title: '变量', slotName: 'name', width: 260 },
+  { title: '值', slotName: 'value' },
+]
+
+function envValue(item: DockerEnvVar): string {
+  return item.redacted ? '******' : item.value
+}
+
 const rows = computed(() => {
   const item = detail.value
   if (!item) return []
@@ -50,6 +61,14 @@ const rows = computed(() => {
     { label: '状态', value: containerState(item.state).label },
     { label: '健康检查', value: healthLabel(item.health) || '—' },
     { label: '重启策略', value: item.restart_policy || 'no' },
+    {
+      label: '内存限额',
+      value: item.memory_limit ? formatBytes(item.memory_limit) : '不限制',
+    },
+    {
+      label: 'CPU 限额',
+      value: item.nano_cpus ? `${(item.nano_cpus / 1_000_000_000).toFixed(2)} 核` : '不限制',
+    },
     { label: 'PID', value: String(item.pid ?? 0) },
     { label: '退出码', value: String(item.exit_code ?? 0) },
     { label: '创建时间', value: formatUnix(item.created) },
@@ -150,7 +169,6 @@ watch(
           :columns="mountColumns"
           :data="detail.mounts"
           :pagination="false"
-          :bordered="false"
           :scroll="{ x: 740 }"
           row-key="destination"
           size="small"
@@ -176,7 +194,30 @@ watch(
         <pre class="command">{{ [...(detail.entrypoint ?? []), ...(detail.cmd ?? [])].join(' ') }}</pre>
       </section>
 
-      <p class="hint">后端只返回安全投影，环境变量不会被读取或显示。</p>
+      <section v-if="detail.env?.length" class="section">
+        <h3 class="section-title">环境变量</h3>
+        <UiTable
+          :columns="envColumns"
+          :data="detail.env"
+          :pagination="false"
+          :scroll="{ x: 640 }"
+          row-key="name"
+          size="small"
+        >
+          <template #name="{ record }">
+            <span class="mono">{{ record.name }}</span>
+          </template>
+          <template #value="{ record }">
+            <span class="mono" :class="{ masked: record.redacted }">{{ envValue(record) }}</span>
+            <UiTag v-if="record.truncated" size="small">已截断</UiTag>
+          </template>
+        </UiTable>
+        <p class="hint">
+          名称形如密码、令牌、私钥，或值本身带有凭据（URL 用户信息、PEM、签名令牌）的变量已用
+          ****** 遮盖；原始值只存在于节点 agent 与容器内。
+        </p>
+      </section>
+      <span v-else class="hint">没有环境变量</span>
     </template>
 
     <div class="actions">
@@ -233,8 +274,9 @@ watch(
   font-size: var(--fs-hint);
 }
 
-.hint {
+.masked {
   color: var(--color-text-3);
-  font-size: var(--fs-hint);
+  letter-spacing: 0.1em;
 }
+
 </style>

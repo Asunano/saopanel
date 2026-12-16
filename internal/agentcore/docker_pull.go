@@ -8,6 +8,7 @@ package agentcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -16,16 +17,42 @@ import (
 	"saopanel/pkg/protocol"
 )
 
+// asyncTransferTimeout bounds one async pull or push from start to finish. It
+// is 60 minutes: the synchronous pull's 2-minute budget only fits a small
+// image, while a multi-gigabyte image on a slow link needs far longer, and a
+// registry that stalls must not hold the single slot until the agent restarts.
+// Reaching it releases the slot and marks the transfer failed; an operator
+// cancel still wins over it.
+const asyncTransferTimeout = 60 * time.Minute
+
+// transferContext is the context one async transfer runs under: independent of
+// the HTTP request that started it, cancelled by the operator and bounded by
+// the total budget when one is configured.
+func transferContext(timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		return context.WithCancel(context.Background())
+	}
+	return context.WithTimeout(context.Background(), timeout)
+}
+
 // imagePuller is the seam: *dockerctl.Client in production, a fake in tests.
 type imagePuller interface {
 	PullWithProgress(ctx context.Context, reference string,
 		onProgress dockerctl.PullProgressFunc) (protocol.DockerPullResult, error)
 }
 
+// authPuller is the optional credential-aware half. A test fake that only knows
+// the public path keeps working; the real client implements both.
+type authPuller interface {
+	PullWithAuth(ctx context.Context, reference string, auth *dockerctl.RegistryAuth,
+		onProgress dockerctl.PullProgressFunc) (protocol.DockerPullResult, error)
+}
+
 // pullManager owns the single pull slot.
 type pullManager struct {
-	puller imagePuller
-	now    func() time.Time
+	puller  imagePuller
+	now     func() time.Time
+	timeout time.Duration
 
 	mu     sync.Mutex
 	state  protocol.DockerPullProgress
@@ -33,13 +60,21 @@ type pullManager struct {
 }
 
 func newPullManager(puller imagePuller) *pullManager {
-	return &pullManager{puller: puller, now: time.Now}
+	return &pullManager{puller: puller, now: time.Now, timeout: asyncTransferTimeout}
 }
 
 // Start kicks off one pull. A second pull while one is running is refused
 // instead of queued: the page would otherwise have two progress bars and no
 // order.
 func (p *pullManager) Start(ctx context.Context, reference string) (protocol.DockerPullProgress, error) {
+	return p.StartWithAuth(ctx, reference, nil)
+}
+
+// StartWithAuth is Start with a panel-resolved registry credential. The
+// credential lives only in the run closure: it is passed to one daemon request
+// and never stored in the progress snapshot.
+func (p *pullManager) StartWithAuth(ctx context.Context, reference string,
+	auth *dockerctl.RegistryAuth) (protocol.DockerPullProgress, error) {
 	ref, err := dockerctl.NormalizeImageRef(reference)
 	if err != nil {
 		return protocol.DockerPullProgress{}, err
@@ -51,7 +86,7 @@ func (p *pullManager) Start(ctx context.Context, reference string) (protocol.Doc
 		return current, dockerctl.Coded(protocol.CodeDockerConflict,
 			"已经有一个镜像拉取在进行："+current.Reference)
 	}
-	pullCtx, cancel := context.WithCancel(context.Background())
+	pullCtx, cancel := transferContext(p.timeout)
 	p.state = protocol.DockerPullProgress{
 		Reference: ref, Running: true, StartedAt: p.now().Unix(),
 		Phase: protocol.DockerPullPhaseResolving,
@@ -59,7 +94,7 @@ func (p *pullManager) Start(ctx context.Context, reference string) (protocol.Doc
 	p.cancel = cancel
 	p.mu.Unlock()
 
-	rt.Go("docker.pull", func(context.Context) { p.run(pullCtx, ref) })
+	rt.Go("docker.pull", func(context.Context) { p.run(pullCtx, ref, auth) })
 	return p.Status(), nil
 }
 
@@ -84,8 +119,14 @@ func (p *pullManager) Cancel() (protocol.DockerPullProgress, error) {
 	return p.Status(), nil
 }
 
-func (p *pullManager) run(ctx context.Context, ref string) {
-	result, err := p.puller.PullWithProgress(ctx, ref, p.progress)
+func (p *pullManager) run(ctx context.Context, ref string, auth *dockerctl.RegistryAuth) {
+	var result protocol.DockerPullResult
+	var err error
+	if ap, ok := p.puller.(authPuller); ok && auth != nil {
+		result, err = ap.PullWithAuth(ctx, ref, auth, p.progress)
+	} else {
+		result, err = p.puller.PullWithProgress(ctx, ref, p.progress)
+	}
 	switch {
 	case err == nil:
 		p.finish(func(state *protocol.DockerPullProgress) {
@@ -102,6 +143,13 @@ func (p *pullManager) run(ctx context.Context, ref string) {
 		p.finish(func(state *protocol.DockerPullProgress) {
 			state.Canceled = true
 			state.Error = "镜像拉取已取消"
+		})
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		// The total budget expired: free the slot and report a failure, not a
+		// cancel, so the page does not read it as an operator decision.
+		p.finish(func(state *protocol.DockerPullProgress) {
+			state.Failed = true
+			state.Error = fmt.Sprintf("镜像拉取超过 %s 总预算，已中止", p.timeout)
 		})
 	default:
 		p.finish(func(state *protocol.DockerPullProgress) {

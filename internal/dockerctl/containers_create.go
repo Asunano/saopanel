@@ -29,6 +29,11 @@ type ContainerSpec struct {
 	Ports       []PortBinding
 	Restart     string
 	Healthcheck *Healthcheck
+	// P10 T9: one user network and optional ceilings. Empty/zero leaves the
+	// daemon defaults.
+	Network     string
+	MemoryBytes int64
+	NanoCPUs    int64
 }
 
 // PortBinding is one published port.
@@ -63,7 +68,7 @@ func (c *Client) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		return "", err
 	}
 	q := url.Values{"name": {name}}
-	resp, err := c.do(ctx, http.MethodPost, "/containers/create", q, body, protocol.CodeDockerContainerNotFound)
+	resp, err := c.doWith(ctx, http.MethodPost, "/containers/create", q, body, createNotFound, true)
 	if err != nil {
 		return "", err
 	}
@@ -81,22 +86,47 @@ func (c *Client) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 	return out.ID, nil
 }
 
-func containerCreateBody(spec ContainerSpec, image string) ([]byte, error) {
+// createNotFound picks the stable code for the only 404 /containers/create
+// returns. The daemon reports a missing image or a missing network there, never
+// a missing container, and its sentence is what tells them apart.
+func createNotFound(detail string) string {
+	lower := strings.ToLower(detail)
+	switch {
+	case strings.Contains(lower, "no such image"):
+		return protocol.CodeDockerImageNotFound
+	case strings.Contains(lower, "network"):
+		return protocol.CodeDockerNetworkNotFound
+	default:
+		return protocol.CodeDockerContainerNotFound
+	}
+}
+
+// portExposure builds the ExposedPorts keys and the PortBindings map of one
+// create request. An empty HostPort is not "do not publish": it is the shape
+// `docker run -p 80` sends, and the daemon then picks a free host port.
+func portExposure(ports []PortBinding) (map[string]struct{}, map[string][]map[string]string) {
 	exposed := map[string]struct{}{}
 	bindings := map[string][]map[string]string{}
-	for _, port := range spec.Ports {
+	for _, port := range ports {
 		proto := port.Protocol
 		if proto == "" {
 			proto = "tcp"
 		}
 		key := strconv.Itoa(port.ContainerPort) + "/" + proto
 		exposed[key] = struct{}{}
+		hostPort := ""
 		if port.HostPort > 0 {
-			bindings[key] = append(bindings[key], map[string]string{
-				"HostIp": port.HostIP, "HostPort": strconv.Itoa(port.HostPort),
-			})
+			hostPort = strconv.Itoa(port.HostPort)
 		}
+		bindings[key] = append(bindings[key], map[string]string{
+			"HostIp": port.HostIP, "HostPort": hostPort,
+		})
 	}
+	return exposed, bindings
+}
+
+func containerCreateBody(spec ContainerSpec, image string) ([]byte, error) {
+	exposed, bindings := portExposure(spec.Ports)
 	health := map[string]any(nil)
 	if spec.Healthcheck != nil {
 		h := spec.Healthcheck
@@ -105,19 +135,32 @@ func containerCreateBody(spec ContainerSpec, image string) ([]byte, error) {
 			"Retries": h.Retries, "StartPeriod": int64(h.StartPeriod),
 		}
 	}
+	hostConfig := map[string]any{
+		"Binds":        spec.Binds,
+		"PortBindings": bindings,
+		"RestartPolicy": map[string]any{
+			"Name": spec.Restart,
+		},
+	}
+	if spec.MemoryBytes > 0 {
+		hostConfig["Memory"] = spec.MemoryBytes
+	}
+	if spec.NanoCPUs > 0 {
+		hostConfig["NanoCpus"] = spec.NanoCPUs
+	}
 	req := map[string]any{
 		"Image":        image,
 		"Cmd":          spec.Cmd,
 		"Env":          spec.Env,
 		"Labels":       spec.Labels,
 		"ExposedPorts": exposed,
-		"HostConfig": map[string]any{
-			"Binds":        spec.Binds,
-			"PortBindings": bindings,
-			"RestartPolicy": map[string]any{
-				"Name": spec.Restart,
-			},
-		},
+		"HostConfig":   hostConfig,
+	}
+	if spec.Network != "" {
+		hostConfig["NetworkMode"] = spec.Network
+		req["NetworkingConfig"] = map[string]any{
+			"EndpointsConfig": map[string]any{spec.Network: map[string]any{}},
+		}
 	}
 	if health != nil {
 		req["Healthcheck"] = health
@@ -145,6 +188,17 @@ func (c *Client) StopContainer(ctx context.Context, id string) error {
 // resolved the container by name and label, so no second typed confirmation is
 // asked for here.
 func (c *Client) RemoveContainerByID(ctx context.Context, id string, force bool) error {
+	return c.removeContainer(ctx, id, force, false)
+}
+
+// removeCreatedContainer is the create rollback. It forces the delete and takes
+// the anonymous volumes the image declared with it: the container never ran, so
+// nothing in them can be data the operator asked for.
+func (c *Client) removeCreatedContainer(ctx context.Context, id string) error {
+	return c.removeContainer(ctx, id, true, true)
+}
+
+func (c *Client) removeContainer(ctx context.Context, id string, force, volumes bool) error {
 	ref, err := NormalizeContainerRef(id)
 	if err != nil {
 		return err
@@ -152,6 +206,9 @@ func (c *Client) RemoveContainerByID(ctx context.Context, id string, force bool)
 	q := url.Values{}
 	if force {
 		q.Set("force", "1")
+	}
+	if volumes {
+		q.Set("v", "1")
 	}
 	resp, err := c.do(ctx, http.MethodDelete, "/containers/"+url.PathEscape(ref),
 		q, nil, protocol.CodeDockerContainerNotFound)

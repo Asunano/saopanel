@@ -18,8 +18,17 @@ const props = withDefaults(
   { confirmLabel: '确认', danger: false, busy: false, error: '' },
 )
 const visible = defineModel<boolean>('visible', { required: true })
-const emit = defineEmits<{ (e: 'confirm', typed: string): void }>()
+const emit = defineEmits<{ (e: 'confirm', typed: string): void; (e: 'cancel'): void }>()
 const typed = ref('')
+
+// Closing from the dialog itself (the X, Escape, the mask) is a cancel, and a
+// busy dialog does not close: the caller may still be applying the change.
+function onCancel(): void {
+  if (props.busy) return
+  visible.value = false
+  emit('cancel')
+}
+
 const ready = computed(
   () => !!props.expected && typed.value.trim() === props.expected && !props.busy,
 )
@@ -40,12 +49,15 @@ function submit() {
     :width="560"
     :footer="false"
     :mask-closable="!busy"
-    @cancel="!busy && (visible = false)"
+    @cancel="onCancel"
   >
     <UiAlert :type="danger ? 'warning' : 'info'" :title="danger ? '高风险操作' : '请确认'">
       {{ description }}
     </UiAlert>
     <UiAlert v-if="error" type="error" title="操作失败">{{ error }}</UiAlert>
+    <!-- Optional extra decisions (a switch, a result block) sit between the
+         explanation and the typed gate, so one dialog still asks once. -->
+    <slot />
     <label class="field">
       <span>输入 <code class="mono">{{ expected }}</code> 确认</span>
       <UiInput
@@ -57,7 +69,7 @@ function submit() {
       />
     </label>
     <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+      <UiButton :disabled="busy" @click="onCancel">取消</UiButton>
       <UiButton
         type="primary"
         :status="danger ? 'danger' : 'normal'"

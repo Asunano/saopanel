@@ -13,9 +13,31 @@ import (
 	"saopanel/internal/appstore/manifest"
 )
 
+// UninstallOptions is the operator's data choice. The manifest's removal list
+// cannot name the data tree (it lives beside the apps root, outside the tree a
+// manifest may delete), so DeleteData is this installer's own, explicitly
+// guarded removal of <data>/<id>. KeepData is the recorded choice; a zero
+// options value means "no data decision" and deletes nothing, which keeps the
+// legacy Uninstall call safe.
+type UninstallOptions struct {
+	KeepData   bool
+	DeleteData bool
+}
+
 // Uninstall stops the unit and deletes only what the manifest lists.
 func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Progress) error {
+	return i.UninstallWithOptions(ctx, app, UninstallOptions{}, p)
+}
+
+// UninstallWithOptions is Uninstall with the keep/delete-data choice. The
+// manifest still owns the removal list; keep_data only narrows it, so a package
+// can never make this flag delete something outside the app's data tree.
+func (i *Installer) UninstallWithOptions(ctx context.Context, app manifest.Manifest,
+	opts UninstallOptions, p Progress) error {
 	if app.IsDocker() {
+		// A docker app's persistent state is its named volumes, which this
+		// installer never removes. Its {data} directory is kept for both choices
+		// rather than silently deleting a tree the manifest did not list.
 		return i.uninstallDocker(ctx, app, p)
 	}
 	if stale := i.staleAttempt(app); stale {
@@ -40,13 +62,8 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 			i.log.Warn("stop before uninstall", "app", app.ID, "err", err)
 		}
 	}
-	for _, path := range plan {
-		progress(p, 40, "删除 "+path)
-		if err := os.RemoveAll(path); err != nil {
-			i.log.Error("uninstall.remove", "path", path, "err", err)
-			return coded("remove_failed", "remove "+path, err)
-		}
-		i.log.Info("uninstall.remove", "path", path, "err", nil)
+	if err := i.removePaths(plan, p); err != nil {
+		return err
 	}
 	if !app.IsFiles() {
 		if err := i.backend.Settle(ctx, app); err != nil {
@@ -62,12 +79,40 @@ func (i *Installer) Uninstall(ctx context.Context, app manifest.Manifest, p Prog
 		}
 	}
 	i.forgetPrevious(app.ID)
+	return i.finishUninstall(app, opts, p)
+}
 
+// finishUninstall is the option-dependent tail: the guarded data deletion, the
+// post-condition and the final progress. Keeping it separate keeps the main
+// path readable and the destructive step in one named place.
+func (i *Installer) finishUninstall(app manifest.Manifest, opts UninstallOptions,
+	p Progress) error {
+	if opts.DeleteData && !opts.KeepData {
+		progress(p, 70, "删除数据目录")
+		if err := i.removeDataTree(app); err != nil {
+			return err
+		}
+	}
 	progress(p, 80, "校验")
 	if err := i.verifyGone(app); err != nil {
 		return err
 	}
 	progress(p, 100, "已卸载")
+	return nil
+}
+
+// removePaths deletes the resolved manifest plan with progress. It is the one
+// place the uninstall's removal loop lives, so the option handling around it
+// stays readable.
+func (i *Installer) removePaths(plan []string, p Progress) error {
+	for _, path := range plan {
+		progress(p, 40, "删除 "+path)
+		if err := os.RemoveAll(path); err != nil {
+			i.log.Error("uninstall.remove", "path", path, "err", err)
+			return coded("remove_failed", "remove "+path, err)
+		}
+		i.log.Info("uninstall.remove", "path", path, "err", nil)
+	}
 	return nil
 }
 

@@ -3,6 +3,7 @@ package dockerctl
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -12,6 +13,11 @@ import (
 
 func TestListVolumesFiltersAndPages(t *testing.T) {
 	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1.45/containers/json" {
+			// P10 T7 attribution scan: no containers in this fixture.
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
 		if r.URL.Path != "/v1.45/volumes" {
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -21,7 +27,7 @@ func TestListVolumesFiltersAndPages(t *testing.T) {
 			{"Name":"beta","Driver":"local"}]}`)
 	})
 	list, err := client.ListVolumesPage(context.Background(), "", 2, 0)
-	if err != nil || list.Total != 3 || list.Count != 2 || !list.HasMore {
+	if err != nil || list.Total != 3 || list.Count != 3 || !list.HasMore {
 		t.Fatalf("page = %+v err=%v", list, err)
 	}
 	if list.Volumes[0].Name != "alpha" || list.Volumes[1].Name != "beta" {
@@ -102,5 +108,18 @@ func TestRemoveNetworkResolvesNameFirst(t *testing.T) {
 	}
 	if _, err := client.RemoveNetwork(context.Background(), "missing", "missing"); CodeOf(err) != protocol.CodeDockerContainerNotFound {
 		t.Fatalf("missing = %v", err)
+	}
+}
+
+// TestPageVolumesCountIsTheTotal keeps Count the filtered total, like every
+// other list shape: a client that reads count must not get the page length.
+func TestPageVolumesCountIsTheTotal(t *testing.T) {
+	rows := make([]protocol.DockerVolume, 0, 10)
+	for i := 0; i < 10; i++ {
+		rows = append(rows, protocol.DockerVolume{Name: fmt.Sprintf("v%d", i)})
+	}
+	out := pageVolumes(rows, 4, 0)
+	if out.Count != 10 || out.Total != 10 || len(out.Volumes) != 4 || !out.HasMore {
+		t.Fatalf("page = %+v", out)
 	}
 }

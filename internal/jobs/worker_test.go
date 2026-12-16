@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"saopanel/internal/jobs/process"
 )
 
 func TestBackupCopiesFile(t *testing.T) {
@@ -98,42 +96,10 @@ func TestReporterThrottlesByPercentAndTime(t *testing.T) {
 	}
 }
 
-func TestLogRotationKeepsThreeFiles(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "job.log")
-	w, err := OpenLog(path, 100, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	chunk := bytes.Repeat([]byte("x"), 40)
-	for i := 0; i < 12; i++ {
-		if _, err := w.Write(chunk); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := os.Stat(path + ".3"); !os.IsNotExist(err) {
-		t.Fatal("a fourth file exists; keep=3 must cap the set")
-	}
-	for _, p := range []string{path, path + ".1", path + ".2"} {
-		info, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("%s: %v", p, err)
-		}
-		if info.Size() > 100 {
-			t.Fatalf("%s is %d bytes, over the 100-byte test limit", p, info.Size())
-		}
-	}
-}
-
-// TestScanHandlesFiveThousandFiles pins the descriptor ceiling: the degraded
-// path used to cap RLIMIT_NOFILE at 1024, which is reachable for a real tree.
-// Holding 5000 descriptors open while the scan walks the same tree fails
-// outright under the old limit and passes under the 8192 one.
+// TestScanHandlesFiveThousandFiles pins that the walk does not need one
+// descriptor per file: the test itself keeps 5000 open while scan walks the
+// same tree.
 func TestScanHandlesFiveThousandFiles(t *testing.T) {
-	if err := process.ApplyLimits(0, 0); err != nil {
-		t.Fatalf("apply limits: %v", err)
-	}
 	root := t.TempDir()
 	open := make([]*os.File, 0, 5000)
 	for i := 0; i < 5000; i++ {

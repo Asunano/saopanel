@@ -88,24 +88,42 @@ func (o Options) requireAuth(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 			return
 		}
-		// Public-bind policy is a runtime check, not only a login-time flag.
-		// This covers sessions that predate the switch and a full session whose
-		// 2FA was just disabled. A status read failure is fail-closed: the
-		// panel cannot prove the second factor is on.
-		policyBlocked, err := o.twoFactorSetupBlocked(r.Context(), u.ID)
-		if err != nil {
-			o.Logger.Error("two-factor status check failed", "err", err)
-			writeError(w, http.StatusServiceUnavailable, "two_factor_unavailable",
-				"cannot verify two-factor authentication state")
-			return
-		}
-		if (u.Restricted || policyBlocked) && !restrictedPathAllowed(r.URL.Path) {
-			writeError(w, http.StatusForbidden, "two_factor_setup_required",
-				"enable two-factor authentication before using this endpoint")
+		if !o.enforceSessionPolicy(w, r, u) {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	})
+}
+
+// enforceSessionPolicy applies the two session-level restrictions that are
+// evaluated per request: a forced password rotation and the public-bind 2FA
+// setup requirement. The bool is false when a response was already written.
+func (o Options) enforceSessionPolicy(w http.ResponseWriter, r *http.Request, u auth.User) bool {
+	// A forced rotation is checked before the 2FA restriction: changing the
+	// password is the one action such a session may still take, and it must
+	// remain reachable when both flags are set.
+	if u.MustChangePassword && !mustChangePathAllowed(r.URL.Path) {
+		writeError(w, http.StatusForbidden, "password_change_required",
+			"change the password before using the panel")
+		return false
+	}
+	// Public-bind policy is a runtime check, not only a login-time flag. This
+	// covers sessions that predate the switch and a full session whose 2FA was
+	// just disabled. A status read failure is fail-closed: the panel cannot
+	// prove the second factor is on.
+	policyBlocked, err := o.twoFactorSetupBlocked(r.Context(), u.ID)
+	if err != nil {
+		o.Logger.Error("two-factor status check failed", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "two_factor_unavailable",
+			"cannot verify two-factor authentication state")
+		return false
+	}
+	if (u.Restricted || policyBlocked) && !restrictedPathAllowed(r.URL.Path) {
+		writeError(w, http.StatusForbidden, "two_factor_setup_required",
+			"enable two-factor authentication before using this endpoint")
+		return false
+	}
+	return true
 }
 
 // apiKeyPrincipal validates a bearer key and writes the 401/500/503 response
@@ -139,13 +157,21 @@ func (o Options) apiKeyPrincipal(w http.ResponseWriter, r *http.Request, token s
 func restrictedPathAllowed(path string) bool {
 	switch path {
 	case "/api/modules", "/api/auth/session", "/api/auth/logout",
-		"/api/auth/2fa/status", "/api/auth/2fa/setup",
+		"/api/auth/password", "/api/auth/2fa/status", "/api/auth/2fa/setup",
 		"/api/auth/2fa/enable", "/api/auth/2fa/disable":
 		return true
 	}
 	// Everything else is denied, including recovery-code rotation: a session
 	// that has not satisfied the public-bind policy may only finish setup.
 	return false
+}
+
+// mustChangePathAllowed is the complete surface of a forced-password-rotation
+// session: read the bootstrap, log out, or set the new password. Everything
+// else, including 2FA enrolment, waits until the inherited password is gone.
+func mustChangePathAllowed(path string) bool {
+	return path == "/api/auth/session" || path == "/api/auth/logout" ||
+		path == "/api/auth/password"
 }
 
 // requireAdmin is a role gate for administrator-only handler groups. Per-account
@@ -159,6 +185,20 @@ func (o Options) requireAdmin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// adminOK is the in-handler administrator gate for the BFF v1 write surface.
+// The router cannot use requireAdmin there: one handler dispatches both reads
+// and writes, so each write handler checks the principal itself. A script API
+// key is allowed when its role is admin — unlike requireAdminSession this is
+// not an interactive-only operation, and the agent still verifies the approval
+// token. The bool is false when the 403 was already written.
+func (o Options) adminOK(w http.ResponseWriter, r *http.Request) bool {
+	if u, ok := UserFrom(r.Context()); ok && auth.IsAdmin(u.Role) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "admin_required", "administrator role required")
+	return false
 }
 
 // requireAdminSession is the stricter variant for identity and system
@@ -238,26 +278,19 @@ func (o Options) allowRisk(w http.ResponseWriter, r *http.Request, risk tool.Ris
 	return true
 }
 
-// allowAPIKeyWrite closes the "script job" side door: only a key explicitly
-// minted with the destructive scope may submit, cancel or retry jobs. Normal
-// backups should go through their invoke tools (approval is still required).
-func (o Options) allowAPIKeyWrite(w http.ResponseWriter, r *http.Request) bool {
-	u, ok := UserFrom(r.Context())
-	if !ok {
-		return true
-	}
-	if u.APIKey && !auth.AllowsDestructive(u.Scopes) {
-		writeError(w, http.StatusForbidden, "permission_denied",
-			"this api key may not manage jobs without the destructive scope")
-		return false
-	}
-	return true
-}
-
 type userKey struct{}
 
 // UserFrom returns the authenticated user attached by requireAuth.
 func UserFrom(ctx context.Context) (auth.User, bool) {
 	u, ok := ctx.Value(userKey{}).(auth.User)
 	return u, ok
+}
+
+// agentWriteActor names the human (or key) behind a BFF write for the agent's
+// audit trail; a request with no username falls back to local-admin.
+func agentWriteActor(r *http.Request) string {
+	if u, ok := UserFrom(r.Context()); ok && strings.TrimSpace(u.Username) != "" {
+		return u.Username
+	}
+	return "local-admin"
 }

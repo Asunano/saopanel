@@ -105,6 +105,7 @@ func (m *terminalManager) handleOpen(ctx context.Context, out chan<- protocol.Fr
 	t := &agentTerminal{
 		id: req.ID, out: out, ctx: ctx, shell: m.shell,
 		target: strings.TrimSpace(req.Target), shellReq: req.Shell,
+		cwd:  strings.TrimSpace(req.Cwd),
 		cols: cols, rows: rows, started: time.Now(),
 		idle: m.idle, lifetime: m.lifetime,
 		manager: m, activity: make(chan struct{}, 1),
@@ -123,7 +124,7 @@ func (m *terminalManager) handleOpen(ctx context.Context, out chan<- protocol.Fr
 	sendFrame(ctx, out, protocol.Frame{Type: protocol.TypeTerminalOpened, ID: req.ID,
 		TerminalOpened: &protocol.TerminalOpened{
 			ID: req.ID, User: t.user, Root: t.root, Shell: t.shellName,
-			Cols: cols, Rows: rows, Target: t.target,
+			Cols: cols, Rows: rows, Target: t.target, Cwd: t.dir,
 		}})
 	rt.Go("agent.terminal."+req.ID, func(context.Context) { t.run() })
 }

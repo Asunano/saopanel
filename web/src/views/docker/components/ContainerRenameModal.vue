@@ -49,8 +49,8 @@ async function submit() {
     emit('update:visible', false)
     emit('renamed')
   } catch (e) {
+    // The dialog stays open and shows this inline; a toast would repeat it.
     error.value = describeDockerError(e)
-    toast.error(`重命名失败：${error.value}`)
   } finally {
     busy.value = false
   }

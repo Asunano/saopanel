@@ -85,6 +85,7 @@ export const typeText: Record<TaskType, string> = {
   backup: '备份',
   url: 'URL 检查',
   log: '日志清理',
+  database_backup: '数据库备份',
 }
 
 export const typeToneMap: Record<TaskType, StatusTone> = {
@@ -92,6 +93,7 @@ export const typeToneMap: Record<TaskType, StatusTone> = {
   backup: 'info',
   url: 'success',
   log: 'warning',
+  database_backup: 'info',
 }
 
 export function typeLabel(type: string): string {

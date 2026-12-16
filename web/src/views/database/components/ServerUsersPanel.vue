@@ -6,14 +6,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
   UiTable,
+  UiTag,
   reportError,
+  statusColor,
   toast,
   type RowActionItem,
 } from '../../../components/ui'
@@ -23,6 +24,8 @@ import {
   type DatabaseServer,
   type DatabaseUser,
 } from '../../../api/database'
+import PasswordRevealButton from './PasswordRevealButton.vue'
+import ServerRootCredential from './ServerRootCredential.vue'
 import ServerUserCreateDialog from './ServerUserCreateDialog.vue'
 import ServerUserGrantDialog from './ServerUserGrantDialog.vue'
 import ServerUserPasswordDialog from './ServerUserPasswordDialog.vue'
@@ -44,20 +47,20 @@ const passwordTarget = ref<DatabaseUser | null>(null)
 const compact = ref(false)
 
 const desktopColumns = [
-  { title: '账号', slotName: 'name', width: 240 },
-  { title: '主机', slotName: 'host', width: 140 },
-  { title: '插件', slotName: 'plugin', width: 120 },
-  { title: '状态', slotName: 'state', width: 180 },
+  { title: '账号', slotName: 'name', width: 200 },
+  { title: '主机', slotName: 'host', width: 120 },
+  { title: '密码', slotName: 'password', width: 260 },
+  { title: '状态', slotName: 'state', width: 160 },
   { title: '操作', slotName: 'actions', width: 150, fixed: 'right' as const },
 ]
 const mobileColumns = [
   { title: '账号', slotName: 'name', width: 150 },
-  { title: '状态', slotName: 'state', width: 92 },
+  { title: '密码', slotName: 'password', width: 150 },
   { title: '操作', slotName: 'actions', width: 84, fixed: 'right' as const },
 ]
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 326 : 830))
+const scrollX = computed(() => (compact.value ? 386 : 900))
 
 const manageable = computed(
   () =>
@@ -84,6 +87,11 @@ async function load() {
 function who(user: DatabaseUser): string {
   return `${user.name}${user.host ? `@${user.host}` : ''}`
 }
+
+// A MySQL account is name@host, so the name alone repeats (root@localhost,
+// root@127.0.0.1, ...). Arco's row-key names a field on the record, so the
+// pair is materialised on each row to keep the keys unique.
+const rows = computed(() => users.value.map((user) => ({ ...user, row_key: who(user) })))
 
 function status(user: DatabaseUser): string {
   if (user.locked) return '已锁定'
@@ -161,6 +169,11 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
 <template>
   <div class="panel">
+    <ServerRootCredential
+      v-if="server.engine !== 'sqlite'"
+      :server="server"
+      :manageable="manageable"
+    />
     <Toolbar aria-label="服务器账号工具栏">
       <template #start>
         <UiButton type="primary" :disabled="!manageable" @click="createOpen = true">
@@ -178,29 +191,38 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     <div class="table-scroll">
       <UiTable
         :columns="columns"
-        :data="users"
+        :data="rows"
         :loading="loading"
         :pagination="false"
-        :bordered="false"
         :scroll="{ x: '100%', minWidth: scrollX }"
-        row-key="name"
+        row-key="row_key"
         stripe
       >
         <template #name="{ record }">
           <div class="account">
             <strong class="mono">{{ record.name }}</strong>
             <span v-if="compact && record.host" class="hint">{{ record.host }}</span>
-            <StatusTag v-if="record.super" tone="danger" text="superuser" />
+            <UiTag v-if="record.super" size="small" color="red">superuser</UiTag>
           </div>
         </template>
         <template #host="{ record }">
           <span class="mono">{{ record.host || '—' }}</span>
         </template>
-        <template #plugin="{ record }">{{ record.plugin || '—' }}</template>
+        <template #password="{ record }">
+          <PasswordRevealButton
+            v-if="!record.protected"
+            :server-id="server.id"
+            :user="record.name"
+            :host="record.host ?? ''"
+            resettable
+            @missing="openPassword(record)"
+          />
+          <span v-else class="hint">受保护账号</span>
+        </template>
         <template #state="{ record }">
           <div class="state">
-            <StatusTag :tone="tone(record)" :text="status(record)" dot />
-            <StatusTag v-if="record.protected" tone="neutral" text="受保护" />
+            <UiTag size="small" :color="statusColor(tone(record))">{{ status(record) }}</UiTag>
+            <UiTag v-if="record.protected" size="small" color="gray">受保护</UiTag>
           </div>
         </template>
         <template #actions="{ record }">
@@ -329,8 +351,4 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
   overflow-wrap: anywhere;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

@@ -6,6 +6,8 @@ package loop
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,22 +42,34 @@ func (r *Runner) handleCall(ctx context.Context, s *Session, call client.ToolCal
 	cardID := nextCardID(s)
 	argsText := r.emitCall(ctx, s, call, cardID, emit)
 
-	t, err := r.validate(call.Name, call.Args)
+	owner, t, err := r.resolveTool(s, call.Name)
 	if err != nil {
-		// A refused tool is a tool result, not a dead turn: the model can read
-		// the reason and try something else.
-		r.appendToolResult(ctx, s, emit, call, cardID, false, err.Error())
-		return false, nil
+		return r.refuseCall(ctx, s, call, cardID, err, emit), nil
+	}
+	if err := r.checkAccessMode(s, owner, t); err != nil {
+		return r.refuseCall(ctx, s, call, cardID, err, emit), nil
+	}
+	if err := r.checkPathRoots(s, owner, t, call.Args); err != nil {
+		return r.refuseCall(ctx, s, call, cardID, err, emit), nil
 	}
 	if !t.Risk.NeedsApproval() {
-		env, _ := r.invoker.Invoke(ctx, invoke.Request{Tool: call.Name, Args: call.Args, Actor: actorAI})
+		env, _ := r.invoker.Invoke(ctx, withAllowRoots(s, invoke.Request{
+			Tool: call.Name, Args: call.Args, Actor: actorAI,
+		}))
 		r.appendToolResult(ctx, s, emit, call, cardID, env.OK, renderEnvelope(env))
+		r.noteOutcome(s, call, env.OK, envelopeCode(env))
 		return false, nil
 	}
 	if approvalargs.TooLarge(argsText) {
 		r.appendToolResult(ctx, s, emit, call, cardID, false,
 			fmt.Sprintf("error approval_args_too_large: 参数超过 %d 字节，请拆成多次调用", approvalargs.Limit))
+		r.noteOutcome(s, call, false, "approval_args_too_large")
 		return false, nil
+	}
+	if t.Risk != tool.RiskDestructive && !t.NoGrant {
+		if g := r.activeGrant(s, owner); g != nil {
+			return r.runGrantedCall(ctx, s, call, cardID, t, g, emit)
+		}
 	}
 	return r.askApproval(ctx, s, call, cardID, argsText, t.Risk.String(), emit)
 }
@@ -69,7 +83,13 @@ func (r *Runner) beginCall(s *Session) error {
 		return coded(CodeTurnLimit, "at most %d tool calls per turn", r.limits.PerTurn+s.ExtraTurnCalls)
 	}
 	if s.CallsTotal > r.limits.PerSession {
-		return coded(CodeSessionLimit, "at most %d tool calls per session", r.limits.PerSession)
+		// A terminal, coded stop instead of a silent cap: the card says what
+		// happened and what the operator can do about it. The session budget is
+		// not refillable in place — request_more_calls widens the per-turn
+		// window only — so the advice names the next conversation too.
+		return coded(CodeSessionBudget,
+			"本次对话的工具调用已用满 %d 次（共 %d 次）。请新建对话继续，或在新对话中使用 %s 申请更多调用次数",
+			r.limits.PerSession, s.CallsTotal, RequestMoreCallsTool)
 	}
 	return nil
 }
@@ -118,6 +138,7 @@ func (r *Runner) askApproval(ctx context.Context, s *Session, call client.ToolCa
 		ApprovalID: a.ID, CallID: call.ID, CardID: cardID, Tool: call.Name,
 		Args: argsText, ArgsBytes: len(argsText), Roots: r.rootsFor(call.Name),
 		Node: nodeOf(ctx),
+		Plan: r.approvalPlanFor(s, call.Name, risk, a.ID),
 	})
 	return true, nil
 }
@@ -130,30 +151,13 @@ func nodeOf(ctx context.Context) string {
 
 // validate is the loop's own copy of the three guards, so a bad call becomes a
 // readable tool result instead of a 500 from invoke.
-func (r *Runner) validate(name string, args json.RawMessage) (tool.Tool, error) {
-	owner, t, ok := r.reg.FindTool(name)
-	if !ok {
-		return tool.Tool{}, coded(CodeToolNotAllowed, "the assistant may not call %q", name)
+func (r *Runner) validate(s *Session, name string, args json.RawMessage) (tool.Tool, error) {
+	owner, t, err := r.resolveTool(s, name)
+	if err != nil {
+		return tool.Tool{}, err
 	}
-	if r.reg.IsDisabled(owner) {
-		return tool.Tool{}, coded(CodeModuleDisabled, "module %q is disabled", owner)
-	}
-	if len(t.PathParams) == 0 {
-		return t, nil
-	}
-	roots := r.expandRoots(owner)
-	if len(roots) == 0 {
-		return tool.Tool{}, coded("tool_roots_undeclared",
-			"module %q declares no roots, so %q cannot be checked", owner, name)
-	}
-	for _, key := range t.PathParams {
-		p := pathArg(args, key)
-		if p == "" {
-			continue
-		}
-		if !withinAny(p, roots) {
-			return tool.Tool{}, coded(CodeOutsideRoots, "%s is outside %s's declared roots", p, owner)
-		}
+	if err := r.checkPathRoots(s, owner, t, args); err != nil {
+		return tool.Tool{}, err
 	}
 	return t, nil
 }
@@ -195,7 +199,59 @@ func (r *Runner) expandRoots(owner string) []string {
 
 func nextCardID(s *Session) string {
 	s.CardSeq++
-	return fmt.Sprintf("card_%d", s.CardSeq)
+	if s.CardEpoch == "" {
+		// A session built outside the store (tests, an old literal) still needs
+		// an epoch: without one its cards would restart the conversation-wide
+		// numbering the epoch exists to prevent.
+		s.CardEpoch = newCardEpoch()
+	}
+	return fmt.Sprintf("card_%s_%d", s.CardEpoch, s.CardSeq)
+}
+
+// loopStreakLimit is how many identical failures in a row end the turn. Two is
+// enough: the model has already read the error once and chose to repeat the
+// exact same call, so a third attempt cannot produce a different answer.
+const loopStreakLimit = 2
+
+// noteOutcome records one tool call's result for the repeated-call breaker. A
+// success (or a different call) clears the streak; the same tool, arguments and
+// error code failing again in a later model round trips it.
+//
+// Repeats inside one assistant message count once: a model that lists the same
+// call four times has already been answered four times in the same round, and
+// ending the turn there would break the "one result per announced call" budget
+// rule. The failure mode this guards against is the model *choosing* the same
+// broken call again after reading its error.
+func (r *Runner) noteOutcome(s *Session, call client.ToolCall, ok bool, code string) {
+	if ok || code == "" {
+		s.FailSig, s.FailTool, s.FailStreak, s.FailRound = "", "", 0, s.BatchRound
+		return
+	}
+	sum := sha256.Sum256(call.Args)
+	sig := call.Name + "\x00" + hex.EncodeToString(sum[:8]) + "\x00" + code
+	if sig != s.FailSig {
+		s.FailSig, s.FailTool, s.FailStreak, s.FailRound = sig, call.Name, 1, s.BatchRound
+		return
+	}
+	if s.BatchRound == s.FailRound {
+		return
+	}
+	s.FailStreak++
+	s.FailRound = s.BatchRound
+}
+
+// loopDetected reports whether the breaker has tripped.
+func (s *Session) loopDetected() bool { return s.FailStreak >= loopStreakLimit }
+
+// envelopeCode is the error code of an invoke envelope, empty on success.
+func envelopeCode(env invoke.Envelope) string {
+	if env.OK {
+		return ""
+	}
+	if env.Error != nil {
+		return env.Error.Code
+	}
+	return "tool_error"
 }
 
 // appendToolResult wraps the output, truncates it and feeds it back as a tool
@@ -261,19 +317,6 @@ func withinAny(p string, roots []string) bool {
 		}
 	}
 	return false
-}
-
-// pathArg reads one declared path argument.
-func pathArg(args json.RawMessage, key string) string {
-	if len(args) == 0 {
-		return ""
-	}
-	var m map[string]any
-	if err := json.Unmarshal(args, &m); err != nil {
-		return ""
-	}
-	s, _ := m[key].(string)
-	return s
 }
 
 // preview shortens an argument blob for the UI and the log.

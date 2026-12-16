@@ -8,12 +8,13 @@ import type { SecurityBaseline } from '../../../api/security'
 import { listAuthSessions, type AuthSession } from '../../../api/sessions'
 import {
   EmptyState,
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiSkeleton,
+  UiTag,
   reportError,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
 
@@ -63,9 +64,9 @@ onMounted(load)
 
 <template>
   <div class="session-stack">
-    <UiCard :bordered="false" title="两步验证">
+    <UiCard title="两步验证">
       <div class="summary">
-        <StatusTag :tone="twoFactorTone" :text="twoFactorText" dot />
+        <UiTag size="small" :color="statusColor(twoFactorTone)">{{ twoFactorText }}</UiTag>
         <span class="hint">{{ twoFactor.users_enabled }} 个用户已开启</span>
       </div>
       <p class="hint">
@@ -79,13 +80,11 @@ onMounted(load)
       </UiAlert>
     </UiCard>
 
-    <UiCard :bordered="false" title="登录会话">
+    <UiCard title="登录会话">
       <template #extra>
-        <StatusTag
-          v-if="current"
-          tone="success"
-          :text="others ? `当前设备 + ${others} 个其他会话` : '仅当前设备'"
-        />
+        <UiTag v-if="current" size="small" color="green">
+          {{ others ? `当前设备 + ${others} 个其他会话` : '仅当前设备' }}
+        </UiTag>
       </template>
       <UiAlert v-if="error" type="error" title="会话读取失败">
         {{ error }}
@@ -107,8 +106,8 @@ onMounted(load)
           <div class="session-main">
             <div class="session-head">
               <strong>{{ item.user_agent || '未知客户端' }}</strong>
-              <StatusTag v-if="item.current" tone="success" text="当前设备" />
-              <StatusTag v-if="item.restricted" tone="warning" text="受限会话" />
+              <UiTag v-if="item.current" size="small" color="green">当前设备</UiTag>
+              <UiTag v-if="item.restricted" size="small" color="orange">受限会话</UiTag>
             </div>
             <span class="hint mono">{{ item.ip || '—' }}</span>
           </div>
@@ -154,10 +153,13 @@ onMounted(load)
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.session-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .session-main {

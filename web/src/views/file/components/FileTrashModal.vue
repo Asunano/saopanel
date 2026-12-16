@@ -2,10 +2,11 @@
 // Trash sheet. Restore is the safe default; purge is a two-click destructive
 // action because the approval already carries the destructive risk class and
 // the bytes are gone afterwards.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { FileTrashEntry } from '../../../api/file'
 import { UiAlert, UiButton, UiEmpty, UiModal, UiTable, UiTag } from '../../../components/ui'
 import { formatSize, formatTime } from './format'
+import { useNarrow } from '../../../composables/useNarrow'
 
 const props = defineProps<{
   entries: FileTrashEntry[]
@@ -50,7 +51,7 @@ function clearAll() {
   emit('clear')
 }
 
-const columns = [
+const desktopColumns = [
   { title: '原路径', dataIndex: 'original_path', slotName: 'path', width: 360 },
   { title: '类型', dataIndex: 'dir', slotName: 'kind', width: 80 },
   { title: '大小', dataIndex: 'size', slotName: 'size', width: 90 },
@@ -58,6 +59,15 @@ const columns = [
   { title: '过期时间', dataIndex: 'expires_at', slotName: 'expires', width: 170 },
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 160 },
 ]
+const narrow = useNarrow()
+// The dialog is capped to the viewport; on a phone only the path and the two
+// actions fit, the dates stay in the desktop table.
+const mobileColumns = [
+  { title: '原路径', dataIndex: 'original_path', slotName: 'path' },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 150 },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 1030 }))
 </script>
 
 <template>
@@ -76,9 +86,9 @@ const columns = [
         :data="entries"
         :loading="loading"
         :pagination="false"
-        :scroll="{ x: '100%', minWidth: 1030 }"
-        :bordered="false"
+        :scroll="scroll"
         row-key="id"
+        size="small"
         stripe
       >
         <template #empty>

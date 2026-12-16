@@ -10,6 +10,7 @@ export const session = reactive({
   authenticated: false,
   setupRequired: false,
   twoFactorSetupRequired: false,
+  mustChangePassword: false,
   dev: false,
   user: null as User | null,
 })
@@ -38,6 +39,8 @@ export function loadSession(force = false): Promise<void> {
       session.authenticated = info.authenticated
       session.setupRequired = info.setup_required
       session.twoFactorSetupRequired = !!info.two_factor_setup_required
+      session.mustChangePassword =
+        !!info.must_change_password || !!info.user?.must_change_password
       session.dev = !!info.dev
       session.user = info.user ?? null
       session.loaded = true
@@ -57,6 +60,7 @@ export function clearSession(): void {
   session.authenticated = false
   session.user = null
   session.twoFactorSetupRequired = false
+  session.mustChangePassword = false
 }
 
 export const menu = reactive({

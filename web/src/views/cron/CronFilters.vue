@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// Type filter as a row of Arco buttons: the chip look is the library's own
+// primary/outline pair, so this page owns no border, radius or hover state.
+// The row only scrolls horizontally when it cannot fit; that is layout, not skin.
+import { UiButton } from '../../components/ui'
 import type { CronFilter } from './useCronPage'
 
 withDefaults(
@@ -18,18 +22,16 @@ const filters: { key: CronFilter; label: string }[] = [
 
 <template>
   <div class="chips" role="group" aria-label="任务类型筛选">
-    <button
+    <UiButton
       v-for="item in filters"
       :key="item.key"
-      type="button"
-      class="chip"
-      :class="{ active: typeFilter === item.key }"
+      size="small"
+      :type="typeFilter === item.key ? 'primary' : 'outline'"
       :aria-pressed="typeFilter === item.key"
       @click="typeFilter = item.key"
     >
-      <span>{{ item.label }}</span>
-      <span class="count">{{ counts?.[item.key] ?? 0 }}</span>
-    </button>
+      {{ item.label }} <span class="count">{{ counts?.[item.key] ?? 0 }}</span>
+    </UiButton>
   </div>
 </template>
 
@@ -45,40 +47,15 @@ const filters: { key: CronFilter; label: string }[] = [
   white-space: nowrap;
 }
 
-.chip {
-  display: inline-flex;
+/* A scrolling row must not squeeze the buttons below their own label. */
+.chips > * {
   flex: 0 0 auto;
-  align-items: center;
-  gap: var(--sp-8);
-  min-height: var(--control-height-sm);
-  padding: 0 var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
-  color: var(--color-text-2);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-hint);
 }
 
-.chip:hover {
-  border-color: rgb(var(--primary-6));
-}
-
-.chip.active {
-  border-color: rgb(var(--primary-6));
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-}
-
+/* The button is a flex box, which drops the whitespace between the label and
+   the count; the gap has to be a margin. */
 .count {
-  min-width: var(--sp-16);
-  color: var(--color-text-3);
+  margin-left: var(--sp-4);
   font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.chip.active .count {
-  color: inherit;
 }
 </style>

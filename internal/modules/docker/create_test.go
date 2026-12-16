@@ -50,6 +50,43 @@ func TestCreateContainerGeneratesNameAndAudits(t *testing.T) {
 	}
 }
 
+// P11: the panel validates and forwards bind_root unchanged, and the additive
+// response fields survive the BFF hop.
+func TestCreateContainerForwardsBindRootAndResolvedFields(t *testing.T) {
+	var got protocol.DockerManageRequest
+	agent := &fakeDockerAgent{reply: func(req protocol.DockerManageRequest) (any, error) {
+		got = req
+		return protocol.DockerCreateResult{
+			ID: "new-id", Name: req.Spec.Name, Image: req.Spec.Image, Started: true,
+			BindRoot:      "/srv/binds/web-1",
+			ResolvedBinds: []string{"/srv/binds/web-1/data:/data"},
+			CreatedDirs:   []string{"/srv/binds/web-1/data"},
+		}, nil
+	}}
+	m := enabledModule(agent, "web-1")
+	rec := serveDocker(t, m, dockerRequest(http.MethodPost, "/containers",
+		`{"image":"nginx:alpine","name":"web-1","bind_root":"/srv/binds/web-1","binds":["./data:/data"]}`, true))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+	}
+	if got.Spec == nil || got.Spec.BindRoot != "/srv/binds/web-1" ||
+		len(got.Spec.Binds) != 1 || got.Spec.Binds[0] != "./data:/data" {
+		t.Fatalf("forwarded spec = %+v", got.Spec)
+	}
+	for _, field := range []string{`"bind_root":"/srv/binds/web-1"`,
+		`"resolved_binds":["/srv/binds/web-1/data:/data"]`, `"created_dirs":["/srv/binds/web-1/data"]`} {
+		if !strings.Contains(rec.Body.String(), field) {
+			t.Fatalf("response lost %s: %s", field, rec.Body.String())
+		}
+	}
+
+	rec = serveDocker(t, m, dockerRequest(http.MethodPost, "/containers",
+		`{"image":"nginx:alpine","name":"web-1","bind_root":"/proc/1"}`, true))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("forbidden bind_root = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateContainerGeneratedNameExplainsAllowlist(t *testing.T) {
 	m := enabledModule(&fakeDockerAgent{}, "web-*")
 	rec := serveDocker(t, m, dockerRequest(http.MethodPost, "/containers", `{"image":"nginx:alpine"}`, true))

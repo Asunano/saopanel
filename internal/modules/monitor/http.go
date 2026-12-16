@@ -37,7 +37,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 		writeMonitorError(w, err)
 		return
 	}
-	out, err := m.overview(r)
+	out, err := m.buildOverview(r.Context())
 	if err != nil {
 		writeMonitorError(w, err)
 		return
@@ -46,7 +46,10 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) overview(r *http.Request) (overviewResponse, error) {
-	ctx := r.Context()
+	return m.buildOverview(r.Context())
+}
+
+func (m *Module) buildOverview(ctx context.Context) (overviewResponse, error) {
 	open, err := m.store.CountOpenEvents(ctx)
 	if err != nil {
 		return overviewResponse{}, err

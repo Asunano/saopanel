@@ -2,16 +2,28 @@
 // lint-web — the rules that keep the panel on one component library and one
 // rhythm. No dependencies: it reads files, matches, and prints file:line.
 //
-// Seven rules, plus one guard that the seven imply but do not spell out:
-// only components/ui may name Arco directly, because that folder is the entire
-// point of the wrapper layer.
+// Nine rules, plus one guard the others imply but do not spell out: only
+// components/ui may name Arco directly, because that folder is the entire point
+// of the wrapper layer.
+//
+// Rule 9 is the stand-in for `strictTemplates`, which this project cannot turn
+// on: the wrapper layer forwards Arco's props through `$attrs`, and Vue's SFC
+// compiler cannot turn Arco's prop types into runtime props, so a wrapper that
+// declares them breaks `vite build`. The rule reads the prop names out of Arco's
+// own `.d.ts` instead, which catches the same class of bug — a mistyped or
+// misplaced prop that is silently dropped at runtime.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildResolver, checkTemplateProps } from './lib/arco-props.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = join(ROOT, 'src')
 const UI_DIR = join(SRC, 'components', 'ui')
+const allowedProps = buildResolver({
+  arcoDir: join(ROOT, 'node_modules', '@arco-design', 'web-vue', 'es'),
+  uiDir: UI_DIR,
+})
 
 // Tokens are the single source of truth, so the linter reads them from
 // tokens.ts instead of keeping a second copy that could drift.
@@ -89,6 +101,10 @@ for (const file of files) {
   const isCSS = file.endsWith('.css')
   const inUI = file.startsWith(UI_DIR)
   const inViews = file.includes(`${join('src', 'views')}`)
+  // The native-Arco comparison page is deliberately outside the wrapper layer:
+  // it must show a-* tags, inline geometry and the library's own class names.
+  // It stays isolated at /design/arco; every production view remains covered.
+  const nativePreview = file.endsWith('ArcoPreview.vue')
 
   // 1 — no residue of the previous library anywhere.
   const naive = /naive-ui/.exec(text)
@@ -102,6 +118,7 @@ for (const file of files) {
   const arcoSelector = /(^|[^-\w])\.arco-[\w-]+/g
   const styles = isVue ? styleBlocks(text) : isCSS ? [{ start: 0, css: blankComments(text) }] : []
   for (const block of styles) {
+    if (nativePreview) break
     for (const match of block.css.matchAll(arcoSelector)) {
       report(
         file,
@@ -113,7 +130,7 @@ for (const file of files) {
   }
 
   // 4 — no inline style in a view unless the line admits it is layout-only.
-  if (isVue && inViews) {
+  if (isVue && inViews && !nativePreview) {
     for (const match of text.matchAll(/\sstyle="/g)) {
       const line = lineOf(text, match.index)
       const source = text.split('\n')[line - 1] ?? ''
@@ -136,6 +153,7 @@ for (const file of files) {
   // the system sans, the system mono, or `inherit` — never a literal stack, so
   // no page can quietly reintroduce a webfont the panel does not ship.
   for (const block of styles) {
+    if (nativePreview) break
     for (const decl of block.css.matchAll(/(?:^|[{;])\s*([a-z-]+)\s*:\s*([^;}]+)/g)) {
       const [, prop, value] = decl
       // decl.index sits on the ; or { before the property, so every report in
@@ -221,7 +239,7 @@ for (const file of files) {
   // component that has not been split.
   if (isVue) {
     const lines = text.split('\n').length
-    if (lines > 400) report(file, 1, 'size', `${lines} lines — over the 400-line budget`)
+    if (lines > 400 && !nativePreview) report(file, 1, 'size', `${lines} lines — over the 400-line budget`)
     const script = scriptBlock(text)
     if (script) {
       const scriptLines = script.text.split('\n').length - 2
@@ -235,7 +253,7 @@ for (const file of files) {
   // "Named" includes template tags: a-tab-pane stays in DetailPage because a
   // wrapper would hide the component name Tabs matches on, and that exception
   // must not leak into views/ as a hand-written Arco tag.
-  if (!inUI) {
+  if (!inUI && !nativePreview) {
     const direct = /from\s+['"]@arco-design\/web-vue[^'"]*['"]/.exec(text)
     if (direct) {
       report(file, lineOf(text, direct.index), 'arco-import', 'import Arco through components/ui instead')
@@ -243,6 +261,16 @@ for (const file of files) {
     const tag = /<a-[a-z][\w-]*[\s/>]/.exec(text)
     if (tag) {
       report(file, lineOf(text, tag.index), 'arco-tag', `Arco tag ${tag[0].trim()} outside components/ui`)
+    }
+  }
+
+  // 9 — every attribute written on a Ui*/a-* tag has to be a prop that
+  // component really declares. The names come from Arco's own .d.ts, so this
+  // fails on `typ="primary"`, on `min="1"` where only `input-attrs` reaches the
+  // control, and on `status` where the prop is `error`.
+  if (isVue) {
+    for (const hit of checkTemplateProps(text, allowedProps, lineOf)) {
+      report(file, hit.line, 'unknown-prop', hit.message)
     }
   }
 }

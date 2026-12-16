@@ -6,6 +6,7 @@ package agentcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -21,8 +22,9 @@ type imagePusher interface {
 }
 
 type pushManager struct {
-	client imagePusher
-	now    func() time.Time
+	client  imagePusher
+	now     func() time.Time
+	timeout time.Duration
 
 	mu     sync.Mutex
 	state  protocol.DockerPushProgress
@@ -30,7 +32,7 @@ type pushManager struct {
 }
 
 func newPushManager(client imagePusher) *pushManager {
-	return &pushManager{client: client, now: time.Now}
+	return &pushManager{client: client, now: time.Now, timeout: asyncTransferTimeout}
 }
 
 // Start refuses a second push while one runs: two progress bars with no order
@@ -47,7 +49,7 @@ func (m *pushManager) Start(ctx context.Context, reference string, auth *dockerc
 		return current, dockerctl.Coded(protocol.CodeDockerConflict,
 			"已经有一个镜像推送在进行："+current.Reference)
 	}
-	pushCtx, cancel := context.WithCancel(context.Background())
+	pushCtx, cancel := transferContext(m.timeout)
 	m.state = protocol.DockerPushProgress{
 		Reference: ref, Running: true, Phase: protocol.DockerPushPhasePreparing,
 		StartedAt: m.now().Unix(),
@@ -88,6 +90,13 @@ func (m *pushManager) run(ctx context.Context, ref string, auth *dockerctl.Regis
 		})
 	case errors.Is(err, context.Canceled):
 		m.finish(func(state *protocol.DockerPushProgress) { state.Canceled = true; state.Error = "镜像推送已取消" })
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		// The total budget expired: free the slot and report a failure, not a
+		// cancel, so the page does not read it as an operator decision.
+		m.finish(func(state *protocol.DockerPushProgress) {
+			state.Failed = true
+			state.Error = fmt.Sprintf("镜像推送超过 %s 总预算，已中止", m.timeout)
+		})
 	default:
 		m.finish(func(state *protocol.DockerPushProgress) { state.Failed = true; state.Error = err.Error() })
 	}

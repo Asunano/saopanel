@@ -19,7 +19,11 @@ const (
 	ZoneSystem    Zone = "system"
 	ZoneManaged   Zone = "managed"
 	ZoneWorkspace Zone = "workspace"
-	ZoneUnknown   Zone = "unknown"
+	// ZoneRoot is the administrator file manager's full-root capability. A
+	// policy built with Options.FullRoot allows every absolute path under "/",
+	// so the zone exists to name the answer rather than to narrow it.
+	ZoneRoot    Zone = "root"
+	ZoneUnknown Zone = "unknown"
 )
 
 // Mode is the access a caller wants or a rule grants.
@@ -94,6 +98,9 @@ func defaults(root string) []rule {
 		l.Apps(),
 		l.Data(),
 		l.Log(),
+		// AI chat attachments live under state/ai/attachments; the rest of
+		// state/ai (master.key) must stay outside every managed root.
+		l.AIAttachments(),
 	}
 	workspace := []string{"/data", "/srv", "/mnt", "/opt/projects", "/home"}
 	system := []string{"/etc", "/usr", "/bin", "/sbin", "/boot", "/proc", "/sys", "/dev", "/root"}

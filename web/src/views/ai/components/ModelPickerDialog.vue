@@ -148,7 +148,7 @@ function close() {
       <UiCheckbox
         :model-value="allPicked"
         :disabled="visibleModels.length === 0"
-        @update:model-value="toggleAll"
+        @update:model-value="(v) => toggleAll(Boolean(v))"
       >
         全选当前列表（{{ visibleModels.length }}）
       </UiCheckbox>
@@ -163,7 +163,7 @@ function close() {
         v-for="name in visibleModels"
         :key="name"
         :model-value="picked.includes(name)"
-        @update:model-value="toggle(name, $event)"
+        @update:model-value="(v) => toggle(name, Boolean(v))"
       >
         <span class="mono">{{ name }}</span>
       </UiCheckbox>

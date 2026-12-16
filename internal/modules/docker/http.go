@@ -157,7 +157,7 @@ func dockerHTTPStatus(code string) int {
 	switch code {
 	case protocol.CodeDockerAdminRequired, protocol.CodeDockerNotAllowed:
 		return http.StatusForbidden
-	case protocol.CodeDockerDisabled:
+	case protocol.CodeDockerDisabled, protocol.CodeDockerRootRequired:
 		return http.StatusServiceUnavailable
 	case protocol.CodeDockerRequestInvalid, protocol.CodeDockerContainerInvalid,
 		protocol.CodeDockerImageInvalid, protocol.CodeDockerComposeInvalid,

@@ -33,6 +33,13 @@ type harness struct {
 // temporary data dir: the encryption and the schema are what is under test, so
 // faking either would test nothing.
 func newHarness(t *testing.T) *harness {
+	return newHarnessWith(t, nil)
+}
+
+// newHarnessWith is newHarness with the write door wrapped. A test that proves
+// two statements are one transaction has to make the second one fail after the
+// first has already been executed, and the Execer interface is the seam for it.
+func newHarnessWith(t *testing.T, wrap func(Execer) Execer) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, testDBName)
@@ -40,13 +47,17 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
-	w, err := writer.Open(db.SQL(), writer.Options{Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))})
+	queue, err := writer.Open(db.SQL(), writer.Options{Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))})
 	if err != nil {
 		t.Fatalf("writer.Open: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w.Start(ctx)
-	svc, err := New(Options{DB: db.SQL(), Writer: w, KeyPath: filepath.Join(dir, "ai", "master.key"),
+	queue.Start(ctx)
+	var door Execer = queue
+	if wrap != nil {
+		door = wrap(queue)
+	}
+	svc, err := New(Options{DB: db.SQL(), Writer: door, KeyPath: filepath.Join(dir, "ai", "master.key"),
 		Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))})
 	if err != nil {
 		t.Fatalf("provider.New: %v", err)
@@ -56,7 +67,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{svc: svc, dbPath: dbPath, dataDir: dir}
 	h.cleanup = func() {
 		cancel()
-		w.Close()
+		queue.Close()
 		db.Close()
 	}
 	t.Cleanup(h.cleanup)

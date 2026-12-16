@@ -22,6 +22,7 @@ type toolArgs struct {
 	Ports         []string `json:"ports,omitempty"`
 	Env           []string `json:"env,omitempty"`
 	Binds         []string `json:"binds,omitempty"`
+	BindRoot      string   `json:"bind_root,omitempty"`
 	Restart       string   `json:"restart,omitempty"`
 	Cmd           []string `json:"cmd,omitempty"`
 	Tail          int      `json:"tail,omitempty"`
@@ -34,6 +35,8 @@ type toolArgs struct {
 	Force         bool     `json:"force,omitempty"`
 	Driver        string   `json:"driver,omitempty"`
 	YAML          string   `json:"yaml,omitempty"`
+	ProjectDir    string   `json:"project_dir,omitempty"`
+	Pull          bool     `json:"pull,omitempty"`
 	RemoveVolumes bool     `json:"remove_volumes,omitempty"`
 }
 
@@ -65,7 +68,7 @@ func (a toolArgs) request(action string) protocol.DockerManageRequest {
 			Action: action,
 			Spec: &protocol.DockerCreateSpec{
 				Image: a.Image, Name: a.Name, Ports: a.Ports, Env: a.Env,
-				Binds: a.Binds, Restart: a.Restart, Cmd: a.Cmd,
+				Binds: a.Binds, BindRoot: a.BindRoot, Restart: a.Restart, Cmd: a.Cmd,
 			},
 		}
 	}
@@ -73,7 +76,8 @@ func (a toolArgs) request(action string) protocol.DockerManageRequest {
 		Action: action, ID: a.ID, Name: a.Name, Project: a.Project, Reference: a.Reference,
 		Tail: a.Tail, All: a.All, Query: a.Query, State: a.State, Limit: a.Limit, Offset: a.Offset,
 		Confirm: a.Confirm, Force: a.Force, Driver: a.Driver,
-		YAML: a.YAML, RemoveVolumes: a.RemoveVolumes,
+		YAML: a.YAML, ProjectDir: a.ProjectDir, Pull: a.Pull,
+		RemoveVolumes: a.RemoveVolumes,
 	}
 }
 
@@ -98,7 +102,7 @@ func (m *Module) containerTools() []tool.Tool {
 		m.toolDescriptor("docker.inspect", "容器详情", "读取容器的安全投影，不返回环境变量（只读）",
 			tool.RiskRead, protocol.DockerActionInspect, idSchema()),
 		m.toolDescriptor("docker.create", "创建容器",
-			"用已存在的镜像创建并启动一个容器；名字必须命中容器白名单，挂载只支持命名卷和面板 www/data 目录（写入）",
+			"用已存在的镜像创建并启动一个容器；名字必须命中容器白名单，挂载只接受面板 www/data 绝对路径或以 bind_root 为根的相对路径（写入）",
 			tool.RiskWrite, protocol.DockerActionCreate, createSchema()),
 		m.toolDescriptor("docker.rename", "重命名容器", "重命名一个白名单内容器；应用托管的容器不能改名（写入）",
 			tool.RiskWrite, protocol.DockerActionRename, toolSchema(idProp+`,`+nameProp, "id", "name")),
@@ -167,7 +171,7 @@ func (m *Module) storageTools() []tool.Tool {
 func (m *Module) composeTools() []tool.Tool {
 	return []tool.Tool{
 		m.toolDescriptor("docker.compose.save", "保存 Compose 项目",
-			"保存 compose 文件到面板目录并 up -d；拒绝 privileged、host 网络、docker.sock 挂载（写入）",
+			"保存 compose 文件到面板目录并 up -d；privileged、host 命名空间、docker.sock、宿主 bind 等高风险配置允许保存并在结果 warnings 中提示（写入）",
 			tool.RiskWrite, protocol.DockerActionComposeSave, composeSaveSchema()),
 		m.toolDescriptor("docker.compose.apply", "启动 Compose 项目文件",
 			"用已保存的 compose 文件 up -d，可重建容器（写入）",
@@ -216,6 +220,12 @@ func (m *Module) toolDescriptor(name, title, desc string, risk tool.Risk, action
 			if err := dockerctl.NormalizeManageRequest(&req); err != nil {
 				return nil, err
 			}
+			if action == protocol.DockerActionInspect {
+				// The detail is a container read, so it resolves the allowlist
+				// exactly like the HTTP route; executeRequest's inspect case
+				// would describe a container this panel does not manage.
+				return m.managedContainer(ctx, req.ID)
+			}
 			return m.executeRequest(ctx, req)
 		},
 	}
@@ -242,7 +252,9 @@ const (
 	envProp = `"env":{"type":"array","maxItems":64,"items":{"type":"string","maxLength":4096},` +
 		`"description":"环境变量 KEY=VALUE"}`
 	bindsProp = `"binds":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":512},` +
-		`"description":"挂载：命名卷或面板 www/data 下的路径，如 data:/var/lib/x"}`
+		`"description":"挂载 源:容器路径。源为绝对路径时只能位于面板 www/data 下；源为相对路径（含 data、./data 这类裸名字）时相对 bind_root 解析，如 data:/var/lib/x 表示 <bind_root>/data，不是命名卷"}`
+	bindRootProp = `"bind_root":{"type":"string","maxLength":512,` +
+		`"description":"相对挂载解析到的宿主根目录；留空为 <面板根>/docker/binds/<容器名>。不能是 /、/var/run、/proc、/sys、/dev"}`
 	restartProp = `"restart":{"type":"string","enum":["","no","always","unless-stopped","on-failure"],` +
 		`"description":"重启策略"}`
 	cmdProp = `"cmd":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":4096},` +
@@ -265,12 +277,16 @@ func idSchema() json.RawMessage {
 func composeSaveSchema() json.RawMessage {
 	return toolSchema(projectProp+`,`+
 		`"yaml":{"type":"string","minLength":1,"maxLength":131072,`+
-		`"description":"compose.yaml 内容"}`, "project", "yaml")
+		`"description":"compose.yaml 内容"},`+
+		`"project_dir":{"type":"string","maxLength":1024,`+
+		`"description":"可选的自定义项目绝对目录；空表示默认目录"},`+
+		`"pull":{"type":"boolean","description":"启动前先 compose pull；pull 失败不 up"}`,
+		"project", "yaml")
 }
 
 func createSchema() json.RawMessage {
 	return toolSchema(imageProp+`,`+nameProp+`,`+portsProp+`,`+envProp+`,`+bindsProp+`,`+
-		restartProp+`,`+cmdProp, "image")
+		bindRootProp+`,`+restartProp+`,`+cmdProp, "image")
 }
 
 func noArgsSchema() json.RawMessage {

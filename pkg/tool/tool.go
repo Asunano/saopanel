@@ -21,13 +21,19 @@ type Tool struct {
 	Desc       string
 	Risk       Risk
 	Idempotent bool
-	Timeout    time.Duration
-	Schema     json.RawMessage
-	Validate   func(json.RawMessage) error
+	// NoGrant marks a tool a plan grant never covers, even at RiskWrite:
+	// every call still needs its own per-call approval (e.g. cmd.run).
+	// It is an extra per-call restriction beyond RiskDestructive.
+	NoGrant  bool
+	Timeout  time.Duration
+	Schema   json.RawMessage
+	Validate func(json.RawMessage) error
 	// PathParams names the argument keys that hold a filesystem path. invoke
 	// checks these against the owning module's declared roots, so the check
 	// scans declared keys only: a regex, a source id or a since-expression is
-	// not mistaken for a path (01 §7.3).
+	// not mistaken for a path (01 §7.3). A key may be a top-level path
+	// ("path"), an array of paths ("paths"), or a nested array-object token
+	// such as "items[].path" that reads path from each object in items.
 	PathParams []string
 	Build      func(json.RawMessage) ([]string, error)
 	Call       func(context.Context, json.RawMessage) (any, error)

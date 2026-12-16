@@ -12,7 +12,7 @@ import {
   reportError,
   toast,
 } from '../../../components/ui'
-import { AiRequestError, updateModel, type AiModel } from '../../../api/ai'
+import { AiRequestError, updateModel, type AiModel, type ModelPatch } from '../../../api/ai'
 
 // EditableModel is structural: the settings page passes a model row, the chat
 // header passes the resolved provider (same id, same knobs).
@@ -45,6 +45,10 @@ const form = ref({
 })
 const busy = ref(false)
 const width = computed(() => (typeof window !== 'undefined' && window.innerWidth < 520 ? '92vw' : 520))
+// The chat header passes the resolved Provider, which has no display_name. The
+// field is hidden there and the key is omitted from the request: sending an
+// empty string would clear the name set on the models page.
+const hasDisplayName = computed(() => props.model?.display_name !== undefined)
 
 const thinkingOptions = [
   { label: '跟随模型', value: 'auto' },
@@ -113,13 +117,14 @@ async function submit() {
   }
   busy.value = true
   try {
-    const saved = await updateModel(model.id, {
-      display_name: form.value.display_name.trim(),
+    const patch: ModelPatch = {
       thinking: form.value.thinking,
       reasoning_effort: form.value.reasoning_effort,
       context_tokens: contextTokens,
       max_output_tokens: maxOutput,
-    })
+    }
+    if (model.display_name !== undefined) patch.display_name = form.value.display_name.trim()
+    const saved = await updateModel(model.id, patch)
     toast.success('模型参数已保存')
     emit('saved', saved)
     close()
@@ -141,8 +146,8 @@ async function submit() {
   >
     <p v-if="model" class="model-line">{{ model.model }}</p>
     <UiForm :model="form" layout="vertical">
-      <UiFormItem label="显示名称" extra="只在面板里显示；留空则显示模型名。">
-        <UiInput v-model="form.display_name" placeholder="例如 DeepSeek Chat" maxlength="64" />
+      <UiFormItem v-if="hasDisplayName" label="显示名称" extra="只在面板里显示；留空则显示模型名。">
+        <UiInput v-model="form.display_name" placeholder="例如 DeepSeek Chat" :max-length="64" />
       </UiFormItem>
       <UiFormItem label="思考模式">
         <div class="field">
@@ -162,13 +167,21 @@ async function submit() {
       </UiFormItem>
       <UiFormItem label="上下文预算（tokens）">
         <div class="field">
-          <UiInput v-model="form.context_tokens" type="number" min="0" max="1000000" />
+          <UiInput
+            v-model="form.context_tokens"
+            type="number"
+            :input-attrs="{ min: 0, max: 1000000 }"
+          />
           <p class="hint">0 使用面板默认（约 128k tokens）；只影响发给模型的对话历史，不改变模型窗口。</p>
         </div>
       </UiFormItem>
       <UiFormItem label="最大输出（tokens）">
         <div class="field">
-          <UiInput v-model="form.max_output_tokens" type="number" min="0" max="384000" />
+          <UiInput
+            v-model="form.max_output_tokens"
+            type="number"
+            :input-attrs="{ min: 0, max: 384000 }"
+          />
           <p class="hint">0 不限制，由服务商默认决定；对应 max_tokens。</p>
         </div>
       </UiFormItem>

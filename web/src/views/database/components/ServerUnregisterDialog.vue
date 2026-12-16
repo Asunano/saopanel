@@ -36,9 +36,10 @@ async function submit() {
   if (!server || confirm.value.trim() !== server.id) return
   busy.value = true
   try {
-    const result = await unregisterDatabaseServer(server.id, server.id)
-    toast.success(`已解除纳管服务器 ${server.id}`)
-    if (result.warnings.length) toast.warning(result.warnings.join('；'))
+    // v1's DELETE is versioned and answers 204; the selected row already holds
+    // the validator, so the write does not need a fresh read.
+    await unregisterDatabaseServer(server.id, server.id, server)
+    toast.success(`已断开外部数据库连接 ${server.id}`)
     visible.value = false
     emit('unregistered')
   } catch (e) {
@@ -52,7 +53,7 @@ async function submit() {
 <template>
   <UiModal
     :visible="visible"
-    title="解除纳管数据库服务器"
+    title="断开外部数据库连接"
     :width="560"
     :footer="false"
     @cancel="close"
@@ -78,7 +79,7 @@ async function submit() {
         :disabled="!ready"
         @click="submit"
       >
-        确认解除
+        确认断开
       </UiButton>
     </div>
   </UiModal>
@@ -92,8 +93,7 @@ async function submit() {
   margin-top: var(--sp-12);
 }
 
-.field label,
-.hint {
+.field label {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

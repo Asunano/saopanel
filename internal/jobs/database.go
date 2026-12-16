@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -190,7 +192,20 @@ func importFile(ctx context.Context, d *protocol.DatabaseRun, password, input st
 		return err
 	}
 	defer f.Close()
-	return runImportCommand(ctx, d, password, f, logw)
+	// A dump the panel downloads is .sql.gz by name, and an uploaded file may be
+	// either plain SQL or gzip. Detect the magic rather than trusting the name,
+	// so both forms reach the import client as text.
+	buffered := bufio.NewReaderSize(f, 64<<10)
+	reader := io.Reader(buffered)
+	if magic, _ := buffered.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		gz, err := gzip.NewReader(buffered)
+		if err != nil {
+			return fmt.Errorf("database import: read gzip: %w", err)
+		}
+		defer gz.Close()
+		reader = gz
+	}
+	return runImportCommand(ctx, d, password, reader, logw)
 }
 
 func checkDatabaseDisk(d *protocol.DatabaseRun, estimate int64) error {

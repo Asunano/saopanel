@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"saopanel/internal/core/panellock"
 )
 
 // ArchiveInfo is one monthly archive on disk.
@@ -37,6 +39,15 @@ type ArchiveReport struct {
 }
 
 var archiveName = regexp.MustCompile(`^\d{4}-\d{2}\.jsonl\.gz$`)
+
+// The archive deletes shared rows and appends shared files. With two panels on
+// one DB each runs this loop, so a DB lock makes exactly one of them the runner
+// per pass. The TTL is a crash bound, not a runtime lease: a holder that dies
+// leaves the row until it expires.
+const (
+	auditArchiveLockName = "audit_archive"
+	auditArchiveLockTTL  = 6 * time.Hour
+)
 
 // Archive moves every row older than the retention window into monthly files.
 func (s *SQLSink) Archive(ctx context.Context) (ArchiveReport, error) {
@@ -299,10 +310,38 @@ func (s *SQLSink) archiveLoop(ctx context.Context) {
 			if now.Before(at) || (!last.IsZero() && !last.Before(at)) {
 				continue
 			}
-			last = now
-			if _, err := s.Archive(ctx); err != nil {
-				s.log.Error("audit archive failed", "err", err)
+			// Only mark the day's slot after a pass actually ran. A loser
+			// (another panel holds the lock) or a failed pass must be able to
+			// retry on the next hourly tick instead of waiting a day.
+			if s.archiveLocked(ctx) {
+				last = now
 			}
 		}
 	}
+}
+
+// archiveLocked runs one archive pass only if this process wins the
+// audit_archive row. It reports whether the pass ran; a loser skips quietly and
+// the next hourly tick tries again.
+func (s *SQLSink) archiveLocked(ctx context.Context) bool {
+	lock, ok, err := panellock.TryAcquire(ctx, s.db,
+		auditArchiveLockName, s.lockHolder, auditArchiveLockTTL)
+	if err != nil {
+		s.log.Error("audit archive lock failed", "err", err)
+		return false
+	}
+	if !ok {
+		s.log.Debug("audit archive skipped: another panel holds the lock")
+		return false
+	}
+	defer func() {
+		if err := lock.Release(ctx); err != nil {
+			s.log.Warn("audit archive unlock failed", "err", err)
+		}
+	}()
+	if _, err := s.Archive(ctx); err != nil {
+		s.log.Error("audit archive failed", "err", err)
+		return false
+	}
+	return true
 }

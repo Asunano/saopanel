@@ -19,16 +19,17 @@ const CodeExecutorUnavailable = "executor_unavailable"
 // ErrNoAgent is returned when no node is online.
 var ErrNoAgent = errors.New("no agent is online")
 
-// RunJob sends one job to the freshest online node and streams progress to
-// onProgress until the result arrives. Cancelling ctx aborts the wait and tells
-// the agent to stop.
+// RunJob is the compatibility entry for a caller with no node selector. Since
+// P1-6 there is no freshest-agent destination: it resolves the home node and
+// refuses when none is set. The job queue itself no longer calls this — it
+// always addresses the node stored on the row through RunJobNode.
 func (h *Hub) RunJob(ctx context.Context, run protocol.JobRun, onProgress func(protocol.JobProgress), onLog func(protocol.JobLog)) (protocol.JobResult, error) {
-	id, sess, why := h.pick()
-	if sess == nil {
-		_ = id
-		return protocol.JobResult{ID: run.ID, Code: CodeExecutorUnavailable, Msg: why}, ErrNoAgent
+	id, ok := h.HomeNodeID()
+	if !ok {
+		return protocol.JobResult{ID: run.ID, Code: CodeNodeRequired,
+			Msg: "no home node is set"}, ErrNoAgent
 	}
-	return h.runJobOn(ctx, sess, run, onProgress, onLog)
+	return h.RunJobNode(ctx, id, run, onProgress, onLog)
 }
 
 // RunJobNode is the strict variant used when a job names a target node. The

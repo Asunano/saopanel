@@ -34,10 +34,7 @@ type Report struct {
 	Health      string          `json:"health"`
 	Modules     []ModuleStatus  `json:"modules"`
 	Nodes       NodeSummary     `json:"nodes"`
-	Sites       int             `json:"sites"`
-	Databases   int             `json:"databases"`
 	Security    SecuritySummary `json:"security"`
-	Backups     BackupSummary   `json:"backups"`
 	Findings    []string        `json:"findings"`
 }
 
@@ -54,13 +51,6 @@ type SecuritySummary struct {
 	TwoFactorEnabled bool `json:"two_factor_enabled"`
 	LoginFailures24h int  `json:"login_failures_24h"`
 	ActiveAlerts     int  `json:"active_alerts"`
-}
-
-// BackupSummary is the recent site-backup catalog view.
-type BackupSummary struct {
-	Last24h int   `json:"last_24h"`
-	Failed  int   `json:"failed"`
-	Latest  int64 `json:"latest"`
 }
 
 // Delivery reports what the notifier actually did.

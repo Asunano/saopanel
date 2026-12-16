@@ -32,7 +32,6 @@ export function useCronPage() {
   const editing = ref(false)
   const editingTask = ref<Partial<CronTask> | null>(null)
   const historyTask = ref<CronTask | null>(null)
-  const moreTask = ref<CronTask | null>(null)
   const removeTarget = ref<CronTask | null>(null)
   const removeOpen = ref(false)
   const removeError = ref('')
@@ -104,7 +103,7 @@ export function useCronPage() {
   ) {
     busy.value = task.id
     try {
-      await toggleTask(task.id, enabled, gate)
+      await toggleTask(task, enabled, gate)
       await refresh()
     } catch (e) {
       error.value = describeCronError(e)
@@ -113,24 +112,7 @@ export function useCronPage() {
     }
   }
 
-  function openMore(task: CronTask) {
-    moreTask.value = task
-  }
-
-  function historyFromMore() {
-    const task = moreTask.value
-    moreTask.value = null
-    if (task) historyTask.value = task
-  }
-
-  function editFromMore() {
-    const task = moreTask.value
-    moreTask.value = null
-    if (task) startEdit(task)
-  }
-
   function askRemove(task: CronTask) {
-    moreTask.value = null
     removeTarget.value = task
     removeError.value = ''
     removeOpen.value = true
@@ -142,7 +124,7 @@ export function useCronPage() {
     removeBusy.value = true
     removeError.value = ''
     try {
-      await deleteTask(task.id)
+      await deleteTask(task)
       removeOpen.value = false
       removeTarget.value = null
       await refresh()
@@ -165,7 +147,7 @@ export function useCronPage() {
   async function doRun(task: CronTask, gate?: { confirm: string; approval: string }) {
     busy.value = task.id
     try {
-      const job: CronJob = await runTask(task.id, gate)
+      const job: CronJob = await runTask(task, gate)
       toast.success(`已提交 ${job.id}`)
       await refresh()
     } catch (e) {
@@ -225,7 +207,6 @@ export function useCronPage() {
     editing,
     editingTask,
     historyTask,
-    moreTask,
     removeTarget,
     removeOpen,
     removeError,
@@ -238,9 +219,6 @@ export function useCronPage() {
     startEdit,
     onSaved,
     toggle,
-    openMore,
-    historyFromMore,
-    editFromMore,
     askRemove,
     remove,
     runNow,

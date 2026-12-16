@@ -100,6 +100,34 @@ func TestEventCarriesEveryField(t *testing.T) {
 	}
 }
 
+// TestApprovalJTIIsAChainFieldNotAJournalField pins the split between the two
+// representations of one event: the JSON spelling carries approval_jti for a
+// sink that owns a column, while the journal line never names the spent token —
+// the jti is a pointer into approval_consumed, and a log line is copied, tailed
+// and shipped. request_id stays in the line, because joining a line to a panel
+// trace is what it is for.
+func TestApprovalJTIIsAChainFieldNotAJournalField(t *testing.T) {
+	ev := Event{Event: "api.write", RequestID: "req_1", ApprovalJTI: "jti_abc123"}
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	if !strings.Contains(string(raw), `"approval_jti":"jti_abc123"`) ||
+		!strings.Contains(string(raw), `"request_id":"req_1"`) {
+		t.Fatalf("the chain spelling lost a column: %s", raw)
+	}
+
+	buf := &lockedBuffer{}
+	newSink(buf).Emit(context.Background(), ev)
+	line := buf.lines(t)[0]
+	if strings.Contains(line, "jti_abc123") || strings.Contains(line, "approval_jti") {
+		t.Fatalf("approval jti reached the journal: %s", line)
+	}
+	if !strings.Contains(line, `"request_id":"req_1"`) {
+		t.Fatalf("request_id missing from the journal line: %s", line)
+	}
+}
+
 // TestSecretNeverReachesTheTrail is the acceptance grep in unit form: no
 // plaintext key, one redaction marker.
 func TestSecretNeverReachesTheTrail(t *testing.T) {

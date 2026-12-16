@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import type { ChannelInput, NotificationChannel } from '../../../api/monitor'
 import {
   UiAlert,
@@ -23,11 +23,18 @@ const url = ref('')
 const enabled = ref(true)
 const localError = ref('')
 
+// a-form requires a model. The fields are bound one by one, so the model is the object holding the
+// same refs: no form item declares a `field`, so Arco never reads a value from it (it would only
+// look one up by path), and the v-model bindings keep writing to the refs they always wrote to.
+const form = reactive({ name, url, enabled })
+
 watch([visible, () => props.channel], ([open]) => {
   if (!open) return
   localError.value = ''
   name.value = props.channel?.name ?? ''
-  url.value = props.channel?.url ?? ''
+  // The list/detail API only returns a masked URL; never round-trip the mask
+  // into an update. An empty field asks the backend to keep the stored URL.
+  url.value = ''
   enabled.value = props.channel?.enabled ?? true
 })
 
@@ -36,14 +43,19 @@ function submit() {
     localError.value = '请填写渠道名称'
     return
   }
-  if (!/^https?:\/\//.test(url.value.trim())) {
+  const nextURL = url.value.trim()
+  if (!props.channel && !/^https?:\/\//.test(nextURL)) {
+    localError.value = 'URL 必须以 https:// 开头；HTTP 仅允许 loopback 测试地址'
+    return
+  }
+  if (props.channel && nextURL && !/^https?:\/\//.test(nextURL)) {
     localError.value = 'URL 必须以 https:// 开头；HTTP 仅允许 loopback 测试地址'
     return
   }
   emit('submit', {
     name: name.value.trim(),
     kind: 'webhook',
-    url: url.value.trim(),
+    url: nextURL,
     enabled: enabled.value,
   })
 }
@@ -63,13 +75,19 @@ function submit() {
     </UiAlert>
     <UiAlert type="info">
       Webhook 接收 JSON：kind=alert、event、channel、sent_at。HTTP 只允许 loopback，公网必须 HTTPS。
+      <template v-if="channel">
+        当前地址：<code>{{ channel.url }}</code>；留空保存将保留当前 Webhook URL。
+      </template>
     </UiAlert>
-    <UiForm layout="vertical">
+    <UiForm :model="form" layout="vertical">
       <UiFormItem label="名称" required>
         <UiInput v-model="name" placeholder="例如：运维群机器人" :max-length="80" />
       </UiFormItem>
-      <UiFormItem label="Webhook URL" required>
-        <UiInput v-model="url" placeholder="https://hooks.example.com/saop" />
+      <UiFormItem label="Webhook URL" :required="!channel">
+        <UiInput
+          v-model="url"
+          :placeholder="channel ? '留空保留当前 Webhook URL' : 'https://hooks.example.com/saop'"
+        />
       </UiFormItem>
       <UiFormItem label="启用">
         <UiSwitch v-model="enabled" />

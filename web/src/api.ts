@@ -8,6 +8,9 @@ export interface User {
   id: number
   username: string
   role: string
+  // Present only when the server is forcing a password change; the top-level
+  // session/login field is the authoritative one.
+  must_change_password?: boolean
 }
 
 export interface SessionInfo {
@@ -15,6 +18,7 @@ export interface SessionInfo {
   setup_required: boolean
   two_factor_enabled?: boolean
   two_factor_setup_required?: boolean
+  must_change_password?: boolean
   dev?: boolean
   user?: User
 }
@@ -25,6 +29,7 @@ export interface LoginResponse {
   challenge?: string
   expires_in?: number
   two_factor_setup_required?: boolean
+  must_change_password?: boolean
 }
 
 export interface ModuleInfo {
@@ -62,7 +67,11 @@ export interface CPU {
   cores: number
   mhz?: number
   usage_pct: number
+  // warming_up: no percentage has ever been measured; render "—", not 0%.
   warming_up?: boolean
+  // estimated: usage_pct is a short-window or carried-over value, not a
+  // freshly measured full window. It is usable, but not current.
+  estimated?: boolean
 }
 
 export interface Mem {
@@ -139,13 +148,216 @@ export interface NodeView {
   connected_at: string
   last_seen: string
   last_seen_sec: number
+  // P8 entry metadata. transport is the legacy 0041 value; api_transport is
+  // the data plane and entry_mode is the user entry (relay | direct).
+  // relay_host is the independent Host a Relay-Panel is served on; public_url
+  // is the proxy target for that Host, or the direct link for a direct node.
+  transport?: string
+  api_transport?: string
+  entry_mode?: 'relay' | 'direct'
+  relay_host?: string
+  public_url?: string
+  control_panel_id?: string
+  // home is the panel's persisted home node. Only that node may keep the
+  // loopback data plane; a remote node must use tunnel or mtls.
+  home?: boolean
+  // P8-4b single-writer owner as published by GET /api/nodes. Absent when the
+  // node has never been leased; an expired row stays visible with expired=true.
+  writer_lease?: NodeWriterLeaseView
   snapshot?: Snapshot
+}
+
+export interface NodeWriterLeaseView {
+  holder_panel_id: string
+  epoch: number
+  expires_at: string
+  expired: boolean
+}
+
+// NodeWriterLease is the POST force response: the lease after the takeover.
+export interface NodeWriterLease {
+  node_id: string
+  holder_panel_id: string
+  epoch: number
+  expires_at: string
+}
+
+export interface NodeEntryModeInput {
+  mode: 'relay' | 'direct'
+  // relay + relay_host is Relay-Panel and public_url is its target; relay
+  // without relay_host is Relay-Agent. Direct ignores relay_host.
+  relay_host?: string
+  public_url?: string
+}
+
+// NodeAPITransport is how the panel reaches the node's agent API. loopback is
+// the panel-local fallback and is accepted only for the home node; tunnel is
+// the reverse WSS data plane; mtls is a direct client-certificate connection.
+export type NodeAPITransport = 'loopback' | 'tunnel' | 'mtls'
+
+// NodeAPITransportResponse records the desired data plane plus the fact that
+// the agent (and, for mTLS, its certificate material) still needs a restart.
+// The panel never claims the live wire changed.
+export interface NodeAPITransportResponse {
+  node: NodeView
+  restart_required: boolean
+}
+
+// NodeControlAnchorResponse records the desired control panel plus the fact
+// that an agent restart is still required: the panel never claims it moved a
+// live control link.
+export interface NodeControlAnchorResponse {
+  node: NodeView
+  restart_required: boolean
+}
+
+// NodeOverviewResponse is the master's read-only pull from a direct node's
+// secondary panel. It is a small projection, never B's full roster: the
+// selected node status plus B's health and node counts.
+export interface NodeOverviewNode {
+  id: string
+  name: string
+  hostname: string
+  status: 'online' | 'offline'
+  presence: string
+  lifecycle: string
+  os: string
+  arch: string
+  agent_version: string
+  last_seen_sec: number
+  home: boolean
+}
+
+export interface NodeOverviewHealth {
+  reachable: boolean
+  authenticated: boolean
+  status: string
+  source: string
+  checked_at: string
+  offline_after_sec: number
+  home_node_id?: string
+}
+
+export interface NodeOverviewCounts {
+  nodes: number
+  online: number
+  offline: number
+}
+
+export interface NodeOverviewResponse {
+  node: NodeOverviewNode
+  health: NodeOverviewHealth
+  counts: NodeOverviewCounts
 }
 
 export interface NodesResponse {
   nodes: NodeView[]
   count: number
   offline_after_sec: number
+}
+
+// AgentInventory mirrors pkg/agentapi/inventory.go: the payload of a node's
+// GET /v1/inventory, proxied by GET /api/nodes/{id}/inventory. It is a
+// read-only dashboard summary, never the source of truth — a writer re-GETs the
+// single resource for its current etag. Optional collections are omitted when
+// the caller did not request them, and a zero count can mean "not migrated", so
+// a missing array is not an empty collection.
+export interface AgentInventory {
+  node_id: string
+  agent_version: string
+  protocol_version: number
+  generated_at: string
+  etag: string
+  host: AgentInventoryHost
+  counts: AgentInventoryCounts
+  sites?: AgentInventorySite[]
+  apps?: AgentInventoryApp[]
+  services?: { systemd: boolean; total: number; failed: number }
+  containers?: { total: number; running: number; stopped: number }
+  warnings?: AgentInventoryWarning[]
+}
+
+// AgentInventoryHost is the host-level summary. It carries no path, socket,
+// token or database name: the agent's HTTP surface must not leak the machine's
+// layout. It is not a Snapshot: there is no available_kb, mhz, procs, network or
+// per-device IO, so a view must not render those from an inventory.
+export interface AgentInventoryHost {
+  hostname: string
+  os: string
+  arch: string
+  uptime_sec: number
+  cpu: AgentInventoryCPU
+  mem: AgentInventoryMem
+  load: AgentInventoryLoad
+  disk: AgentInventoryDisk
+}
+
+export interface AgentInventoryCPU {
+  model: string
+  cores: number
+  usage_pct: number
+  // warming_up: usage_pct is 0 because no percentage has ever been measured.
+  warming_up?: boolean
+  // estimated: usage_pct is a short-window or carried-over reading.
+  estimated?: boolean
+}
+
+export interface AgentInventoryMem {
+  total_kb: number
+  used_kb: number
+  used_pct: number
+}
+
+export interface AgentInventoryLoad {
+  one: number
+  five: number
+  fifteen: number
+}
+
+export interface AgentInventoryDisk {
+  total_kb: number
+  used_kb: number
+  used_pct: number
+}
+
+// Counts is always present; a zero whose warning code says the source is
+// unavailable means "unknown", never "confirmed empty".
+export interface AgentInventoryCounts {
+  sites: number
+  apps: number
+  databases: number
+  cron_tasks: number
+  services: number
+  containers: number
+}
+
+// P1 fills id only for sites and apps; the remaining fields arrive when the
+// agent owns those stores (P3+), so every one of them is optional.
+export interface AgentInventorySite {
+  id: string
+  name?: string
+  domains?: string[]
+  runtime?: string
+  config_version?: number
+  version?: number
+  etag?: string
+  state?: string
+}
+
+export interface AgentInventoryApp {
+  id: string
+  app_version?: string
+  state?: string
+  unit?: string
+  version?: number
+  etag?: string
+}
+
+// Warning codes are a stable contract (clients branch on code, show message).
+export interface AgentInventoryWarning {
+  code: string
+  message: string
+  details?: Record<string, unknown>
 }
 
 export interface Health {
@@ -174,6 +386,18 @@ export interface TerminalTicket {
   expires_in: number
   ws_path: string
 }
+
+// The agent answers POST /v1/terminal/tickets with its v1 envelope. The panel
+// flattens it, but the view also tolerates the envelope so a BFF that streams
+// the agent body unchanged does not break the connection adapter.
+interface TerminalTicketEnvelope {
+  ok?: boolean
+  data?: TerminalTicket
+  error?: { code?: string; message?: string }
+}
+
+const TERMINAL_TICKET_PATH = '/api/v1/terminal/tickets'
+const TERMINAL_WS_PATH = '/api/v1/terminal'
 
 export class ApiError extends Error {
   // rawMessage stays the backend's English text; a few callers still branch on
@@ -386,6 +610,58 @@ export const api = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   modules: () => request<ModulesResponse>('/api/modules'),
   nodes: () => request<NodesResponse>('/api/nodes'),
+  // setNodeEntryMode is the node card's explicit relay|direct choice. Direct
+  // requires an absolute http(s) public_url. Relay with a relay_host is
+  // Relay-Panel and requires public_url as the proxy target; relay without a
+  // relay_host is Relay-Agent and clears both.
+  setNodeEntryMode: (id: string, input: NodeEntryModeInput): Promise<{ node: NodeView }> =>
+    request<{ node: NodeView }>(`/api/nodes/${encodeURIComponent(id)}/entry-mode`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  // setNodeAPITransport records the desired data plane. confirm must repeat the
+  // node id; the server rejects loopback for a non-home node and answers
+  // restart_required=true because the agent listener and certificate material
+  // are deployment input, not something the panel can provision.
+  setNodeAPITransport: (
+    id: string,
+    transport: NodeAPITransport,
+  ): Promise<NodeAPITransportResponse> =>
+    request<NodeAPITransportResponse>(
+      `/api/nodes/${encodeURIComponent(id)}/api-transport`,
+      { method: 'PUT', body: JSON.stringify({ transport, confirm: id }) },
+    ),
+  // setNodeControlAnchor records the desired control panel. confirm must
+  // repeat the node id; the server releases its own writer lease and returns
+  // restart_required, because only an agent restart can move the live control
+  // link.
+  setNodeControlAnchor: (
+    id: string,
+    panelID: string,
+    confirm: string,
+  ): Promise<NodeControlAnchorResponse> =>
+    request<NodeControlAnchorResponse>(
+      `/api/nodes/${encodeURIComponent(id)}/control-anchor`,
+      { method: 'PUT', body: JSON.stringify({ panel_id: panelID, confirm }) },
+    ),
+  // forceNodeWriterLease is the P8-4b2 admin takeover. confirm must repeat the
+  // node id (the server checks again); the new holder is the server's own
+  // panel.id, never a value from this request.
+  forceNodeWriterLease: (id: string, confirm: string): Promise<{ lease: NodeWriterLease }> =>
+    request<{ lease: NodeWriterLease }>(
+      `/api/nodes/${encodeURIComponent(id)}/writer-lease/force`,
+      { method: 'POST', body: JSON.stringify({ confirm }) },
+    ),
+  // nodeInventory is the one read of a node's host summary. The panel proxies
+  // it to the agent, so a slow or disconnected agent answers 503/504 through
+  // the normal ApiError path instead of leaving the call hanging.
+  nodeInventory: (id: string): Promise<AgentInventory> =>
+    request<AgentInventory>(`/api/nodes/${encodeURIComponent(id)}/inventory`),
+  // nodeOverview is the admin-only read-only pull from a direct node's
+  // secondary panel. The server forwards the current session cookie; a
+  // separate panel database answers 503 secondary_panel_auth_failed.
+  nodeOverview: (id: string): Promise<NodeOverviewResponse> =>
+    request<NodeOverviewResponse>(`/api/nodes/${encodeURIComponent(id)}/overview`),
   health: () => request<Health>('/api/health'),
   entrance: () => request<EntranceInfo>('/api/security/entrance'),
   updateEntrance: (patch: { enabled?: boolean; gate_ttl?: string }) =>
@@ -395,5 +671,24 @@ export const api = {
     }),
   resetEntrance: () =>
     request<EntranceInfo>('/api/security/entrance/reset', { method: 'POST' }),
-  terminalSession: () => request<TerminalTicket>('/api/terminal/sessions', { method: 'POST' }),
+  terminalSession: async (cwd?: string): Promise<TerminalTicket> => {
+    const path = (cwd ?? '').trim()
+    const body = await request<TerminalTicket | TerminalTicketEnvelope>(
+      TERMINAL_TICKET_PATH,
+      { method: 'POST', ...(path ? { body: JSON.stringify({ cwd: path }) } : {}) },
+    )
+    const raw = body as TerminalTicketEnvelope | TerminalTicket | null
+    const envelope = (raw ?? {}) as TerminalTicketEnvelope
+    const ticket = envelope.data ?? (raw as TerminalTicket | null)
+    if (!ticket || !ticket.ticket) {
+      throw new ApiError(
+        200,
+        envelope.error?.code ?? 'terminal_ticket_failed',
+        envelope.error?.message ?? '无法创建终端票据',
+      )
+    }
+    // The view dials the panel's same-origin WS route; agent tickets publish
+    // /v1/terminal, which is the same route mounted under /api.
+    return { ...ticket, ws_path: TERMINAL_WS_PATH }
+  },
 }

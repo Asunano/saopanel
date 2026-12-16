@@ -32,7 +32,10 @@ async function onSubmit() {
   try {
     await ensureCsrfToken()
     await api.setup(form.username.trim(), form.password)
-    await loadSession()
+    // force: the bootstrap session is already loaded and still says
+    // setup_required; a plain loadSession() would keep that stale state and the
+    // router guard would send the new administrator straight back here.
+    await loadSession(true)
     await loadModules(true)
     router.replace('/')
   } catch (e) {
@@ -83,9 +86,3 @@ async function onSubmit() {
     </template>
   </AuthLayout>
 </template>
-
-<style scoped>
-.form-alert {
-  margin-bottom: var(--sp-16);
-}
-</style>

@@ -3,10 +3,9 @@
 // in TaskParamsFields so adding a type does not grow this file.
 
 import { computed, ref, watch } from 'vue'
-import { UiInput, UiModal, UiSelect, UiSwitch, toast } from '../../components/ui'
+import { UiAlert, UiInput, UiModal, UiSelect, UiSwitch, toast } from '../../components/ui'
 import {
   describeCronError,
-  rootApproval,
   saveTask,
   type Backend,
   type CronBackends,
@@ -73,6 +72,7 @@ const typeOptions = [
   { label: '目录备份', value: 'backup' },
   { label: 'URL 检查', value: 'url' },
   { label: '日志清理', value: 'log' },
+  { label: '数据库备份', value: 'database_backup' },
 ]
 
 const backendOptions = computed(() => [
@@ -123,8 +123,7 @@ async function submit(): Promise<boolean> {
         formError.value = '请按提示输入任务名以确认'
         return false
       }
-      const gate = await rootApproval('save', task, rootConfirm.value)
-      await saveTask({ ...task, approval: gate.nonce, confirm: rootConfirm.value })
+      await saveTask({ ...task, confirm: rootConfirm.value })
     } else {
       await saveTask(task)
     }
@@ -151,13 +150,13 @@ async function submit(): Promise<boolean> {
         <UiInput v-model="form.name" placeholder="夜间备份" />
       </label>
 
-      <div class="field">
-        <span>类型</span>
-        <UiSelect :model-value="form.type" :options="typeOptions" @update:model-value="chooseType" />
+      <div class="field" role="group" aria-labelledby="cron-task-type-label">
+        <span id="cron-task-type-label">类型</span>
+        <UiSelect :model-value="form.type" :options="typeOptions" @update:model-value="(v) => chooseType(String(v))" />
       </div>
-      <div class="field">
-        <span>后端</span>
-        <UiSelect :model-value="form.backend" :options="backendOptions" @update:model-value="chooseBackend" />
+      <div class="field" role="group" aria-labelledby="cron-task-backend-label">
+        <span id="cron-task-backend-label">后端</span>
+        <UiSelect :model-value="form.backend" :options="backendOptions" @update:model-value="(v) => chooseBackend(String(v))" />
       </div>
 
       <label class="field wide">
@@ -180,8 +179,8 @@ async function submit(): Promise<boolean> {
         />
       </div>
 
-      <div class="field">
-        <span>运行用户</span>
+      <div class="field" role="group" aria-labelledby="cron-task-run-as-label">
+        <span id="cron-task-run-as-label">运行用户</span>
         <UiSelect
           v-model="form.run_as"
           :options="[
@@ -190,8 +189,8 @@ async function submit(): Promise<boolean> {
           ]"
         />
       </div>
-      <div class="field">
-        <span>并发</span>
+      <div class="field" role="group" aria-labelledby="cron-task-overlap-label">
+        <span id="cron-task-overlap-label">并发</span>
         <UiSelect
           v-model="form.overlap"
           :options="[
@@ -203,20 +202,26 @@ async function submit(): Promise<boolean> {
 
       <label class="field">
         <span>超时（秒）</span>
-        <UiInput v-model="form.timeout_sec" type="number" min="1" :max="form.type === 'url' ? 300 : 7200" />
+        <UiInput
+          v-model="form.timeout_sec"
+          type="number"
+          :input-attrs="{ min: 1, max: form.type === 'url' ? 300 : 7200 }"
+        />
       </label>
       <div class="row">
         <UiSwitch v-model="form.catch_up" size="small" />
         <span>错过窗口后补跑（默认跳过）</span>
       </div>
 
-      <div v-if="form.run_as === 'root'" class="wide root">
-        <p>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</p>
-        <UiInput v-model="rootConfirm" placeholder="输入任务名" />
-        <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
-      </div>
+      <UiAlert v-if="form.run_as === 'root'" class="wide" type="warning" title="以 root 运行">
+        <div class="root-field">
+          <p>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</p>
+          <UiInput v-model="rootConfirm" placeholder="输入任务名" />
+          <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
+        </div>
+      </UiAlert>
 
-      <p v-if="formError" class="error wide">{{ formError }}</p>
+      <UiAlert v-if="formError" class="wide" type="error">{{ formError }}</UiAlert>
     </div>
   </UiModal>
 </template>
@@ -255,22 +260,14 @@ async function submit(): Promise<boolean> {
   line-height: 1.6;
 }
 
-.error {
-  color: rgb(var(--danger-6));
-  font-size: var(--fs-hint);
-}
-
-.root {
+/* The warning box is Arco's alert; only its inner stack is ours. */
+.root-field {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
-  border: 1px solid rgb(var(--danger-6));
-  border-radius: var(--border-radius-medium);
-  padding: var(--sp-12);
-  font-size: var(--fs-hint);
 }
 
-.root p {
+.root-field p {
   margin: 0;
 }
 

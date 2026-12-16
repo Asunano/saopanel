@@ -57,3 +57,37 @@ func TestHTTPFourCallsOverTurnLimitIsTerminal(t *testing.T) {
 		t.Fatalf("fourth result is not a coded error: %s", sess.Messages[len(sess.Messages)-1].Content)
 	}
 }
+
+// TestHTTPSessionBudgetExhaustedIsCoded: the per-conversation budget is a
+// terminal, coded stop, not a silent cap. The operator sees the stable code and
+// the two ways forward; the turn still ends with a done frame.
+func TestHTTPSessionBudgetExhaustedIsCoded(t *testing.T) {
+	h := newHarness(t, newModel(t, multiRead("call_", 2)), func(l *loop.Limits) {
+		l.PerSession = 1
+	})
+	evs, _ := chatEvents(t, h, "", "two reads")
+	e := find(t, evs, "error")
+	if !strings.Contains(e.Data, "session_budget_exhausted") {
+		t.Fatalf("error = %s", e.Data)
+	}
+	if !strings.Contains(e.Data, "request_more_calls") || !strings.Contains(e.Data, "新建对话") {
+		t.Fatalf("advice is missing from the error: %s", e.Data)
+	}
+	var done struct {
+		FinishReason string `json:"finish_reason"`
+	}
+	decodeInto(t, find(t, evs, "done"), &done)
+	if done.FinishReason != "error" {
+		t.Fatalf("done = %+v", done)
+	}
+	// The refusal is in the model's history too, not only on the wire: the
+	// provider must be able to read why the call did not run.
+	sess, ok := h.store.Get(doneSession(t, evs))
+	if !ok {
+		t.Fatal("session is gone")
+	}
+	last := sess.Messages[len(sess.Messages)-1]
+	if last.Role != "tool" || !strings.Contains(last.Content, "session_budget_exhausted") {
+		t.Fatalf("last message = %+v", last)
+	}
+}

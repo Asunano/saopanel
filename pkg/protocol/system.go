@@ -30,19 +30,20 @@ const (
 // Stable error codes. They cross the panel/agent link and are returned by the
 // HTTP layer, so a UI can explain the failure without parsing prose.
 const (
-	CodeSystemUnavailable = "system_unavailable"
-	CodeSystemRequest     = "system_request_invalid"
-	CodeUnitInvalid       = "system_unit_invalid"
-	CodeUnitProtected     = "system_unit_protected"
-	CodeUnitConfirm       = "system_unit_confirm_invalid"
-	CodeServiceAction     = "system_service_action_invalid"
-	CodeServiceFailed     = "system_service_failed"
-	CodeProcessInvalid    = "system_process_invalid"
-	CodeProcessNotFound   = "system_process_not_found"
-	CodeProcessProtected  = "system_process_protected"
-	CodeProcessConfirm    = "system_process_confirm_invalid"
-	CodeSystemTimeout     = "system_timeout"
-	CodeSystemError       = "system_error"
+	CodeSystemUnavailable  = "system_unavailable"
+	CodeSystemdUnavailable = "systemd_unavailable"
+	CodeSystemRequest      = "system_request_invalid"
+	CodeUnitInvalid        = "system_unit_invalid"
+	CodeUnitProtected      = "system_unit_protected"
+	CodeUnitConfirm        = "system_unit_confirm_invalid"
+	CodeServiceAction      = "system_service_action_invalid"
+	CodeServiceFailed      = "system_service_failed"
+	CodeProcessInvalid     = "system_process_invalid"
+	CodeProcessNotFound    = "system_process_not_found"
+	CodeProcessProtected   = "system_process_protected"
+	CodeProcessConfirm     = "system_process_confirm_invalid"
+	CodeSystemTimeout      = "system_timeout"
+	CodeSystemError        = "system_error"
 )
 
 // SystemError is a coded failure. Code is the stable wire/HTTP code.

@@ -10,6 +10,13 @@ package protocol
 type CronTask struct {
 	Type string `json:"type"`
 
+	// database_backup: dump one schema or a whole MariaDB/PostgreSQL instance,
+	// keep N cron-created archives, and name the target by app/server/db ids.
+	// AppID is the applied program id; a program's registry server id equals it.
+	AppID      string `json:"app_id,omitempty"`
+	ServerID   string `json:"server_id,omitempty"`
+	DatabaseID string `json:"database_id,omitempty"`
+
 	// backup: archive one directory into a destination and keep N archives.
 	Source string `json:"source,omitempty"`
 	Dest   string `json:"dest,omitempty"`

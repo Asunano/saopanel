@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +63,7 @@ type dockerInspect struct {
 		Image      string            `json:"Image"`
 		Cmd        []string          `json:"Cmd"`
 		Entrypoint []string          `json:"Entrypoint"`
+		Env        []string          `json:"Env"`
 		Labels     map[string]string `json:"Labels"`
 	} `json:"Config"`
 	HostConfig struct {
@@ -69,9 +71,15 @@ type dockerInspect struct {
 			Name              string `json:"Name"`
 			MaximumRetryCount int    `json:"MaximumRetryCount"`
 		} `json:"RestartPolicy"`
+		Memory   int64 `json:"Memory"`
+		NanoCpus int64 `json:"NanoCpus"`
 	} `json:"HostConfig"`
 	NetworkSettings struct {
 		Networks map[string]jsonNetwork `json:"Networks"`
+		Ports    map[string][]struct {
+			HostIP   string `json:"HostIp"`
+			HostPort string `json:"HostPort"`
+		} `json:"Ports"`
 	} `json:"NetworkSettings"`
 	Mounts []struct {
 		Type        string `json:"Type"`
@@ -142,8 +150,9 @@ func projectListContainer(row dockerListContainer) protocol.DockerContainer {
 	}
 }
 
-// InspectContainer returns a deliberately small projection: no Env, no
-// daemon-only fields, and no response body passthrough.
+// InspectContainer returns a deliberately small projection: no daemon-only
+// fields, no response body passthrough, and an environment whose values are
+// masked whenever they look like a credential.
 func (c *Client) InspectContainer(ctx context.Context, id string) (protocol.DockerContainerDetail, error) {
 	ref, err := NormalizeContainerRef(id)
 	if err != nil {
@@ -176,11 +185,13 @@ func projectInspect(raw dockerInspect) protocol.DockerContainerDetail {
 			Managed: managed, AppID: appID, AppVersion: appVersion,
 		},
 		Entrypoint: raw.Config.Entrypoint, Cmd: raw.Config.Cmd,
+		Env:             projectEnv(raw.Config.Env),
 		RestartPolicy:   raw.HostConfig.RestartPolicy.Name,
 		RestartMaxRetry: raw.HostConfig.RestartPolicy.MaximumRetryCount,
 		PID:             raw.State.Pid, ExitCode: raw.State.ExitCode,
 		StartedAt: raw.State.StartedAt, FinishedAt: raw.State.FinishedAt,
-		User: raw.Config.User,
+		User:        raw.Config.User,
+		MemoryLimit: raw.HostConfig.Memory, NanoCPUs: raw.HostConfig.NanoCpus,
 	}
 	if raw.State.Health != nil {
 		detail.Health = raw.State.Health.Status
@@ -198,7 +209,61 @@ func projectInspect(raw dockerInspect) protocol.DockerContainerDetail {
 		detail.Networks = append(detail.Networks, network)
 	}
 	sort.Strings(detail.Networks)
+	detail.Ports = projectInspectPorts(raw.NetworkSettings.Ports)
 	return detail
+}
+
+// projectInspectPorts flattens the daemon's "80/tcp" -> [{HostIp,HostPort}] map
+// into the same rows the list projection returns, so a detail answer carries its
+// own published ports. A key with no binding is an exposed port that is not
+// published, which the list row reports with a zero public port too.
+func projectInspectPorts(raw map[string][]struct {
+	HostIP   string `json:"HostIp"`
+	HostPort string `json:"HostPort"`
+}) []protocol.DockerPort {
+	out := make([]protocol.DockerPort, 0, len(raw))
+	for key, bindings := range raw {
+		privatePort, kind := splitPortKey(key)
+		if len(bindings) == 0 {
+			out = append(out, protocol.DockerPort{PrivatePort: privatePort, Type: kind})
+			continue
+		}
+		for _, binding := range bindings {
+			publicPort, _ := strconv.Atoi(binding.HostPort)
+			out = append(out, protocol.DockerPort{
+				IP: binding.HostIP, PrivatePort: privatePort,
+				PublicPort: publicPort, Type: kind,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PrivatePort != out[j].PrivatePort {
+			return out[i].PrivatePort < out[j].PrivatePort
+		}
+		if out[i].Type != out[j].Type {
+			return out[i].Type < out[j].Type
+		}
+		if out[i].IP != out[j].IP {
+			return out[i].IP < out[j].IP
+		}
+		return out[i].PublicPort < out[j].PublicPort
+	})
+	return out
+}
+
+// splitPortKey reads the daemon's "<port>/<proto>" key. A key the daemon did not
+// write in that shape is reported as a zero port with the whole key as its type,
+// which no caller can mistake for a published binding.
+func splitPortKey(key string) (int, string) {
+	number, kind, ok := strings.Cut(key, "/")
+	if !ok {
+		return 0, key
+	}
+	port, err := strconv.Atoi(number)
+	if err != nil {
+		return 0, key
+	}
+	return port, kind
 }
 
 // ContainerName resolves an id or name for the allowlist check.
@@ -235,7 +300,9 @@ func (c *Client) Lifecycle(ctx context.Context, action, id string) (protocol.Doc
 
 // RemoveContainer requires the resolved container name as typed confirmation.
 // The agent verifies it again, so a panel bug cannot delete the wrong container.
-func (c *Client) RemoveContainer(ctx context.Context, id, confirm string, force bool) (protocol.DockerRemoveResult, error) {
+// removeVolumes maps onto the Engine's DELETE ?v=1, which removes the anonymous
+// volumes Docker created for that container; named volumes always survive.
+func (c *Client) RemoveContainer(ctx context.Context, id, confirm string, force, removeVolumes bool) (protocol.DockerRemoveResult, error) {
 	ref, err := NormalizeContainerRef(id)
 	if err != nil {
 		return protocol.DockerRemoveResult{}, err
@@ -255,6 +322,9 @@ func (c *Client) RemoveContainer(ctx context.Context, id, confirm string, force 
 	if force {
 		q.Set("force", "1")
 	}
+	if removeVolumes {
+		q.Set("v", "1")
+	}
 	resp, err := c.do(ctx, http.MethodDelete, "/containers/"+url.PathEscape(ref),
 		q, nil, protocol.CodeDockerContainerNotFound)
 	if err != nil {
@@ -266,7 +336,9 @@ func (c *Client) RemoveContainer(ctx context.Context, id, confirm string, force 
 	}
 	c.invalidateContainerCache()
 	c.invalidateImageCache()
-	return protocol.DockerRemoveResult{ID: ref, Name: name, Removed: true}, nil
+	return protocol.DockerRemoveResult{
+		ID: ref, Name: name, Removed: true, RemovedVolumes: removeVolumes,
+	}, nil
 }
 
 func composeLabels(labels map[string]string) (project, service, workDir string, files []string) {

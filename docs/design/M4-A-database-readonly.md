@@ -1,5 +1,10 @@
 # M4-A database read-only inventory: design freeze
 
+> 2026-12-06 更新：SQLite 注册已退役；`database.preview/query/query_enabled` 与面板
+> `/api/database/.../query|preview|query-enabled` 已退役。数据库页面只保留 agent
+> `/v1/database/databases/{id}/schema` 的只读 introspection。
+>
+
 > **历史设计状态（2026-11-29）**：只读纳管仍是外部/无凭据资源的可选模式；当前数据库主路径已改为 server-first，
 > 最新实现与验收见 `docs/plan/08-交接说明（新助手接力）.md` 和 `docs/plan/09-方向修正-服务器直接接管.md`。
 

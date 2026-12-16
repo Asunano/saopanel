@@ -20,7 +20,27 @@ test('cron API carries the four task types and the newest run fields', () => {
   assert.match(api, /older_than_days\?: number/)
   assert.match(api, /last_duration_ms: number/)
   assert.match(api, /last_error\?: string/)
-  assert.match(api, /\/api\/cron\/runs\?limit=\$\{limit\}/)
+  assert.match(api, /\/api\/v1\/cron\/runs\?\$\{query\}/)
+})
+
+test('cron reads and writes use the v1 envelope and conditional writes', () => {
+  const api = read('src/api/cron.ts')
+  for (const path of [
+    '/api/v1/cron/tasks',
+    '/api/v1/cron/tasks/',
+    '/api/v1/cron/runs',
+  ]) {
+    assert.ok(api.includes(path), `missing v1 path ${path}`)
+  }
+  assert.match(api, /ok !== true/)
+  assert.match(api, /etag: string/)
+  assert.match(api, /resource_version\?: number/)
+  assert.match(api, /'If-Match': etag/)
+  assert.match(api, /expected_version/)
+  // The panel module is retired: no old cron route and no legacy meta read.
+  assert.doesNotMatch(api, /\/api\/cron\/tasks\/root-approval/)
+  assert.doesNotMatch(api, /legacyCronMeta/)
+  assert.match(api, /documented defaults/)
 })
 
 test('cron errors get an operator-facing Chinese hint', () => {

@@ -36,13 +36,14 @@ type ticket struct {
 	// module before the ticket was minted.
 	container string
 	shell     string
+	cwd       string
 }
 
 // mintTicket binds the permit to the authenticated session cookie and the
 // direct peer address. Behind one reverse proxy every browser shares the proxy
 // address; the session hash is then the effective anti-theft binding.
-func (m *Module) mintTicket(r *http.Request) (string, time.Time, error) {
-	return m.mintTicketFor(r, "", "")
+func (m *Module) mintTicket(r *http.Request, cwd string) (string, time.Time, error) {
+	return m.mintTicketFor(r, "", "", cwd)
 }
 
 // MintContainerTicket is the docker module's door: it authorises the container
@@ -52,10 +53,10 @@ func (m *Module) MintContainerTicket(r *http.Request, container, shell string) (
 	if strings.TrimSpace(container) == "" {
 		return "", time.Time{}, errTicketContainer
 	}
-	return m.mintTicketFor(r, container, shell)
+	return m.mintTicketFor(r, container, shell, "")
 }
 
-func (m *Module) mintTicketFor(r *http.Request, container, shell string) (string, time.Time, error) {
+func (m *Module) mintTicketFor(r *http.Request, container, shell, cwd string) (string, time.Time, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", time.Time{}, err
@@ -70,6 +71,7 @@ func (m *Module) mintTicketFor(r *http.Request, container, shell string) (string
 		expires:     expires,
 		container:   container,
 		shell:       shell,
+		cwd:         strings.TrimSpace(cwd),
 	}
 	m.mu.Lock()
 	m.cleanupTicketsLocked(now)

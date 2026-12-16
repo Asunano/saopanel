@@ -5,8 +5,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { describeApiError } from '../../../errors'
 import {
-  UiAlert, UiButton, UiForm, UiFormItem, UiInput,
-  UiModal, UiSelect, UiSkeleton, UiTextarea, reportError, toast, StatusTag,
+  UiAlert, UiButton, UiCard, UiForm, UiFormItem, UiInput, UiModal, UiSelect, UiSkeleton, UiTag,
+  UiTextarea, reportError, statusColor, toast,
 } from '../../../components/ui'
 import {
   createAiDoc, listAiDocs, patchAiDoc,
@@ -128,38 +128,40 @@ onMounted(load)
 
   <UiSkeleton v-if="loading && !docs.length" :animation="true" />
   <div v-else class="board-grid">
-    <section v-for="column in grouped" :key="column.key" class="board-column">
-      <div class="column-head">
-        <span class="column-title">{{ column.title }}</span>
-        <StatusTag
-          :tone="column.key === 'blocked' ? 'danger' : column.key === 'done' ? 'success' : 'info'"
-          :text="String(column.items.length)"
-        />
+    <!-- The board is a kanban Arco does not ship: three page-level cards hold
+         the columns, and each task is a bordered card inside them. -->
+    <UiCard v-for="column in grouped" :key="column.key" class="board-column" :bordered="false">
+      <div class="column-body">
+        <div class="column-head">
+          <span class="column-title">{{ column.title }}</span>
+          <UiTag
+            size="small"
+            :color="statusColor(column.key === 'blocked' ? 'danger' : column.key === 'done' ? 'success' : 'info')"
+          >
+            {{ String(column.items.length) }}
+          </UiTag>
+        </div>
+        <p class="hint column-hint">{{ column.hint }}</p>
+
+        <UiCard v-for="doc in column.items" :key="doc.id" class="doc-card" hoverable>
+          <button type="button" class="doc" @click="selected = doc">
+            <span class="doc-title">{{ doc.title }}</span>
+            <span class="doc-goal">{{ doc.goal || '未填写目标' }}</span>
+            <span v-if="doc.blockers && doc.status === 'blocked'" class="doc-blocker">
+              阻塞：{{ doc.blockers }}
+            </span>
+            <span class="doc-meta">
+              {{ doc.steps.length }} 步 · {{ fmt(doc.updated_at) }}
+            </span>
+            <span v-if="doc.node_id || doc.site_id" class="doc-context">
+              {{ doc.node_id || '本机' }}<template v-if="doc.site_id"> / {{ doc.site_id }}</template>
+            </span>
+          </button>
+        </UiCard>
+
+        <p v-if="!column.items.length" class="board-empty">暂无任务</p>
       </div>
-      <p class="hint column-hint">{{ column.hint }}</p>
-
-      <button
-        v-for="doc in column.items"
-        :key="doc.id"
-        type="button"
-        class="doc-card"
-        @click="selected = doc"
-      >
-        <span class="doc-title">{{ doc.title }}</span>
-        <span class="doc-goal">{{ doc.goal || '未填写目标' }}</span>
-        <span v-if="doc.blockers && doc.status === 'blocked'" class="doc-blocker">
-          阻塞：{{ doc.blockers }}
-        </span>
-        <span class="doc-meta">
-          {{ doc.steps.length }} 步 · {{ fmt(doc.updated_at) }}
-        </span>
-        <span v-if="doc.node_id || doc.site_id" class="doc-context">
-          {{ doc.node_id || '本机' }}<template v-if="doc.site_id"> / {{ doc.site_id }}</template>
-        </span>
-      </button>
-
-      <p v-if="!column.items.length" class="board-empty">暂无任务</p>
-    </section>
+    </UiCard>
   </div>
 
   <UiModal
@@ -170,10 +172,12 @@ onMounted(load)
   >
     <div v-if="selected" class="detail">
       <div class="detail-row">
-        <StatusTag
-          :tone="selected.status === 'blocked' ? 'danger' : selected.status === 'done' ? 'success' : 'info'"
-          :text="statusTitle(selected.status)"
-        />
+        <UiTag
+          size="small"
+          :color="statusColor(selected.status === 'blocked' ? 'danger' : selected.status === 'done' ? 'success' : 'info')"
+        >
+          {{ statusTitle(selected.status) }}
+        </UiTag>
         <span class="hint">更新于 {{ fmt(selected.updated_at) }}</span>
       </div>
       <section class="detail-section">
@@ -213,7 +217,7 @@ onMounted(load)
   </UiModal>
 
   <UiModal :visible="createOpen" title="新建任务" :width="640" @cancel="createOpen = false">
-    <UiForm layout="vertical">
+    <UiForm :model="form" layout="vertical">
       <UiFormItem label="任务标题" required>
         <UiInput v-model="form.title" placeholder="例如：把博客升级到 PHP 8.3" allow-clear />
       </UiFormItem>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DockerStatus } from '../../../api/docker'
-import { StatusTag } from '../../../components/ui'
+import { UiCard, UiTag, statusColor } from '../../../components/ui'
 
 const props = defineProps<{ status: DockerStatus }>()
 
@@ -17,43 +17,47 @@ const state = computed(() => {
 </script>
 
 <template>
-  <section class="status-bar" aria-label="Docker 运行状态">
-    <div class="identity">
-      <span class="pulse" :class="state.pulse" aria-hidden="true" />
-      <strong>Docker Engine</strong>
-      <StatusTag
-        :tone="state.color === 'green' ? 'success' : state.color === 'red' ? 'danger' : 'neutral'"
-        :text="state.label"
-        dot
-      />
-      <span v-if="status.version" class="version">v{{ status.version }}</span>
-      <span v-if="status.api_version" class="hint">API {{ status.api_version }}</span>
-    </div>
+  <UiCard class="status-bar" flush role="group" aria-label="Docker 运行状态">
+    <div class="status-body">
+      <div class="identity">
+        <span class="pulse" :class="state.pulse" aria-hidden="true" />
+        <strong>Docker Engine</strong>
+        <UiTag
+          size="small"
+          :color="statusColor(state.color === 'green' ? 'success' : state.color === 'red' ? 'danger' : 'neutral')"
+        >
+          {{ state.label }}
+        </UiTag>
+        <span v-if="status.version" class="version">v{{ status.version }}</span>
+        <span v-if="status.api_version" class="hint">API {{ status.api_version }}</span>
+      </div>
 
-    <div class="where">
-      <span v-if="status.node_id" class="hint">节点 <span class="mono">{{ status.node_id }}</span></span>
-      <span v-if="status.socket" class="hint mono">{{ status.socket }}</span>
-      <span
-        v-if="status.enabled"
-        class="hint"
-        :title="status.available ? 'daemon 可用' : status.reason || 'daemon 不可用'"
-      >
-        {{ status.available ? '管理已启用' : '管理已启用，daemon 不可用' }}
-      </span>
+      <div class="where">
+        <span v-if="status.node_id" class="hint">节点 <span class="mono">{{ status.node_id }}</span></span>
+        <span v-if="status.socket" class="hint mono">{{ status.socket }}</span>
+        <span
+          v-if="status.enabled"
+          class="hint"
+          :title="status.available ? 'daemon 可用' : status.reason || 'daemon 不可用'"
+        >
+          {{ status.available ? '管理已启用' : '管理已启用，daemon 不可用' }}
+        </span>
+      </div>
     </div>
-  </section>
+  </UiCard>
 </template>
 
 <style scoped>
 .status-bar {
+  flex: 0 0 auto;
+}
+
+.status-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-12) var(--sp-24);
   padding: var(--sp-12) var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
 .identity,
@@ -111,7 +115,7 @@ const state = computed(() => {
 }
 
 @media (max-width: 720px) {
-  .status-bar {
+  .status-body {
     align-items: flex-start;
   }
 

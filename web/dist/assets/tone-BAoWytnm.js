@@ -1,0 +1,1 @@
+const r=["success","warning","danger","neutral","info"];function s(n){return typeof n=="string"&&r.includes(n)}const e={success:"green",warning:"orange",danger:"red",info:"arcoblue",neutral:"gray"};function t(n){return s(n)?e[n]:"gray"}export{t as s};

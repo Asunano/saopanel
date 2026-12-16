@@ -4,13 +4,15 @@
 import { computed, ref, watch } from 'vue'
 import { getLogSummary, type LogSource, type LogSummary } from '../../../api/logs'
 import {
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiEmpty,
   UiProgress,
   UiSelect,
+  UiSpin,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
 import { WINDOW_OPTIONS, formatBytes } from '../format'
@@ -80,10 +82,10 @@ watch(
 </script>
 
 <template>
-  <UiCard class="summary-card" :bordered="false" title="访问摘要" fill>
+  <UiCard class="summary-card" title="访问摘要" fill>
     <div class="toolbar">
-      <span class="hint">窗口</span>
-      <div class="window-select">
+      <span id="log-summary-window-label" class="hint">窗口</span>
+      <div class="window-select" role="group" aria-labelledby="log-summary-window-label">
         <UiSelect
           :model-value="windowSize"
           :options="WINDOW_OPTIONS"
@@ -96,7 +98,8 @@ watch(
 
     <div class="summary-scroll">
       <UiAlert v-if="error" type="error" title="摘要读取失败">{{ error }}</UiAlert>
-      <div v-if="loading && !summary" class="hint">正在读取访问摘要…</div>
+      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+      <UiSpin v-if="loading && !summary" tip="正在读取访问摘要…" />
       <UiEmpty v-else-if="!summary" description="暂无访问摘要" />
       <div v-else class="summary">
       <div class="stat-grid">
@@ -110,23 +113,20 @@ watch(
         </div>
         <div class="stat">
           <span class="hint">Top URL</span>
-          <b class="mono">{{ topUrls[0]?.value ?? '—' }}</b>
+          <b class="mono wrap">{{ topUrls[0]?.value ?? '—' }}</b>
         </div>
         <div class="stat">
           <span class="hint">Top IP</span>
-          <b class="mono">{{ topIps[0]?.value ?? '—' }}</b>
+          <b class="mono wrap">{{ topIps[0]?.value ?? '—' }}</b>
         </div>
       </div>
 
       <section class="section">
         <h4>状态码分布</h4>
         <div class="tags">
-          <StatusTag
-            v-for="[code, count] in statuses"
-            :key="code"
-            :tone="statusTone(code)"
-            :text="`${code} × ${count}`"
-          />
+          <UiTag v-for="[code, count] in statuses" :key="code" size="small" :color="statusColor(statusTone(code))">
+            {{ `${code} × ${count}` }}
+          </UiTag>
         </div>
       </section>
 
@@ -288,14 +288,8 @@ watch(
   color: var(--color-text-3);
 }
 
-.mono {
-  font-family: var(--font-mono);
+.wrap {
   overflow-wrap: anywhere;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 720px) {

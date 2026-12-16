@@ -15,20 +15,41 @@ import (
 
 func openAuditDB(t *testing.T) *sql.DB {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "audit.db")
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	return openAuditDBFile(t, filepath.Join(t.TempDir(), "audit.db"))
+}
+
+// openAuditDBFile opens one handle on path and creates the minimum schema the
+// sink needs. Calling it twice gives two independent handles (two panels) on
+// the same file, with the busy timeout and WAL the real store uses.
+func openAuditDBFile(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`CREATE TABLE audit_logs (
-		id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
-		actor TEXT NOT NULL DEFAULT '', event TEXT NOT NULL,
-		target TEXT NOT NULL DEFAULT '', detail_json TEXT NOT NULL DEFAULT '{}',
-		prev_hash TEXT NOT NULL DEFAULT '', hash TEXT NOT NULL)`)
-	if err != nil {
-		db.Close()
-		t.Fatal(err)
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	for _, stmt := range []string{
+		`CREATE TABLE IF NOT EXISTS audit_logs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+			actor TEXT NOT NULL DEFAULT '', event TEXT NOT NULL,
+			target TEXT NOT NULL DEFAULT '', detail_json TEXT NOT NULL DEFAULT '{}',
+			prev_hash TEXT NOT NULL DEFAULT '', hash TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS audit_head (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			hash TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`INSERT INTO audit_head (id, hash, updated_at)
+			SELECT 1, '', '' WHERE NOT EXISTS (SELECT 1 FROM audit_head WHERE id = 1)`,
+		`CREATE TABLE IF NOT EXISTS panel_locks (
+			name TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
 	}
+	t.Cleanup(func() { db.Close() })
 	return db
 }
 

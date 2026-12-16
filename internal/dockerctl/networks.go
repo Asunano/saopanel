@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"time"
 
 	"saopanel/pkg/protocol"
 )
@@ -18,6 +19,15 @@ type dockerNetworkRaw struct {
 	Containers map[string]struct {
 		Name string `json:"Name"`
 	} `json:"Containers"`
+	Labels  map[string]string `json:"Labels"`
+	Created string            `json:"Created"`
+	IPAM    struct {
+		Config []struct {
+			Subnet  string `json:"Subnet"`
+			Gateway string `json:"Gateway"`
+			IPRange string `json:"IPRange"`
+		} `json:"Config"`
+	} `json:"IPAM"`
 }
 
 // ListNetworks returns the unpaginated network projection.
@@ -39,6 +49,15 @@ func (c *Client) fetchNetworks(ctx context.Context) ([]protocol.DockerNetwork, e
 		n := protocol.DockerNetwork{
 			ID: row.ID, Name: row.Name, Driver: row.Driver,
 			Scope: row.Scope, Internal: row.Internal, Attachable: row.Attachable,
+			Labels: row.Labels,
+		}
+		if created, err := time.Parse(time.RFC3339Nano, row.Created); err == nil {
+			n.Created = created
+		}
+		for _, cfg := range row.IPAM.Config {
+			n.IPAM = append(n.IPAM, protocol.DockerNetworkIPAM{
+				Subnet: cfg.Subnet, Gateway: cfg.Gateway, IPRange: cfg.IPRange,
+			})
 		}
 		for _, ctr := range row.Containers {
 			if ctr.Name != "" {

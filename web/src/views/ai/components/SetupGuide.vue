@@ -3,10 +3,18 @@
 // the same three things every time, so a first-run operator has a path instead
 // of a provider_not_configured string.
 
-import { UiButton } from '../../../components/ui'
+import { UiButton, UiSpin } from '../../../components/ui'
 
 defineProps<{
-  state: 'loading' | 'ready' | 'empty' | 'invalid' | 'unavailable' | 'unauthorized' | 'error'
+  state:
+    | 'loading'
+    | 'ready'
+    | 'empty'
+    | 'invalid'
+    | 'unavailable'
+    | 'unauthorized'
+    | 'forbidden'
+    | 'error'
   message?: string
 }>()
 
@@ -26,6 +34,10 @@ const emit = defineEmits<{
         <UiButton type="primary" @click="emit('login')">去登录</UiButton>
         <UiButton @click="emit('recheck')">重新检查</UiButton>
       </div>
+    </template>
+    <template v-else-if="state === 'forbidden'">
+      <p class="guide-title">需要管理员权限</p>
+      <p class="hint">AI 助手只对管理员开放；当前账号没有访问权限，重试不会改变这一点。</p>
     </template>
     <template v-else-if="state === 'error'">
       <p class="guide-title">读取模型配置失败</p>
@@ -51,9 +63,8 @@ const emit = defineEmits<{
         <UiButton @click="emit('recheck')">重新检查</UiButton>
       </div>
     </template>
-    <template v-else-if="state === 'loading'">
-      <p class="hint">正在读取模型配置…</p>
-    </template>
+    <!-- The sentence names what is being read, so it stays: it is the tip of Arco's spin. -->
+    <UiSpin v-else-if="state === 'loading'" tip="正在读取模型配置…" />
     <template v-else>
       <p class="guide-title">先配一个模型，再开始对话</p>
       <ol class="guide-list">

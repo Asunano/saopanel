@@ -18,6 +18,23 @@ func normalizeToolCalls(s *Session, calls []client.ToolCall) []client.ToolCall {
 	return callids.Normalize(calls, usedCallIDs(s))
 }
 
+// maxToolCallArgs bounds one call's argument blob. The model can emit an
+// arbitrarily long argument string, and it would be charged against the context
+// budget (and echoed back in every later request) without ever being usable:
+// every tool's schema is orders of magnitude smaller. Refusing it before the
+// assistant message is written keeps the history consistent.
+const maxToolCallArgs = 128 << 10
+
+// oversizedCall returns the first call whose arguments exceed the limit.
+func oversizedCall(calls []client.ToolCall) (client.ToolCall, bool) {
+	for _, c := range calls {
+		if len(c.Args) > maxToolCallArgs {
+			return c, true
+		}
+	}
+	return client.ToolCall{}, false
+}
+
 // usedCallIDs collects ids already in history. A batch is written before it runs,
 // so this also covers the calls of the current assistant message.
 func usedCallIDs(s *Session) map[string]bool {
@@ -32,10 +49,12 @@ func usedCallIDs(s *Session) map[string]bool {
 	return used
 }
 
-// startBatch remembers the whole response before the first call runs.
+// startBatch remembers the whole response before the first call runs. BatchRound
+// names this assistant message for the repeated-call breaker.
 func startBatch(s *Session, calls []client.ToolCall) {
 	s.Batch = calls
 	s.BatchIndex = 0
+	s.BatchRound++
 }
 
 // runBatch executes calls from BatchIndex onward. It stops at the first call

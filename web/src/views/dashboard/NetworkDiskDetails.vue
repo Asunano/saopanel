@@ -1,56 +1,78 @@
 <script setup lang="ts">
-// Live network / disk details for the overview. The server keeps one snapshot
-// per refresh; this card keeps a short client-side ring of those samples so the
-// chart is useful without adding per-NIC/per-disk columns to the history DB.
+// Live network / disk IO for the current node. One card, two modes: the
+// aggregate is the default so a quiet docker0 never hides the host's traffic.
 import { computed, ref, watch } from 'vue'
 import type { DiskIO, NetInterface, Snapshot } from '../../api'
 import type { HistoryPoint } from '../../api/monitor'
-import { ChartCard, StatusTag, UiSelect } from '../../components/ui'
+import { ChartCard, UiButton, UiSelect } from '../../components/ui'
 import MetricChart, { type MetricSeries } from '../monitor/components/MetricChart.vue'
 
 const props = defineProps<{ snapshot?: Snapshot }>()
 
 type Mode = 'network' | 'disk'
+const MODES: { key: Mode; label: string }[] = [
+  { key: 'network', label: '流量' },
+  { key: 'disk', label: '磁盘 IO' },
+]
 const mode = ref<Mode>('network')
 const iface = ref('')
-const selected = ref<string[]>([])
+const diskName = ref('')
 const samples = ref<HistoryPoint[]>([])
-const MAX = 120
+const WINDOW_SEC = 30
+const MAX = 60
 
 const interfaces = computed<NetInterface[]>(() => props.snapshot?.net?.interfaces ?? [])
 const disks = computed<DiskIO[]>(() => props.snapshot?.disk?.io ?? [])
-const ifaceOptions = computed(() => interfaces.value.map((item) => ({ label: item.name, value: item.name })))
-const diskOptions = computed(() => disks.value.map((item) => ({ label: item.name, value: item.name })))
-const selectedDisks = computed(() => disks.value.filter((item) => selected.value.includes(item.name)))
+const ifaceOptions = computed(() => [
+  { label: '全部网卡（汇总）', value: '' },
+  ...interfaces.value.map((item) => ({ label: item.name, value: item.name })),
+])
+const diskOptions = computed(() => [
+  { label: '全部磁盘（汇总）', value: '' },
+  ...disks.value.map((item) => ({ label: item.name, value: item.name })),
+])
 
 const ifaceStat = computed(() => {
   const found = interfaces.value.find((item) => item.name === iface.value)
   if (found) return found
   return {
-    name: iface.value || '全部网卡',
+    name: '全部网卡（汇总）',
     rx_bps: props.snapshot?.net?.rx_bps ?? 0,
     tx_bps: props.snapshot?.net?.tx_bps ?? 0,
+    rx_bytes: props.snapshot?.net?.rx_bytes ?? 0,
+    tx_bytes: props.snapshot?.net?.tx_bytes ?? 0,
   }
 })
 
-const diskTotal = computed(() => {
-  const out = { read_bps: 0, write_bps: 0, read_iops: 0, write_iops: 0, await_ms: 0 }
-  for (const item of selectedDisks.value) {
+const diskStat = computed(() => {
+  const found = disks.value.find((item) => item.name === diskName.value)
+  if (found) {
+    return {
+      name: found.name,
+      read_bps: found.read_bps,
+      write_bps: found.write_bps,
+      read_iops: found.read_iops,
+      write_iops: found.write_iops,
+      await_ms: found.await_ms ?? 0,
+    }
+  }
+  const out = { name: '全部磁盘（汇总）', read_bps: 0, write_bps: 0, read_iops: 0, write_iops: 0, await_ms: 0 }
+  for (const item of disks.value) {
     out.read_bps += item.read_bps
     out.write_bps += item.write_bps
     out.read_iops += item.read_iops
     out.write_iops += item.write_iops
     out.await_ms += item.await_ms ?? 0
   }
-  if (selectedDisks.value.length > 1) out.await_ms /= selectedDisks.value.length
+  if (disks.value.length > 1) out.await_ms /= disks.value.length
   return out
 })
 
 const series = computed<MetricSeries[]>(() =>
   mode.value === 'network'
     ? [
-        { key: 'net_rx', label: '下行', tone: 'info', factor: 1 / 1024, suffix: ' KiB/s' },
         { key: 'net_tx', label: '上行', tone: 'success', factor: 1 / 1024, suffix: ' KiB/s' },
+        { key: 'net_rx', label: '下行', tone: 'warning', factor: 1 / 1024, suffix: ' KiB/s' },
       ]
     : [
         { key: 'disk_read', label: '读取', tone: 'info', factor: 1 / 1024, suffix: ' KiB/s' },
@@ -61,7 +83,7 @@ const series = computed<MetricSeries[]>(() =>
 const legend = computed(() =>
   series.value.map((item) => ({ key: item.key, label: item.label, tone: item.tone })),
 )
-const title = computed(() => (mode.value === 'network' ? '网络详情' : '磁盘 IO'))
+const title = '网络 / 磁盘 IO'
 const empty = computed(() => !props.snapshot)
 
 function blank(ts: number): HistoryPoint {
@@ -87,27 +109,31 @@ function append(snapshot: Snapshot) {
   const point = blank(ts)
   point.net_rx = ifaceStat.value.rx_bps
   point.net_tx = ifaceStat.value.tx_bps
-  point.disk_read = diskTotal.value.read_bps
-  point.disk_write = diskTotal.value.write_bps
+  point.disk_read = diskStat.value.read_bps
+  point.disk_write = diskStat.value.write_bps
   const last = samples.value[samples.value.length - 1]
   if (last && last.ts === ts) samples.value[samples.value.length - 1] = point
-  else samples.value = [...samples.value, point].slice(-MAX)
+  else {
+    // Keep a true 30-second window: the refresh cadence (5s) and the agent's
+    // snapshot cadence can differ, so count alone is not a time window.
+    const cutoff = ts - WINDOW_SEC
+    samples.value = [...samples.value, point]
+      .filter((item) => item.ts >= cutoff)
+      .slice(-MAX)
+  }
 }
 
 watch(
   interfaces,
   (list) => {
-    if (!list.some((item) => item.name === iface.value)) iface.value = list[0]?.name ?? ''
+    if (iface.value && !list.some((item) => item.name === iface.value)) iface.value = ''
   },
   { immediate: true },
 )
 watch(
   disks,
   (list) => {
-    const names = list.map((item) => item.name)
-    const next = selected.value.filter((name) => names.includes(name))
-    if (next.length !== selected.value.length) selected.value = next
-    if (!selected.value.length) selected.value = names
+    if (diskName.value && !list.some((item) => item.name === diskName.value)) diskName.value = ''
   },
   { immediate: true },
 )
@@ -118,9 +144,11 @@ watch(
   },
   { immediate: true, deep: true },
 )
-watch([mode, iface, selected], () => {
-  // A new selection starts a new series; keeping mixed NIC/disk samples would
-  // silently draw one selector's history under another.
+watch([iface, diskName], () => {
+  // A new scope starts a new series: mixing samples would draw one interface's
+  // or disk's history under another. Switching the mode keeps the history on
+  // purpose — every sample already carries the network and the disk values of
+  // the current selection, so only the drawn series change.
   samples.value = []
   if (props.snapshot) append(props.snapshot)
 })
@@ -129,6 +157,17 @@ function formatBps(value: number): string {
   if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MiB/s`
   if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB/s`
   return `${Math.round(value)} B/s`
+}
+
+function formatBytes(value: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  let size = Math.max(0, value)
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit += 1
+  }
+  return `${size >= 100 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`
 }
 
 function formatIops(value: number): string {
@@ -144,187 +183,90 @@ function formatIops(value: number): string {
     :empty="empty"
     :refreshable="false"
     empty-title="等待节点数据"
-    empty-reason="节点首次上报后，这里会显示网络和磁盘 IO 的实时曲线。"
-    empty-next="确认节点在线；页面每 10 秒自动刷新。"
+    empty-reason="节点首次上报后，这里会显示网络和磁盘 IO 最近 30 秒的曲线。"
+    empty-next="确认节点在线；节点约每 10 秒上报一次。"
   >
-    <template #tools>
-      <div class="detail-tools">
-        <div class="mode-tabs" role="group" aria-label="详情类型">
-          <button
-            v-for="item in [
-              { key: 'network', label: '网络' },
-              { key: 'disk', label: '磁盘' },
-            ]"
-            :key="item.key"
-            type="button"
-            class="mode-tab"
-            :class="{ active: mode === item.key }"
-            :aria-pressed="mode === item.key"
-            @click="mode = item.key as Mode"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-        <StatusTag class="refresh-tag" tone="success" text="自动刷新 10s" dot />
-      </div>
-    </template>
-
     <div class="detail-controls">
-      <UiSelect
-        v-if="mode === 'network'"
-        v-model="iface"
-        class="detail-select"
-        size="small"
-        :options="ifaceOptions"
-        placeholder="选择网卡"
-      />
-      <UiSelect
-        v-else
-        v-model="selected"
-        class="detail-select"
-        size="small"
-        multiple
-        :options="diskOptions"
-        placeholder="选择磁盘"
-      />
-    </div>
-
-    <div v-if="mode === 'network'" class="stats">
-      <span class="stat"><b>{{ formatBps(ifaceStat.rx_bps) }}</b><small>下行</small></span>
-      <span class="stat"><b>{{ formatBps(ifaceStat.tx_bps) }}</b><small>上行</small></span>
-      <span class="stat"><b>{{ ifaceStat.name }}</b><small>网卡</small></span>
-    </div>
-    <div v-else class="stats">
-      <span class="stat"><b>{{ formatBps(diskTotal.read_bps) }}</b><small>读取</small></span>
-      <span class="stat"><b>{{ formatBps(diskTotal.write_bps) }}</b><small>写入</small></span>
-      <span class="stat"><b>{{ formatIops(diskTotal.read_iops + diskTotal.write_iops) }}</b><small>IOPS</small></span>
-      <span class="stat"><b>{{ diskTotal.await_ms.toFixed(1) }} ms</b><small>平均 await</small></span>
-    </div>
-
-    <MetricChart :points="samples" :series="series" :aria-label="`${title}实时曲线`" />
-
-    <div v-if="mode === 'disk' && selectedDisks.length" class="disk-list">
-      <div v-for="disk in selectedDisks" :key="disk.name" class="disk-row">
-        <strong>{{ disk.name }}</strong>
-        <span>读 {{ formatBps(disk.read_bps) }}</span>
-        <span>写 {{ formatBps(disk.write_bps) }}</span>
-        <span>IOPS {{ formatIops(disk.read_iops + disk.write_iops) }}</span>
-        <span>await {{ (disk.await_ms ?? 0).toFixed(1) }} ms</span>
+      <div class="mode-switch" role="group" aria-label="'详情类型'">
+        <UiButton
+          v-for="item in MODES"
+          :key="item.key"
+          size="small"
+          :type="mode === item.key ? 'primary' : 'outline'"
+          :aria-pressed="mode === item.key"
+          @click="mode = item.key"
+        >
+          {{ item.label }}
+        </UiButton>
+      </div>
+      <div class="detail-range" role="group" aria-labelledby="network-disk-target-label">
+        <span id="network-disk-target-label" class="control-label">{{ mode === 'network' ? '网卡' : '磁盘' }}</span>
+        <UiSelect
+          v-if="mode === 'network'"
+          v-model="iface"
+          class="detail-select"
+          size="small"
+          :options="ifaceOptions"
+          placeholder="全部网卡（汇总）"
+        />
+        <UiSelect
+          v-else
+          v-model="diskName"
+          class="detail-select"
+          size="small"
+          :options="diskOptions"
+          placeholder="全部磁盘（汇总）"
+        />
       </div>
     </div>
+
+    <div :key="mode" class="rate-grid io-enter">
+      <template v-if="mode === 'network'">
+      <div class="rate-card up">
+        <span class="rate-label"><i class="rate-dot up"></i>上行</span>
+        <b>{{ formatBps(ifaceStat.tx_bps) }}</b>
+      </div>
+      <div class="rate-card down">
+        <span class="rate-label"><i class="rate-dot down"></i>下行</span>
+        <b>{{ formatBps(ifaceStat.rx_bps) }}</b>
+      </div>
+      <div class="rate-card">
+        <span class="rate-label">总发送</span>
+        <b>{{ formatBytes(ifaceStat.tx_bytes) }}</b>
+      </div>
+      <div class="rate-card">
+        <span class="rate-label">总接收</span>
+        <b>{{ formatBytes(ifaceStat.rx_bytes) }}</b>
+      </div>
+      </template>
+      <template v-else>
+      <div class="rate-card">
+        <span class="rate-label">读取</span>
+        <b>{{ formatBps(diskStat.read_bps) }}</b>
+      </div>
+      <div class="rate-card">
+        <span class="rate-label">写入</span>
+        <b>{{ formatBps(diskStat.write_bps) }}</b>
+      </div>
+      <div class="rate-card">
+        <span class="rate-label">IOPS</span>
+        <b>{{ formatIops(diskStat.read_iops + diskStat.write_iops) }}</b>
+      </div>
+      <div class="rate-card">
+        <span class="rate-label">平均 await</span>
+        <b>{{ diskStat.await_ms.toFixed(1) }} ms</b>
+      </div>
+      </template>
+    </div>
+
+    <MetricChart
+      :key="`${mode}:${iface}:${diskName}`"
+      :points="samples"
+      :series="series"
+      :ariaLabel="`${title} 最近 30 秒曲线`"
+      sparse-hint="曲线采集中，约 10 秒后出现。"
+    />
   </ChartCard>
 </template>
 
-<style scoped>
-.detail-chart {
-  height: 100%;
-  min-height: var(--size-260);
-}
-
-.detail-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.mode-tabs {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-}
-
-.mode-tab {
-  min-height: var(--control-height-sm);
-  padding: 0 var(--sp-8);
-  border: 0;
-  border-right: 1px solid var(--color-border-2);
-  background: var(--color-bg-2);
-  color: var(--color-text-3);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.mode-tab:last-child {
-  border-right: 0;
-}
-
-.mode-tab.active {
-  background: var(--color-fill-2);
-  color: var(--color-text-1);
-  font-weight: 600;
-}
-
-.detail-controls {
-  margin-bottom: var(--sp-8);
-}
-
-.detail-select {
-  width: var(--size-240);
-  max-width: 100%;
-}
-
-.refresh-tag {
-  margin-left: auto;
-}
-
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-16);
-  margin-bottom: var(--sp-8);
-}
-
-.stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sp-4);
-}
-
-.stat b {
-  font-size: var(--fs-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.stat small {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.disk-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  max-height: var(--size-120);
-  margin-top: var(--sp-8);
-  overflow: auto;
-}
-
-.disk-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-8);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.disk-row strong {
-  color: var(--color-text-2);
-}
-
-@media (max-width: 720px) {
-  .refresh-tag {
-    display: none;
-  }
-
-  .detail-controls {
-    display: flex;
-  }
-
-  .detail-select {
-    width: 100%;
-  }
-}
-</style>
+<style scoped src="./NetworkDiskDetails.css"></style>

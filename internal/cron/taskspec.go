@@ -2,9 +2,8 @@ package cron
 
 // Task parameter validation for the four scheduled-task types.
 //
-// The rules live here, not in the HTTP layer, because three callers must agree:
-// the store (a save), the assistant's tools (a create/update) and the job child
-// (a run). A rule enforced in one place only is a rule the other two can bypass.
+// The rules live here because the store, the assistant's tools and the job
+// child must agree; a rule enforced in one place is one the other two bypass.
 //
 // Nothing here resolves DNS. The static check refuses a literal loopback or
 // link-local address, and the child re-checks every address it actually dials;
@@ -26,17 +25,18 @@ import (
 type TaskType string
 
 const (
-	TypeShell  TaskType = "shell"
-	TypeBackup TaskType = "backup"
-	TypeURL    TaskType = "url"
-	TypeLog    TaskType = "log"
+	TypeShell          TaskType = "shell"
+	TypeBackup         TaskType = "backup"
+	TypeURL            TaskType = "url"
+	TypeLog            TaskType = "log"
+	TypeDatabaseBackup TaskType = "database_backup"
 )
 
 // Params is the typed params object; it is the wire payload as well.
 type Params = protocol.CronTask
 
 // TaskTypes is the closed set the form and the tools advertise.
-var TaskTypes = []TaskType{TypeShell, TypeBackup, TypeURL, TypeLog}
+var TaskTypes = []TaskType{TypeShell, TypeBackup, TypeURL, TypeLog, TypeDatabaseBackup}
 
 // DefaultKeep is how many backup archives a new task retains.
 const DefaultKeep = 7
@@ -60,8 +60,10 @@ func NormalizeParams(p Params) (Params, error) {
 		return normalizeURL(p)
 	case TypeLog:
 		return normalizeLog(p)
+	case TypeDatabaseBackup:
+		return normalizeDatabaseBackup(p)
 	default:
-		return Params{}, fmt.Errorf("type must be shell, backup, url or log")
+		return Params{}, fmt.Errorf("type must be shell, backup, url, log or database_backup")
 	}
 }
 

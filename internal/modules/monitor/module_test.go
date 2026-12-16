@@ -132,6 +132,9 @@ func TestToolsContract(t *testing.T) {
 	want := []string{
 		"monitor.history", "monitor.alerts.list", "monitor.alert_create",
 		"monitor.alert_delete", "monitor.alert_ack",
+		"monitor.overview", "monitor.rule_update", "monitor.channels",
+		"monitor.channel_create", "monitor.channel_update",
+		"monitor.channel_delete", "monitor.channel_test",
 	}
 	if len(tools) != len(want) {
 		t.Fatalf("tools = %d", len(tools))

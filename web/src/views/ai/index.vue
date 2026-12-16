@@ -5,7 +5,7 @@
 // the operator's place.
 import { computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PageHeader, PageShell, UiPageTabs } from '../../components/ui'
+import { PageShell, UiAlert, UiPageTabs } from '../../components/ui'
 import { session } from '../../state'
 import AiAutomationTab from './components/AiAutomationTab.vue'
 import AiModelSettingsCard from './components/AiModelSettingsCard.vue'
@@ -16,8 +16,9 @@ import AiStatsTab from './components/AiStatsTab.vue'
 
 // Model configuration belongs to the assistant it configures, not to the
 // panel-wide settings page: the same Key, Base URL and reasoning parameters are
-// what this page's turns use. The tab is admin-only because /api/ai/* is
-// (internal/api/router.go, moduleAdminOnly).
+// what this page's turns use. The whole page is admin-only because /api/ai/* is
+// (internal/api/router.go, moduleAdminOnly): a viewer/operator used to get a
+// dead page whose every request was a 403 disguised as "读取失败，重试".
 type AiTab = { key: string; title: string; adminOnly?: boolean }
 const TABS: AiTab[] = [
   { key: 'chat', title: '对话' },
@@ -56,13 +57,14 @@ watch(tab, () => {
     :fill="tab === 'chat'"
     class="ai-page"
   >
-    <PageHeader
-      title="AI助手"
-      description="让它查、让它改；写操作必须确认。"
-      compact
-    />
+    <div v-if="!isAdmin" class="ai-forbidden">
+      <UiAlert type="error" title="需要管理员权限">
+        AI 助手只对管理员开放；当前账号没有访问 /api/ai 的权限，重试不会改变这一点。
+      </UiAlert>
+    </div>
 
     <UiPageTabs
+      v-else
       v-model:active-key="tab"
       :items="tabs"
       :fill="tab === 'chat'"
@@ -89,3 +91,9 @@ watch(tab, () => {
     </UiPageTabs>
   </PageShell>
 </template>
+
+<style scoped>
+.ai-forbidden {
+  padding: var(--sp-16);
+}
+</style>

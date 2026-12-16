@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"saopanel/internal/ai/endpoint"
+	"saopanel/internal/store/writer"
 )
 
 // Save is the legacy single-row write: it names kind+base_url+model and lets a
@@ -124,74 +125,59 @@ func normalizeSave(in Save) Save {
 }
 
 // ensureChannel resolves (kind, base_url) to a channel and applies a fresh key
-// when one was supplied. It never clears a stored key.
+// when one was supplied. It never clears a stored key, and it is one statement:
+// a second concurrent Save for the same endpoint must not fail on
+// idx_ai_channels_endpoint (and take the rest of its batch down with it).
 func (s *Service) ensureChannel(ctx context.Context, kind, baseURL, key string) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM ai_channels WHERE kind=? AND base_url=?`,
-		kind, baseURL).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("provider: find channel: %w", err)
-	}
-	now := s.now().UTC().UnixMilli()
-	if errors.Is(err, sql.ErrNoRows) {
-		blob, last, err := s.sealKey(key)
-		if err != nil {
-			return "", err
-		}
-		id = newChannelID()
-		if err := s.w.Exec(ctx, `INSERT INTO ai_channels
-			(id, name, kind, base_url, key_cipher, key_last4, created_at, updated_at)
-			VALUES (?,? ,?,?,?,?,?,?)`, id, "", kind, baseURL, blob, last, now, now); err != nil {
-			return "", fmt.Errorf("provider: create channel: %w", err)
-		}
-		return id, nil
-	}
-	if key == "" {
-		return id, nil
-	}
 	blob, last, err := s.sealKey(key)
 	if err != nil {
 		return "", err
 	}
-	if err := s.w.Exec(ctx, `UPDATE ai_channels SET key_cipher=?, key_last4=?, updated_at=? WHERE id=?`,
-		blob, last, now, id); err != nil {
-		return "", fmt.Errorf("provider: update channel key: %w", err)
+	now := s.now().UTC().UnixMilli()
+	if err := s.w.Exec(ctx, `INSERT INTO ai_channels
+		(id, name, kind, base_url, key_cipher, key_last4, created_at, updated_at)
+		VALUES (?,? ,?,?,?,?,?,?)
+		ON CONFLICT(kind, base_url) DO UPDATE SET
+			key_cipher = CASE WHEN excluded.key_cipher <> '' THEN excluded.key_cipher ELSE key_cipher END,
+			key_last4 = CASE WHEN excluded.key_cipher <> '' THEN excluded.key_last4 ELSE key_last4 END,
+			updated_at = excluded.updated_at`,
+		newChannelID(), "", kind, baseURL, blob, last, now, now); err != nil {
+		return "", fmt.Errorf("provider: save channel: %w", err)
 	}
-	return id, nil
+	return s.channelIDByEndpoint(ctx, kind, baseURL)
 }
 
 // ensureModel inserts or updates the model under a channel. The settings patch
 // keeps unnamed knobs; enabling one model disables the rest (the chat path
-// resolves exactly one).
+// resolves exactly one), and those two writes share one transaction.
 func (s *Service) ensureModel(ctx context.Context, channelID, model string, enabled bool, settings *SettingsPatch) (string, error) {
 	id, found, err := s.modelID(ctx, channelID, model)
 	if err != nil {
 		return "", err
 	}
 	now := s.now().UTC().UnixMilli()
+	var write writer.Stmt
 	if !found {
 		id = newModelID()
 		thinking, effort, ctxTokens, maxOut, _, _, _, _ := settingsForInsert(settings)
-		if err := s.w.Exec(ctx, `INSERT INTO ai_models
+		write = writer.Stmt{Query: `INSERT INTO ai_models
 			(id, channel_id, model, display_name, enabled, thinking, reasoning_effort,
 			 context_tokens, max_output_tokens, created_at, updated_at)
 			VALUES (?,?,?,'',?,?,?,?,?,?,?)`,
-			id, channelID, model, boolInt(enabled), thinking, effort, ctxTokens, maxOut, now, now); err != nil {
-			return "", fmt.Errorf("provider: create model: %w", err)
-		}
+			Args: []any{id, channelID, model, boolInt(enabled), thinking, effort, ctxTokens, maxOut, now, now}}
 	} else {
 		sets := []string{"enabled=?", "updated_at=?"}
 		args := []any{boolInt(enabled), now}
 		appendSettings(&sets, &args, settings)
 		query := "UPDATE ai_models SET " + strings.Join(sets, ", ") + " WHERE id=?"
-		if err := s.w.Exec(ctx, query, append(args, id)...); err != nil {
-			return "", fmt.Errorf("provider: update model: %w", err)
-		}
+		write = writer.Stmt{Query: query, Args: append(args, id)}
 	}
+	stmts := []writer.Stmt{write}
 	if enabled {
-		if err := s.disableOtherModels(ctx, id); err != nil {
-			return "", err
-		}
+		stmts = append(stmts, disableOtherStmt(id, now))
+	}
+	if err := s.w.ExecGroup(ctx, stmts); err != nil {
+		return "", fmt.Errorf("provider: save model: %w", err)
 	}
 	return id, nil
 }
@@ -241,12 +227,15 @@ func (s *Service) setChannelKey(ctx context.Context, id, key string) error {
 	return nil
 }
 
-func (s *Service) disableOtherModels(ctx context.Context, keepID string) error {
-	if err := s.w.Exec(ctx, `UPDATE ai_models SET enabled=0, updated_at=?
-		WHERE enabled=1 AND id<>?`, s.now().UTC().UnixMilli(), keepID); err != nil {
-		return fmt.Errorf("provider: disable other models: %w", err)
+// disableOtherStmt is the "exactly one enabled model" half of an enable write.
+// It is always queued in the same transaction as the write that enables the
+// chosen model: applied apart, a failure leaves two enabled rows and the chat
+// path silently keeps the old model.
+func disableOtherStmt(keepID string, now int64) writer.Stmt {
+	return writer.Stmt{
+		Query: `UPDATE ai_models SET enabled=0, updated_at=? WHERE enabled=1 AND id<>?`,
+		Args:  []any{now, keepID},
 	}
-	return nil
 }
 
 func (s *Service) sealKey(key string) (string, string, error) {

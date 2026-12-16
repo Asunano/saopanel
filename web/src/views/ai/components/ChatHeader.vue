@@ -3,7 +3,7 @@
 // composer (where they apply to the next message); what remains here is the
 // execution target and navigation: history, new chat, and a small overflow menu.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { StatusTag, UiButton } from '../../../components/ui'
+import { UiButton, UiTag } from '../../../components/ui'
 
 defineProps<{
   node: string
@@ -46,25 +46,28 @@ onBeforeUnmount(() => {
   <header ref="root" class="chat-head">
     <div class="left">
       <span class="node-chip" :title="`工具执行节点：${node}`">
-        <span class="node-label">节点</span>{{ node }}
+        <span class="node-dot" aria-hidden="true" />
+        <span class="node-label">节点</span>
+        <span class="node-name">{{ node }}</span>
       </span>
-      <StatusTag v-if="busy" tone="info" text="回答中" dot />
+      <UiTag v-if="busy" size="small" color="arcoblue">回答中</UiTag>
     </div>
     <div class="right">
+      <UiButton class="exec-btn" size="small" @click="emit('context')">执行面板</UiButton>
       <UiButton class="history-btn" size="small" @click="emit('history')">历史</UiButton>
       <UiButton size="small" type="primary" :disabled="busy" @click="emit('new-chat')">
         新对话
       </UiButton>
       <div class="more-wrap">
-        <button
-          type="button"
+        <UiButton
           class="more"
+          size="small"
           aria-label="更多操作"
           :aria-expanded="moreOpen"
           @click="toggleMore"
         >
           ⋯
-        </button>
+        </UiButton>
         <div v-if="moreOpen" class="more-menu">
           <button type="button" class="menu-item" @click="emit('history'); moreOpen = false">
             历史对话

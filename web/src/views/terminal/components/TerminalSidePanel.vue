@@ -2,7 +2,7 @@
 // Server roster and the two empty audit panels. This lives in its own component
 // so the same content can be the desktop sidebar or a phone/tablet drawer
 // without duplicating markup.
-import { EmptyState, StatusTag, UiPageTabs } from '../../../components/ui'
+import { EmptyState, UiPageTabs, UiTag, statusColor } from '../../../components/ui'
 import { nodeList, nodeState } from '../../../composables/useNodeContext'
 
 defineProps<{ tab: string }>()
@@ -25,7 +25,7 @@ const tabs = [
   >
     <template #tab-servers>
       <p class="side-hint">
-        终端由后端选择最近活跃的在线节点打开；这里只展示当前接入的节点状态。
+        顶部“连接目标”可选择本机 root shell、任一 agent 节点或外部 SSH 目标；这里展示当前接入的节点状态。
       </p>
       <p v-if="nodeState.error" class="side-error">{{ nodeState.error }}</p>
       <ul v-if="nodeList.length" class="server-list">
@@ -34,11 +34,9 @@ const tabs = [
             <strong>{{ node.name || node.id }}</strong>
             <span class="mono">{{ node.id }}</span>
           </div>
-          <StatusTag
-            :tone="node.status === 'online' ? 'success' : 'neutral'"
-            :text="node.status === 'online' ? '在线' : '离线'"
-            dot
-          />
+          <UiTag size="small" :color="statusColor(node.status === 'online' ? 'success' : 'neutral')">
+            {{ node.status === 'online' ? '在线' : '离线' }}
+          </UiTag>
         </li>
       </ul>
       <EmptyState

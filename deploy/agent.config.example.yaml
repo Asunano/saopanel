@@ -1,0 +1,54 @@
+# saopanel node agent configuration example.
+#
+# install.sh writes /opt/saopanel/etc/agent/agent.yaml on a node. This file is
+# the same shape, kept for manual installs and for the P8-5 mTLS layout.
+# Permissions: 0600 root:root (the node token lives next to it).
+
+data_dir: /opt/saopanel
+# Control plane endpoint. The agent dials out; it never needs an inbound port
+# for the tunnel path.
+server: wss://panel.example.com/agent
+
+agent:
+  api:
+    enabled: true
+    # loopback | mtls. Loopback is plain HTTP and must bind 127.0.0.1/::1/
+    # localhost. mTLS may bind a routable address, but requires all three TLS
+    # files below; there is no plaintext fallback.
+    transport: loopback
+    listen: "127.0.0.1:7443"
+    token_file: /opt/saopanel/etc/agent/api.token
+
+    # P8-5 backup data plane (panel -> agent direct). Uncomment all of it and
+    # set transport: mtls. The server certificate must contain the SAN the panel
+    # dials (the node's DNS name or IP); the client CA must be the CA that
+    # signed the panel's client certificate. Certificate issuance and revocation
+    # remain deployment work. Replacing the three files is noticed by the next
+    # handshake (mtime/size), and SIGHUP forces the read
+    # (`systemctl reload saopanel-agent`). A bad replacement keeps the previous
+    # certificate and client CA active and is logged; it never disables client
+    # verification or serves plaintext.
+    #
+    # cert_file: /opt/saopanel/etc/agent/api.crt
+    # key_file: /opt/saopanel/etc/agent/api.key
+    # client_ca_file: /opt/saopanel/etc/agent/panel-ca.crt
+    # listen: "0.0.0.0:7443"
+    #
+    # advertise is required when listen binds 0.0.0.0/[::]: 0.0.0.0 is not a
+    # dialable Hello target. It is "host:port" or an https URL, never a path,
+    # query or userinfo, and it must be the name/IP in the server certificate
+    # SAN. It does not change the bind address above.
+    # advertise: node.example.com:7443
+    # advertise: https://node.example.com:7443
+    #
+    # transport: mtls starts no tunnel client: the panel calls this advertised
+    # origin directly with its client certificate.
+
+site:
+  nginx_bin: nginx
+  site_conf_dir: /opt/saopanel/state/site-conf
+  web_root: /opt/saopanel/www
+  log_dir: /opt/saopanel/log/sites
+  site_trash_dir: /opt/saopanel/state/site-trash
+  cert_dir: /opt/saopanel/state/certs
+  acme_root: /opt/saopanel/state/acme

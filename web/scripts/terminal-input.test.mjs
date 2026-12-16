@@ -59,12 +59,16 @@ test('terminal route is registered and the view uses a real WebSocket', () => {
 
 test('terminal stays a fixed full-height workspace with a reachable side panel', () => {
   const view = read('src/views/terminal/index.vue')
+  // P9-4 split the view's styles into terminal.css; bind the file and assert
+  // the layout there instead of looking for CSS inside the SFC.
+  const css = read('src/views/terminal/terminal.css')
+  assert.match(view, /<style scoped src="\.\/terminal.css"><\/style>/)
   assert.match(view, /<PageShell fill>/)
   assert.match(view, /class="terminal-workspace"/)
-  assert.match(view, /class="risk-bar"[\s\S]*?flex: 0 0 auto/)
-  assert.match(view, /\.terminal-workspace \{[\s\S]*?flex: 1/)
+  assert.match(css, /\.risk-bar \{[\s\S]*?flex: 0 0 auto/)
+  assert.match(css, /\.terminal-workspace \{[\s\S]*?flex: 1/)
   assert.match(view, /class="side-jump-group"/)
   assert.match(view, /class="terminal-drawer"/)
-  assert.match(view, /@media \(max-width: 1100px\)/)
-  assert.match(view, /@media \(max-width: 720px\)[\s\S]*?height: 80dvh/)
+  assert.match(css, /@media \(max-width: 1100px\)/)
+  assert.match(css, /@media \(max-width: 720px\)[\s\S]*?height: 80dvh/)
 })

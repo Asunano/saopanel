@@ -5,12 +5,14 @@
 import { computed, ref, watch } from 'vue'
 import {
   EmptyState,
-  StatusTag,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
+  UiTable,
+  UiTag,
   reportError,
+  statusColor,
   toast,
 } from '../../../components/ui'
 import {
@@ -23,6 +25,14 @@ import {
   type ManagedDatabase,
   type ServerDatabaseBackup,
 } from '../../../api/database'
+import DatabaseTransferPanel from './DatabaseTransferPanel.vue'
+import {
+  backupRowKey,
+  backupStateLabel,
+  backupStateTone,
+  size,
+  timeLabel,
+} from './databaseFormat'
 
 const props = withDefaults(
   defineProps<{
@@ -43,12 +53,23 @@ const restoreConfirm = ref('')
 const deleteTarget = ref<ServerDatabaseBackup | null>(null)
 const deleteConfirm = ref('')
 
+// The catalogue id is the addressable key; a legacy row without one still gets
+// a stable key from the backup name. Arco's row-key names a field on the
+// record and is read as record[rowKey], so that key is materialised on the row;
+// a function would give every row the same key.
+const rows = computed(() => backups.value.map((row) => ({ ...row, row_key: backupRowKey(row) })))
+
 const manageable = computed(
   () =>
     props.server.management_mode !== 'readonly' &&
     (props.server.auth_mode === 'socket' || props.server.has_admin_secret),
 )
 const canWrite = computed(() => manageable.value)
+const columns = [
+  { title: '备份文件', dataIndex: 'backup_name', slotName: 'name' },
+  { title: '状态', slotName: 'state', width: 110 },
+  { title: '操作', slotName: 'actions', width: 210, fixed: 'right' as const },
+]
 const restoreValid = computed(
   () => !!restoreTarget.value && restoreConfirm.value.trim() === props.database.name,
 )
@@ -59,7 +80,9 @@ const deleteValid = computed(
 async function load() {
   loading.value = true
   try {
-    const res = await listServerDatabaseBackups(props.server.id, props.database.name)
+    // v1 lists the catalogue by schema id; create, delete, restore and download
+    // all address the same rows by their v1 ids.
+    const res = await listServerDatabaseBackups(props.database.id)
     backups.value = res.backups
     error.value = ''
   } catch (e) {
@@ -74,7 +97,13 @@ async function create() {
   if (!canWrite.value) return
   busy.value = 'create'
   try {
-    const res = await createServerDatabaseBackup(props.server.id, props.database.name)
+    // v1 queues the dump against the schema id; the selected row carries it.
+    const res = await createServerDatabaseBackup(
+      props.server.id,
+      props.database.name,
+      '',
+      props.database,
+    )
     toast.success(`备份任务已提交：${res.backup.backup_name}`)
     await load()
   } catch (e) {
@@ -86,15 +115,11 @@ async function create() {
 
 // The download endpoint is same-origin and sets Content-Disposition. A plain
 // anchor keeps the dump out of JS memory and lets the browser carry the
-// HttpOnly session cookie.
+// HttpOnly session cookie. v1 addresses the archive by its catalogue id.
 function download(b: ServerDatabaseBackup) {
-  if (b.state !== 'ready') return
+  if (b.state !== 'ready' || !b.id) return
   const link = document.createElement('a')
-  link.href = serverDatabaseBackupDownloadURL(
-    props.server.id,
-    props.database.name,
-    b.backup_name,
-  )
+  link.href = serverDatabaseBackupDownloadURL(b.id)
   link.download = b.backup_name
   link.rel = 'noopener'
   document.body.appendChild(link)
@@ -112,13 +137,17 @@ async function doRestore() {
   if (!b || !restoreValid.value) return
   busy.value = 'restore'
   try {
-    await restoreServerDatabaseBackup(
+    // v1 queues a database_import job (202) addressed by the backup id; the
+    // typed database name stays the page's own guard and is not a wire field.
+    const { job } = await restoreServerDatabaseBackup(
       props.server.id,
       props.database.name,
       b.backup_name,
       restoreConfirm.value.trim(),
+      props.database,
+      b,
     )
-    toast.success('恢复任务已提交；失败时任务会尝试用安全 dump 回滚')
+    toast.success(`恢复任务已提交：${job.id}；失败时任务会尝试用安全 dump 回滚`)
     restoreTarget.value = null
     await load()
   } catch (e) {
@@ -138,11 +167,14 @@ async function doDelete() {
   if (!b || !deleteValid.value) return
   busy.value = 'delete'
   try {
+    // The backup row's id is both the v1 path target and its confirm value.
     await deleteServerDatabaseBackup(
       props.server.id,
       props.database.name,
       b.backup_name,
       deleteConfirm.value.trim(),
+      props.database,
+      b,
     )
     toast.success('备份已删除')
     deleteTarget.value = null
@@ -154,40 +186,7 @@ async function doDelete() {
   }
 }
 
-const stateLabels: Record<string, string> = {
-  queued: '排队中',
-  running: '执行中',
-  ready: '可用',
-  failed: '失败',
-  canceled: '已取消',
-  missing: '文件缺失',
-}
-
-function stateLabel(state: string): string {
-  return stateLabels[state] ?? state
-}
-
-function stateTone(state: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-  if (state === 'ready') return 'success'
-  if (state === 'running') return 'info'
-  if (state === 'queued') return 'warning'
-  if (state === 'failed' || state === 'missing') return 'danger'
-  return 'neutral'
-}
-
-function size(bytes: number): string {
-  if (!bytes) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
-}
-
-function when(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
-watch(() => [props.server.id, props.database.name], load, { immediate: true })
+watch(() => [props.server.id, props.database.id], load, { immediate: true })
 </script>
 
 <template>
@@ -204,51 +203,75 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
       <UiButton type="primary" :loading="busy === 'create'" :disabled="!canWrite" @click="create">
         创建备份
       </UiButton>
+      <DatabaseTransferPanel
+        :server="server"
+        :database="database"
+        :can-write="canWrite"
+        @changed="load"
+      />
       <UiButton :loading="loading" @click="load">刷新</UiButton>
       <span class="hint">数据库 {{ database.name }} · {{ database.charset || '默认字符集' }}</span>
     </div>
 
     <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
-    <div v-if="loading" class="hint">正在读取备份…</div>
-    <EmptyState
-      v-else-if="!backups.length"
-      kind="empty"
-      title="暂无备份"
-      reason="这个数据库还没有面板创建的备份文件。"
-      next="创建备份后，可以在这里恢复、下载或删除。"
-      :cta="canWrite ? '创建备份' : ''"
-      :busy="busy === 'create'"
-      @action="create"
-    />
-    <div v-else class="list">
-      <div v-for="b in backups" :key="b.backup_name" class="item">
-        <div class="main">
-          <strong class="mono">{{ b.backup_name }}</strong>
-          <span class="meta">
-            {{ when(b.created_at) }} · {{ size(b.size_bytes) }}
-            <template v-if="b.error_code"> · {{ b.error_code }}</template>
-          </span>
-        </div>
-        <StatusTag :tone="stateTone(b.state)" :text="stateLabel(b.state)" />
-        <UiButton v-if="b.state === 'ready'" size="small" @click="download(b)">
-          下载
-        </UiButton>
-        <UiButton
-          size="small"
-          :disabled="!canWrite || b.state !== 'ready'"
-          @click="openRestore(b)"
-        >
-          恢复
-        </UiButton>
-        <UiButton
-          size="small"
-          status="danger"
-          :disabled="b.state === 'queued' || b.state === 'running'"
-          @click="openDelete(b)"
-        >
-          删除
-        </UiButton>
-      </div>
+    <div class="table-scroll">
+      <UiTable
+        :columns="columns"
+        :data="rows"
+        :loading="loading"
+        :pagination="false"
+        :scroll="{ x: '100%', minWidth: 640 }"
+        row-key="row_key"
+        stripe
+      >
+        <template #name="{ record }">
+          <div class="main">
+            <strong class="mono">{{ record.backup_name }}</strong>
+            <span class="meta">
+              {{ timeLabel(record.created_at) }} · {{ size(record.size_bytes) }}
+              <template v-if="record.error_code"> · {{ record.error_code }}</template>
+            </span>
+          </div>
+        </template>
+        <template #state="{ record }">
+          <UiTag size="small" :color="statusColor(backupStateTone(record.state))">
+            {{ backupStateLabel(record.state) }}
+          </UiTag>
+        </template>
+        <template #actions="{ record }">
+          <div class="row-actions">
+            <UiButton v-if="record.state === 'ready'" size="small" @click="download(record)">
+              下载
+            </UiButton>
+            <UiButton
+              size="small"
+              :disabled="!canWrite || record.state !== 'ready'"
+              @click="openRestore(record)"
+            >
+              恢复
+            </UiButton>
+            <UiButton
+              size="small"
+              status="danger"
+              :disabled="record.state === 'queued' || record.state === 'running'"
+              @click="openDelete(record)"
+            >
+              删除
+            </UiButton>
+          </div>
+        </template>
+        <template #empty>
+          <EmptyState
+            kind="empty"
+            title="暂无备份"
+            reason="这个数据库还没有面板创建的备份文件。"
+            next="创建备份后，可以在这里恢复、下载或删除。"
+            :cta="canWrite ? '创建备份' : ''"
+            :busy="busy === 'create'"
+            @action="create"
+          />
+        </template>
+      </UiTable>
     </div>
 
     <div v-if="closable" class="actions">
@@ -268,7 +291,7 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
         </UiAlert>
         <p class="target mono">{{ restoreTarget?.backup_name }}</p>
         <UiInput v-model="restoreConfirm" :placeholder="database.name" autocomplete="off" />
-        <span class="hint">输入数据库名确认恢复。</span>
+        <span class="hint">输入数据库名确认恢复。同一数据库同时只能有一个导出或恢复任务，冲突时服务端返回 database_busy。</span>
       </div>
       <div class="actions">
         <UiButton @click="restoreTarget = null">取消</UiButton>
@@ -329,7 +352,7 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
 
 .tools,
 .actions,
-.item {
+.row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -341,28 +364,21 @@ watch(() => [props.server.id, props.database.name], load, { immediate: true })
   margin-top: var(--sp-16);
 }
 
-.list {
-  display: flex;
+.row-actions {
+  gap: var(--sp-4);
+}
+
+/* The table owns the frame; this only gives it the remaining height and keeps
+   the horizontal scroll inside the panel. */
+.table-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  flex-direction: column;
   overflow: auto;
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--border-radius-medium);
-}
-
-.item {
-  padding: var(--sp-8);
-  border-bottom: 1px solid var(--color-border-1);
-}
-
-.item:last-child {
-  border-bottom: none;
+  overscroll-behavior-x: contain;
 }
 
 .main {
   display: flex;
-  flex: 1;
   flex-direction: column;
   min-width: 0;
 }

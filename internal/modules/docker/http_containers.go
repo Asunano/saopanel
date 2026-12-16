@@ -27,10 +27,12 @@ func (m *Module) handleContainers(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleInspect is a container read, so it resolves the allowlist like logs and
+// stats do: a container this panel does not manage is not described.
 func (m *Module) handleInspect(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
-		return m.inspectContainer(ctx, id)
+		return m.managedContainer(ctx, id)
 	})
 }
 
@@ -44,12 +46,15 @@ type createRequest struct {
 	Binds   []string `json:"binds,omitempty"`
 	Restart string   `json:"restart,omitempty"`
 	Cmd     []string `json:"cmd,omitempty"`
+	// P11: the host root relative binds resolve against; empty selects the
+	// agent's default under <panel root>/docker/binds/<container>.
+	BindRoot string `json:"bind_root,omitempty"`
 }
 
 func (r createRequest) spec() *protocol.DockerCreateSpec {
 	return &protocol.DockerCreateSpec{
 		Image: r.Image, Name: r.Name, Ports: r.Ports, Env: r.Env,
-		Binds: r.Binds, Restart: r.Restart, Cmd: r.Cmd,
+		Binds: r.Binds, Restart: r.Restart, Cmd: r.Cmd, BindRoot: r.BindRoot,
 	}
 }
 
@@ -119,23 +124,39 @@ func (m *Module) handleRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirm := q.Get("confirm")
-	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
-		return m.removeContainer(ctx, id, confirm, force)
-	})
-}
-
-func (m *Module) handleLogs(w http.ResponseWriter, r *http.Request) {
-	if !m.ready(w, r) {
-		return
-	}
-	id := r.PathValue("id")
-	tail, err := dockerctl.NormalizeTail(r.URL.Query().Get("tail"))
+	removeVolumes, err := parseBoolQuery(q.Get("remove_volumes"))
 	if err != nil {
 		writeDockerError(w, err)
 		return
 	}
 	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
-		return m.logs(ctx, id, tail)
+		return m.removeContainer(ctx, id, confirm, force, removeVolumes)
+	})
+}
+
+// handleLogs is the legacy GET /api/docker/containers/{id}/logs snapshot: one
+// bounded JSON read, no follow. The live view uses the node agent's
+// /api/v1/containers/{id}/logs/stream SSE instead, which the panel proxies
+// without buffering; this route deliberately stays a snapshot so an older
+// client keeps its finite, cache-friendly answer.
+func (m *Module) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if !m.ready(w, r) {
+		return
+	}
+	id := r.PathValue("id")
+	q := r.URL.Query()
+	tail, err := dockerctl.NormalizeTail(q.Get("tail"))
+	if err != nil {
+		writeDockerError(w, err)
+		return
+	}
+	timestamps, err := parseBoolQuery(q.Get("timestamps"))
+	if err != nil {
+		writeDockerError(w, err)
+		return
+	}
+	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
+		return m.logs(ctx, id, tail, timestamps)
 	})
 }
 

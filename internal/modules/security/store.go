@@ -1,71 +1,27 @@
 package security
 
-// The two database reads the baseline performs. They are kept out of
-// baseline.go so that file imports net/http-free SQL only (lint rule 10).
+// Database reads for the baseline, kept out of baseline.go so that file stays
+// net/http-free SQL only (lint rule 10). The certificate section no longer has
+// a read: P7-5 dropped the panel-side catalog (see certificates below).
 
 import (
 	"context"
 	"database/sql"
 	"strings"
-	"time"
 )
 
-func (m *Module) certificates(ctx context.Context, now time.Time) CertificatesStatus {
-	d := m.config()
-	out := CertificatesStatus{Items: []CertificateInfo{}}
-	if d.DB == nil {
-		out.Reason = "面板没有可用的数据库句柄"
-		return out
+// certificates reports that the panel no longer owns the site certificate
+// catalog. P7-5 dropped sp_site_certificates, and the node that owns the site
+// keeps the certificate metadata in its own database (agent-api §7.6). The
+// section keeps its wire shape so the security page still renders, but it must
+// not read the panel database for rows that no longer exist. Reading them from
+// a node is a later BFF/agent integration, not a panel SQL query.
+func (m *Module) certificates() CertificatesStatus {
+	return CertificatesStatus{
+		Available: false,
+		Reason:    "站点证书由节点管理，面板数据库不再保存证书记录",
+		Items:     []CertificateInfo{},
 	}
-	rows, err := d.DB.QueryContext(ctx, `SELECT site_id, primary_domain, status, not_after
-		FROM sp_site_certificates ORDER BY not_after`)
-	if err != nil {
-		if missingTable(err) {
-			out.Reason = "当前数据库没有 sp_site_certificates 表（证书功能尚未迁移）"
-		} else {
-			out.Reason = "读取证书表失败：" + err.Error()
-		}
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item CertificateInfo
-		var notAfter int64
-		if err := rows.Scan(&item.SiteID, &item.Domain, &item.Status, &notAfter); err != nil {
-			out.Reason = "解析证书行失败：" + err.Error()
-			return out
-		}
-		out.Items = append(out.Items, gradeCertificate(item, notAfter, now, &out))
-	}
-	if err := rows.Err(); err != nil {
-		out.Reason = "读取证书表失败：" + err.Error()
-		return out
-	}
-	out.Available = true
-	return out
-}
-
-func gradeCertificate(item CertificateInfo, notAfterMS int64, now time.Time, out *CertificatesStatus) CertificateInfo {
-	if notAfterMS <= 0 {
-		item.Severity = SeverityInfo
-		return item
-	}
-	notAfter := time.UnixMilli(notAfterMS).UTC()
-	item.NotAfter = notAfter.Format(time.RFC3339)
-	item.DaysLeft = int(notAfter.Sub(now).Hours() / 24)
-	item.Severity = SeverityInfo
-	switch {
-	case strings.EqualFold(item.Status, "expired") || item.DaysLeft < 0:
-		out.Expired++
-		item.Severity = SeverityHigh
-	case item.DaysLeft <= 14:
-		out.Expiring++
-		item.Severity = SeverityHigh
-	case item.DaysLeft <= 30:
-		out.Expiring++
-		item.Severity = SeverityMedium
-	}
-	return item
 }
 
 func (m *Module) twoFactor(ctx context.Context) TwoFactorStatus {

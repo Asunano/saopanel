@@ -16,15 +16,6 @@ func TestBaselineAggregatesSourcesAndRisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	notAfter := now.Add(10 * 24 * time.Hour).UnixMilli()
-	_, err = db.SQL().Exec(`INSERT INTO sp_site_certificates
-		(site_id, primary_domain, domains, status, not_after, updated_at)
-		VALUES (?,?,?,?,?,?)`,
-		"site-1", "example.com", `["example.com"]`, "valid", notAfter, now.UnixMilli())
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	procRoot := t.TempDir()
 	writeFixture(t, filepath.Join(procRoot, "net", "tcp"), tcpFixture)
 	m := New(Deps{
@@ -36,16 +27,13 @@ func TestBaselineAggregatesSourcesAndRisks(t *testing.T) {
 	if got.Overall != OverallRisk {
 		t.Fatalf("overall = %q, findings = %+v", got.Overall, got.Findings)
 	}
-	if !got.Certificates.Available || len(got.Certificates.Items) != 1 {
-		t.Fatalf("certificates = %+v", got.Certificates)
-	}
-	if got.Certificates.Expiring != 1 || got.Certificates.Items[0].DaysLeft != 10 {
-		t.Fatalf("expiry grading = %+v", got.Certificates)
+	if got.Certificates.Available || len(got.Certificates.Items) != 0 {
+		t.Fatalf("certificates = %+v, want the section unavailable after P7-5", got.Certificates)
 	}
 	if got.TwoFactor.State != "disabled" {
 		t.Fatalf("two factor = %+v", got.TwoFactor)
 	}
-	for _, code := range []string{"panel.public_bind", "tls.expiring", "firewall.inactive"} {
+	for _, code := range []string{"panel.public_bind", "tls.unavailable", "firewall.inactive"} {
 		if !hasFinding(got.Findings, code) {
 			t.Fatalf("missing %s in %+v", code, got.Findings)
 		}

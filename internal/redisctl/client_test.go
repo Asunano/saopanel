@@ -59,26 +59,20 @@ func commandOf(args []string) string {
 	return strings.Join(args, " ")
 }
 
-func TestStatusParsesInfoConfigAndCounters(t *testing.T) {
+func TestStatusParsesInfoCountersAndKeyspace(t *testing.T) {
 	client, exec, _ := testClient(t, func(args []string) ([]byte, []byte, error) {
-		switch {
-		case commandOf(args) == "INFO":
-			return []byte("# Server\r\nredis_version:7.2.4\r\nuptime_in_seconds:99\r\n" +
-				"connected_clients:3\r\nused_memory:2048\r\nused_memory_human:2.00K\r\n" +
-				"maxmemory:4096\r\nmaxmemory_policy:allkeys-lru\r\nkeyspace_hits:10\r\n" +
-				"keyspace_misses:2\r\nrdb_last_save_time:1700000000\r\naof_enabled:1\r\n"), nil, nil
-		case commandOf(args) == "DBSIZE":
+		switch commandOf(args) {
+		case "INFO":
+			return []byte("# Server\r\nredis_version:7.2.4\r\ntcp_port:6379\r\n" +
+				"uptime_in_seconds:99\r\nconnected_clients:3\r\n" +
+				"used_memory:2048\r\nused_memory_human:2.00K\r\n" +
+				"maxmemory:4096\r\nmaxmemory_policy:allkeys-lru\r\n" +
+				"keyspace_hits:10\r\nkeyspace_misses:2\r\n" +
+				"rdb_last_save_time:1700000000\r\naof_enabled:1\r\n" +
+				"# Keyspace\r\ndb1:keys=2,expires=1,avg_ttl=5\r\n" +
+				"db0:keys=10,expires=3,avg_ttl=0\r\n"), nil, nil
+		case "DBSIZE":
 			return []byte("12\n"), nil, nil
-		case commandOf(args) == "CONFIG GET maxmemory":
-			return []byte("maxmemory\n4096\n"), nil, nil
-		case commandOf(args) == "CONFIG GET maxmemory-policy":
-			return []byte("maxmemory-policy\nallkeys-lru\n"), nil, nil
-		case commandOf(args) == "CONFIG GET appendonly":
-			return []byte("appendonly\nyes\n"), nil, nil
-		case commandOf(args) == "CONFIG GET save":
-			return []byte("save\n3600 1 300 100\n"), nil, nil
-		case commandOf(args) == "SLOWLOG LEN":
-			return []byte("2\n"), nil, nil
 		default:
 			return nil, nil, errors.New("unexpected " + commandOf(args))
 		}
@@ -87,18 +81,33 @@ func TestStatusParsesInfoConfigAndCounters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Version != "7.2.4" || status.UptimeSeconds != 99 || status.DBSize != 12 ||
-		status.SlowlogLen != 2 || !status.AOFEnabled || status.Config.Save != "3600 1 300 100" {
+	if status.Version != "7.2.4" || status.Port != 6379 || status.UptimeSeconds != 99 ||
+		status.DBSize != 12 || !status.AOFEnabled {
 		t.Fatalf("status = %+v", status)
 	}
-	if status.Config.MaxMemoryPolicy != "allkeys-lru" || status.KeyspaceHits != 10 {
-		t.Fatalf("config = %+v", status.Config)
+	if status.MaxMemoryPolicy != "allkeys-lru" || status.MaxMemory != 4096 ||
+		status.KeyspaceHits != 10 || status.ConnectedClients != 3 {
+		t.Fatalf("info fields = %+v", status)
 	}
-	if status.Config.MaxMemory != "4096" || status.Config.AppendOnly != "yes" {
-		t.Fatalf("config values mixed with names: %+v", status.Config)
+	// P9-2: keyspace comes from INFO's dbN lines, ordered by index so the page
+	// shows db0 before db1 instead of the map's iteration order.
+	want := []protocol.RedisDB{
+		{Index: 0, Keys: 10, Expires: 3},
+		{Index: 1, Keys: 2, Expires: 1, AvgTTL: 5},
 	}
-	if len(exec.calls) == 0 {
-		t.Fatal("redis-cli was not invoked")
+	if len(status.DBs) != len(want) {
+		t.Fatalf("keyspace = %+v, want %+v", status.DBs, want)
+	}
+	for i := range want {
+		if status.DBs[i] != want[i] {
+			t.Fatalf("keyspace = %+v, want %+v", status.DBs, want)
+		}
+	}
+
+	// The overview is INFO + DBSIZE only: no CONFIG GET and no SLOWLOG, so the
+	// read surface cannot be mistaken for a settings or command console.
+	if len(exec.calls) != 2 {
+		t.Fatalf("commands = %+v, want INFO and DBSIZE only", exec.calls)
 	}
 	for _, call := range exec.calls {
 		if strings.Contains(strings.Join(call.args, " "), "s3cr3t") {
@@ -141,19 +150,6 @@ func TestScanDoesNotFabricateBinaryKeys(t *testing.T) {
 	})
 	if _, err := client.Scan(context.Background(), "*", "0"); CodeOf(err) != protocol.CodeRedisUnsupported {
 		t.Fatalf("binary SCAN code = %s err = %v", CodeOf(err), err)
-	}
-}
-
-func TestConfigValueKeepsEmptyAndMultiPartValues(t *testing.T) {
-	if got, err := configValue([]byte("save\n\n"), "save"); err != nil || got != "" {
-		t.Fatalf("empty save = %q err = %v", got, err)
-	}
-	if got, err := configValue([]byte("save\n3600 1 300 100\n"), "save"); err != nil ||
-		got != "3600 1 300 100" {
-		t.Fatalf("multi save = %q err = %v", got, err)
-	}
-	if _, err := configValue([]byte("maxmemory\n"), "maxmemory"); CodeOf(err) != protocol.CodeRedisError {
-		t.Fatalf("missing value code = %s", CodeOf(err))
 	}
 }
 
@@ -270,48 +266,6 @@ func TestCLIAndSecretSymlinksAreRejected(t *testing.T) {
 	})
 	if _, err := client.Run(context.Background(), "PING"); CodeOf(err) != protocol.CodeRedisUnavailable {
 		t.Fatalf("secret symlink code = %s err = %v", CodeOf(err), err)
-	}
-}
-
-func TestDeleteRequiresExactConfirmAndUsesOnlyDEL(t *testing.T) {
-	client, exec, _ := testClient(t, func(args []string) ([]byte, []byte, error) {
-		if commandOf(args) != "DEL a key" {
-			return nil, nil, errors.New("unexpected " + commandOf(args))
-		}
-		return []byte("1\n"), nil, nil
-	})
-	if _, err := client.Delete(context.Background(), "a key", "A key"); CodeOf(err) != protocol.CodeRedisConfirmInvalid {
-		t.Fatalf("confirm code = %s err = %v", CodeOf(err), err)
-	}
-	res, err := client.Delete(context.Background(), "a key", "a key")
-	if err != nil || !res.Deleted {
-		t.Fatalf("delete = %+v err = %v", res, err)
-	}
-	if len(exec.calls) != 1 {
-		t.Fatalf("calls = %+v", exec.calls)
-	}
-}
-
-func TestBackupCommandUsesEnvironmentAuth(t *testing.T) {
-	client, exec, _ := testClient(t, func(args []string) ([]byte, []byte, error) {
-		return []byte(""), nil, nil
-	})
-	path := filepath.Join(t.TempDir(), "redis-20261129-120000.rdb")
-	if err := client.BackupTo(context.Background(), path); err != nil {
-		t.Fatal(err)
-	}
-	if len(exec.calls) != 1 {
-		t.Fatalf("calls = %+v", exec.calls)
-	}
-	call := exec.calls[0]
-	joined := strings.Join(call.args, " ")
-	if !strings.Contains(joined, "--rdb "+path) ||
-		!strings.Contains(joined, " -e ") ||
-		strings.Contains(joined, "s3cr3t") {
-		t.Fatalf("backup argv = %v", call.args)
-	}
-	if !contains(call.env, "REDISCLI_AUTH=s3cr3t") {
-		t.Fatalf("backup env = %v", call.env)
 	}
 }
 

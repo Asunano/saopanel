@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import {
-  StatusTag,
   UiButton,
   UiCard,
   UiProgress,
   UiTag,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
-import type { AppView } from '../../../api/appstore'
+import type { AppConflict, AppView } from '../../../api/appstore'
 
-const props = defineProps<{ app: AppView; busy: boolean }>()
+const props = defineProps<{ app: AppView; busy: boolean; conflict?: AppConflict | null }>()
 const emit = defineEmits<{
   (e: 'install', app: AppView): void
   (e: 'upgrade', app: AppView): void
   (e: 'start', app: AppView): void
   (e: 'stop', app: AppView): void
   (e: 'uninstall', app: AppView): void
-  (e: 'cancel', app: AppView): void
   (e: 'details', app: AppView): void
 }>()
 
@@ -63,7 +62,6 @@ const capabilityText: Record<string, string> = {
   net_bind_service: '绑定低端口',
 }
 
-const moreEl = ref<HTMLDetailsElement | null>(null)
 const tone = computed(() => stateToneMap[props.app.state] ?? 'neutral')
 const installed = computed(() => props.app.state !== 'not_installed')
 const canUpgrade = computed(
@@ -85,31 +83,21 @@ const containerTone = computed<StatusTone>(() => {
 function capabilityLabel(value: string): string {
   return capabilityText[value] ?? value
 }
-
-function closeMore() {
-  if (moreEl.value) moreEl.value.open = false
-}
-
-function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
-  closeMore()
-  if (kind === 'start') emit('start', props.app)
-  else if (kind === 'stop') emit('stop', props.app)
-  else if (kind === 'uninstall') emit('uninstall', props.app)
-  else emit('details', props.app)
-}
 </script>
 
 <template>
-  <UiCard :bordered="false" class="app-card">
+  <UiCard class="app-card" fill>
     <div class="head">
       <div class="identity">
         <h2>{{ app.name }}</h2>
         <p :title="app.summary">{{ app.summary || '暂无说明' }}</p>
       </div>
       <div class="tags">
-        <StatusTag :tone="tone" :text="stateText[app.state] ?? app.state" dot />
-        <StatusTag v-if="installed" tone="info" text="已安装" />
-        <StatusTag v-if="canUpgrade" tone="warning" text="可更新" />
+        <UiTag size="small" :color="statusColor(tone)">
+          {{ stateText[app.state] ?? app.state }}
+        </UiTag>
+        <UiTag v-if="installed" size="small" color="arcoblue">已安装</UiTag>
+        <UiTag v-if="canUpgrade" size="small" color="orange">可更新</UiTag>
       </div>
     </div>
 
@@ -123,11 +111,9 @@ function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
       <span v-if="app.container_name" class="mono" :title="app.container_name">
         容器 {{ app.container_name }}
       </span>
-      <StatusTag
-        v-if="dockerApp && app.container_state"
-        :tone="containerTone"
-        :text="containerText[app.container_state] ?? app.container_state"
-      />
+      <UiTag v-if="dockerApp && app.container_state" size="small" :color="statusColor(containerTone)">
+        {{ containerText[app.container_state] ?? app.container_state }}
+      </UiTag>
       <span v-if="app.container_health">健康 {{ app.container_health }}</span>
     </div>
 
@@ -158,6 +144,9 @@ function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
     </div>
 
     <p v-if="app.message" class="message">{{ app.message }}</p>
+    <p v-if="conflict" class="message error">
+      与已安装的 {{ conflict.app.name }} 互斥（{{ capabilityLabel(conflict.capability) }}），只能安装一个；请先卸载 {{ conflict.app.name }}。
+    </p>
     <p v-if="app.container_error" class="message error">
       容器状态读取失败：{{ app.container_error }}
     </p>
@@ -181,14 +170,11 @@ function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
       >
         安装
       </UiButton>
-      <UiButton
-        v-else-if="app.state === 'installing'"
-        size="small"
-        status="danger"
-        :disabled="busy"
-        @click="emit('cancel', app)"
-      >
-        取消安装
+      <!-- v1 has no cancel action (§9.3): an install already queued runs to its
+           end, so the card reports the state instead of offering a button the
+           agent would answer 404 for. -->
+      <UiButton v-else-if="app.state === 'installing'" size="small" disabled>
+        安装中
       </UiButton>
       <UiButton v-else-if="app.state === 'removing'" size="small" disabled>卸载中</UiButton>
       <UiButton
@@ -208,37 +194,17 @@ function pick(kind: 'start' | 'stop' | 'uninstall' | 'details') {
         停止
       </UiButton>
 
-      <details ref="moreEl" class="more">
-        <summary class="more-trigger">更多</summary>
-        <div class="more-menu" role="menu">
-          <button
-            v-if="isService && app.state === 'stopped'"
-            type="button"
-            role="menuitem"
-            @click="pick('start')"
-          >
-            启动
-          </button>
-          <button
-            v-if="isService && app.state === 'running'"
-            type="button"
-            role="menuitem"
-            @click="pick('stop')"
-          >
-            停止
-          </button>
-          <button type="button" role="menuitem" @click="pick('details')">详情</button>
-          <button
-            v-if="installed && app.state !== 'installing' && app.state !== 'removing'"
-            type="button"
-            class="danger"
-            role="menuitem"
-            @click="pick('uninstall')"
-          >
-            卸载
-          </button>
-        </div>
-      </details>
+      <UiButton size="small" type="text" @click="emit('details', app)">详情</UiButton>
+      <UiButton
+        v-if="installed && app.state !== 'installing' && app.state !== 'removing'"
+        size="small"
+        type="text"
+        status="danger"
+        :disabled="locked"
+        @click="emit('uninstall', app)"
+      >
+        卸载
+      </UiButton>
     </div>
   </UiCard>
 </template>

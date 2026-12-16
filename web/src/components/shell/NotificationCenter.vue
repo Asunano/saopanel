@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useShellActivity } from '../../composables/useShellActivity'
-import { StatusTag, UiAlert, UiButton, type StatusTone } from '../ui'
+import { UiAlert, UiButton, UiIcon, UiSpin, UiTag, statusColor, type StatusTone } from '../ui'
 import ShellDrawer from './ShellDrawer.vue'
-import ShellIcon from './ShellIcon.vue'
 import {
   ALERT_PAGE,
   jobKindLabel,
@@ -57,22 +56,34 @@ function go(path: string): void {
   open.value = false
   void router.push(path)
 }
+
+watch(open, (visible) => {
+  if (visible) void refresh()
+})
 </script>
 
 <template>
-  <button
-    type="button"
-    class="nc-trigger"
-    :aria-label="ariaLabel"
-    aria-haspopup="dialog"
-    :aria-expanded="open"
-    @click="open = !open"
-  >
-    <ShellIcon name="bell" :size="17" />
+  <!-- The bell is Arco's small text button. The badge stays a sibling rather than
+       default-slot content: Arco pads a button that has a default slot, so with
+       the badge inside it the control would no longer be the 28px icon button. -->
+  <span class="nc-bell">
+    <UiButton
+      class="nc-trigger"
+      type="text"
+      size="small"
+      :aria-label="ariaLabel"
+      aria-haspopup="dialog"
+      :aria-expanded="open"
+      @click="open = !open"
+    >
+      <template #icon>
+        <UiIcon name="bell" :size="17" />
+      </template>
+    </UiButton>
     <span class="nc-badge" :class="{ 'is-zero': badgeCount === 0 }" aria-hidden="true">
       {{ badgeLabel }}
     </span>
-  </button>
+  </span>
 
   <ShellDrawer
     :open="open"
@@ -93,18 +104,18 @@ function go(path: string): void {
       </template>
     </UiAlert>
 
-    <div
+    <!-- The waiting state is Arco's spin. Its tip keeps the sentence, and UiSpin makes the spinner a
+         status region, which the hand-written role="status" did by hand. -->
+    <UiSpin
       v-if="loading && !runningJobs.length && !openAlerts.length"
       class="nc-state"
-      role="status"
-    >
-      正在读取任务与告警…
-    </div>
+      tip="正在读取任务与告警…"
+    />
 
     <template v-else>
       <section class="nc-section" aria-labelledby="nc-jobs-title">
         <h3 id="nc-jobs-title" class="nc-section-title">
-          <ShellIcon name="task" :size="15" />
+          <UiIcon name="task" :size="15" />
           运行中的任务
         </h3>
         <p v-if="!runningJobs.length" class="nc-empty" role="status">
@@ -121,7 +132,7 @@ function go(path: string): void {
                   {{ jobStatusLabel(job.status) }} · {{ job.progress }}% · {{ job.node || '未指定节点' }}
                 </span>
               </span>
-              <StatusTag tone="info" :text="jobStatusLabel(job.status)" dot />
+              <UiTag size="small" color="arcoblue">{{ jobStatusLabel(job.status) }}</UiTag>
             </button>
           </li>
         </ul>
@@ -129,7 +140,7 @@ function go(path: string): void {
 
       <section class="nc-section" aria-labelledby="nc-alerts-title">
         <h3 id="nc-alerts-title" class="nc-section-title">
-          <ShellIcon name="alert" :size="15" />
+          <UiIcon name="alert" :size="15" />
           最近告警
         </h3>
         <p v-if="!openAlerts.length" class="nc-empty" role="status">
@@ -144,7 +155,9 @@ function go(path: string): void {
                   {{ alert.node_id || '未指定节点' }} · {{ statusLabel(alert.status) }} · {{ timeOf(alert.updated_at) }}
                 </span>
               </span>
-              <StatusTag :tone="severityTone(alert.severity)" :text="severityLabel(alert.severity)" />
+              <UiTag size="small" :color="statusColor(severityTone(alert.severity))">
+                {{ severityLabel(alert.severity) }}
+              </UiTag>
             </button>
           </li>
         </ul>
@@ -158,24 +171,15 @@ function go(path: string): void {
 </template>
 
 <style scoped>
-.nc-trigger {
+.nc-bell {
   position: relative;
-  display: grid;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-2);
-  cursor: pointer;
+  display: inline-flex;
 }
 
-.nc-trigger:hover,
+/* Arco paints the button, its hover and its focus ring. The open state is the
+   one thing the library has no equivalent for, so it is the only rule here. */
 .nc-trigger[aria-expanded='true'] {
   background: var(--color-fill-2);
-  color: var(--color-text-1);
 }
 
 .nc-badge {
@@ -187,7 +191,7 @@ function go(path: string): void {
   padding: 0 var(--sp-4);
   border-radius: var(--border-radius-round);
   background: rgb(var(--danger-6));
-  color: #fff;
+  color: var(--color-white);
   font-size: var(--fs-hint);
   font-variant-numeric: tabular-nums;
   line-height: var(--sp-16);

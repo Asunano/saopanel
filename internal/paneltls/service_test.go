@@ -145,6 +145,11 @@ func TestBadPrivateKeyPermissionsRejected(t *testing.T) {
 	if err := os.WriteFile(keyPath, keyPEM, 0o644); err != nil {
 		t.Fatalf("write key: %v", err)
 	}
+	// The test's premise is a world-readable key. WriteFile masks the mode with
+	// the process umask, and a hardened host runs with 0077, so chmod explicitly.
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatalf("chmod key: %v", err)
+	}
 
 	svc := New(Options{
 		Enabled:    true,

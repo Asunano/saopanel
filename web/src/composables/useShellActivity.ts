@@ -1,4 +1,4 @@
-// One poller for the topbar tray: running jobs from /api/jobs and unclosed
+// One poller for the topbar tray: running jobs from the agent v1 BFF and unclosed
 // alerts from the monitor module. Polling is paused while the document is
 // hidden and the interval is deliberately slow; this is a badge, not a metric
 // dashboard.
@@ -11,13 +11,44 @@ import {
   isOpenAlert,
   isRunningJob,
   type ShellJob,
-  type ShellJobList,
 } from '../components/shell/notificationModel'
 
 export const SHELL_POLL_MS = 30_000
 
 function messageOf(error: unknown): string {
   return describeApiError(error)
+}
+
+interface NodeJob {
+  id: string
+  kind: string
+  target: string
+  node_id: string
+  status: string
+  progress: number
+  message: string
+  created_at: string
+  started_at?: string
+}
+
+interface NodeJobList {
+  ok: boolean
+  data: { items: NodeJob[]; has_more: boolean }
+}
+
+async function listNodeJobs(): Promise<ShellJob[]> {
+  const body = await request<NodeJobList>('/api/v1/jobs?limit=50', {}, 15_000)
+  return (body.data.items ?? []).map((job) => ({
+    id: job.id,
+    kind: job.kind,
+    target: job.target,
+    node: job.node_id,
+    status: job.status,
+    progress: job.progress ?? 0,
+    message: job.message,
+    created_at: job.created_at,
+    started_at: job.started_at,
+  }))
 }
 
 export function useShellActivity() {
@@ -52,12 +83,12 @@ export function useShellActivity() {
     refreshing.value = true
     if (!jobs.value.length && !alerts.value.length) loading.value = true
     const results = await Promise.allSettled([
-      request<ShellJobList>('/api/jobs?limit=50', {}, 15_000),
+      listNodeJobs(),
       listEvents('all', '', 100),
     ])
     const issues: string[] = []
     if (results[0].status === 'fulfilled') {
-      jobs.value = (results[0].value.jobs ?? []).filter(isRunningJob)
+      jobs.value = results[0].value.filter(isRunningJob)
     } else {
       issues.push(`任务：${messageOf(results[0].reason)}`)
     }

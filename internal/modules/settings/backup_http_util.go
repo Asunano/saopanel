@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -63,4 +64,22 @@ func parseObjectLimit(raw string) (int, error) {
 		return 0, fmt.Errorf("limit must be between 1 and %d", maxRemoteObjects)
 	}
 	return n, nil
+}
+
+// buildRemoteObjectList sorts newest-first and applies the caller's limit.
+func buildRemoteObjectList(prefix string, limit int, objects []storage.Object) remoteObjectList {
+	sort.Slice(objects, func(i, j int) bool {
+		if objects[i].Modified.Equal(objects[j].Modified) {
+			return objects[i].Key < objects[j].Key
+		}
+		return objects[i].Modified.After(objects[j].Modified)
+	})
+	total := len(objects)
+	if len(objects) > limit {
+		objects = objects[:limit]
+	}
+	return remoteObjectList{
+		Prefix: prefix, Limit: limit, Count: len(objects),
+		Total: total, Truncated: total > len(objects), Objects: objects,
+	}
 }

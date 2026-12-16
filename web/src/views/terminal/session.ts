@@ -6,6 +6,7 @@ import {
   encodeBase64,
   keySequence,
 } from './input'
+import { terminalWSPath } from './paths'
 
 export type Status = 'idle' | 'connecting' | 'connected' | 'closed' | 'error'
 
@@ -18,6 +19,8 @@ export interface OpenedFrame {
   rows: number
   /** Set for a container session; empty for the host shell. */
   target?: string
+  /** Resolved host working directory; empty for a container session. */
+  cwd?: string
 }
 
 export interface ServerFrame {
@@ -31,6 +34,7 @@ export interface ServerFrame {
   user?: string
   shell?: string
   root?: boolean
+  cwd?: string
   cols?: number
   rows?: number
 }
@@ -111,7 +115,9 @@ export function useTerminalSession(opener?: SessionOpener) {
   const sessionLine = computed(() => {
     const o = opened.value
     if (!o) return '尚未建立会话'
-    return `${o.user}@node · ${o.shell} · ${o.cols}×${o.rows}`
+    const host = o.target || 'node'
+    const where = o.cwd && !o.target ? `${host}:${o.cwd}` : host
+    return `${o.user}@${where} · ${o.shell} · ${o.cols}×${o.rows}`
   })
 
   const atLogin = computed(() => status.value === 'idle' && !output.value)
@@ -142,7 +148,7 @@ export function useTerminalSession(opener?: SessionOpener) {
     try {
       const ticket = opener ? await opener() : await api.terminalSession()
       if (unmounted) return
-      openSocket(ticket.ws_path, ticket.ticket)
+      openSocket(terminalWSPath(ticket.ws_path), ticket.ticket)
     } catch (e) {
       status.value = 'error'
       error.value = e instanceof Error ? e.message : '无法创建终端票据'
@@ -187,6 +193,7 @@ export function useTerminalSession(opener?: SessionOpener) {
         cols: frame.cols ?? cols.value,
         rows: frame.rows ?? rows.value,
         target: frame.target ?? '',
+        cwd: frame.cwd ?? '',
       }
       status.value = 'connected'
       focusTerminal()

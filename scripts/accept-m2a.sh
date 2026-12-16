@@ -1,4 +1,9 @@
 #!/bin/bash
+# HISTORICAL (P7-6, 2026-12): the panel-side /api/jobs queue and the domain
+# modules (site, appstore, cron, file, database, redis, system, logs) were
+# deleted; their old routes now answer 404 and there is no panel job to poll.
+# This file records what was actually run at the time. It must not be re-run
+# against a current panel; live acceptance lives in scripts/accept-p6-*.sh.
 # NOTE (path-model, 2026-11): this script was written and run against the
 # pre-single-root layout (/var/lib/saopanel + /www + /etc/saopanel). Before
 # re-running it on a current panel, read docs/design/path-model.md and map:

@@ -62,7 +62,6 @@ func seedLegacyProviderDB(t *testing.T, path string) {
 		t.Fatalf("open raw: %v", err)
 	}
 	defer raw.Close()
-
 	names, err := migrations.List()
 	if err != nil {
 		t.Fatalf("list migrations: %v", err)
@@ -79,6 +78,8 @@ func seedLegacyProviderDB(t *testing.T, path string) {
 			t.Fatalf("mark %s: %v", name, err)
 		}
 	}
+	createLegacyUsersTable(t, raw)
+	createLegacyAIConversationsTable(t, raw)
 	if _, err := raw.Exec(`CREATE TABLE ai_providers (
 		id TEXT PRIMARY KEY, kind TEXT NOT NULL, base_url TEXT NOT NULL,
 		model TEXT NOT NULL, key_cipher TEXT NOT NULL DEFAULT '',
@@ -88,6 +89,7 @@ func seedLegacyProviderDB(t *testing.T, path string) {
 		context_tokens INTEGER NOT NULL DEFAULT 0, max_output_tokens INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		t.Fatalf("create ai_providers: %v", err)
 	}
+	createLegacyAuditLogsTable(t, raw)
 	rows := []struct {
 		id, kind, base, model, cipher, last string
 		enabled                             int
@@ -103,5 +105,55 @@ func seedLegacyProviderDB(t *testing.T, path string) {
 			r.id, r.kind, r.base, r.model, r.cipher, r.last, r.enabled); err != nil {
 			t.Fatalf("insert legacy row %s: %v", r.id, err)
 		}
+	}
+}
+
+// createLegacyUsersTable gives the fake pre-0040 database the users shape the
+// password migration (0050) alters. The fixture records earlier versions
+// without running their DDL, so this is the one table later migrations read.
+func createLegacyUsersTable(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	if _, err := raw.Exec(`CREATE TABLE users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'admin',
+		created_at INTEGER NOT NULL,
+		last_login_at INTEGER NOT NULL DEFAULT 0,
+		scopes_json TEXT NOT NULL DEFAULT '[]',
+		disabled INTEGER NOT NULL DEFAULT 0,
+		updated_at INTEGER NOT NULL DEFAULT 0)`); err != nil {
+		t.Fatalf("create users: %v", err)
+	}
+}
+
+// createLegacyAIConversationsTable gives the fake pre-0040 database the 0022
+// shape that 0051 alters. The fixture records earlier versions without running
+// their DDL, so every table a later migration touches must exist here.
+func createLegacyAIConversationsTable(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	if _, err := raw.Exec(`CREATE TABLE ai_conversations (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL DEFAULT '',
+		preview TEXT NOT NULL DEFAULT '',
+		model TEXT NOT NULL DEFAULT '',
+		provider TEXT NOT NULL DEFAULT '',
+		items_json TEXT NOT NULL DEFAULT '[]',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL)`); err != nil {
+		t.Fatalf("create ai_conversations: %v", err)
+	}
+}
+
+// createLegacyAuditLogsTable is 0033's shape, which 0046 reads to backfill
+// audit_head. The fixture skips earlier DDL, so the table must exist here.
+func createLegacyAuditLogsTable(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	if _, err := raw.Exec(`CREATE TABLE audit_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+		actor TEXT NOT NULL DEFAULT '', event TEXT NOT NULL,
+		target TEXT NOT NULL DEFAULT '', detail_json TEXT NOT NULL DEFAULT '{}',
+		prev_hash TEXT NOT NULL DEFAULT '', hash TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create audit_logs: %v", err)
 	}
 }

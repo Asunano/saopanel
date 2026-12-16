@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,39 @@ import (
 // file or the complete new one, never a half-written one.
 func (p *Pipeline) write(ctx context.Context, op Op) (string, int64, error) {
 	return writeStream(ctx, op.Path, op.Reader, op.Data, modeOf(op.Mode, 0o644))
+}
+
+// copyTree is the directory-capable copy. It refuses an existing destination:
+// the caller that wants overwrite removes it in a prior op, so the no-clobber
+// rule stays one explicit decision instead of an implicit merge.
+func (p *Pipeline) copyTree(ctx context.Context, op Op) error {
+	info, err := os.Lstat(op.Path)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(op.Dest); err == nil {
+		if !op.Overwrite {
+			return fmt.Errorf("%w: destination already exists: %s", ErrBadOp, op.Dest)
+		}
+		if err := os.RemoveAll(op.Dest); err != nil {
+			return err
+		}
+	}
+	return copyTree(ctx, op.Path, op.Dest, info)
+}
+
+// move is OpMove plus the explicit overwrite decision. os.Rename replaces a
+// file but refuses a non-empty directory, so removing first is what keeps the
+// two cases one contract.
+func (p *Pipeline) move(ctx context.Context, op Op) error {
+	if op.Overwrite {
+		if _, err := os.Lstat(op.Dest); err == nil {
+			if err := os.RemoveAll(op.Dest); err != nil {
+				return err
+			}
+		}
+	}
+	return movePath(ctx, op.Path, op.Dest)
 }
 
 func (p *Pipeline) copy(ctx context.Context, op Op) (string, int64, error) {
@@ -149,4 +183,29 @@ func modeOf(m, fallback os.FileMode) os.FileMode {
 		return fallback
 	}
 	return m.Perm()
+}
+
+// createdPath is the path a create operation produced, or "" for every kind
+// that does not create one. OpChown keeps its own path: its owner is the
+// operation itself, not an inherited default.
+func createdPath(op Op) string {
+	switch op.Kind {
+	case OpWrite, OpMkdir:
+		return op.Path
+	case OpCopy, OpCopyTree, OpRestore:
+		return op.Dest
+	default:
+		return ""
+	}
+}
+
+// applyCreateOwner gives a newly created path the owner a caller asked it to
+// inherit. Both fields negative means "leave the owner alone" — the endpoint
+// does not inherit or the agent is not root. A non-root process cannot chown at
+// all, so it skips instead of failing a write it is otherwise able to do.
+func applyCreateOwner(path string, op Op) error {
+	if path == "" || (op.UID < 0 && op.GID < 0) || os.Geteuid() != 0 {
+		return nil
+	}
+	return restoreOwner(path, op.UID, op.GID)
 }

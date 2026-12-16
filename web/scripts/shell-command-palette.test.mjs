@@ -66,7 +66,8 @@ test('AppShell wires the search entry, Ctrl/Cmd+K and a remount refresh', () => 
   assert.match(shell, /event\.metaKey \|\| event\.ctrlKey/)
   assert.match(shell, /event\.key\.toLowerCase\(\) === 'k'/)
   assert.match(shell, /contentKey\.value \+= 1/)
-  assert.match(shell, /<RouterView :key="contentKey" \/>/)
+  assert.match(shell, /<RouterView v-slot="\{ Component \}">/)
+  assert.match(shell, /<component :is="Component" :key="contentKey" \/>/)
 })
 
 test('palette owns combobox semantics, keyboard navigation and a no-result state', () => {
@@ -135,5 +136,8 @@ test('quick actions expose the six approved entries with menu keyboard support',
   assert.match(menu, /event\.key === 'Escape'/)
   assert.match(menu, /ArrowDown/)
   assert.match(menu, /ArrowUp/)
-  assert.match(menu, /trigger\.value\?\.focus\(\)/)
+  // The trigger is an Arco button (a wrapper component), so the focus goes
+  // back through its root element instead of the ref itself.
+  assert.match(menu, /function focusTrigger\(\)/)
+  assert.match(menu, /trigger\.value\?\.\$el/)
 })

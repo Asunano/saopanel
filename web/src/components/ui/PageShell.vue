@@ -56,11 +56,15 @@ withDefaults(defineProps<{ form?: boolean; fill?: boolean }>(), {
   .page-shell {
     --page-inline-padding: var(--sp-16);
     gap: var(--page-gap);
+    /* A phone with a home indicator still ends inside the safe area: every page
+       (chat composer, terminal, sticky bars) must clear it, not just the ones
+       that remember to add their own inset. */
     padding: var(--sp-16);
+    padding-bottom: calc(var(--sp-16) + env(safe-area-inset-bottom));
   }
 
   .page-shell-fill {
-    padding-bottom: var(--sp-16);
+    padding-bottom: calc(var(--sp-16) + env(safe-area-inset-bottom));
   }
 }
 </style>

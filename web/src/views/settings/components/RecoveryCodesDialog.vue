@@ -14,6 +14,7 @@ import {
   UiInput,
   UiInputPassword,
   UiModal,
+  UiTag,
   toast,
 } from '../../../components/ui'
 
@@ -109,7 +110,7 @@ function messageOf(e: unknown): string {
       <UiAlert type="warning" title="恢复码只显示这一次">
         <p class="hint">旧恢复码已全部失效。请立即保存到离线位置，关闭后无法再次查看。</p>
         <div class="codes">
-          <code v-for="code in codes" :key="code">{{ code }}</code>
+          <UiTag v-for="code in codes" :key="code" class="code-chip">{{ code }}</UiTag>
         </div>
       </UiAlert>
     </template>
@@ -136,11 +137,7 @@ function messageOf(e: unknown): string {
   margin-top: var(--sp-8);
 }
 
-.codes code {
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+.code-chip {
   font-family: var(--font-mono);
 }
 

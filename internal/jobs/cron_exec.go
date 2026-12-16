@@ -27,6 +27,11 @@ func runCronTask(ctx context.Context, spec Spec, rep ReportFunc, logw io.Writer)
 		return runURLCheck(ctx, spec, *c, rep, logw)
 	case cronpkg.TypeLog:
 		return runLogTask(ctx, *c, rep, logw)
+	case cronpkg.TypeDatabaseBackup:
+		// The agent's cron executor intercepts this type before a scope: it
+		// creates a catalogue row and runs the database dump executor. A child
+		// that saw it has no registry and must not guess a command.
+		return fmt.Errorf("cron: database_backup runs in the agent, not the child")
 	default:
 		return fmt.Errorf("cron: unknown task type %q", c.Type)
 	}

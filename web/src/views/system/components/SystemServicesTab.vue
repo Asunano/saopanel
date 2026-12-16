@@ -11,7 +11,6 @@ import {
 } from '../../../api/system'
 import {
   EmptyState,
-  StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
@@ -21,8 +20,11 @@ import {
   UiModal,
   UiSelect,
   UiSkeleton,
+  UiSpin,
   UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
 } from '../../../components/ui'
 import {
@@ -133,9 +135,10 @@ async function run(unit: string, action: ServiceAction, confirm = '') {
     await load()
   } catch (e) {
     const message = describeSystemError(e)
+    // Dialog open: the reason belongs next to its input. Dialog closed: the
+    // failure is one click and gets one toast, not a second inline copy.
     if (confirmOpen.value) confirmError.value = message
-    else error.value = message
-    toast.error(message)
+    else toast.error(message)
   } finally {
     busy.value = ''
   }
@@ -192,16 +195,18 @@ function syncNarrow() {
 </script>
 
 <template>
-  <UiCard :bordered="false" class="system-surface" flush fill>
+  <UiCard class="system-surface" flush fill>
     <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="服务工具栏">
       <template #start>
-        <StatusTag
-          :tone="systemd === null ? 'neutral' : systemd ? 'success' : 'warning'"
-          :text="systemd === null ? 'systemd 状态未知' : systemd ? 'systemd 可用' : 'systemd 不可用'"
-          dot
-        />
-        <span v-if="refreshing && services.length" class="hint">正在刷新服务列表…</span>
+        <UiTag size="small" :color="statusColor(systemd === null ? 'neutral' : systemd ? 'success' : 'warning')">
+          {{ systemd === null ? 'systemd 状态未知' : systemd ? 'systemd 可用' : 'systemd 不可用' }}
+        </UiTag>
+        <!-- The words stay beside Arco's spin; a tip would stack under the icon and grow the toolbar. -->
+        <div v-if="refreshing && services.length" class="hint row">
+          <UiSpin :size="14" />
+          <span>正在刷新服务列表…</span>
+        </div>
       </template>
       <template #end>
         <div class="toolbar-filters">
@@ -214,12 +219,8 @@ function syncNarrow() {
             @keyup.enter="load"
             @clear="load"
           />
-          <div class="service-filter">
-            <UiSelect
-              v-model="state"
-              :options="stateOptions"
-              aria-label="服务状态筛选"
-            />
+          <div class="service-filter" role="group" aria-label="服务状态筛选">
+            <UiSelect v-model="state" :options="stateOptions" />
           </div>
           <UiButton :loading="refreshing" @click="load">查询</UiButton>
         </div>
@@ -258,6 +259,7 @@ function syncNarrow() {
           :scroll="tableScroll"
           :loading="loading"
           row-key="name"
+          :size="narrow ? 'small' : 'large'"
           table-layout-fixed
           stripe
         >
@@ -265,12 +267,9 @@ function syncNarrow() {
             <div class="service-cell">
               <div class="service-name">
                 <strong class="mono" :title="record.name">{{ record.name }}</strong>
-                <StatusTag
-                  v-if="protectedStop(record)"
-                  tone="warning"
-                  text="关键服务"
-                  title="停止或禁用会被后端拒绝；重启需要输入 unit 名称确认。"
-                />
+                <UiTag v-if="protectedStop(record)" size="small" color="orange" title="停止或禁用会被后端拒绝；重启需要输入 unit 名称确认。">
+                  关键服务
+                </UiTag>
               </div>
               <span class="hint">
                 {{ record.description && record.description !== record.name ? record.description : '无描述' }}
@@ -278,11 +277,15 @@ function syncNarrow() {
             </div>
           </template>
           <template #state="{ record }">
-            <StatusTag :tone="activeTone(record.active)" :text="activeLabel(record.active) || '—'" dot />
+            <UiTag size="small" :color="statusColor(activeTone(record.active))">
+              {{ activeLabel(record.active) || '—' }}
+            </UiTag>
             <span class="hint block">{{ record.sub || '—' }}</span>
           </template>
           <template #enabled="{ record }">
-            <StatusTag :tone="enabledTone(record.enabled)" :text="enabledLabel(record.enabled)" />
+            <UiTag size="small" :color="statusColor(enabledTone(record.enabled))">
+              {{ enabledLabel(record.enabled) }}
+            </UiTag>
           </template>
           <template #actions="{ record }">
             <div class="row-actions">
@@ -389,9 +392,7 @@ function syncNarrow() {
 </template>
 
 <style scoped>
-.table-wrap {
-  overflow-x: auto;
-}
+.table-wrap { overflow-x: auto; }
 </style>
 
 <style scoped src="./SystemWorkSurface.css"></style>

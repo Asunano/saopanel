@@ -15,6 +15,7 @@ import (
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/safety/pipeline"
 	"saopanel/internal/core/safety/snapshot"
+	"saopanel/internal/core/sshtargets"
 	"saopanel/internal/core/store"
 	"saopanel/internal/paths"
 	"saopanel/internal/store/writer"
@@ -22,6 +23,7 @@ import (
 
 type core struct {
 	db    *store.DB
+	ssh   *sshtargets.Service
 	w     *writer.Writer
 	pol   *policy.Policy
 	snaps *snapshot.Store
@@ -31,6 +33,9 @@ type core struct {
 }
 
 func (c *core) close() {
+	if c.ssh != nil {
+		c.ssh.CloseAll("panel_shutdown")
+	}
 	if c.audit != nil {
 		c.audit.Close()
 	}
@@ -50,7 +55,9 @@ func openCore(ctx context.Context, b *boot) (*core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	c := &core{db: db}
+	c := &core{db: db, ssh: sshtargets.New(sshtargets.Options{
+		DB: db.SQL(), KeyPath: paths.SSHKey(), Logger: b.logger,
+	})}
 	w, err := writer.Open(db.SQL(), writer.Options{Logger: b.logger})
 	if err != nil {
 		c.close()
@@ -68,6 +75,7 @@ func openCore(ctx context.Context, b *boot) (*core, error) {
 		Logger:        b.logger,
 		ArchiveDir:    filepath.Join(paths.Log(), "audit"),
 		RetentionDays: auditCfg.AuditRetentionDays,
+		PanelID:       b.cfg.Panel.ID,
 	})
 	if err != nil {
 		c.close()

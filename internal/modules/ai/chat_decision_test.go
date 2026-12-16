@@ -17,8 +17,7 @@ func (l *decisionLoop) Turn(context.Context, string, ailp.TurnInput, ailp.Emitte
 	return ailp.TurnResult{}, nil
 }
 
-func (l *decisionLoop) Resume(_ context.Context, _ string, decision string,
-	emit ailp.Emitter) (ailp.TurnResult, error) {
+func (l *decisionLoop) Resume(_ context.Context, _ string, decision string, _ string, emit ailp.Emitter) (ailp.TurnResult, error) {
 	l.decisions = append(l.decisions, decision)
 	emit("done", map[string]any{"session_id": "sess_test", "finish_reason": "stop"})
 	return ailp.TurnResult{SessionID: "sess_test"}, nil

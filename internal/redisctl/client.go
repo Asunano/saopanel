@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 
 	"saopanel/pkg/protocol"
@@ -16,21 +17,37 @@ type Executor interface {
 	Run(ctx context.Context, name string, args []string, env []string) (stdout, stderr []byte, err error)
 }
 
+// RemoteTarget is one stored remote Redis TCP endpoint. An empty Password
+// means the server has no authentication and no REDISCLI_AUTH is set.
+type RemoteTarget struct {
+	Host     string
+	Port     int
+	Password string
+}
+
 // Options describe one Redis installation. The agent supplies the fixed
-// layout paths; tests point them at a fixture.
+// layout paths; tests point them at a fixture. Host/Port/Password or Remote
+// select the remote TCP client instead of the local socket.
 type Options struct {
 	CLI        string
 	Socket     string
 	SecretPath string
 	Executor   Executor
+	Host       string
+	Port       int
+	Password   string
+	Remote     bool
 }
 
-// Client talks to one local Redis socket through the packaged CLI.
+// Client talks to one local Redis socket or one remote TCP target through the
+// packaged CLI.
 type Client struct {
 	cli        string
 	socket     string
 	secretPath string
 	exec       Executor
+	db         int
+	remote     *RemoteTarget
 }
 
 // SecretPath reports the credential file path this client reads. It returns
@@ -38,13 +55,43 @@ type Client struct {
 // shared data slot is used.
 func (c *Client) SecretPath() string { return c.secretPath }
 
+// SocketPath reports the Unix socket this client talks to. The panel page shows
+// it as read-only connection information; it is never accepted from a request.
+func (c *Client) SocketPath() string { return c.socket }
+
 // NewClient performs no I/O: a missing Redis is reported by the first command
 // as redis_cli_missing/redis_unavailable.
 func NewClient(o Options) *Client {
-	return &Client{
+	c := &Client{
 		cli: o.CLI, socket: o.Socket, secretPath: o.SecretPath,
 		exec: o.Executor,
 	}
+	if o.Remote || o.Host != "" {
+		c.remote = &RemoteTarget{Host: o.Host, Port: o.Port, Password: o.Password}
+		c.socket = ""
+		c.secretPath = ""
+	}
+	return c
+}
+
+// NewRemoteClient builds a client bound to a remote TCP target. The local
+// socket and secret path are never consulted for it.
+func NewRemoteClient(o Options) *Client {
+	o.Remote = true
+	return NewClient(o)
+}
+
+// RemoteClient returns a shallow copy bound to host:port with the caller's
+// password, sharing the packaged CLI path and executor of the receiver. The
+// local socket and secret path are cleared so remote auth never reads
+// redis.pass.
+func (c *Client) RemoteClient(host string, port int, password string) *Client {
+	copied := *c
+	copied.remote = &RemoteTarget{Host: host, Port: port, Password: password}
+	copied.socket = ""
+	copied.secretPath = ""
+	copied.db = 0
+	return &copied
 }
 
 // Run executes one Redis command. args are passed directly to redis-cli; no
@@ -75,38 +122,76 @@ func (c *Client) runJSON(ctx context.Context, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// BackupTo asks redis-cli to stream a consistent RDB into path.
+// BackupTo asks redis-cli to stream a consistent RDB into path. The target is
+// the socket or the remote -h/-p endpoint; an RDB snapshot covers every
+// database of the instance.
 func (c *Client) BackupTo(ctx context.Context, path string) error {
 	if strings.TrimSpace(path) == "" {
 		return Coded(protocol.CodeRedisBackupFailed, "Redis 备份临时文件为空")
 	}
-	args := []string{"-s", c.socket, "-e", "--no-auth-warning", "--rdb", path}
+	args := append(c.targetArgs(), "-e", "--no-auth-warning", "--rdb", path)
 	_, err := c.invoke(ctx, args)
 	return err
 }
 
+// targetArgs selects -s for the local instance and -h/-p for a remote target.
+func (c *Client) targetArgs() []string {
+	if c.remote != nil {
+		return []string{"-h", c.remote.Host, "-p", strconv.Itoa(c.remote.Port)}
+	}
+	return []string{"-s", c.socket}
+}
+
 func (c *Client) commandArgs(mode string, args ...string) []string {
-	out := []string{"-s", c.socket, "-e", "--no-auth-warning", mode}
+	out := c.targetArgs()
+	if c.db > 0 {
+		out = append(out, "-n", strconv.Itoa(c.db))
+	}
+	out = append(out, "-e", "--no-auth-warning", mode)
 	return append(out, args...)
+}
+
+// atDB returns a shallow copy of the client bound to db. The executor is an
+// interface value and is safe to share; SecretPath/SocketPath stay identical.
+func (c *Client) atDB(db int) *Client {
+	copied := *c
+	copied.db = db
+	return &copied
 }
 
 func (c *Client) invoke(ctx context.Context, args []string) ([]byte, error) {
 	if err := c.checkCLI(); err != nil {
 		return nil, err
 	}
-	secret, err := c.readSecret()
+	env, secret, err := c.authEnv()
 	if err != nil {
 		return nil, err
 	}
 	if c.exec == nil {
 		return nil, Coded(protocol.CodeRedisUnavailable, "Redis 执行器未初始化")
 	}
-	env := []string{"REDISCLI_AUTH=" + secret, "LC_ALL=C"}
 	stdout, stderr, runErr := c.exec.Run(ctx, c.cli, args, env)
 	if runErr != nil {
 		return nil, executeError(ctx, runErr, stderr, secret)
 	}
 	return stdout, nil
+}
+
+// authEnv returns the environment for one remote-cli invocation and the
+// secret to redact from stderr. Local clients read redis.pass; remote clients
+// use their own password and never touch the file.
+func (c *Client) authEnv() ([]string, string, error) {
+	if c.remote != nil {
+		if c.remote.Password == "" {
+			return []string{"LC_ALL=C"}, "", nil
+		}
+		return []string{"REDISCLI_AUTH=" + c.remote.Password, "LC_ALL=C"}, c.remote.Password, nil
+	}
+	secret, err := c.readSecret()
+	if err != nil {
+		return nil, "", err
+	}
+	return []string{"REDISCLI_AUTH=" + secret, "LC_ALL=C"}, secret, nil
 }
 
 func (c *Client) checkCLI() error {
@@ -143,7 +228,10 @@ func executeError(ctx context.Context, runErr error, stderr []byte, secret strin
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return Coded(protocol.CodeRedisTimeout, "Redis 操作超时")
 	}
-	msg := safeText(strings.ReplaceAll(string(stderr), secret, "***"))
+	msg := safeText(string(stderr))
+	if secret != "" {
+		msg = safeText(strings.ReplaceAll(string(stderr), secret, "***"))
+	}
 	lower := strings.ToLower(msg)
 	switch {
 	case strings.Contains(lower, "noauth"),

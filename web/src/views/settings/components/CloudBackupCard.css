@@ -16,10 +16,13 @@
   line-height: 1.5;
 }
 
+/* The saved configuration reads as label/value pairs on the section's own
+   surface; Arco ships this shape as descriptions, so nothing here draws a
+   second box. */
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--sp-8);
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--sp-8) var(--sp-16);
   margin: var(--sp-16) 0;
 }
 
@@ -28,9 +31,6 @@
   flex-direction: column;
   gap: var(--sp-4);
   min-width: 0;
-  padding: var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
 .fact-label {
@@ -43,49 +43,10 @@
   overflow-wrap: anywhere;
 }
 
-.settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin-top: var(--sp-16);
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: var(--sp-16);
-}
-
-.subsection,
-.objects {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin-top: var(--sp-8);
-  padding-top: var(--sp-16);
-  border-top: 1px solid var(--color-border-2);
-}
-
 .subtitle {
   margin: 0;
   font-size: var(--fs-section);
   font-weight: 600;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--sp-8);
-  padding-top: var(--sp-8);
-}
-
-.objects-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8) var(--sp-16);
 }
 
 .object-controls {
@@ -98,10 +59,11 @@
 .object-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
   min-width: 0;
 }
 
+/* Rows keep the settings rows' own divider instead of a pill: the surface is
+   the section's, the row is only a line of data. */
 .object-row {
   display: flex;
   flex-wrap: wrap;
@@ -109,9 +71,12 @@
   justify-content: space-between;
   gap: var(--sp-4) var(--sp-12);
   min-width: 0;
-  padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--color-border-1);
+}
+
+.object-row:last-child {
+  border-bottom: 0;
 }
 
 .mono {
@@ -131,14 +96,6 @@
 }
 
 @media (max-width: 520px) {
-  .actions {
-    justify-content: stretch;
-  }
-
-  .action-button {
-    flex: 1 1 180px;
-  }
-
   .object-controls {
     width: 100%;
   }

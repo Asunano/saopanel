@@ -196,7 +196,7 @@ async function run(op: Op, app: AppView) {
   <UiModal :visible="visible" :title="title" :width="720" :footer="false" @cancel="emit('close')">
     <div class="service">
       <nav class="service-nav">
-        <UiMenu :selected-keys="[section]" @menu-item-click="select">
+        <UiMenu :selected-keys="[section]" @menu-item-click="(key) => select(String(key))">
           <UiMenuItem v-for="item in sections" :key="item.key">{{ item.title }}</UiMenuItem>
         </UiMenu>
       </nav>

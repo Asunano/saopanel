@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saopanel · 站点管理三套 UI 方案</title>
+<style>
+  :root {
+    --primary:#165dff; --primary-1:rgba(22,93,255,.1); --success:#00b42a;
+    --warning:#ff7d00; --danger:#f53f3f; --text:#1d2129; --text-2:#4e5969;
+    --text-3:#86909c; --border:#e5e6eb; --border-2:#c9cdd4; --fill:#f7f8fa;
+    --bg:#f2f3f5; --card:#fff; --radius:8px;
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);
+    --font:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box} html,body{margin:0}
+  body{background:#e9ebef;color:var(--text);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased}
+  h1,h2,h3,h4,p{margin:0} button{font:inherit;color:inherit;cursor:pointer} a{color:var(--primary);text-decoration:none}
+  .doc-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;max-width:1440px;margin:0 auto;padding:26px 24px 14px}
+  .doc-head h1{font-size:20px;font-weight:650}.doc-head p{margin-top:4px;color:var(--text-3);font-size:12px}
+  .doc-head code{font-family:var(--mono);font-size:11px}
+  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .doc-label{color:var(--text-3);font-size:12px}
+  .seg{display:inline-flex;overflow:hidden;border:1px solid var(--border-2);border-radius:999px;background:#fff}
+  .seg button{min-height:32px;padding:0 14px;border:0;border-right:1px solid var(--border);background:transparent;color:var(--text-2);font-size:13px}
+  .seg button:last-child{border-right:0}.seg button[aria-selected="true"]{background:var(--primary);color:#fff}
+  .seg button:hover:not([aria-selected="true"]){background:var(--fill)}
+  .page-view{display:none}.page-view.is-active{display:block}
+  .stage{max-width:1360px;margin:0 auto;padding:0 24px 12px}
+  .frame{container-type:inline-size;overflow:hidden;border-radius:16px;background:#fff;box-shadow:0 18px 60px rgba(16,24,40,.14);border:1px solid var(--border)}
+  .frame.phone{width:390px;margin:0 auto}
+  .app{display:flex;min-height:760px}
+  .rail{display:flex;width:56px;flex:0 0 56px;flex-direction:column;align-items:center;gap:6px;padding:14px 0;border-right:1px solid var(--border);background:#fff}
+  .rail-mark{display:grid;width:28px;height:28px;margin-bottom:8px;place-items:center;border-radius:8px;background:var(--primary);color:#fff;font-size:12px;font-weight:700}
+  .rail-item{display:grid;width:34px;height:34px;place-items:center;border-radius:8px;color:var(--text-3)}
+  .rail-item.on{background:var(--primary-1);color:var(--primary)}
+  .rail-dot{width:14px;height:14px;border:2px solid currentColor;border-radius:4px}
+  .main{display:flex;min-width:0;flex:1;flex-direction:column}
+  .topbar{display:flex;flex:0 0 56px;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--border);background:#fff}
+  .icon-btn{display:grid;width:32px;height:32px;place-items:center;border:0;border-radius:8px;background:transparent;color:var(--text-2)}
+  .icon-btn:hover{background:var(--fill)}
+  .search{display:flex;width:220px;height:30px;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--border);border-radius:8px;color:var(--text-3);font-size:12px}
+  .node-chip{display:inline-flex;height:30px;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--border-2);border-radius:999px;color:var(--text-2);font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--success)}
+  .dot.warn{background:var(--warning)}.dot.bad{background:var(--danger)}.dot.blue{background:var(--primary)}
+  .topbar-spacer{flex:1}
+  .content{min-width:0;flex:1;overflow:auto;padding:18px 22px 24px}
+
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .page-head h2{font-size:19px;font-weight:650}.page-head .sub{color:var(--text-3);font-size:12px}
+  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .btn{display:inline-flex;min-height:30px;align-items:center;justify-content:center;gap:6px;padding:0 12px;border:1px solid var(--border-2);border-radius:7px;background:#fff;color:var(--text);font-size:12px;white-space:nowrap}
+  .btn:hover{border-color:var(--primary);color:var(--primary)}
+  .btn.primary{border-color:var(--primary);background:var(--primary);color:#fff}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--text-2)}
+  .btn.small{min-height:26px;padding:0 9px;font-size:12px}
+  .tag{display:inline-flex;min-height:20px;align-items:center;gap:4px;padding:0 7px;border:1px solid var(--border-2);border-radius:999px;color:var(--text-2);font-size:11px;white-space:nowrap}
+  .tag.success{border-color:rgba(0,180,42,.25);background:rgba(0,180,42,.1);color:var(--success)}
+  .tag.warning{border-color:rgba(255,125,0,.25);background:rgba(255,125,0,.1);color:var(--warning)}
+  .tag.danger{border-color:rgba(245,63,63,.25);background:rgba(245,63,63,.1);color:var(--danger)}
+  .tag.info{border-color:rgba(22,93,255,.22);background:var(--primary-1);color:var(--primary)}
+  .tag.neutral{background:var(--fill)}.muted{color:var(--text-3);font-size:12px}.mono{font-family:var(--mono);font-size:12px}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .kpi{padding:11px 13px;border:1px solid var(--border);border-radius:8px;background:#fff;box-shadow:var(--shadow)}
+  .kpi span{display:block;color:var(--text-3);font-size:11px}
+  .kpi b{display:block;margin-top:4px;font-size:20px;font-variant-numeric:tabular-nums}
+  .kpi b small{font-size:11px;font-weight:400;color:var(--text-3)}
+  .filter-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+  .tabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:8px;background:var(--fill)}
+  .tabs button{min-height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--text-2);font-size:12px}
+  .tabs button.on{background:#fff;color:var(--text);box-shadow:var(--shadow);font-weight:600}
+  .filter-row .spacer{flex:1}
+  .input{display:flex;height:30px;align-items:center;padding:0 10px;border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:12px;background:#fff;min-width:200px}
+
+  .card{min-width:0;border:1px solid var(--border);border-radius:8px;background:#fff;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border)}
+  .card-head h3{font-size:14px;font-weight:620}
+  .card-body{padding:14px}
+  .table{width:100%;border-collapse:collapse;table-layout:fixed}
+  .table th,.table td{padding:9px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .table th{background:var(--fill);color:var(--text-3);font-size:11px;font-weight:500}
+  .table td{font-size:12px}.table tr:last-child td{border-bottom:0}
+  .table .right{text-align:right}
+  .site-cell{display:flex;min-width:0;flex-direction:column;gap:2px}
+  .site-name{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+  .domains{color:var(--text-3);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+  .path{font-family:var(--mono);font-size:11px;color:var(--text-2)}
+  .pager{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--border);color:var(--text-3);font-size:12px}
+
+  /* B cards */
+  .site-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:stretch}
+  .site-card{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:8px;background:#fff;box-shadow:var(--shadow)}
+  .site-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .site-avatar{display:grid;width:32px;height:32px;flex:none;place-items:center;border-radius:8px;background:var(--primary-1);color:var(--primary);font-weight:700;font-size:12px}
+  .site-card h3{font-size:14px;font-weight:650}
+  .site-card .domains{white-space:normal;line-height:1.5}
+  .facts{display:flex;flex-wrap:wrap;gap:6px;color:var(--text-3);font-size:11px}
+  .card-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}
+
+  /* C split */
+  .split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;min-height:560px}
+  .list-pane{border:1px solid var(--border);border-radius:8px;background:#fff;box-shadow:var(--shadow);overflow:hidden}
+  .list-head{padding:12px;border-bottom:1px solid var(--border)}
+  .list-body{padding:8px;overflow:auto;max-height:640px}
+  .site-row{display:flex;align-items:flex-start;gap:8px;padding:9px 8px;border-radius:7px;cursor:pointer}
+  .site-row:hover{background:var(--fill)}.site-row.on{background:var(--primary-1)}
+  .site-row-main{min-width:0;flex:1}
+  .site-row strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .site-row small{display:block;color:var(--text-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .detail-pane{border:1px solid var(--border);border-radius:8px;background:#fff;box-shadow:var(--shadow);overflow:hidden}
+  .detail-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px;border-bottom:1px solid var(--border)}
+  .detail-head h3{font-size:17px;font-weight:650}
+  .detail-tabs{display:flex;gap:14px;padding:0 14px;border-bottom:1px solid var(--border);overflow-x:auto}
+  .detail-tabs button{min-height:40px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-2);font-size:12px}
+  .detail-tabs button.on{border-bottom-color:var(--primary);color:var(--primary);font-weight:600}
+  .detail-body{padding:14px}
+  .fact-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+  .fact-grid dt{color:var(--text-3);font-size:11px}.fact-grid dd{margin:3px 0 0;font-size:13px;font-weight:500}
+
+  /* modal / drawer */
+  .scrim{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(29,33,41,.45);backdrop-filter:blur(2px)}
+  .scrim.show{display:flex}
+  .modal{position:relative;display:flex;width:min(760px,94vw);max-height:88vh;flex-direction:column;border-radius:10px;background:#fff;box-shadow:0 24px 64px rgba(0,0,0,.22);overflow:hidden}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border)}
+  .modal-head h3{font-size:16px;font-weight:650}.modal-body{overflow:auto;padding:16px}
+  .modal-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--fill)}
+  .modal-foot .hint{color:var(--text-3);font-size:11px}
+  .two-col{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}
+  .form{display:flex;flex-direction:column;gap:12px}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .label{color:var(--text-2);font-size:12px;font-weight:500}
+  .req{color:var(--danger)}
+  .hint{color:var(--text-3);font-size:11px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;padding:6px;border:1px solid var(--border-2);border-radius:7px;background:#fff}
+  .chip{display:inline-flex;min-height:22px;align-items:center;gap:4px;padding:0 7px;border-radius:5px;background:var(--primary-1);color:var(--primary);font-size:11px}
+  .chip button{border:0;background:transparent;color:inherit;padding:0}
+  .runtime-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .runtime-card{padding:9px;border:1px solid var(--border-2);border-radius:7px;background:#fff;text-align:left;font-size:12px}
+  .runtime-card.on{border-color:var(--primary);background:var(--primary-1);color:var(--primary)}
+  .runtime-card small{display:block;margin-top:2px;color:var(--text-3);font-size:10px}
+  .preview{position:sticky;top:0;border:1px solid var(--border);border-radius:8px;background:var(--fill);overflow:hidden}
+  .preview-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-3)}
+  .preview pre{margin:0;padding:10px;max-height:380px;overflow:auto;font:11px/1.6 var(--mono);color:var(--text-2);white-space:pre-wrap}
+  .steps{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+  .step{display:flex;align-items:center;gap:6px;color:var(--text-3);font-size:12px}
+  .step b{display:grid;width:22px;height:22px;place-items:center;border-radius:50%;background:var(--fill);color:var(--text-3);font-size:11px}
+  .step.on{color:var(--text)}.step.on b{background:var(--primary);color:#fff}
+  .step.done b{background:rgba(0,180,42,.15);color:var(--success)}
+  .step-line{width:28px;height:1px;background:var(--border-2)}
+  .summary{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--fill)}
+  .summary-row{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+  .summary-row span:first-child{color:var(--text-3)}
+  .drawer{position:fixed;top:0;right:0;bottom:0;z-index:90;display:none;width:min(480px,94vw);flex-direction:column;background:#fff;box-shadow:-12px 0 40px rgba(0,0,0,.16)}
+  .drawer.show{display:flex}
+  .drawer .modal-head{padding:14px 16px}
+  .drawer .modal-body{flex:1}
+
+  /* annotations */
+  .num{display:inline-grid;width:17px;height:17px;margin-left:6px;place-items:center;border-radius:50%;background:var(--primary);color:#fff;font-size:10px;font-weight:700;vertical-align:2px}
+  .stage-tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 24px 0}
+  .change{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:11px}
+  .change.new{background:rgba(0,180,42,.1);color:var(--success)}
+  .change.merge{background:rgba(22,93,255,.1);color:var(--primary)}
+  .change.move{background:rgba(255,125,0,.12);color:var(--warning)}
+  .notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;max-width:1360px;margin:14px auto 0;padding:0 24px 28px}
+  .note{display:flex;gap:9px;color:var(--text-2);font-size:12px;line-height:1.6}
+  .note b{display:grid;width:18px;height:18px;flex:0 0 18px;margin-top:1px;place-items:center;border-radius:50%;background:var(--primary);color:#fff;font-size:10px}
+
+  @container (max-width:900px){
+    .rail{display:none}.topbar{padding:0 12px;gap:6px}.search{display:none}
+    .content{padding:12px}.page-head h2{font-size:18px}
+    .kpis{grid-template-columns:repeat(2,1fr);gap:8px}
+    .table .hide-sm{display:none}.table th,.table td{padding:8px 6px}
+    .site-grid{grid-template-columns:minmax(0,1fr)}
+    .split{grid-template-columns:minmax(0,1fr);min-height:0}.list-pane{display:none}
+    .two-col{grid-template-columns:minmax(0,1fr)}.preview{position:static}
+    .notes{grid-template-columns:minmax(0,1fr);padding:0 16px 22px}
+    .stage{padding:0 10px 8px}.frame{border-radius:12px}
+    .modal{width:96vw;max-height:94vh}.modal-foot{flex-wrap:wrap}
+  }
+  @media(max-width:900px){.doc-head{padding:18px 16px 12px}.notes{grid-template-columns:minmax(0,1fr);padding:0 16px 22px}}
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div><h1>saopanel · 站点管理三套 UI 方案</h1><p>含新建站点弹窗的三种形态；静态原型见 <code>docs/design/site-ui-review.md</code>。</p></div>
+  <div class="controls">
+    <span class="doc-label">方案</span>
+    <div class="seg" id="scheme-switch" role="tablist" aria-label="方案">
+      <button type="button" role="tab" aria-selected="true" data-scheme="a">A 运维表格</button>
+      <button type="button" role="tab" aria-selected="false" data-scheme="b">B 卡片墙</button>
+      <button type="button" role="tab" aria-selected="false" data-scheme="c">C 主从工作台</button>
+    </div>
+    <span class="doc-label">宽度</span>
+    <div class="seg" id="view-switch" role="group" aria-label="视口">
+      <button type="button" aria-pressed="true" data-view="desktop">桌面</button>
+      <button type="button" aria-pressed="false" data-view="phone">手机</button>
+    </div>
+  </div>
+</header>
+
+<!-- A -->
+<section class="page-view is-active" data-view="a">
+  <div class="stage-tags"><span class="change merge">表格主键改为站点+域名</span><span class="change new">KPI 条</span><span class="change new">双栏创建弹窗</span><span class="change move">配置实时预览</span></div>
+  <div class="stage"><div class="frame" data-frame>
+    <div class="app"><aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item on"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div></aside>
+      <div class="main"><div class="topbar"><button class="icon-btn">≡</button><div class="search">⌕ 搜索页面、操作…</div><div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div><button class="icon-btn">◐</button><button class="icon-btn">◔</button></div>
+        <div class="content">
+          <div class="page-head"><div><h2>网站</h2><p class="sub">站点、证书、备份与 nginx 接管状态</p></div><div class="actions"><button class="btn">回收站</button><button class="btn primary" data-open="a-modal">＋ 新建站点</button></div></div>
+          <div class="kpis"><div class="kpi"><span>站点</span><b>12</b></div><div class="kpi"><span>HTTPS</span><b>8 <small>/ 12</small></b></div><div class="kpi"><span>30 天内到期</span><b>2 <small>张证书</small></b></div><div class="kpi"><span>nginx</span><b>就绪 <small>已接管 11</small></b></div></div>
+          <div class="filter-row"><div class="tabs"><button class="on">全部 12</button><button>静态 5</button><button>PHP 6</button><button>反向代理 1</button></div><span class="spacer"></span><div class="input">搜索域名、名称或根目录</div><button class="btn small">刷新</button></div>
+          <div class="card"><table class="table">
+            <thead><tr><th style="width:34%">站点 / 域名</th><th style="width:18%">运行环境</th><th style="width:20%">根目录</th><th style="width:9%">证书</th><th style="width:9%">备份</th><th class="right" style="width:10%">操作</th></tr></thead>
+            <tbody>
+              <tr><td><div class="site-cell"><div class="site-name">saopanel.losn.cc <span class="tag info">主站</span></div><span class="domains">saopanel.losn.cc · www.saopanel.losn.cc</span></div></td><td><span class="tag neutral">PHP 8.3</span> <span class="tag success">nginx 接管</span></td><td class="path">/www/saopanel-lc</td><td><span class="tag success">82 天</span></td><td><span class="tag neutral">3 份</span><div class="muted">2h 前</div></td><td class="right"><button class="btn small">设置</button><button class="btn small" aria-label="更多">⋯</button></td></tr>
+              <tr><td><div class="site-cell"><div class="site-name">blog.example.com</div><span class="domains">blog.example.com</span></div></td><td><span class="tag neutral">静态</span> <span class="tag warning">未接管</span></td><td class="path">/www/blog</td><td><span class="tag warning">未配置</span></td><td><span class="tag neutral">1 份</span><div class="muted">昨天</div></td><td class="right"><button class="btn small">设置</button><button class="btn small" aria-label="更多">⋯</button></td></tr>
+              <tr><td><div class="site-cell"><div class="site-name">api.example.com</div><span class="domains">api.example.com</span></div></td><td><span class="tag neutral">反代</span> <span class="tag success">nginx 接管</span></td><td class="path">—</td><td><span class="tag danger">过期 2 天</span></td><td><span class="tag neutral">0 份</span></td><td class="right"><button class="btn small">设置</button><button class="btn small" aria-label="更多">⋯</button></td></tr>
+            </tbody>
+          </table><div class="pager"><span>共 12 个站点</span><span>1 / 1 · 20 条/页</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>站点列两行</strong>：主名称 + 域名行；不再让域名只做小字提示。</span></div>
+    <div class="note"><b>2</b><span><strong>证书/备份给数据</strong>：82 天、2 小时前、3 份；Tag 只做状态色。</span></div>
+    <div class="note"><b>3</b><span><strong>KPI 条</strong>：站点/HTTPS/到期/nginx 就绪，先回答“这台机器整体怎么样”。</span></div>
+    <div class="note"><b>4</b><span><strong>创建弹窗双栏</strong>：左侧决策表单，右侧配置实时预览，错误更早暴露。</span></div>
+    <div class="note"><b>5</b><span><strong>域名 chips</strong>：第一个主域名，回车/逗号添加，重复/非法立即标红。</span></div>
+    <div class="note"><b>6</b><span><strong>推荐</strong>：改动最小，最符合现有运维习惯。</span></div>
+  </div>
+</section>
+
+<!-- B -->
+<section class="page-view" data-view="b">
+  <div class="stage-tags"><span class="change new">站点卡片墙</span><span class="change new">三步创建向导</span><span class="change merge">证书/备份可视化</span></div>
+  <div class="stage"><div class="frame" data-frame>
+    <div class="app"><aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item on"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div></aside>
+      <div class="main"><div class="topbar"><button class="icon-btn">≡</button><div class="search">⌕ 搜索页面、操作…</div><div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div><button class="icon-btn">◐</button><button class="icon-btn">◔</button></div>
+        <div class="content">
+          <div class="page-head"><div><h2>网站</h2><p class="sub">按站点扫视证书、备份与运行状态</p></div><div class="actions"><button class="btn">回收站</button><button class="btn primary" data-open="b-modal">＋ 新建站点</button></div></div>
+          <div class="filter-row"><div class="tabs"><button class="on">全部 12</button><button>静态 5</button><button>PHP 6</button><button>反向代理 1</button></div><span class="spacer"></span><div class="input">搜索域名、名称或分类</div><button class="btn small">卡片 / 列表</button></div>
+          <div class="site-grid">
+            <article class="site-card"><div class="site-card-head"><div style="display:flex;gap:9px;align-items:flex-start"><span class="site-avatar">S</span><div><h3>saopanel.losn.cc</h3><span class="domains">saopanel.losn.cc · www.saopanel.losn.cc</span></div></div><span class="tag success">nginx 接管</span></div><div class="facts"><span class="tag neutral">PHP 8.3</span><span class="tag info">HTTPS</span><span>证书 82 天</span><span>· 备份 3 份</span><span>· 2h 前</span></div><div class="card-actions"><button class="btn small">设置</button><button class="btn small">探测</button><button class="btn small ghost">更多</button></div></article>
+            <article class="site-card"><div class="site-card-head"><div style="display:flex;gap:9px;align-items:flex-start"><span class="site-avatar">B</span><div><h3>blog.example.com</h3><span class="domains">blog.example.com</span></div></div><span class="tag warning">未接管</span></div><div class="facts"><span class="tag neutral">静态</span><span class="tag warning">无证书</span><span>备份 1 份</span><span>· 昨天</span></div><div class="card-actions"><button class="btn small">设置</button><button class="btn small">探测</button><button class="btn small ghost">更多</button></div></article>
+            <article class="site-card"><div class="site-card-head"><div style="display:flex;gap:9px;align-items:flex-start"><span class="site-avatar">A</span><div><h3>api.example.com</h3><span class="domains">api.example.com</span></div></div><span class="tag success">nginx 接管</span></div><div class="facts"><span class="tag neutral">反代 → 127.0.0.1:9000</span><span class="tag danger">证书过期 2 天</span><span>备份 0 份</span></div><div class="card-actions"><button class="btn small">设置</button><button class="btn small">探测</button><button class="btn small ghost">更多</button></div></article>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>卡片主信息</strong>：站点名 + 域名、nginx 接管、证书/备份事实，先扫视后点开。</span></div>
+    <div class="note"><b>2</b><span><strong>卡片墙适合少量站点</strong>；>30 个时提供“卡片/列表”切换。</span></div>
+    <div class="note"><b>3</b><span><strong>三步向导</strong>：域名/环境 → 根目录/数据库 → 确认预览；每步只做一个决策。</span></div>
+    <div class="note"><b>4</b><span><strong>运行环境大卡</strong>：静态/PHP/反代各有一行说明，减少误选。</span></div>
+    <div class="note"><b>5</b><span><strong>数据库可选</strong>：勾选后才出现服务器/库名，失败保留站点。</span></div>
+    <div class="note"><b>6</b><span><strong>取舍</strong>：视觉最好，但密度低于表格。</span></div>
+  </div>
+</section>
+
+<!-- C -->
+<section class="page-view" data-view="c">
+  <div class="stage-tags"><span class="change new">主从工作台</span><span class="change merge">详情不再 85vh Modal</span><span class="change new">快速创建抽屉</span></div>
+  <div class="stage"><div class="frame" data-frame>
+    <div class="app"><aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item on"><span class="rail-dot"></span></div></aside>
+      <div class="main"><div class="topbar"><button class="icon-btn">≡</button><div class="search">⌕ 搜索页面、操作…</div><div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div><button class="icon-btn">◐</button><button class="icon-btn">◔</button></div>
+        <div class="content">
+          <div class="page-head"><div><h2>网站</h2><p class="sub">站点列表与详情同屏，适合多站点切换</p></div><div class="actions"><button class="btn">回收站</button><button class="btn primary" data-open="c-modal">＋ 新建站点</button></div></div>
+          <div class="split">
+            <aside class="list-pane"><div class="list-head"><div class="input" style="min-width:0;width:100%">⌕ 搜索站点</div></div><div class="list-body">
+              <div class="site-row on"><span class="dot"></span><div class="site-row-main"><strong>saopanel.losn.cc</strong><small>PHP 8.3 · 证书 82 天</small></div></div>
+              <div class="site-row"><span class="dot warn"></span><div class="site-row-main"><strong>blog.example.com</strong><small>静态 · 未接管</small></div></div>
+              <div class="site-row"><span class="dot bad"></span><div class="site-row-main"><strong>api.example.com</strong><small>反代 · 证书过期</small></div></div>
+            </div></aside>
+            <section class="detail-pane"><div class="detail-head"><div><h3>saopanel.losn.cc</h3><div class="muted">saopanel.losn.cc · www.saopanel.losn.cc</div></div><div class="actions"><button class="btn small">编辑</button><button class="btn small">探测</button><button class="btn small">回收站</button></div></div>
+              <div class="detail-tabs"><button class="on">基础</button><button>配置</button><button>运行时</button><button>数据库</button><button>日志</button><button>证书</button><button>备份</button></div>
+              <div class="detail-body"><dl class="fact-grid"><div><dt>运行环境</dt><dd>PHP 8.3</dd></div><div><dt>nginx</dt><dd>已接管</dd></div><div><dt>根目录</dt><dd class="mono">/www/saopanel-lc</dd></div><div><dt>证书</dt><dd>82 天后到期</dd></div><div><dt>最近备份</dt><dd>2 小时前 · 3 份</dd></div><div><dt>站点标识</dt><dd class="mono">saopanel-lc</dd></div></dl></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>主从</strong>：列表常驻，详情原位打开；不再用 85vh Modal 盖住列表。</span></div>
+    <div class="note"><b>2</b><span><strong>详情分区</strong>：基础/配置/运行时/数据库/日志/证书/备份；移动端收回单列。</span></div>
+    <div class="note"><b>3</b><span><strong>快速创建抽屉</strong>：默认只问域名/环境/根目录，高级项折叠。</span></div>
+    <div class="note"><b>4</b><span><strong>创建后直接打开详情</strong>，不关闭再找站点。</span></div>
+    <div class="note"><b>5</b><span><strong>适合多站点</strong>：频繁切换、批量运维。</span></div>
+    <div class="note"><b>6</b><span><strong>取舍</strong>：改动最大，需要列表选中/路由同步。</span></div>
+  </div>
+</section>
+
+<!-- Modal A -->
+<div class="scrim" id="a-modal" aria-hidden="true"><div class="modal" role="dialog" aria-modal="true" aria-label="新建站点">
+  <div class="modal-head"><h3>新建站点</h3><button class="icon-btn" data-close="a-modal">×</button></div>
+  <div class="modal-body"><div class="two-col">
+    <div class="form">
+      <div class="field"><span class="label">域名 <span class="req">必填</span><span style="float:right" class="hint">2 / 16</span></span><div class="chips"><span class="chip">saopanel.losn.cc <button>×</button></span><span class="chip">www.saopanel.losn.cc <button>×</button></span><span class="muted">输入后回车添加</span></div><span class="hint">第一个域名作为主域名；支持逗号/空格分隔。</span></div>
+      <div class="field"><span class="label">运行环境 <span class="req">必填</span></span><div class="runtime-cards"><button class="runtime-card"><strong>静态</strong><small>直接返回根目录文件</small></button><button class="runtime-card on"><strong>PHP</strong><small>交给 PHP-FPM</small></button><button class="runtime-card"><strong>反向代理</strong><small>转发到已有服务</small></button></div></div>
+      <div class="field"><span class="label">PHP 版本</span><div class="input" style="width:100%;min-width:0">8.3</div><span class="hint">需先在应用商店安装对应 PHP-FPM。</span></div>
+      <div class="field"><span class="label">根目录</span><div class="input" style="width:100%;min-width:0">/www/saopanel-lc <span class="muted" style="margin-left:auto">自动</span></div></div>
+      <div class="field"><span class="label">分类</span><div class="input" style="width:100%;min-width:0">默认分类</div></div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" checked> 同时创建并绑定数据库</label>
+      <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="input">MariaDB ▾</div><div class="input">site_saopanel_lc</div></div>
+      <details><summary class="hint">高级设置：站点标识 / 显示名称 / 模板版本</summary></details>
+    </div>
+    <div class="preview"><div class="preview-head"><span>nginx 配置预览</span><span class="tag success">随输入更新</span></div><pre>server {
+  listen 80;
+  server_name saopanel.losn.cc
+              www.saopanel.losn.cc;
+
+  root /www/saopanel-lc;
+  index index.html index.php;
+
+  location ~ \.php$ {
+    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+  }
+}</pre></div>
+  </div></div>
+  <div class="modal-foot"><span class="hint">保存后校验配置并 reload nginx；失败自动回滚。</span><span class="actions"><button class="btn" data-close="a-modal">取消</button><button class="btn">预览配置</button><button class="btn primary">创建站点</button></span></div>
+</div></div>
+
+<!-- Modal B wizard -->
+<div class="scrim" id="b-modal" aria-hidden="true"><div class="modal" role="dialog" aria-modal="true" aria-label="新建站点向导">
+  <div class="modal-head"><h3>新建站点 <span class="hint">步骤 1 / 3</span></h3><button class="icon-btn" data-close="b-modal">×</button></div>
+  <div class="modal-body">
+    <div class="steps"><span class="step on"><b>1</b>域名与环境</span><span class="step-line"></span><span class="step"><b>2</b>根目录与数据库</span><span class="step-line"></span><span class="step"><b>3</b>确认</span></div>
+    <div class="wizard-step" data-step="1"><div class="form">
+      <div class="field"><span class="label">域名 <span class="req">必填</span></span><div class="chips"><span class="chip">saopanel.losn.cc <button>×</button></span><span class="muted">回车添加域名</span></div></div>
+      <div class="field"><span class="label">运行环境</span><div class="runtime-cards"><button class="runtime-card"><strong>静态</strong><small>直接返回文件</small></button><button class="runtime-card"><strong>PHP</strong><small>交给 PHP-FPM</small></button><button class="runtime-card"><strong>反向代理</strong><small>转发到已有服务</small></button></div></div>
+    </div></div>
+    <div class="wizard-step" data-step="2" hidden><div class="form">
+      <div class="field"><span class="label">根目录</span><div class="input" style="width:100%;min-width:0">/www/saopanel-lc</div><span class="hint">自动生成；只能位于 /www 下。</span></div>
+      <div class="field"><span class="label">PHP 版本</span><div class="input" style="width:100%;min-width:0">8.3</div></div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox"> 同时创建并绑定数据库</label>
+      <div class="muted">勾选后显示服务器、库名与字符集；失败时站点保留，可稍后重试。</div>
+    </div></div>
+    <div class="wizard-step" data-step="3" hidden><div class="summary"><div class="summary-row"><span>域名</span><b>saopanel.losn.cc</b></div><div class="summary-row"><span>运行环境</span><b>PHP 8.3</b></div><div class="summary-row"><span>根目录</span><b class="mono">/www/saopanel-lc</b></div><div class="summary-row"><span>数据库</span><b>site_saopanel_lc</b></div><div class="summary-row"><span>分类</span><b>默认分类</b></div></div><div class="preview" style="margin-top:12px"><div class="preview-head"><span>配置预览</span><span class="tag success">校验通过</span></div><pre>server {
+  listen 80;
+  server_name saopanel.losn.cc;
+  root /www/saopanel-lc;
+}</pre></div></div>
+  </div>
+  <div class="modal-foot"><span class="hint">下一步只验证当前步骤，不丢已填内容。</span><span class="actions"><button class="btn" data-close="b-modal">取消</button><button class="btn" data-step-back>上一步</button><button class="btn primary" data-step-next>下一步</button></span></div>
+</div></div>
+
+<!-- Drawer C -->
+<div class="drawer" id="c-modal" role="dialog" aria-modal="true" aria-label="快速新建站点">
+  <div class="modal-head"><h3>新建站点 <span class="hint">快速创建</span></h3><button class="icon-btn" data-close="c-modal">×</button></div>
+  <div class="modal-body"><div class="form">
+    <div class="field"><span class="label">域名 <span class="req">必填</span></span><div class="input" style="width:100%;min-width:0">example.com</div><span class="hint">保存后自动生成站点标识与根目录。</span></div>
+    <div class="field"><span class="label">运行环境</span><div class="tabs"><button class="on">静态</button><button>PHP</button><button>反向代理</button></div></div>
+    <div class="field"><span class="label">根目录</span><div class="input" style="width:100%;min-width:0">/www/example</div></div>
+    <details><summary class="hint">高级选项：分类 / 数据库 / 模板 / 显示名称</summary><div class="form" style="margin-top:10px"><div class="input">默认分类</div><label style="display:flex;gap:6px;font-size:12px"><input type="checkbox"> 同时创建数据库</label></div></details>
+    <div class="hint">保存后自动校验并 reload nginx；创建成功直接打开详情。</div>
+  </div></div>
+  <div class="modal-foot"><span class="hint">默认只问 3 项</span><span class="actions"><button class="btn" data-close="c-modal">取消</button><button class="btn primary">创建并打开</button></span></div>
+</div>
+
+<script>
+(function(){
+  var schemeButtons=document.querySelectorAll('#scheme-switch button');
+  var schemes=document.querySelectorAll('.page-view');
+  schemeButtons.forEach(function(btn){btn.addEventListener('click',function(){
+    schemeButtons.forEach(function(b){b.setAttribute('aria-selected',String(b===btn))});
+    schemes.forEach(function(p){p.classList.toggle('is-active',p.dataset.view===btn.dataset.scheme)});
+  })});
+  var viewButtons=document.querySelectorAll('#view-switch button');
+  var frames=document.querySelectorAll('[data-frame]');
+  viewButtons.forEach(function(btn){btn.addEventListener('click',function(){
+    viewButtons.forEach(function(b){b.setAttribute('aria-pressed',String(b===btn))});
+    frames.forEach(function(f){f.classList.toggle('phone',btn.dataset.view==='phone')});
+  })});
+  document.querySelectorAll('[data-open]').forEach(function(btn){btn.addEventListener('click',function(){
+    var el=document.getElementById(btn.dataset.open); if(el){el.classList.add('show');el.setAttribute('aria-hidden','false')}
+  })});
+  document.querySelectorAll('[data-close]').forEach(function(btn){btn.addEventListener('click',function(){
+    var el=document.getElementById(btn.dataset.close); if(el){el.classList.remove('show');el.setAttribute('aria-hidden','true')}
+  })});
+  document.querySelectorAll('.scrim').forEach(function(scrim){scrim.addEventListener('click',function(e){if(e.target===scrim){scrim.classList.remove('show');scrim.setAttribute('aria-hidden','true')}})});
+  var wizard=document.getElementById('b-modal'); var step=1;
+  function renderStep(){
+    wizard.querySelectorAll('.wizard-step').forEach(function(el){el.hidden=Number(el.dataset.step)!==step});
+    wizard.querySelectorAll('.step').forEach(function(el,i){el.classList.toggle('on',i+1===step);el.classList.toggle('done',i+1<step)});
+    wizard.querySelector('.modal-head .hint').textContent='步骤 '+step+' / 3';
+    var back=wizard.querySelector('[data-step-back]'); var next=wizard.querySelector('[data-step-next]');
+    back.disabled=step===1; next.textContent=step===3?'创建站点':'下一步';
+  }
+  wizard.querySelector('[data-step-next]').addEventListener('click',function(){if(step<3){step++;renderStep()}});
+  wizard.querySelector('[data-step-back]').addEventListener('click',function(){if(step>1){step--;renderStep()}});
+  renderStep();
+})();
+</script>
+</body>
+</html>

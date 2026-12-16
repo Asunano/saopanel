@@ -2,37 +2,17 @@ package docker
 
 import (
 	"context"
-	"strings"
 
 	"saopanel/internal/dockerctl"
 	"saopanel/pkg/protocol"
 )
 
 // allowed reports whether a resolved container name is managed by this panel.
-// An entry is either an exact name or a prefix ending in "*". The Docker name
+// The grammar lives in dockerctl.ContainerAllowed, shared with the BFF v1
+// policy so the module route and the proxy cannot disagree. The Docker name
 // must be resolved first: an API call may use an id.
 func (m *Module) allowed(name string) bool {
-	if m.allowAll() {
-		return true
-	}
-	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
-	if name == "" {
-		return false
-	}
-	for _, entry := range m.allowedContainers() {
-		entry = strings.TrimSpace(entry)
-		switch {
-		case entry == "":
-			continue
-		case strings.HasSuffix(entry, "*"):
-			if strings.HasPrefix(name, strings.TrimSuffix(entry, "*")) {
-				return true
-			}
-		case name == entry:
-			return true
-		}
-	}
-	return false
+	return dockerctl.ContainerAllowed(m.allowAll(), m.allowedContainers(), name)
 }
 
 // allowedDetail accepts either an explicit allowlist entry or a container this

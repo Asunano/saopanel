@@ -6,14 +6,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
   UiTable,
+  UiTag,
   reportError,
+  statusColor,
   toast,
   type RowActionItem,
 } from '../../../components/ui'
@@ -26,6 +27,7 @@ import {
   type ServerDatabaseList,
 } from '../../../api/database'
 import ServerDatabaseBackups from './ServerDatabaseBackups.vue'
+import { charsetFor, size, stateLabel, stateTone } from './databaseFormat'
 
 const props = defineProps<{ server: DatabaseServer }>()
 
@@ -41,6 +43,7 @@ const deleteTarget = ref<ManagedDatabase | null>(null)
 const deleteConfirm = ref('')
 const deleting = ref(false)
 const backupTarget = ref<ManagedDatabase | null>(null)
+
 
 const desktopColumns = [
   { title: '数据库', dataIndex: 'name', slotName: 'name', width: 240 },
@@ -141,7 +144,15 @@ async function saveDelete() {
   if (!db || !deleteValid.value) return
   deleting.value = true
   try {
-    await deleteServerDatabase(props.server.id, db.name, deleteConfirm.value.trim())
+    // The row's id and the parent server's ETag travel with the call; the
+    // typed name stays the operator's confirmation only.
+    await deleteServerDatabase(
+      props.server.id,
+      db.name,
+      deleteConfirm.value.trim(),
+      props.server,
+      db,
+    )
     toast.success(`已删除数据库 ${db.name}`)
     deleteOpen.value = false
     await load()
@@ -152,32 +163,8 @@ async function saveDelete() {
   }
 }
 
-function charsetFor(server: DatabaseServer): string {
-  return server.engine === 'postgres' ? 'UTF8' : 'utf8mb4'
-}
-
-function stateLabel(state: string): string {
-  if (state === 'ready' || state === 'online' || state === 'running') return '可用'
-  if (state === 'stale') return '目录过期'
-  return state || '未知'
-}
-
-function stateTone(state: string): 'success' | 'warning' | 'neutral' {
-  if (state === 'ready' || state === 'online' || state === 'running') return 'success'
-  if (state === 'stale') return 'warning'
-  return 'neutral'
-}
-
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
-}
-
-function size(bytes: number): string {
-  if (!bytes) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`
 }
 
 watch(() => props.server.id, load, { immediate: true })
@@ -215,7 +202,6 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         :data="databases"
         :loading="loading"
         :pagination="false"
-        :bordered="false"
         :scroll="{ x: '100%', minWidth: scrollX }"
         row-key="id"
         stripe
@@ -224,10 +210,12 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
           <strong class="mono">{{ record.name }}</strong>
         </template>
         <template #state="{ record }">
-          <StatusTag :tone="stateTone(record.state)" :text="stateLabel(record.state)" dot />
+          <UiTag size="small" :color="statusColor(stateTone(record.state))">
+            {{ stateLabel(record.state) }}
+          </UiTag>
         </template>
         <template #charset="{ record }">{{ record.charset || charsetFor(server) }}</template>
-        <template #size="{ record }">{{ size(record.size_bytes) }}</template>
+        <template #size="{ record }">{{ record.size_bytes ? size(record.size_bytes) : '—' }}</template>
         <template #actions="{ record }">
           <RowActions
             :actions="rowActions(record)"
@@ -348,6 +336,6 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
+  margin-top: var(--sp-12);
 }
 </style>

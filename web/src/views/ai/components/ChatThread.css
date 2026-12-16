@@ -15,7 +15,7 @@
   gap: var(--sp-16);
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--sp-16) 0;
+  padding: var(--sp-16) 0 var(--sp-24);
 }
 
 .thread > * {
@@ -26,21 +26,26 @@
 .run-group {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-8);
+  gap: var(--sp-4);
   width: 100%;
   min-width: 0;
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-fill-1);
 }
 
+/* The folded run summary is a disclosure row inside the run card, while the
+   executed tools below it are the nested cards (ToolCallCard). */
 .run-line {
   display: flex;
   width: 100%;
   min-width: 0;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding: var(--sp-4) 0;
+  border: 0;
+  background: transparent;
   color: var(--color-text-2);
   font: inherit;
   font-size: var(--fs-hint);
@@ -52,8 +57,34 @@
   color: var(--color-text-1);
 }
 
+.run-dot {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  flex: none;
+  border-radius: var(--border-radius-circle);
+  background: var(--color-text-3);
+}
+
+.run-dot.done {
+  background: rgb(var(--success-6));
+}
+
+.run-dot.failed {
+  background: rgb(var(--danger-6));
+}
+
+.run-dot.running {
+  background: rgb(var(--primary-6));
+  animation: run-pulse 1.2s ease-in-out infinite;
+}
+
+.run-dot.interrupted {
+  background: rgb(var(--warning-6));
+}
+
 .chev {
   flex: none;
+  margin-left: auto;
   color: var(--color-text-3);
   transition: transform 0.15s ease;
 }
@@ -72,6 +103,11 @@
   color: var(--color-text-3);
 }
 
+.run-sep {
+  flex: none;
+  color: var(--color-text-3);
+}
+
 .run-latest {
   min-width: 0;
   overflow: hidden;
@@ -82,17 +118,18 @@
 
 .run-done {
   color: rgb(var(--success-6));
+  font-weight: 500;
 }
 
 .run-failed {
   color: rgb(var(--danger-6));
+  font-weight: 500;
 }
 
 .run-typing {
   display: inline-flex;
   flex: none;
   gap: var(--sp-4);
-  margin-left: auto;
 }
 
 .run-typing i {
@@ -122,13 +159,17 @@
   align-items: baseline;
   gap: var(--sp-8);
   margin: 0;
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid rgba(var(--danger-6), 0.24);
+  border-radius: var(--border-radius-medium);
+  background: rgba(var(--danger-6), 0.06);
   font-size: var(--fs-hint);
   line-height: 1.5;
 }
 
 .failure-type {
   color: rgb(var(--danger-6));
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .run-tools {
@@ -137,12 +178,14 @@
   gap: var(--sp-8);
   width: 100%;
   min-width: 0;
+  padding-top: var(--sp-4);
 }
 
 .stopped {
   margin: 0;
   font-size: var(--fs-hint);
   color: var(--color-text-3);
+  text-align: center;
 }
 
 .typing {

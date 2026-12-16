@@ -202,6 +202,7 @@ onMounted(refresh)
 </script>
 
 <template>
+  <div class="page-fragment">
   <SiteListPanel
     :sites="sites"
     :rows="paged"
@@ -265,4 +266,5 @@ onMounted(refresh)
     @restored="onTrashRestored"
     @purged="refresh"
   />
+</div>
 </template>

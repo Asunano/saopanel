@@ -1,0 +1,61 @@
+/*
+ * The target list is a UiTable — Arco's own header, row rules and density — so
+ * this file keeps only the two inline groups a cell needs and the monospace
+ * address. Nothing here paints a card, button, tag or input.
+ */
+
+.hint {
+  margin: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+}
+
+.toolbar,
+.row-actions,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.toolbar {
+  justify-content: flex-start;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.mono {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.probe-target {
+  margin: 0;
+}
+
+.fingerprint {
+  margin: 0;
+  padding: var(--sp-8);
+  border-radius: var(--border-radius-small);
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  word-break: break-all;
+}

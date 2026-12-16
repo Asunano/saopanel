@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiDescriptions, UiSwitch, UiTag, reportError, toast } from '../../../components/ui'
+import {
+  SettingsRow,
+  UiAlert,
+  UiButton,
+  UiDescriptions,
+  UiInput,
+  UiSwitch,
+  UiTag,
+  reportError,
+  toast,
+} from '../../../components/ui'
 import {
   getSiteCertificate,
   issueSiteCertificate,
@@ -15,9 +25,16 @@ import { formatDate } from '../format'
 const props = defineProps<{ site: Site }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
+// The agent's certificate route takes the ACME account contact per issuance and
+// never stores it in a site column, so the tab asks once and remembers the last
+// address in this browser. An empty one is refused by the agent before any ACME
+// call, which is why the buttons check it first.
+const EMAIL_KEY = 'saopanel.site.acme_email'
+
 const cert = ref<SiteCertificate | null>(null)
 const loading = ref(false)
 const busy = ref('')
+const acmeEmail = ref(window.localStorage.getItem(EMAIL_KEY) ?? '')
 const forceHTTPS = ref(false)
 const hsts = ref(false)
 
@@ -71,10 +88,22 @@ async function load() {
   }
 }
 
+// acmeContact is the address an issue or renewal sends. A missing one is worth
+// its own sentence: the agent's refusal (acme_email_required) is accurate but
+// arrives after a click that could not have worked.
+function acmeContact(): string {
+  const email = acmeEmail.value.trim()
+  if (email) window.localStorage.setItem(EMAIL_KEY, email)
+  else toast.warning('先填写 ACME 邮箱：签发和续期都要用它注册账户')
+  return email
+}
+
 async function issue() {
+  const email = acmeContact()
+  if (!email) return
   busy.value = 'issue'
   try {
-    cert.value = await issueSiteCertificate(props.site.id)
+    cert.value = await issueSiteCertificate(props.site.id, email)
     toast.success('证书已签发，HTTPS 配置已应用')
     emit('changed')
   } catch (e) {
@@ -86,9 +115,11 @@ async function issue() {
 }
 
 async function renew() {
+  const email = acmeContact()
+  if (!email) return
   busy.value = 'renew'
   try {
-    cert.value = await renewSiteCertificate(props.site.id)
+    cert.value = await renewSiteCertificate(props.site.id, email)
     toast.success('证书已续期，配置版本未改变')
     emit('changed')
   } catch (e) {
@@ -102,7 +133,15 @@ async function renew() {
 async function saveSettings() {
   busy.value = 'settings'
   try {
-    cert.value = await saveSiteCertificateSettings(props.site.id, forceHTTPS.value, hsts.value)
+    // The answer is the updated site, not a certificate: the two flags are
+    // site columns and the certificate row does not move. The version bump is
+    // why the parent re-reads the site after this.
+    await saveSiteCertificateSettings(
+      props.site.id,
+      forceHTTPS.value,
+      hsts.value,
+      props.site.etag,
+    )
     toast.success('证书设置已保存')
     emit('changed')
   } catch (e) {
@@ -160,20 +199,29 @@ onMounted(load)
     <UiDescriptions :data="facts" :column="1" />
 
     <div class="settings">
-      <div class="switch">
-        <div>
-          <strong>强制 HTTPS</strong>
-          <p class="hint">HTTP block 除 ACME challenge 外全部 301 到 HTTPS。</p>
-        </div>
-        <UiSwitch v-model="forceHTTPS" :disabled="!site.tls || !!busy" />
-      </div>
-      <div class="switch">
-        <div>
-          <strong>HSTS</strong>
-          <p class="hint">默认关闭；开启后只写入 TLS block。</p>
-        </div>
-        <UiSwitch v-model="hsts" :disabled="!site.tls || !!busy" />
-      </div>
+      <SettingsRow
+        label="ACME 邮箱"
+        hint="签发和续期都用它注册或复用 ACME 账户；agent 不保存这个地址。"
+      >
+        <template #control>
+          <UiInput
+            v-model="acmeEmail"
+            class="acme-input"
+            placeholder="ops@example.com"
+            aria-label="ACME 邮箱"
+          />
+        </template>
+      </SettingsRow>
+      <SettingsRow label="强制 HTTPS" hint="HTTP block 除 ACME challenge 外全部 301 到 HTTPS。">
+        <template #control>
+          <UiSwitch v-model="forceHTTPS" :disabled="!site.tls || !!busy" />
+        </template>
+      </SettingsRow>
+      <SettingsRow label="HSTS" hint="默认关闭；开启后只写入 TLS block。">
+        <template #control>
+          <UiSwitch v-model="hsts" :disabled="!site.tls || !!busy" />
+        </template>
+      </SettingsRow>
       <div class="row">
         <UiButton
           size="small"
@@ -204,8 +252,9 @@ onMounted(load)
   gap: var(--sp-12);
 }
 
-.row,
-.switch {
+/* The three settings rows are SettingsRow's: label, control and hint in the
+   shared grid, with the shared divider. Only the input's width is local. */
+.row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -213,12 +262,9 @@ onMounted(load)
   gap: var(--sp-8);
 }
 
-.switch {
-  padding: var(--sp-8) 0;
-  border-bottom: 1px solid var(--color-border-2);
+.acme-input {
+  width: var(--size-280);
 }
-
-.hint,
 
 .hint {
   color: var(--color-text-3);

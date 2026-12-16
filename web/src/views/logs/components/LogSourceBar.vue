@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { LogSource } from '../../../api/logs'
-import { StatusTag, Toolbar, UiButton, UiInput, UiSelect, type StatusTone } from '../../../components/ui'
+import {
+  Toolbar,
+  UiButton,
+  UiInput,
+  UiSelect,
+  UiTag,
+  statusColor,
+  type StatusTone,
+} from '../../../components/ui'
 import { kindLabel, sourceLabel, streamLabel } from '../format'
 import type { TailState } from '../useLogTail'
 
@@ -56,29 +64,27 @@ function onFilter(value: string) {
 <template>
   <Toolbar aria-label="日志源与尾部工具">
     <template #start>
-      <div class="source-select">
-        <span class="source-label">日志源</span>
+      <div class="source-select" role="group" aria-label="日志源">
+        <span class="source-label hint">日志源</span>
         <UiSelect
           :model-value="modelValue"
           class="source-picker"
           :options="options"
           :disabled="loading || !options.length"
           placeholder="选择日志源"
-          aria-label="日志源"
           @change="onChange"
         />
       </div>
       <UiButton size="small" :loading="loading" @click="emit('refresh')">刷新源</UiButton>
     </template>
     <template #context>
-      <StatusTag :tone="stateTone" :text="stateText" dot />
+      <UiTag size="small" :color="statusColor(stateTone)">{{ stateText }}</UiTag>
       <template v-if="current">
-        <StatusTag
-          tone="neutral"
-          :text="`${kindLabel(current.kind)}${current.stream ? ` · ${streamLabel(current.stream)}` : ''}`"
-        />
+        <UiTag size="small" color="gray">
+          {{ `${kindLabel(current.kind)}${current.stream ? ` · ${streamLabel(current.stream)}` : ''}` }}
+        </UiTag>
         <span v-if="current.site_id" class="hint">站点 {{ current.site_id }}</span>
-        <code class="detail" :title="current.path || current.unit">
+        <code class="detail hint mono" :title="current.path || current.unit">
           {{ current.path || current.unit }}
         </code>
       </template>
@@ -120,20 +126,11 @@ function onFilter(value: string) {
 
 .source-label {
   flex: 0 0 auto;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
   white-space: nowrap;
 }
 
 .tail-filter {
   width: var(--size-140);
-}
-
-.source-picker,
-.tail-filter {
-  background: var(--color-bg-2);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-small);
 }
 
 .source-picker {
@@ -144,16 +141,8 @@ function onFilter(value: string) {
 .detail {
   max-width: var(--size-260);
   overflow: hidden;
-  color: var(--color-text-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 900px) {

@@ -1,9 +1,15 @@
 <script setup lang="ts">
-// Import an image archive. The upload goes to the panel's inbox and the agent
-// loads it with the Engine API, so no CLI and no path from the browser.
-import { ref } from 'vue'
-import { describeDockerError, loadImage, type DockerImageLoadResult } from '../../../api/docker'
-import { UiAlert, UiButton, UiModal, toast } from '../../../components/ui'
+// Import an image archive. The browser uploads it straight to the agent's inbox
+// (init -> chunks -> complete), then load names only that agent path. The panel
+// never stores the archive and the browser never chooses a path.
+import { onBeforeUnmount, ref, watch } from 'vue'
+import {
+  describeDockerError,
+  loadImage,
+  uploadImageArchive,
+  type DockerImageLoadResult,
+} from '../../../api/docker'
+import { UiAlert, UiButton, UiModal, UiProgress, UiSpin, toast } from '../../../components/ui'
 
 const emit = defineEmits<{ (e: 'loaded'): void }>()
 
@@ -11,10 +17,19 @@ const visible = ref(false)
 const busy = ref(false)
 const error = ref('')
 const result = ref<DockerImageLoadResult | null>(null)
+const percent = ref(0)
+const phase = ref<'idle' | 'uploading' | 'loading'>('idle')
+const fileInput = ref<HTMLInputElement | null>(null)
+let controller: AbortController | null = null
+let unmounted = false
 
 function open() {
+  controller?.abort()
+  controller = null
   error.value = ''
   result.value = null
+  percent.value = 0
+  phase.value = 'idle'
   busy.value = false
   visible.value = true
 }
@@ -26,8 +41,23 @@ async function pick(event: Event) {
   if (!file || busy.value) return
   busy.value = true
   error.value = ''
+  percent.value = 0
+  phase.value = 'uploading'
+  controller = new AbortController()
   try {
-    result.value = await loadImage(file)
+    const archive = await uploadImageArchive(
+      'load',
+      file,
+      (value) => {
+        percent.value = value
+      },
+      controller.signal,
+    )
+    // Unmounting aborts the upload. A context that still completed in the same
+    // tick must not start an import nobody is watching any more.
+    if (unmounted) return
+    phase.value = 'loading'
+    result.value = await loadImage(archive.path)
     toast.success(
       result.value.loaded.length
         ? `已导入 ${result.value.loaded.join('、')}`
@@ -35,12 +65,31 @@ async function pick(event: Event) {
     )
     emit('loaded')
   } catch (e) {
+    // The dialog stays open and shows this inline; a toast would repeat it.
     error.value = describeDockerError(e)
-    toast.error(`导入失败：${error.value}`)
   } finally {
+    controller = null
+    phase.value = 'idle'
     busy.value = false
   }
 }
+
+function cancelUpload() {
+  controller?.abort()
+}
+
+watch(visible, (open) => {
+  // Closing the dialog must not leave an upload running in the background.
+  if (!open) controller?.abort()
+})
+
+// Leaving the page must not leave the upload behind: it would still call
+// loadImage() after the dialog is gone.
+onBeforeUnmount(() => {
+  unmounted = true
+  controller?.abort()
+  controller = null
+})
 </script>
 
 <template>
@@ -48,7 +97,8 @@ async function pick(event: Event) {
 
   <UiModal v-model:visible="visible" title="导入镜像" :width="620" :footer="false">
     <UiAlert type="info" title="上传镜像归档">
-      支持 <code>docker save</code> 生成的 tar 或 tar.gz；最大 4 GiB。文件只作为导入源的临时文件。
+      支持 <code>docker save</code> 生成的 tar 或 tar.gz；最大 4 GiB。归档直接流式上传到节点，
+      由节点导入后删除，面板不保存副本。导入由节点执行，最长约 5 分钟，期间请保持弹窗打开。
     </UiAlert>
     <UiAlert v-if="error" type="error" title="导入失败">{{ error }}</UiAlert>
     <UiAlert v-if="result" type="success" title="导入完成">
@@ -57,14 +107,36 @@ async function pick(event: Event) {
         <span class="hint">{{ result.bytes }} 字节</span>
       </template>
     </UiAlert>
+    <div v-if="phase === 'uploading'" class="upload" aria-live="polite">
+      <!-- Arco's percent is a 0–1 ratio; the upload reports 0–100. -->
+      <UiProgress
+        :percent="Math.min(1, Math.max(0, percent / 100))"
+        :show-text="false"
+        size="large"
+      />
+      <div class="upload-line">
+        <span>正在上传归档：{{ percent }}%</span>
+        <UiButton size="small" @click="cancelUpload">取消上传</UiButton>
+      </div>
+    </div>
+    <!-- The sentence says what the node is doing, so it stays as the tip of Arco's spin. -->
+    <UiSpin v-else-if="phase === 'loading'" tip="归档已上传，节点正在导入…" />
     <div class="actions">
       <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
-      <label class="pick">
-        <input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar" :disabled="busy" @change="pick" />
-        <span>{{ busy ? '导入中…' : '选择归档并导入' }}</span>
-      </label>
+      <input
+        ref="fileInput"
+        class="visually-hidden"
+        type="file"
+        tabindex="-1"
+        accept=".tar,.tar.gz,.tgz,application/x-tar"
+        :disabled="busy"
+        @change="pick"
+      />
+      <UiButton :disabled="busy" @click="fileInput?.click()">
+        {{ busy ? '导入中…' : '选择归档并导入' }}
+      </UiButton>
     </div>
-    <pre v-if="result?.output" class="log">{{ result.output }}</pre>
+    <pre v-if="result?.output" class="log" tabindex="0">{{ result.output }}</pre>
   </UiModal>
 </template>
 
@@ -77,22 +149,19 @@ async function pick(event: Event) {
   margin-top: var(--sp-16);
 }
 
-.pick {
-  position: relative;
-  display: inline-flex;
-  padding: var(--sp-4) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  color: var(--color-text-1);
-  cursor: pointer;
-  font-size: var(--fs-hint);
+
+.upload {
+  margin-top: var(--sp-12);
 }
 
-.pick input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+.upload-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-top: var(--sp-4);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
 }
 
 .log {
@@ -109,8 +178,4 @@ async function pick(event: Event) {
   white-space: pre-wrap;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

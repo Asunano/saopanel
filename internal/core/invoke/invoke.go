@@ -30,6 +30,7 @@ const (
 	CodePermissionDenied = "permission_denied"
 	CodeNodeOffline      = "node_offline"
 	CodeNodeNotFound     = protocol.CodeNodeNotFound
+	CodeNodeRequired     = "node_required"
 	CodeToolNotFound     = "tool_not_found"
 	CodeArgsInvalid      = "args_invalid"
 	CodeApprovalRequired = "approval_required"
@@ -77,6 +78,10 @@ type Request struct {
 	Approval string          `json:"approval,omitempty"`
 	Actor    string          `json:"-"`
 	Role     string          `json:"-"`
+	// AllowRoots replaces the owning module's declared roots for this call.
+	// It is internal only (json:"-"): the AI loop sets it to ["/"] in full
+	// access mode so the agent-side policy remains the final boundary.
+	AllowRoots []string `json:"-"`
 	// APIKey marks a script principal. It is set by the transport, never by a
 	// client body, and only tightens the risk gate.
 	APIKey    bool     `json:"-"`
@@ -159,7 +164,7 @@ func (d *Dispatcher) prepare(req Request) (string, tool.Tool, string, string) {
 	// Every path argument must stay inside what the module declared. This runs
 	// before approval: a call the panel would refuse should never reach a
 	// human, or approvals become a reflex (01 §7.4).
-	if code, msg := d.checkToolRoots(module, t, req.Args); code != "" {
+	if code, msg := d.checkToolRoots(module, t, req); code != "" {
 		return module, t, code, msg
 	}
 	// Build-only tools execute on the node. Until the agent link exists (M0-3)
@@ -181,6 +186,9 @@ func (d *Dispatcher) gate(ctx context.Context, req Request, module string, t too
 	ctx = approval.WithPrincipal(ctx, approval.Principal{
 		Actor: req.Actor, Role: req.Role, APIKey: req.APIKey, Scopes: req.Scopes,
 	})
+	// CanTool carries the module gate: the root surfaces (files.*, site.*)
+	// answer 403 to every browser role, while the risk class alone would let a
+	// viewer read or an operator write them through the agent's FullRoot.
 	if !auth.CanTool(req.Role, module, t.Risk) {
 		return ctx, CodePermissionDenied,
 			"role " + roleLabel(req.Role) + " may not run " + t.Risk.String() +
@@ -297,6 +305,10 @@ func StatusFor(code string) int {
 		// A created approval is its own resource and answers 201.
 		return 403
 	case CodeApprovalExpired, CodeAppNotCompatible, CodeJobConflict:
+		return 409
+	case CodeNodeRequired:
+		// 409: no node was chosen and this panel has no home, so the request
+		// conflicts with the panel's state rather than failing inside the tool.
 		return 409
 	case CodeNodeOffline:
 		return 503

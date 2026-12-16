@@ -142,7 +142,6 @@ function jumpToPage() {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8) var(--sp-16);
-  min-height: var(--row-height);
   padding-top: var(--sp-12);
   border-top: 1px solid var(--color-border-2);
   color: var(--color-text-3);

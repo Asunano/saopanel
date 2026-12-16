@@ -1,4 +1,6 @@
-// Package policy implements the three-zone path allowlist (01 §7.3).
+// Package policy implements the three-zone path allowlist (01 §7.3) plus the
+// P9-5 full-root capability: Options.FullRoot classifies every absolute path as
+// ZoneRoot and leaves the allowlist's managed/system gates out of the answer.
 //
 // M0-1 only reserves the package. M0-2 fills it with:
 //

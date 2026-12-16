@@ -4,7 +4,7 @@
 // recognise a conversation; the full transcript lives in the thread.
 
 import { computed, ref } from 'vue'
-import { EmptyState, UiButton, UiInput, UiPopconfirm } from '../../../components/ui'
+import { EmptyState, UiButton, UiInput, UiPopconfirm, UiSkeleton } from '../../../components/ui'
 import type { ConversationSummary } from '../../../api/ai'
 
 const props = defineProps<{
@@ -22,6 +22,16 @@ const emit = defineEmits<{
   remove: [id: string]
   'new-chat': []
 }>()
+
+// The stored preview is the assistant's raw markdown; a one-line summary reads
+// better without the markers.
+function plainPreview(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[*_`#>]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 const query = ref('')
 const filtered = computed(() => {
@@ -64,7 +74,9 @@ function relativeTime(ms: number): string {
       aria-label="搜索历史对话"
     />
 
-    <p v-if="loading" class="history-note">正在读取…</p>
+    <!-- A bare "正在读取…" named nothing: the placeholder is the list's own shape, so it is a
+         skeleton. -->
+    <UiSkeleton v-if="loading" :animation="true" />
     <p v-else-if="error" class="history-note history-error">{{ error }}</p>
     <EmptyState
       v-else-if="!conversations.length"
@@ -91,7 +103,7 @@ function relativeTime(ms: number): string {
       >
         <button type="button" class="item-main" @click="emit('select', item.id)">
           <span class="item-title">{{ item.title || '未命名对话' }}</span>
-          <span v-if="item.preview" class="item-preview">{{ item.preview }}</span>
+          <span v-if="item.preview" class="item-preview">{{ plainPreview(item.preview) }}</span>
           <span class="item-meta">
             <span class="item-model">{{ item.model || item.provider || '默认模型' }}</span>
             <span>{{ relativeTime(item.updated_at) }}</span>
@@ -133,7 +145,7 @@ function relativeTime(ms: number): string {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-  padding: 0 var(--sp-4) var(--sp-4);
+  padding: 0 var(--sp-4) var(--sp-8);
 }
 
 .history-head.compact {
@@ -142,7 +154,7 @@ function relativeTime(ms: number): string {
 
 .history-title {
   font-size: var(--fs-body);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--color-text-1);
 }
 
@@ -155,7 +167,7 @@ function relativeTime(ms: number): string {
 }
 
 .history-search {
-  margin-bottom: var(--sp-8);
+  margin-bottom: var(--sp-12);
 }
 
 .history-error {
@@ -182,9 +194,18 @@ function relativeTime(ms: number): string {
   transition: background-color 0.15s;
 }
 
-.history-item:hover,
-.history-item.active {
+.history-item:hover {
   background: var(--color-fill-2);
+}
+
+.history-item.active {
+  background: rgba(var(--primary-6), 0.08);
+  box-shadow: inset 2px 0 0 rgb(var(--primary-6));
+}
+
+.history-item.active .item-title {
+  color: rgb(var(--primary-6));
+  font-weight: 600;
 }
 
 .item-main {

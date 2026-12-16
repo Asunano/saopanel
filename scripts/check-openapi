@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fail when docs/design/agent-api.openapi.yaml drifts from the route manifest.
+# Runs the same generator in check mode (no -update-openapi).
+set -eu
+cd "$(dirname "$0")/.."
+GO=${GO:-go}
+exec "$GO" test ./internal/agentcore -run 'TestRouteManifest' -count=1

@@ -15,12 +15,20 @@ func TestNormalizeManageRequestRejectsUnknownActionAndFieldSmuggling(t *testing.
 	}{
 		{"unknown action", protocol.RedisManageRequest{Action: "flushall"}, protocol.CodeRedisUnsupported},
 		{"status with key", protocol.RedisManageRequest{Action: protocol.RedisActionStatus, Key: "k"}, protocol.CodeRedisRequestInvalid},
-		{"scan with confirm", protocol.RedisManageRequest{Action: protocol.RedisActionScan, Confirm: "k"}, protocol.CodeRedisRequestInvalid},
+		{"status with match", protocol.RedisManageRequest{Action: protocol.RedisActionStatus, Match: "*"}, protocol.CodeRedisRequestInvalid},
 		{"scan count", protocol.RedisManageRequest{Action: protocol.RedisActionScan, Count: 101}, protocol.CodeRedisRequestInvalid},
 		{"value with count", protocol.RedisManageRequest{Action: protocol.RedisActionValue, Key: "k", Count: 100}, protocol.CodeRedisRequestInvalid},
-		{"delete wrong confirm", protocol.RedisManageRequest{Action: protocol.RedisActionDelete, Key: "k", Confirm: "K"}, protocol.CodeRedisConfirmInvalid},
+		// P9-2: the removed write actions are not silently ignored.
+		{"delete", protocol.RedisManageRequest{Action: "delete", Key: "k"}, protocol.CodeRedisUnsupported},
+		{"backup", protocol.RedisManageRequest{Action: "backup"}, protocol.CodeRedisUnsupported},
+		{"list_backups", protocol.RedisManageRequest{Action: "list_backups"}, protocol.CodeRedisUnsupported},
+		{"command", protocol.RedisManageRequest{Action: "command"}, protocol.CodeRedisUnsupported},
 		{"empty key", protocol.RedisManageRequest{Action: protocol.RedisActionValue}, protocol.CodeRedisKeyInvalid},
 		{"long key", protocol.RedisManageRequest{Action: protocol.RedisActionValue, Key: strings.Repeat("a", MaxKeyBytes+1)}, protocol.CodeRedisKeyInvalid},
+		{"db negative", protocol.RedisManageRequest{Action: protocol.RedisActionScan, DB: -1}, protocol.CodeRedisRequestInvalid},
+		{"db too large scan", protocol.RedisManageRequest{Action: protocol.RedisActionScan, DB: 256}, protocol.CodeRedisRequestInvalid},
+		{"db too large value", protocol.RedisManageRequest{Action: protocol.RedisActionValue, Key: "k", DB: 256}, protocol.CodeRedisRequestInvalid},
+		{"status with db", protocol.RedisManageRequest{Action: protocol.RedisActionStatus, DB: 1}, protocol.CodeRedisRequestInvalid},
 	}
 	for _, tc := range cases {
 		req := tc.req
@@ -30,7 +38,7 @@ func TestNormalizeManageRequestRejectsUnknownActionAndFieldSmuggling(t *testing.
 	}
 }
 
-func TestNormalizeManageRequestDefaultsAndExactDelete(t *testing.T) {
+func TestNormalizeManageRequestDefaults(t *testing.T) {
 	req := protocol.RedisManageRequest{Action: protocol.RedisActionScan}
 	if err := NormalizeManageRequest(&req); err != nil {
 		t.Fatal(err)
@@ -39,11 +47,12 @@ func TestNormalizeManageRequestDefaultsAndExactDelete(t *testing.T) {
 		t.Fatalf("scan defaults = %+v", req)
 	}
 	key := "带 空格"
-	deleteReq := protocol.RedisManageRequest{
-		Action: protocol.RedisActionDelete, Key: key, Confirm: key,
-	}
-	if err := NormalizeManageRequest(&deleteReq); err != nil {
+	valueReq := protocol.RedisManageRequest{Action: protocol.RedisActionValue, Key: key}
+	if err := NormalizeManageRequest(&valueReq); err != nil {
 		t.Fatal(err)
+	}
+	if valueReq.Key != key {
+		t.Fatalf("value key = %q", valueReq.Key)
 	}
 }
 
@@ -85,5 +94,51 @@ func TestNormalizeKeyKeepsSpacesAndChinese(t *testing.T) {
 	}
 	if !DisplayableKey([]byte("中文 key")) {
 		t.Fatal("UTF-8 key rejected")
+	}
+}
+
+func TestNormalizeManageRequestAllowsDBBoundaries(t *testing.T) {
+	for _, db := range []int{0, 15, 255} {
+		scan := protocol.RedisManageRequest{Action: protocol.RedisActionScan, DB: db}
+		if err := NormalizeManageRequest(&scan); err != nil {
+			t.Fatalf("scan db %d: %v", db, err)
+		}
+		if scan.DB != db {
+			t.Fatalf("scan db = %d, want %d", scan.DB, db)
+		}
+		value := protocol.RedisManageRequest{Action: protocol.RedisActionValue, Key: "k", DB: db}
+		if err := NormalizeManageRequest(&value); err != nil {
+			t.Fatalf("value db %d: %v", db, err)
+		}
+		if value.DB != db {
+			t.Fatalf("value db = %d, want %d", value.DB, db)
+		}
+	}
+	for _, db := range []int{-1, 256, 1000} {
+		req := protocol.RedisManageRequest{Action: protocol.RedisActionScan, DB: db}
+		err := NormalizeManageRequest(&req)
+		if CodeOf(err) != protocol.CodeRedisRequestInvalid || err.Error() != "db 必须是 0..255" {
+			t.Fatalf("db %d: code=%s err=%v", db, CodeOf(err), err)
+		}
+	}
+	status := protocol.RedisManageRequest{Action: protocol.RedisActionStatus, DB: 2}
+	if err := NormalizeManageRequest(&status); CodeOf(err) != protocol.CodeRedisRequestInvalid {
+		t.Fatalf("status db code = %s err=%v", CodeOf(err), err)
+	}
+}
+
+func TestNormalizeDB(t *testing.T) {
+	valid := map[string]int{"": 0, "   ": 0, "0": 0, "15": 15, " 255 ": 255}
+	for raw, want := range valid {
+		got, err := NormalizeDB(raw)
+		if err != nil || got != want {
+			t.Fatalf("NormalizeDB(%q) = %d, %v; want %d", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"abc", "-1", "+1", "1.5", "256", "999999999999999999999", "1 2", "０"} {
+		if _, err := NormalizeDB(raw); CodeOf(err) != protocol.CodeRedisRequestInvalid ||
+			err.Error() != "db 必须是 0..255" {
+			t.Fatalf("NormalizeDB(%q) code=%s err=%v", raw, CodeOf(err), err)
+		}
 	}
 }

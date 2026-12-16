@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"saopanel/internal/ai/client"
@@ -27,24 +28,36 @@ import (
 
 // Stream event names.
 const (
-	EventDelta      = "delta"
+	EventDelta = "delta"
 	// EventReasoning carries thinking deltas. The client renders them inside a
 	// collapsed block, so they never enter the answer text.
-	EventReasoning = "reasoning"
+	EventReasoning  = "reasoning"
 	EventToolCall   = "tool_call"
 	EventToolResult = "tool_result"
 	EventApproval   = "approval_required"
-	EventError      = "error"
-	EventDone       = "done"
+	// EventGrant announces a turn-wide plan authorization the human just gave.
+	EventGrant = "grant"
+	// EventGrantUsed reports one call auto-allowed by the active grant.
+	EventGrantUsed = "grant_used"
+	EventError     = "error"
+	EventDone      = "done"
 )
 
 // Error codes the SPA and the tests branch on.
 const (
-	CodeToolNotAllowed   = "tool_not_allowed"
-	CodeModuleDisabled   = "module_disabled"
-	CodeOutsideRoots     = "outside_tool_roots"
-	CodeTurnLimit        = "single_turn_tool_limit"
-	CodeSessionLimit     = "session_tool_limit"
+	CodeToolNotAllowed = "tool_not_allowed"
+	CodeModuleDisabled = "module_disabled"
+	CodeOutsideRoots   = "outside_tool_roots"
+	// Access-mode refusals. They are tool results, not popups: the model is
+	// told why the call cannot run in the session's current mode.
+	CodeModeReadOnly          = "mode_read_only"
+	CodeModeWorkspaceDenied   = "mode_workspace_denied"
+	CodeModeDestructiveDenied = "mode_destructive_denied"
+	CodeTurnLimit             = "single_turn_tool_limit"
+	// CodeSessionBudget means the conversation has spent its whole tool-call
+	// budget. It is terminal for this conversation: the browser offers a new
+	// chat, and the model is told about ai.request_more_calls for the next one.
+	CodeSessionBudget    = "session_budget_exhausted"
 	CodeTurnTimeout      = "turn_timeout"
 	CodeApprovalNotFound = "approval_not_found"
 	CodeApprovalDecided  = "approval_already_decided"
@@ -52,7 +65,18 @@ const (
 	// CodeApprovalSessionLost means the approval row survived but the session
 	// (and its batch) did not. The tool was not executed and its result is gone.
 	CodeApprovalSessionLost = "approval_session_lost"
-	CodeNotWired            = "orchestrator_not_wired"
+	// CodeApprovalInProgress means the row is already approved and its tool is
+	// being executed by another request. Re-running it would write a second tool
+	// result for one call, which the next provider request rejects.
+	CodeApprovalInProgress = "approval_in_progress"
+	// CodeTurnInProgress means a second request tried to drive a conversation
+	// that is still answering. The HTTP layer answers 409 before opening SSE.
+	CodeTurnInProgress = "turn_in_progress"
+	// CodeToolLoop means the model repeated the same failing call with the same
+	// arguments. Repeating a deterministic failure cannot succeed; the turn ends
+	// with advice instead of burning the budget (A3/T-2).
+	CodeToolLoop = "tool_loop_detected"
+	CodeNotWired = "orchestrator_not_wired"
 )
 
 // actorAI is the audit actor for anything the model asks for; a human decision
@@ -140,6 +164,10 @@ type Runner struct {
 	// behave exactly like the pre-A4 catalogue.
 	toolFilter func([]aitools.Tool) []aitools.Tool
 	skillHints func() string
+	// locks serialises one conversation's execution (Turn/Resume). See
+	// sessionlock.go; lockMu guards the map and each entry's refcount.
+	lockMu sync.Mutex
+	locks  map[string]*sessionLock
 }
 
 // New validates what the loop cannot work without.
@@ -175,6 +203,15 @@ func New(o Options) (*Runner, error) {
 type TurnInput struct {
 	Message string
 	History []client.Message
+	// Attachments are the uploaded files this turn may use. They carry absolute
+	// paths on the pinned node; no bytes travel through the chat request.
+	Attachments []TurnAttachment
+	// AccessMode is the optional override for this turn (read|workspace|full).
+	// Empty keeps the session's stored mode (workspace for a new session).
+	AccessMode string
+	// ApprovalMode selects per-call approvals (ask) or turn plan offers (plan,
+	// the default when empty).
+	ApprovalMode string
 }
 
 // TurnResult is what the caller audits and logs.

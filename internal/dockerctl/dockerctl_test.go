@@ -122,14 +122,15 @@ func TestLifecycleAcceptsNotModified(t *testing.T) {
 	}
 }
 
-func TestInspectDropsEnvironmentAndKeepsSafeFields(t *testing.T) {
+func TestInspectProjectsRedactedEnvironmentAndSafeFields(t *testing.T) {
 	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{
 			"Id":"abc","Name":"/web","Created":"2023-11-14T22:13:20Z",
 			"Image":"sha256:img","Platform":"linux","RestartCount":2,
 			"State":{"Status":"running","Pid":42,"ExitCode":0},
 			"Config":{"Image":"nginx:1.27","Cmd":["nginx","-g","daemon off;"],
-				"Entrypoint":["/docker-entrypoint.sh"],"Env":["SECRET_TOKEN=do-not-leak"],
+				"Entrypoint":["/docker-entrypoint.sh"],
+				"Env":["SECRET_TOKEN=do-not-leak","PATH=/usr/bin:/bin","DATABASE_URL=postgres://app:pw@db/app"],
 				"Labels":{"com.docker.compose.project":"shop"}},
 			"HostConfig":{"RestartPolicy":{"Name":"always","MaximumRetryCount":3}},
 			"NetworkSettings":{"Networks":{"bridge":{}}},
@@ -144,13 +145,28 @@ func TestInspectDropsEnvironmentAndKeepsSafeFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "do-not-leak") || strings.Contains(string(raw), "SECRET_TOKEN") {
-		t.Fatalf("inspect leaked environment: %s", raw)
+	for _, leak := range []string{"do-not-leak", "postgres://app:pw", "app:pw@db"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("inspect leaked %q: %s", leak, raw)
+		}
 	}
 	if detail.Name != "web" || detail.ComposeProject != "shop" ||
 		detail.PID != 42 || detail.RestartCount != 2 ||
 		len(detail.Mounts) != 1 || len(detail.Networks) != 1 {
 		t.Fatalf("detail = %+v", detail)
+	}
+	env := map[string]protocol.DockerEnvVar{}
+	for _, item := range detail.Env {
+		env[item.Name] = item
+	}
+	if item := env["SECRET_TOKEN"]; !item.Redacted || item.Value != "******" {
+		t.Fatalf("SECRET_TOKEN = %+v", item)
+	}
+	if item := env["DATABASE_URL"]; !item.Redacted {
+		t.Fatalf("DATABASE_URL = %+v", item)
+	}
+	if item := env["PATH"]; item.Redacted || item.Value != "/usr/bin:/bin" {
+		t.Fatalf("PATH = %+v", item)
 	}
 }
 
@@ -163,7 +179,7 @@ func TestLogsDemuxAndCap(t *testing.T) {
 		}
 		_, _ = w.Write(payload)
 	})
-	logs, err := client.Logs(context.Background(), "web", 200)
+	logs, err := client.Logs(context.Background(), "web", 200, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +192,7 @@ func TestLogsAreCappedAt512KiB(t *testing.T) {
 	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, strings.Repeat("x", maxLogBytes+128))
 	})
-	logs, err := client.Logs(context.Background(), "web", 5000)
+	logs, err := client.Logs(context.Background(), "web", 5000, false)
 	if err != nil {
 		t.Fatal(err)
 	}

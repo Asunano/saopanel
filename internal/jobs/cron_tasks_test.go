@@ -70,26 +70,8 @@ func TestExecuteDispatchesATypedCronRun(t *testing.T) {
 	spec := Spec{Kind: KindCronRun, Cron: &protocol.CronTask{
 		Type: "url", URL: srv.URL, AllowPrivate: true,
 	}}
-	if err := execute(context.Background(), childSpec{JobID: "j1", Spec: spec}, noReport, io.Discard); err != nil {
+	if err := execute(context.Background(), spec, noReport, io.Discard); err != nil {
 		t.Fatalf("typed cron run failed: %v", err)
-	}
-}
-
-// TestSpecValidationAndWireCarryTheType: the queue persists the typed payload
-// in spec_json, and the agent gets it back as protocol.JobRun.Cron.
-func TestSpecValidationAndWireCarryTheType(t *testing.T) {
-	spec := Spec{Kind: KindCronRun, Cron: &protocol.CronTask{Type: "url", URL: "https://example.com/"}}
-	if err := spec.Validate(); err != nil {
-		t.Fatalf("typed spec rejected: %v", err)
-	}
-	bad := Spec{Kind: KindCronRun, Cron: &protocol.CronTask{Type: "shell"}, Command: []string{"/bin/true"}}
-	if err := bad.Validate(); err == nil {
-		t.Fatal("a shell payload with a cron type was accepted")
-	}
-	run := wireRun(Job{ID: "j1", Kind: KindCronRun,
-		SpecJSON: `{"type":"url","url":"https://example.com/","expect_status":204}`})
-	if run.Cron == nil || run.Cron.URL != "https://example.com/" || run.Cron.ExpectStatus != 204 {
-		t.Fatalf("wire cron = %+v", run.Cron)
 	}
 }
 

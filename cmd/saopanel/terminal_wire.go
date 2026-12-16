@@ -17,8 +17,8 @@ func (d terminalDialer) TerminalNode(ctx context.Context) (string, error) {
 	return d.hub.TerminalNode(ctx)
 }
 
-func (d terminalDialer) DialTerminal(ctx context.Context) (terminalpkg.Peer, error) {
-	peer, err := d.hub.DialTerminal(ctx)
+func (d terminalDialer) DialTerminal(ctx context.Context, cwd string) (terminalpkg.Peer, error) {
+	peer, err := d.hub.DialTerminal(ctx, cwd)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiInput,
@@ -10,6 +9,8 @@ import {
   UiSelect,
   UiSkeleton,
   UiSwitch,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 import { formatBytes } from '../../logs/format'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
@@ -44,11 +45,9 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
       @discard="discard"
     >
       <template #header>
-        <StatusTag
-          :tone="view?.configured ? 'success' : 'neutral'"
-          :text="view?.configured ? '已配置' : '未完成配置'"
-          dot
-        />
+        <UiTag size="small" :color="statusColor(view?.configured ? 'success' : 'neutral')">
+          {{ view?.configured ? '已配置' : '未完成配置' }}
+        </UiTag>
         <UiButton
           :loading="testing"
           :disabled="saving || !view?.enabled"
@@ -72,8 +71,12 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
           <div class="fact"><span class="fact-label">单对象上限</span><span class="fact-value">{{ formatBytes(Number(form.max_bytes) || 0) }}</span></div>
         </div>
 
-        <SettingsRow label="Provider" hint="Local 用于本机目录；S3、WebDAV 与远程 rclone RC 必须使用 HTTPS。" control-id="settings-backup-provider">
-          <template #control><UiSelect id="settings-backup-provider" v-model="form.provider" :options="providerOptions" /></template>
+        <SettingsRow label="Provider" hint="Local 用于本机目录；S3、WebDAV 与远程 rclone RC 必须使用 HTTPS。">
+          <template #control>
+            <div role="group" aria-label="Provider">
+              <UiSelect v-model="form.provider" :options="providerOptions" />
+            </div>
+          </template>
         </SettingsRow>
         <SettingsRow label="启用远端副本" hint="关闭后不创建 Provider，本地备份继续工作。">
           <template #control><UiSwitch v-model="form.enabled" class="setting-switch" /></template>
@@ -82,13 +85,13 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
           <template #control><UiSwitch v-model="form.auto_upload" class="setting-switch" /></template>
         </SettingsRow>
         <SettingsRow label="保留天数" hint="0 表示使用默认 30 天；范围 0–3650。" control-id="settings-backup-retention">
-          <template #control><UiInput id="settings-backup-retention" v-model="form.retention" type="number" inputmode="numeric" /></template>
+          <template #control><UiInput id="settings-backup-retention" v-model="form.retention" type="number" :input-attrs="{ inputmode: 'numeric' }" /></template>
         </SettingsRow>
         <SettingsRow label="保留份数" hint="0 表示不按数量清理；范围 0–1000。" control-id="settings-backup-keep">
-          <template #control><UiInput id="settings-backup-keep" v-model="form.keep" type="number" inputmode="numeric" /></template>
+          <template #control><UiInput id="settings-backup-keep" v-model="form.keep" type="number" :input-attrs="{ inputmode: 'numeric' }" /></template>
         </SettingsRow>
         <SettingsRow label="单对象上限（字节）" hint="0 表示默认 64 GiB；最大 1 TiB。" control-id="settings-backup-max">
-          <template #control><UiInput id="settings-backup-max" v-model="form.max_bytes" type="number" inputmode="numeric" /></template>
+          <template #control><UiInput id="settings-backup-max" v-model="form.max_bytes" type="number" :input-attrs="{ inputmode: 'numeric' }" /></template>
         </SettingsRow>
 
         <template v-if="provider === 'local'">
@@ -198,8 +201,12 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
     >
       <template #header>
         <div class="object-controls">
-          <UiSelect v-model="objectPrefix" class="object-select" :options="objectPrefixOptions" />
-          <UiSelect v-model="objectLimit" class="object-select" :options="limitOptions" />
+          <div role="group" aria-label="对象前缀" class="object-select">
+            <UiSelect v-model="objectPrefix" :options="objectPrefixOptions" />
+          </div>
+          <div role="group" aria-label="返回条数上限" class="object-select">
+            <UiSelect v-model="objectLimit" :options="limitOptions" />
+          </div>
           <UiButton :loading="objectsLoading" :disabled="!view?.enabled" @click="refreshObjects">刷新列表</UiButton>
         </div>
       </template>

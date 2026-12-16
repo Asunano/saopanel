@@ -28,11 +28,24 @@ import (
 
 const jobScopePrefix = "saopanel-job-"
 
+// jobRoot is where the per-run directories live: the installation root, not the
+// agent's private state dir. DataDir is etc/agent, which the layout gives
+// 1770 root:saopanel so the panel can publish its public key there; widening it
+// to 0711 for a job would take that away. Root is where node-level shared data
+// belongs (agentRoot falls back to DataDir on a bare agent install).
+func (a *Agent) jobRoot() string { return filepath.Join(agentRoot(a.opts), "jobs") }
+
+// jobDir is the per-run directory for one job id. The id is base-cleaned: a
+// frame must not be able to step outside the jobs root with ".." in its id.
+func (a *Agent) jobDir(id string) string {
+	return filepath.Join(a.jobRoot(), filepath.Base(id))
+}
+
 // runScopedJob is the whole body of one run: spec file → scope → frames.
 func (a *Agent) runScopedJob(ctx context.Context, out chan<- protocol.Frame, run protocol.JobRun) protocol.JobResult {
-	dir := filepath.Join(a.opts.DataDir, "jobs", filepath.Base(run.ID))
+	dir := a.jobDir(run.ID)
 	specPath := filepath.Join(dir, "spec.json")
-	owner, err := a.prepareJobDir(dir, run.RunAs)
+	owner, err := a.prepareJobDir(a.jobRoot(), dir, run.RunAs)
 	if err != nil {
 		return failed(run.ID, "scope_failed", err.Error())
 	}
@@ -108,10 +121,19 @@ func startJobScopeWithGroups(exe, specPath, dir, id, runAs string, initGroups bo
 type jobOwner struct{ uid, gid int }
 
 // prepareJobDir creates the per-run directory and, for a run as another user,
-// makes the path traversable and gives that user the directory. The agent's own
-// data dir stays 0711 (enter, not list): the token and config beside it are
-// 0600 root, so the job sees a path it can use and nothing else.
-func (a *Agent) prepareJobDir(dir, runAs string) (*jobOwner, error) {
+// makes the jobs root traversable and gives that user the per-run directory.
+// Only the jobs root itself is touched (0711: enter, not list); its parents —
+// in particular etc/agent, which is 1770 root:saopanel for the panel's public
+// key — keep the mode the installer gave them.
+func (a *Agent) prepareJobDir(jobsDir, dir, runAs string) (*jobOwner, error) {
+	if err := os.MkdirAll(jobsDir, 0o711); err != nil {
+		return nil, errors.New("cannot create job root: " + err.Error())
+	}
+	// MkdirAll honours the umask and leaves an existing directory alone, so the
+	// mode is set explicitly: 0711 is what lets a job user walk to its own dir.
+	if err := os.Chmod(jobsDir, 0o711); err != nil {
+		return nil, fmt.Errorf("cannot open job path %s: %w", jobsDir, err)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, errors.New("cannot create job dir: " + err.Error())
 	}
@@ -129,14 +151,6 @@ func (a *Agent) prepareJobDir(dir, runAs string) (*jobOwner, error) {
 	gid, err := strconv.Atoi(u.Gid)
 	if err != nil {
 		return nil, fmt.Errorf("run_as %q: bad gid %q", runAs, u.Gid)
-	}
-	// The per-job dir and its parents. Jobs live under the agent's data dir,
-	// which is 0700 by design; 0711 keeps the listing closed while allowing the
-	// one path the spec needs.
-	for _, p := range []string{a.opts.DataDir, filepath.Dir(dir)} {
-		if err := os.Chmod(p, 0o711); err != nil {
-			return nil, fmt.Errorf("cannot open job path %s: %w", p, err)
-		}
 	}
 	if err := os.Chown(dir, uid, gid); err != nil {
 		return nil, fmt.Errorf("cannot hand the job dir to %s: %w", runAs, err)
@@ -309,8 +323,10 @@ func (a *Agent) detachedSpec(run protocol.JobRun) jobs.DetachedSpec {
 		ManifestDir: a.appPaths.ManifestDir, AppsRoot: a.appPaths.AppsRoot, UnitDir: a.appPaths.UnitDir,
 		DockerSocket:  a.opts.DockerSocket,
 		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec, RunAs: run.RunAs,
-		Backup:   run.Backup,
-		Database: run.Database,
-		Cron:     run.Cron,
+		Backup:     run.Backup,
+		Database:   run.Database,
+		Cron:       run.Cron,
+		KeepData:   run.KeepData,
+		DeleteData: run.DeleteData,
 	}
 }

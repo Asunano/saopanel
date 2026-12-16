@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"saopanel/internal/core/approval"
+	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/registry"
 	"saopanel/pkg/tool"
 )
@@ -79,6 +80,7 @@ func newDispatcher(t *testing.T) *Dispatcher {
 	}}}); err != nil {
 		t.Fatalf("register cron: %v", err)
 	}
+	registerRootModules(t, reg)
 	return NewDispatcher(reg, nil, nil, nil)
 }
 
@@ -92,6 +94,14 @@ func TestRoleGate(t *testing.T) {
 		wantCode string
 	}{
 		{name: "viewer read", tool: "file.stat", role: "viewer"},
+		// P9 root surfaces stay administrator-only through invoke.
+		{name: "viewer files read", tool: "files.read", role: "viewer", wantCode: CodePermissionDenied},
+		{name: "operator files read", tool: "files.read", role: "operator", wantCode: CodePermissionDenied},
+		{name: "operator files extract", tool: "files.extract", role: "operator", wantCode: CodePermissionDenied},
+		{name: "viewer site create", tool: "site.create", role: "viewer", wantCode: CodePermissionDenied},
+		{name: "operator site create", tool: "site.create", role: "operator", wantCode: CodePermissionDenied},
+		{name: "admin files read", tool: "files.read", role: "admin"},
+		{name: "admin site create", tool: "site.create", role: "admin", wantCode: CodeApprovalRequired},
 		{name: "viewer write", tool: "file.write", role: "viewer", wantCode: CodePermissionDenied},
 		{name: "operator write", tool: "file.write", role: "operator", wantCode: CodeApprovalRequired},
 		{name: "operator system-critical write", tool: "cron.run", role: "operator", wantCode: CodePermissionDenied},
@@ -318,6 +328,7 @@ func TestStatusForMatchesDocTable(t *testing.T) {
 		CodeApprovalExpired:  409,
 		CodeAppNotCompatible: 409,
 		CodeJobConflict:      409,
+		CodeNodeRequired:     409,
 		CodeNodeOffline:      503,
 		CodeTimeout:          504,
 		CodeRateLimited:      429,
@@ -327,5 +338,45 @@ func TestStatusForMatchesDocTable(t *testing.T) {
 		if got := StatusFor(code); got != want {
 			t.Fatalf("StatusFor(%q) = %d, want %d", code, got, want)
 		}
+	}
+}
+
+// TestNodeRequiredFromLinkError: the hub answers node_required when a tool has
+// no explicit node and the panel has no home. LinkError exposes it through
+// interface{ Code() string }, so invoke must surface that code — and its 409 —
+// instead of falling through to the default 500. node_offline keeps its 503.
+func TestNodeRequiredFromLinkError(t *testing.T) {
+	if nodehub.CodeNodeRequired != CodeNodeRequired {
+		t.Fatalf("nodehub code = %q, invoke code = %q", nodehub.CodeNodeRequired, CodeNodeRequired)
+	}
+	reg := registry.New()
+	err := reg.Register(fakeModule{name: "docker", tools: []tool.Tool{
+		{
+			Name: "docker.list", Risk: tool.RiskRead,
+			Call: func(context.Context, json.RawMessage) (any, error) {
+				return nil, &nodehub.LinkError{CodeName: nodehub.CodeNodeRequired,
+					Msg: "no node was selected and no home node is set"}
+			},
+		},
+		{
+			Name: "docker.ps", Risk: tool.RiskRead,
+			Call: func(context.Context, json.RawMessage) (any, error) {
+				return nil, &nodehub.LinkError{CodeName: nodehub.CodeNodeOffline,
+					Msg: "home node node-1 is offline"}
+			},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	d := NewDispatcher(reg, nil, nil, nil)
+
+	env, status := d.Invoke(context.Background(), Request{Tool: "docker.list", Role: "admin"})
+	if env.OK || status != 409 || env.Error == nil || env.Error.Code != CodeNodeRequired {
+		t.Fatalf("node_required: ok=%v status=%d err=%+v", env.OK, status, env.Error)
+	}
+	env, status = d.Invoke(context.Background(), Request{Tool: "docker.ps", Role: "admin"})
+	if env.OK || status != 503 || env.Error == nil || env.Error.Code != CodeNodeOffline {
+		t.Fatalf("node_offline: ok=%v status=%d err=%+v", env.OK, status, env.Error)
 	}
 }

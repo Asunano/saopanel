@@ -114,7 +114,7 @@ func TestResumeDecisionFailureKeepsPending(t *testing.T) {
 	r := newLoop(a, &loopInvoker{})
 	s, _ := pendingSession(r)
 	emit, evs := capture()
-	_, err := r.Resume(context.Background(), "ap_1", "approve", emit)
+	_, err := r.Resume(context.Background(), "ap_1", "approve", "call", emit)
 	if err == nil {
 		t.Fatal("Resume returned nil")
 	}
@@ -140,7 +140,7 @@ func TestResumeAlreadyRejectedSettlesWithoutSecondRun(t *testing.T) {
 	r := newLoop(a, inv)
 	s, _ := pendingSession(r)
 	emit, evs := capture()
-	_, err := r.Resume(context.Background(), "ap_1", "approve", emit)
+	_, err := r.Resume(context.Background(), "ap_1", "approve", "call", emit)
 	if err == nil {
 		t.Fatal("Resume returned nil")
 	}
@@ -189,7 +189,7 @@ func TestResumeMissingApprovedOrExpiredIsNotCommitted(t *testing.T) {
 			a := &loopApprovals{row: approval.Approval{ID: "ap_lost", Status: tc.status}}
 			r := newLoop(a, &loopInvoker{})
 			emit, evs := capture()
-			_, err := r.Resume(context.Background(), "ap_lost", "approve", emit)
+			_, err := r.Resume(context.Background(), "ap_lost", "approve", "call", emit)
 			if err == nil {
 				t.Fatal("Resume returned nil")
 			}
@@ -214,7 +214,7 @@ func TestAlreadyDecidedUsedResultIsNotOK(t *testing.T) {
 	r := newLoop(a, &loopInvoker{})
 	s, _ := pendingSession(r)
 	emit, evs := capture()
-	_, err := r.Resume(context.Background(), "ap_1", "approve", emit)
+	_, err := r.Resume(context.Background(), "ap_1", "approve", "call", emit)
 	if err == nil {
 		t.Fatal("Resume returned nil")
 	}

@@ -20,21 +20,36 @@ const (
 )
 
 // imageManager owns the panel's export/inbox directories under the state tree.
+// uploads is the chunked transfer surface that fills the inbox; build and load
+// accept nothing that did not come from it.
 type imageManager struct {
 	client  *dockerctl.Client
 	exports string
 	inbox   string
 	builds  string
 	now     func() time.Time
+	uploads *imageUploadManager
 }
 
 func newImageManager(root string, client *dockerctl.Client) *imageManager {
 	state := filepath.Join(root, "state", "images")
-	return &imageManager{
+	m := &imageManager{
 		client: client, exports: filepath.Join(state, "exports"),
 		inbox: filepath.Join(state, "inbox"), builds: filepath.Join(state, "builds"),
 		now: time.Now,
 	}
+	m.uploads = newImageUploadManager(m.inbox, m.now)
+	return m
+}
+
+// ImageUploads is the optional backend interface the HTTP upload routes use.
+// A manager built without an inbox (a narrow test) answers nil, which the route
+// maps to 503 instead of writing outside the tree.
+func (a *agentDocker) ImageUploads() *imageUploadManager {
+	if a == nil || a.images == nil {
+		return nil
+	}
+	return a.images.uploads
 }
 
 // Tag points a new reference at an existing image.
@@ -103,9 +118,9 @@ func (m *imageManager) ExportPath(name string) (string, error) {
 	return clean, nil
 }
 
-// Load imports one archive the panel uploaded into the inbox.
+// Load imports one archive an image upload committed into the inbox.
 func (m *imageManager) Load(ctx context.Context, path string) (protocol.DockerImageLoadResult, error) {
-	file, err := m.stateFile(path, m.inbox)
+	file, err := m.inboxFile(path)
 	if err != nil {
 		return protocol.DockerImageLoadResult{}, err
 	}
@@ -117,13 +132,27 @@ func (m *imageManager) Load(ctx context.Context, path string) (protocol.DockerIm
 	return out, nil
 }
 
+// inboxFile is the build/load path guard: a regular file directly under the
+// inbox and not one of the manager's hidden staging files. The staging names
+// start with "." so a half-received context can never be built.
+func (m *imageManager) inboxFile(raw string) (string, error) {
+	clean, err := m.stateFile(raw, m.inbox)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(filepath.Base(clean), ".") {
+		return "", dockerctl.Coded(protocol.CodeDockerRequestInvalid, "文件不在镜像收件目录内")
+	}
+	return clean, nil
+}
+
 // stateFile accepts only a regular file directly under dir.
 func (m *imageManager) stateFile(raw, dir string) (string, error) {
 	clean := filepath.Clean(strings.TrimSpace(raw))
 	if clean == "" || clean == "." {
 		return "", dockerctl.Coded(protocol.CodeDockerRequestInvalid, "文件路径为空")
 	}
-	if !strings.HasPrefix(clean, filepath.Clean(dir)+string(os.PathSeparator)) {
+	if filepath.Dir(clean) != filepath.Clean(dir) {
 		return "", dockerctl.Coded(protocol.CodeDockerRequestInvalid, "文件不在面板目录内")
 	}
 	info, err := os.Lstat(clean)

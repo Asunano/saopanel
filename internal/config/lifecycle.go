@@ -32,7 +32,7 @@ type LogLifecycle struct {
 }
 
 // LogLifecycleSettings is the resolved policy. It is what the manager stores
-// and what GET /api/logs/lifecycle returns; every field is concrete.
+// and what the agent's GET /v1/logs/lifecycle returns; every field is concrete.
 type LogLifecycleSettings struct {
 	Enabled    bool     `json:"enabled"`
 	Dirs       []string `json:"dirs"`

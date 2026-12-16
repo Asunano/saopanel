@@ -20,6 +20,9 @@ const props = withDefaults(
     danger?: boolean
     allowForce?: boolean
     forceLabel?: string
+    forceHint?: string
+    allowVolumes?: boolean
+    volumesLabel?: string
     busy?: boolean
     error?: string
   }>(),
@@ -29,17 +32,21 @@ const props = withDefaults(
     danger: true,
     allowForce: false,
     forceLabel: '强制删除（force）',
+    forceHint: '只在已经确认没有其他容器/镜像引用时使用。',
+    allowVolumes: false,
+    volumesLabel: '同时删除匿名卷（remove_volumes）',
     busy: false,
     error: '',
   },
 )
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{
-  (e: 'confirm', force: boolean, typedValue: string): void
+  (e: 'confirm', force: boolean, typedValue: string, removeVolumes: boolean): void
 }>()
 
 const typed = ref('')
 const force = ref(false)
+const removeVolumes = ref(false)
 const ready = computed(
   () => !!props.expected && typed.value.trim() === props.expected && !props.busy,
 )
@@ -50,12 +57,13 @@ watch(
     if (!open) return
     typed.value = ''
     force.value = false
+    removeVolumes.value = false
   },
 )
 
 function submit() {
   if (!ready.value) return
-  emit('confirm', force.value, typed.value.trim())
+  emit('confirm', force.value, typed.value.trim(), removeVolumes.value)
 }
 </script>
 
@@ -99,7 +107,17 @@ function submit() {
       <UiSwitch v-model="force" :disabled="busy" />
       <span>
         <strong>{{ forceLabel }}</strong>
-        <span class="hint block">只在已经确认没有其他容器/镜像引用时使用。</span>
+        <span class="hint block">{{ forceHint }}</span>
+      </span>
+    </label>
+
+    <label v-if="allowVolumes" class="force">
+      <UiSwitch v-model="removeVolumes" :disabled="busy" />
+      <span>
+        <strong>{{ volumesLabel }}</strong>
+        <span class="hint block">
+          只删除 Docker 为这个容器创建的匿名卷；命名卷（named volume）始终保留。
+        </span>
       </span>
     </label>
 
@@ -163,8 +181,4 @@ function submit() {
   font-size: var(--fs-hint);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	aihist "saopanel/internal/ai/history"
+	"saopanel/internal/ai/skills"
 	aitools "saopanel/internal/ai/tools"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/registry"
@@ -53,11 +55,13 @@ func TestA4MemoryToolsAndSkills(t *testing.T) {
 		t.Fatalf("plan.update risk = %s", toolDef.Risk)
 	}
 	h := m.HTTP()
-	if got := m.toolFilter([]aitools.Tool{{Name: "file.write"}}); len(got) != 0 {
-		t.Fatalf("deploy tool visible while deploy is off: %+v", got)
+	// deploy and backup are prompt-only after P7: neither owns a panel tool, so
+	// switching them on or off must not change the visible list.
+	if got := m.toolFilter([]aitools.Tool{{Name: "docker.ps"}}); len(got) != 1 {
+		t.Fatalf("a tool no scenario owns was hidden: %+v", got)
 	}
-	if got := m.toolFilter([]aitools.Tool{{Name: "logs.query"}}); len(got) != 1 {
-		t.Fatalf("diagnose tool hidden: %+v", got)
+	if got := m.toolFilter([]aitools.Tool{{Name: "monitor.history"}}); len(got) != 1 {
+		t.Fatalf("diagnose tool hidden while diagnose is on: %+v", got)
 	}
 
 	status, out := callJSON(t, h, http.MethodPost, "/docs",
@@ -81,13 +85,36 @@ func TestA4MemoryToolsAndSkills(t *testing.T) {
 		t.Fatalf("skills = %d %v", status, out)
 	}
 	list, _ := out["skills"].([]any)
-	if len(list) != 5 {
+	if len(list) != len(skills.Definitions()) {
 		t.Fatalf("skills count = %d", len(list))
 	}
+	assertSkillToolNames(t, list)
 	status, out = callJSON(t, h, http.MethodPut, "/skills",
-		`{"skills":[{"id":"deploy","enabled":true}]}`)
+		`{"skills":[{"id":"diagnose","enabled":false}]}`)
 	if status != http.StatusOK {
 		t.Fatalf("skills put = %d %v", status, out)
+	}
+	if got := m.toolFilter([]aitools.Tool{{Name: "monitor.history"}}); len(got) != 0 {
+		t.Fatalf("diagnose tool visible while diagnose is off: %+v", got)
+	}
+}
+
+// assertSkillToolNames checks that the page shows concrete tool names, not
+// globs: an operator must be able to see which permissions a scenario needs.
+func assertSkillToolNames(t *testing.T, list []any) {
+	t.Helper()
+	tools := map[string]bool{}
+	for _, entry := range list {
+		skill, _ := entry.(map[string]any)
+		names, _ := skill["tools"].([]any)
+		for _, name := range names {
+			tools[fmt.Sprint(name)] = true
+		}
+	}
+	for _, want := range []string{"site.create", "files.extract", "database.backup"} {
+		if !tools[want] {
+			t.Fatalf("skills page does not list %s: %v", want, tools)
+		}
 	}
 }
 

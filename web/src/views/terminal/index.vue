@@ -1,23 +1,133 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { api, request } from '../../api'
 import {
-  PageHeader,
   PageShell,
-  StatusTag,
+  Toolbar,
+  UiAlert,
   UiButton,
+  UiCard,
+  UiSelect,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../components/ui'
+import { nodeList, nodeState, loadNodes } from '../../composables/useNodeContext'
+import { session } from '../../state'
+import { describeApiError } from '../../errors'
+import { listSshTargets, sshTerminalTicket, type SshTarget } from '../../api/ssh'
+import SshTargetManager from './components/SshTargetManager.vue'
 import TerminalSidePanel from './components/TerminalSidePanel.vue'
-import { useTerminalSession } from './session'
+import { useTerminalSession, type SessionTicket } from './session'
+
+type TargetKind = 'local' | 'node' | 'ssh'
+
+const route = useRoute()
+const targetKind = ref<TargetKind>('local')
+const nodeID = ref('')
+const sshID = ref('')
+const sshTargets = ref<SshTarget[]>([])
+const sshError = ref('')
+const managerOpen = ref(false)
+const isAdmin = computed(() => session.user?.role === 'admin')
+
+const kindOptions = [
+  { label: '本机 root shell', value: 'local' },
+  { label: 'Agent 节点', value: 'node' },
+  { label: '外部 SSH', value: 'ssh' },
+]
+
+const nodeOptions = computed(() =>
+  nodeList.value.map((node) => ({
+    label: `${node.name || node.id}${node.status === 'online' ? '' : '（离线）'}`,
+    value: node.id,
+  })),
+)
+const sshOptions = computed(() =>
+  sshTargets.value.map((target) => ({
+    label: `${target.name}（${target.user}@${target.host}:${target.port}）`,
+    value: target.id,
+  })),
+)
+const targetReady = computed(() => {
+  if (targetKind.value === 'node') return !!nodeID.value
+  if (targetKind.value === 'ssh') return !!sshID.value
+  return true
+})
+// The page accepts /terminal?path=<current dir>; host and node shells open
+// there, while an external SSH target has its own login directory.
+const requestedCwd = computed(() =>
+  typeof route.query.path === 'string' ? route.query.path.trim() : '',
+)
+
+interface TerminalTicketBody {
+  ticket: string
+  expires_in: number
+  ws_path: string
+}
+
+async function openTargetTicket(): Promise<SessionTicket> {
+  const cwd = requestedCwd.value
+  if (targetKind.value === 'node') {
+    const id = encodeURIComponent(nodeID.value)
+    const ticket = await request<TerminalTicketBody>(
+      `/api/nodes/${id}/v1/terminal/tickets`,
+      { method: 'POST', ...(cwd ? { body: JSON.stringify({ cwd }) } : {}) },
+    )
+    // The agent's own ticket only names /v1/terminal; the node half of the
+    // BFF is what makes the socket reach the node the operator chose.
+    return { ticket: ticket.ticket, ws_path: `/api/nodes/${id}/v1/terminal` }
+  }
+  if (targetKind.value === 'ssh') {
+    return sshTerminalTicket(sshID.value, 0, 0)
+  }
+  return api.terminalSession(cwd)
+}
 
 const {
   status, error, notice, output, opened, outputEl, inputEl,
   statusText, sessionLine, atLogin,
   connect, disconnect, sendResize, onKeydown, onPaste,
   onCompositionStart, onCompositionEnd, focusTerminal, clearOutput,
-} = useTerminalSession()
+} = useTerminalSession(openTargetTicket)
 
-const surface = ref<HTMLElement | null>(null)
+async function loadSshTargets() {
+  if (!isAdmin.value) return
+  try {
+    sshTargets.value = await listSshTargets()
+    sshError.value = ''
+    if (!sshTargets.value.some((target) => target.id === sshID.value)) {
+      sshID.value = sshTargets.value[0]?.id ?? ''
+    }
+  } catch (e) {
+    sshError.value = describeApiError(e)
+  }
+}
+
+function syncDefaults() {
+  if (!nodeID.value) {
+    nodeID.value = nodeState.nodeId || nodeList.value.find((node) => node.status === 'online')?.id || nodeList.value[0]?.id || ''
+  }
+}
+
+function stopCurrent() {
+  if (status.value === 'connected' || status.value === 'connecting') disconnect()
+  notice.value = ''
+  error.value = ''
+}
+
+watch([nodeList, nodeState], syncDefaults, { deep: true })
+watch(isAdmin, (admin) => {
+  if (admin) void loadSshTargets()
+})
+watch(managerOpen, (open) => {
+  if (!open) void loadSshTargets()
+})
+
+// The card is the fullscreen host: its root element is what goes fullscreen,
+// so the page never wraps Arco's card in a second bordered box.
+const surface = ref<InstanceType<typeof UiCard> | null>(null)
 const sideTab = ref('servers')
 const sideOpen = ref(false)
 
@@ -31,7 +141,12 @@ function onEscape(event: KeyboardEvent) {
   sideOpen.value = false
 }
 
-onMounted(() => window.addEventListener('keydown', onEscape))
+onMounted(() => {
+  window.addEventListener('keydown', onEscape)
+  void loadNodes()
+  void loadSshTargets()
+  syncDefaults()
+})
 onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
 const tone = computed<StatusTone>(() => {
@@ -45,8 +160,12 @@ const connectionIssue = computed(() => error.value || notice.value)
 
 async function toggleFullscreen() {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else await surface.value?.requestFullscreen()
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+      return
+    }
+    const el = surface.value?.$el as HTMLElement | undefined
+    await el?.requestFullscreen()
   } catch {
     // A browser or embedding policy may refuse fullscreen; the page stays usable.
   }
@@ -55,47 +174,93 @@ async function toggleFullscreen() {
 
 <template>
   <PageShell fill>
-    <PageHeader
-      compact
-      title="终端"
-      description="通过节点 agent 打开真实 PTY；面板不执行 shell，本页固定使用单个会话。"
-    >
-      <template #extra>
-        <StatusTag :tone="tone" :text="statusText" dot />
-        <UiButton size="small" @click="toggleFullscreen">全屏</UiButton>
-        <span class="side-jump-group">
-          <UiButton class="side-jump" size="small" @click="openSide('servers')">服务器</UiButton>
-          <UiButton class="side-jump" size="small" @click="openSide('commands')">命令</UiButton>
-          <UiButton class="side-jump" size="small" @click="openSide('audit')">审计</UiButton>
+    <Toolbar aria-label="连接目标" class="terminal-toolbar">
+      <template #start>
+        <span id="terminal-target-label" class="target-label">连接目标</span>
+        <span class="target-field target-kind" role="group" aria-labelledby="terminal-target-label">
+          <UiSelect v-model="targetKind" :options="kindOptions" @change="stopCurrent" />
         </span>
-        <UiButton
-          v-if="status === 'connected' || status === 'connecting'"
-          @click="disconnect"
-        >
-          断开
-        </UiButton>
-        <UiButton v-else type="primary" @click="connect">
-          {{ status === 'closed' || status === 'error' ? '重新连接' : '连接终端' }}
+        <span v-if="targetKind === 'node'" class="target-field target-value" role="group" aria-label="Agent 节点">
+          <UiSelect
+            v-model="nodeID"
+            :options="nodeOptions"
+            placeholder="选择 agent 节点"
+            @change="stopCurrent"
+          />
+        </span>
+        <span v-if="targetKind === 'ssh'" class="target-field target-value" role="group" aria-label="外部 SSH 目标">
+          <UiSelect
+            v-model="sshID"
+            :options="sshOptions"
+            placeholder="选择外部 SSH 目标"
+            @change="stopCurrent"
+          />
+        </span>
+        <UiButton v-if="isAdmin" size="small" @click="managerOpen = true">
+          {{ sshOptions.length ? '管理 SSH 目标' : '添加 SSH 目标' }}
         </UiButton>
       </template>
-    </PageHeader>
+      <template #end>
+        <div class="terminal-toolbar-end">
+          <span v-if="!targetReady" class="hint">先选择连接目标</span>
+          <span v-if="sshError" class="target-error">{{ sshError }}</span>
+          <div class="terminal-toolbar-actions">
+            <UiTag size="small" :color="statusColor(tone)">{{ statusText }}</UiTag>
+            <UiButton size="small" @click="toggleFullscreen">全屏</UiButton>
+            <span class="side-jump-group">
+              <UiButton class="side-jump" size="small" @click="openSide('servers')">服务器</UiButton>
+              <UiButton class="side-jump" size="small" @click="openSide('commands')">命令</UiButton>
+              <UiButton class="side-jump" size="small" @click="openSide('audit')">审计</UiButton>
+            </span>
+            <UiButton
+              v-if="status === 'connected' || status === 'connecting'"
+              @click="disconnect"
+            >
+              断开
+            </UiButton>
+            <UiButton v-else type="primary" :disabled="!targetReady" @click="connect">
+              {{ status === 'closed' || status === 'error' ? '重新连接' : '连接终端' }}
+            </UiButton>
+          </div>
+        </div>
+      </template>
+    </Toolbar>
 
-    <div class="risk-bar" role="note">
-      <strong>管理员 root shell（高风险）</strong>
-      <span>命令直接运行在节点宿主机，拥有 agent 进程的权限，不受站点、数据库和 AI 审批保护。</span>
+    <UiAlert
+      class="risk-bar"
+      type="warning"
+      title="管理员 root shell（高风险）"
+    >
+      <span class="risk-short">命令以 agent 权限直接运行，不受站点、数据库和 AI 审批保护。</span>
+      <span class="risk-full">命令直接运行在节点宿主机，拥有 agent 进程的权限，不受站点、数据库和 AI 审批保护。</span>
       <span v-if="opened && !opened.root" class="risk-hint">
-        agent 当前以 {{ opened.user }} 运行，终端不会假装拥有 root。
+        {{
+          targetKind === 'ssh'
+            ? `外部 SSH 以 ${opened.user} 权限运行，不是 root。`
+            : `agent 当前以 ${opened.user} 运行，终端不会假装拥有 root。`
+        }}
       </span>
-    </div>
+    </UiAlert>
 
     <p v-if="connectionIssue" class="connection-issue" :class="{ danger: !!error }" role="status">
       {{ connectionIssue }}
     </p>
 
     <div class="terminal-workspace">
-      <section ref="surface" class="terminal-surface" aria-label="终端工作区">
+      <UiCard
+        ref="surface"
+        class="terminal-surface"
+        role="region"
+        aria-label="终端工作区"
+        flush
+        fill
+      >
         <header class="terminal-head">
           <span class="terminal-meta" :title="sessionLine">{{ sessionLine }}</span>
+          <span v-if="opened && opened.cwd" class="hint">起始目录 {{ opened.cwd }}</span>
+          <span v-else-if="targetKind !== 'ssh' && requestedCwd" class="hint">
+            将在 {{ requestedCwd }} 打开
+          </span>
           <div class="terminal-actions">
             <span class="hint">单会话 · 空闲 10 分钟 / 最长 30 分钟</span>
             <UiButton size="small" :disabled="!output" @click="clearOutput">清屏</UiButton>
@@ -119,272 +284,48 @@ async function toggleFullscreen() {
             @compositionend="onCompositionEnd"
           />
         </div>
-      </section>
+      </UiCard>
 
       <aside class="terminal-side" aria-label="终端侧栏">
-        <TerminalSidePanel v-model:tab="sideTab" />
+        <UiCard class="side-card" flush fill>
+          <div class="side-body">
+            <TerminalSidePanel v-model:tab="sideTab" />
+          </div>
+        </UiCard>
       </aside>
     </div>
 
-    <div
-      v-if="sideOpen"
-      class="terminal-drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="终端侧栏"
-      @keydown.esc="sideOpen = false"
-    >
-      <button
-        type="button"
-        class="drawer-backdrop"
-        aria-label="关闭终端侧栏"
-        @click="sideOpen = false"
-      />
-      <section class="drawer-panel">
-        <header class="drawer-head">
-          <strong>终端侧栏</strong>
-          <UiButton size="small" @click="sideOpen = false">关闭</UiButton>
-        </header>
-        <div class="drawer-body">
-          <TerminalSidePanel v-model:tab="sideTab" />
-        </div>
-      </section>
-    </div>
+    <Transition name="drawer">
+      <div
+        v-if="sideOpen"
+        class="terminal-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="终端侧栏"
+        @keydown.esc="sideOpen = false"
+      >
+        <button
+          type="button"
+          class="drawer-backdrop"
+          aria-label="关闭终端侧栏"
+          tabindex="-1"
+          aria-hidden="true"
+          @click="sideOpen = false"
+        />
+        <section class="drawer-panel">
+          <header class="drawer-head">
+            <strong>终端侧栏</strong>
+            <UiButton size="small" @click="sideOpen = false">关闭</UiButton>
+          </header>
+          <div class="drawer-body">
+            <TerminalSidePanel v-model:tab="sideTab" />
+          </div>
+        </section>
+      </div>
+    </Transition>
+
+    <SshTargetManager v-model:visible="managerOpen" @changed="loadSshTargets" />
   </PageShell>
 </template>
 
-<style scoped>
-.risk-bar {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-4) var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid rgba(var(--warning-6), 0.35);
-  border-radius: var(--border-radius-medium);
-  background: rgba(var(--warning-6), 0.08);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  line-height: 1.5;
-}
-
-.risk-bar strong {
-  color: rgb(var(--warning-6));
-}
-
-.risk-hint {
-  flex: 1 1 var(--size-240);
-  color: var(--color-text-3);
-}
-
-.connection-issue {
-  flex: 0 0 auto;
-  margin: 0;
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.connection-issue.danger {
-  color: rgb(var(--danger-6));
-}
-
-.terminal-workspace {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  gap: var(--sp-12);
-}
-
-.terminal-surface {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-}
-
-.terminal-surface:fullscreen {
-  width: 100vw;
-  height: 100vh;
-  border: 0;
-  border-radius: 0;
-}
-
-.terminal-head {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8) var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border-bottom: 1px solid var(--color-border-2);
-}
-
-.terminal-meta {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-2);
-  font-size: var(--fs-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.terminal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.terminal-frame {
-  position: relative;
-  min-height: 0;
-  flex: 1;
-  overflow: hidden;
-  background: #0b1020;
-  cursor: text;
-}
-
-.terminal-output {
-  height: 100%;
-  margin: 0;
-  padding: var(--sp-12);
-  overflow: auto;
-  color: #e6edf3;
-  font-family: var(--font-mono);
-  font-size: var(--fs-body);
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.terminal-keys {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.terminal-side {
-  width: var(--size-320);
-  min-height: 0;
-  flex: 0 0 var(--size-320);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.side-jump-group {
-  display: none;
-}
-
-.terminal-drawer {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-console);
-  display: flex;
-  align-items: stretch;
-  justify-content: flex-end;
-}
-
-.drawer-backdrop {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  background: rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
-
-.drawer-panel {
-  position: relative;
-  z-index: var(--z-raised);
-  display: flex;
-  width: min(380px, 100%);
-  height: 100%;
-  flex-direction: column;
-  border-left: 1px solid var(--color-border-2);
-  background: var(--color-bg-1);
-  box-shadow: var(--shadow-overlay);
-}
-
-.drawer-head {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding: var(--sp-12) var(--sp-16);
-  border-bottom: 1px solid var(--color-border-2);
-}
-
-.drawer-body {
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-  padding: var(--sp-12);
-}
-
-@media (max-width: 1100px) {
-  .terminal-side {
-    display: none;
-  }
-
-  .side-jump {
-    display: inline-flex;
-  }
-
-  .side-jump-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: var(--sp-8);
-  }
-}
-
-@media (max-width: 720px) {
-  .terminal-head,
-  .terminal-actions {
-    align-items: flex-start;
-  }
-
-  .terminal-actions .hint {
-    display: none;
-  }
-
-  .side-jump-group {
-    width: 100%;
-    order: 3;
-  }
-
-  .terminal-drawer {
-    align-items: flex-end;
-  }
-
-  .drawer-panel {
-    width: 100%;
-    height: 80dvh;
-    border-left: 0;
-    border-top: 1px solid var(--color-border-2);
-    border-radius: var(--border-radius-large) var(--border-radius-large) 0 0;
-  }
-}
-</style>
+<style scoped src="./terminal.css"></style>

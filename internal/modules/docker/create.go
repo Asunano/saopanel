@@ -6,8 +6,6 @@ package docker
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"strings"
 
 	"saopanel/internal/dockerctl"
@@ -23,7 +21,7 @@ func (m *Module) createContainer(ctx context.Context, spec *protocol.DockerCreat
 	}
 	generated := false
 	if strings.TrimSpace(spec.Name) == "" {
-		spec.Name = generatedContainerName()
+		spec.Name = dockerctl.GeneratedContainerName()
 		generated = true
 	}
 	if err := dockerctl.NormalizeCreateSpec(spec); err != nil {
@@ -93,14 +91,4 @@ func createNotAllowed(name string, generated bool) error {
 	}
 	return dockerctl.Coded(protocol.CodeDockerNotAllowed,
 		"新容器名 "+name+" 不在 docker.allowed_containers 白名单；"+hint)
-}
-
-// generatedContainerName is a stable-looking but unique default. It only has to
-// satisfy the Docker name grammar.
-func generatedContainerName() string {
-	var buf [4]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "sp-container"
-	}
-	return "sp-" + hex.EncodeToString(buf[:])
 }

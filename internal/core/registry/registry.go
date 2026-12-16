@@ -1,13 +1,15 @@
 // Package registry is the single wiring point for panel modules.
 //
-// A new module needs exactly two touches: its own package under
-// internal/modules/<name>/ and one line in internal/modules/registry.go
-// (01 §2.3). Registration happens at startup, before serving, so the registry
-// carries no lock; it must never do I/O.
+// A new module needs its own package under internal/modules/<name>/, one line
+// in internal/modules/registry.go (01 §2.3), and — if it is user-visible — one
+// page in internal/panelnav. Registration happens at startup, before serving,
+// so the registry carries no lock; it must never do I/O.
 //
-// The five registration items (01 §2.1) are declarative: Menu comes from
-// Meta(), the rest from optional provider interfaces. Module.Register is kept
-// for imperative wiring a shell does not need yet.
+// The sidebar is not derived from modules: navigation comes from the static
+// panelnav catalog (P7-1), so a page survives the deletion of the domain module
+// that used to declare it. Modules keep their abilities, tools and permissions
+// through optional provider interfaces. Module.Register is kept for imperative
+// wiring a shell does not need yet.
 package registry
 
 import (
@@ -18,10 +20,12 @@ import (
 	"sync"
 	"time"
 
+	"saopanel/internal/panelnav"
 	"saopanel/pkg/tool"
 )
 
-// Meta is the sidebar/menu description of a module.
+// Meta is the legacy module description. The sidebar is built from panelnav;
+// Meta stays in the module contract but no longer decides navigation.
 type Meta struct {
 	Title string
 	Icon  string
@@ -48,26 +52,6 @@ type Route struct {
 	// empty value means the generic placeholder, so a new module is usable the
 	// day it is registered without touching the frontend.
 	Component string
-}
-
-// Menu is the sidebar entry derived from Meta and the module name.
-type Menu struct {
-	Name      string
-	Title     string
-	Icon      string
-	Group     string
-	Order     int
-	Path      string
-	Component string
-	// Enabled is false for a module that is registered but switched off in
-	// config or by the supervisor. Menus() hides those; AllMenus() keeps them
-	// so /api/modules can report the full 16-item roster with an explicit flag
-	// (05 §M0-4 ②).
-	Enabled bool
-	// Health is "ok" or "unhealthy". A module can be unhealthy while still
-	// enabled (it panicked but has not tripped the breaker yet), so the two
-	// fields are independent.
-	Health string
 }
 
 // BuildInfo is injected by main so tools can report the running version
@@ -107,9 +91,12 @@ type (
 
 // toolProvider is a non-menu namespace that publishes tools (e.g. "host", the
 // node the panel is managing). It keeps the <namespace>.<verb> invariant
-// without inventing a 15th sidebar module.
+// without inventing a 15th sidebar module. res is the same resource declaration
+// a module makes through ResourcesProvider, so a provider-owned tool with path
+// arguments can be rooted (invoke's checkToolRoots).
 type toolProvider struct {
 	owner string
+	res   tool.Resources
 	tools []tool.Tool
 }
 
@@ -143,6 +130,10 @@ type Registry struct {
 	runtime  map[string]bool
 	health   map[string]string
 	build    BuildInfo
+	// nav is the static page catalog the sidebar is projected from. It is
+	// independent of r.mods on purpose: deleting a domain module must not
+	// delete its page.
+	nav *panelnav.Catalog
 }
 
 type toolRef struct {
@@ -150,14 +141,19 @@ type toolRef struct {
 	tool   tool.Tool
 }
 
-// New returns an empty registry.
-func New() *Registry {
+// New returns a registry whose sidebar is the shipped panelnav catalog.
+func New() *Registry { return NewWithNav(panelnav.Default()) }
+
+// NewWithNav returns an empty registry projected onto nav. A nil catalog means
+// no pages at all, which is useful for tests that only exercise modules.
+func NewWithNav(nav *panelnav.Catalog) *Registry {
 	return &Registry{
 		mods:     make(map[string]*Entry),
 		tools:    make(map[string]toolRef),
 		disabled: make(map[string]bool),
 		runtime:  make(map[string]bool),
 		health:   make(map[string]string),
+		nav:      nav,
 	}
 }
 
@@ -232,6 +228,15 @@ func (r *Registry) Register(m Module) error {
 // entry (01 §2.1: tools are always <namespace>.<verb>). Validation is identical
 // to module tools: namespaced, unique, and callable.
 func (r *Registry) RegisterToolProvider(owner string, tools ...tool.Tool) error {
+	return r.RegisterToolProviderWithResources(owner, tool.Resources{}, tools...)
+}
+
+// RegisterToolProviderWithResources is RegisterToolProvider plus the provider's
+// resource declaration. A provider that owns path-taking tools must declare the
+// roots those paths live in: checkToolRoots refuses a path tool whose owner
+// declares none. A declaration's roots are read back through Resources.
+func (r *Registry) RegisterToolProviderWithResources(owner string, res tool.Resources,
+	tools ...tool.Tool) error {
 	if owner == "" {
 		return fmt.Errorf("registry: tool provider name is empty")
 	}
@@ -243,7 +248,7 @@ func (r *Registry) RegisterToolProvider(owner string, tools ...tool.Tool) error 
 			return err
 		}
 	}
-	r.providers = append(r.providers, toolProvider{owner: owner, tools: tools})
+	r.providers = append(r.providers, toolProvider{owner: owner, res: res, tools: tools})
 	for _, t := range tools {
 		r.tools[t.Name] = toolRef{module: owner, tool: t}
 	}
@@ -313,53 +318,6 @@ func (r *Registry) Get(name string) (Module, bool) {
 		return nil, false
 	}
 	return e.Module, true
-}
-
-// Menus returns the active sidebar entries in registration order. Disabled
-// modules are absent: the SPA builds its navigation from this list and never
-// hard-codes a menu name.
-func (r *Registry) Menus() []Menu {
-	all := r.AllMenus()
-	out := make([]Menu, 0, len(all))
-	for _, m := range all {
-		if m.Enabled {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// AllMenus returns every registered module in registration order, disabled
-// ones included and marked Enabled=false. The API uses it to show a complete
-// roster: "off" and "not installed" are different states, and the UI must be
-// able to tell them apart.
-func (r *Registry) AllMenus() []Menu {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make([]Menu, 0, len(r.order))
-	for _, name := range r.order {
-		e := r.mods[name]
-		component := ""
-		if len(e.Routes) > 0 {
-			component = e.Routes[0].Component
-		}
-		health := r.health[name]
-		if health == "" {
-			health = "ok"
-		}
-		out = append(out, Menu{
-			Name:      name,
-			Title:     e.Meta.Title,
-			Icon:      e.Meta.Icon,
-			Group:     e.Meta.Group,
-			Order:     e.Meta.Order,
-			Path:      "/" + name,
-			Component: component,
-			Enabled:   !r.disabled[name] && !r.runtime[name],
-			Health:    health,
-		})
-	}
-	return out
 }
 
 // FindTool resolves a tool by name and reports which module owns it.

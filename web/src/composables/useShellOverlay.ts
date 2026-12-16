@@ -1,6 +1,13 @@
 // Focus trap, Escape close, focus return and body scroll lock for the two shell
 // overlays. A module-level counter keeps two overlays from restoring the wrong
 // overflow value when one closes the other.
+//
+// The stack below is the other half of the same problem: with two overlays
+// open, a key belongs to the one the user is looking at. Every overlay that
+// opens pushes a token, and only the last token on the stack reacts to Escape
+// or traps Tab, so one Escape closes the top overlay and leaves the one under
+// it open. UiModal pushes its dialogs onto the same stack, so a dialog opened
+// over a drawer is the top overlay too, and a drawer opened over a dialog.
 
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 
@@ -9,6 +16,34 @@ const FOCUSABLE =
 
 let lockCount = 0
 let originalOverflow = ''
+
+// Every open overlay, lowest first. Symbols cannot collide, so a token is never
+// mistaken for another overlay's.
+const overlayStack: symbol[] = []
+
+export function pushOverlay(token: symbol): void {
+  overlayStack.push(token)
+}
+
+export function popOverlay(token: symbol): void {
+  const index = overlayStack.indexOf(token)
+  if (index >= 0) overlayStack.splice(index, 1)
+}
+
+export function isTopOverlay(token: symbol): boolean {
+  return overlayStack[overlayStack.length - 1] === token
+}
+
+// A key the top overlay is about to act on. The listeners of the overlays
+// below it run later in the same event, and by then the top one has closed
+// and the next one looks like the top one — so the key carries the mark that
+// says it is spent. A dialog needs it because Arco closes the dialog on Escape
+// without calling preventDefault.
+const spentKeys = new WeakSet<KeyboardEvent>()
+
+export function markKeySpent(event: KeyboardEvent): void {
+  spentKeys.add(event)
+}
 
 function lockScroll(): void {
   if (lockCount === 0) {
@@ -33,6 +68,7 @@ export interface ShellOverlayOptions {
 export function useShellOverlay(options: ShellOverlayOptions): void {
   let previousFocus: HTMLElement | null = null
   let locked = false
+  const token = Symbol('shell-overlay')
 
   function focusable(): HTMLElement[] {
     const root = options.container.value
@@ -43,7 +79,15 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (!options.active()) return
+    // A lower overlay keeps its own Escape and Tab to itself: the top one is
+    // what the user sees, and it has its own handler for both. The listeners
+    // run in mount order, not in open order, and the top overlay's close has
+    // already taken effect by the time a later listener looks — so the Escape
+    // it consumed (`preventDefault`, or the mark a dialog leaves) is what says
+    // the key is spent. A menu inside the overlay spends its own Escape the
+    // same way.
+    if (event.defaultPrevented || spentKeys.has(event)) return
+    if (!options.active() || !isTopOverlay(token)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       options.onClose()
@@ -73,22 +117,30 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
     (active) => {
       if (active) {
         previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        pushOverlay(token)
         if (!locked) {
           locked = true
           lockScroll()
         }
         void nextTick(() => {
+          // An overlay that opened above this one in the same tick owns the
+          // focus now.
+          if (!isTopOverlay(token)) return
           const target = options.initialFocus?.() ?? focusable()[0]
           target?.focus()
         })
       } else {
+        // An overlay that opened above this one and is still open keeps the
+        // focus; only the top one hands it back.
+        const top = isTopOverlay(token)
+        popOverlay(token)
         if (locked) {
           locked = false
           unlockScroll()
         }
         const target = previousFocus
         previousFocus = null
-        if (target?.isConnected) void nextTick(() => target.focus())
+        if (top && target?.isConnected) void nextTick(() => target.focus())
       }
     },
     { immediate: true },
@@ -97,6 +149,7 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
   onMounted(() => document.addEventListener('keydown', onKeydown))
   onBeforeUnmount(() => {
     document.removeEventListener('keydown', onKeydown)
+    popOverlay(token)
     if (locked) {
       locked = false
       unlockScroll()

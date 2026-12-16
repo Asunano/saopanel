@@ -2,10 +2,16 @@
 // Chart shell, not a chart engine. It owns the title, one shared time range,
 // refresh, legend, empty/failed states and a uniform plotting area; pages keep
 // their existing SVG/Canvas content in the default slot.
+//
+// The surface is Arco's card, reached through UiCard (flush + fill): bg-2, the
+// library's own border and radius, no shadow of ours. This file contributes
+// only the shell's padding and the column that lets the canvas own the rest.
 import { computed } from 'vue'
 import EmptyState from './EmptyState.vue'
+import UiCard from './UiCard.vue'
 import UiIcon from './UiIcon.vue'
 import UiSkeleton from './UiSkeleton.vue'
+import UiSkeletonShape from './UiSkeletonShape.vue'
 import type { StatusTone } from './tone'
 
 export interface ChartRange {
@@ -63,7 +69,7 @@ const failed = computed(() => !!props.error)
 </script>
 
 <template>
-  <article class="ui-card ui-chart-card">
+  <UiCard class="ui-chart-card" flush fill>
     <header class="ui-chart-head">
       <div class="ui-chart-heading">
         <h3 class="ui-chart-title">{{ title }}</h3>
@@ -109,7 +115,11 @@ const failed = computed(() => !!props.error)
       class="ui-chart-canvas"
       :class="{ 'is-empty': loading || empty || failed, 'is-fill': fill }"
     >
-      <UiSkeleton v-if="loading" :animation="true" />
+      <!-- A chart is a plot, not a paragraph: one block that takes the plotting
+           area instead of the default text lines. -->
+      <UiSkeleton v-if="loading" class="ui-chart-skeleton" :animation="true">
+        <UiSkeletonShape class="ui-chart-skeleton-plot" />
+      </UiSkeleton>
       <slot v-else-if="!empty && !failed" />
       <slot v-else-if="$slots.empty" name="empty" />
       <EmptyState
@@ -122,7 +132,7 @@ const failed = computed(() => !!props.error)
         @action="emit('refresh')"
       />
     </div>
-  </article>
+  </UiCard>
 </template>
 
 <style scoped>
@@ -272,6 +282,21 @@ const failed = computed(() => !!props.error)
 .ui-chart-canvas > :slotted(canvas) {
   width: 100%;
   height: 100%;
+}
+
+/* The loading block takes the plotting area: the wrapper stretches with the
+   canvas, and `height: auto` drops the library's fixed square so the block
+   stretches with it. The floor keeps it visible where a fill canvas has none. */
+.ui-chart-skeleton {
+  display: flex;
+  flex: 1;
+  min-height: var(--size-140);
+}
+
+.ui-chart-skeleton-plot {
+  width: 100%;
+  height: auto;
+  flex: 1;
 }
 
 /* Opt-in: a chart placed in a fixed-height grid row drops the plotting floor. */

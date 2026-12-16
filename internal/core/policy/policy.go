@@ -85,6 +85,12 @@ type Options struct {
 	MountInfo string
 	// MountTTL overrides the mount-table cache lifetime; 0 means defaultMountTTL.
 	MountTTL time.Duration
+	// FullRoot grants the administrator file manager the whole filesystem.
+	// Every absolute path is then classified as ZoneRoot: the managed/system
+	// rings and their read-only groups no longer narrow an answer. It is off by
+	// default so the least-privilege surfaces (AI tools, module roots) keep
+	// their zones unless they explicitly opt in.
+	FullRoot bool
 	// Alert receives mount-table read failures (throttled to one per minute).
 	// nil means the default audit sink (slog with a stable event name).
 	Alert func(error)
@@ -105,6 +111,10 @@ type Policy struct {
 	floor  []string // exact non-grantable paths, derived from the layout root
 	mounts *mountCache
 	now    func() time.Time
+	// fullRoot switches decision to the root capability. It is set only at
+	// construction: widening a running policy would leave already-snapshotted
+	// decisions behind.
+	fullRoot bool
 }
 
 // New builds a policy from the built-in zones plus any extra grants.
@@ -137,10 +147,11 @@ func New(o Options) *Policy {
 		}
 	}
 	return &Policy{
-		rules:  rules,
-		floor:  floorExactFor(layout),
-		mounts: newMountCache(mountInfo, o.MountTTL, now, alert),
-		now:    now,
+		rules:    rules,
+		floor:    floorExactFor(layout),
+		mounts:   newMountCache(mountInfo, o.MountTTL, now, alert),
+		now:      now,
+		fullRoot: o.FullRoot,
 	}
 }
 
@@ -157,6 +168,9 @@ func (p *Policy) Decide(input string, want Mode) Decision {
 // under one RLock instead of nesting read locks (which deadlocks as soon as a
 // writer is queued).
 func (p *Policy) decide(input string, want Mode) Decision {
+	if p.fullRoot {
+		return p.decideRoot(input, want)
+	}
 	d := Decision{Input: input, Zone: ZoneUnknown, Reason: ReasonInvalidPath}
 
 	logical, ok := p.resolve(&d, input, want)

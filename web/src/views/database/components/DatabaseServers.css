@@ -1,3 +1,5 @@
+/* No surface recipe: the page canvas is the fill-2 frame and the panels below
+   the picker are Arco's own table/tab surfaces. */
 .server-surface {
   display: flex;
   flex: 1 1 auto;
@@ -5,11 +7,7 @@
   min-height: 0;
   flex-direction: column;
   gap: var(--sp-12);
-  padding: var(--sp-16);
   overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
 .instance-field {
@@ -70,81 +68,47 @@
   white-space: nowrap;
 }
 
-.sub-tabs {
-  display: flex;
-  flex: 0 0 auto;
-  min-width: 0;
-  gap: var(--sp-4);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.sub-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.sub-tab {
-  flex: 0 0 auto;
-  min-height: var(--control-height);
-  padding: 0 var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-small);
-  background: var(--color-bg-2);
-  color: var(--color-text-3);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-table);
-}
-
-.sub-tab:hover {
-  border-color: rgb(var(--primary-6));
-  color: var(--color-text-1);
-}
-
-.sub-tab.is-active {
-  border-color: rgba(var(--primary-6), 0.36);
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-  font-weight: 600;
-}
-
-.sub-tab:focus-visible {
-  outline: 2px solid rgb(var(--primary-6));
-  outline-offset: 1px;
-}
-
-.tab-body {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-
-.tab-body > * {
-  min-width: 0;
-  min-height: 0;
-  flex: 1 1 auto;
-}
-
 .surface-empty {
   margin: auto;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
+/* Embedded in the page's work card: the card header names the engine and the
+   shared tab strip sits flush under it; the subpanel owns its own inset. */
+.server-surface.is-embedded {
+  gap: 0;
 }
 
-.mono {
-  font-family: var(--font-mono);
+.is-embedded .server-tabs {
+  flex: 0 0 auto;
+}
+
+.is-embedded .server-tabs :deep(.ui-page-tabs-head) {
+  min-height: 40px;
+  padding: 0 var(--sp-16);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.is-embedded .tab-body {
+  padding: var(--sp-12) var(--sp-16) var(--sp-16);
+}
+
+/* The strip only picks the category; the panel is mounted on demand so a
+   backup poll inside a hidden tab cannot keep running in the background. */
+.tab-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tab-body > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 @media (max-width: 720px) {
-  .server-surface {
-    padding: var(--sp-12);
-  }
-
   .instance-field {
     flex: 1 1 100%;
     width: 100%;

@@ -161,8 +161,8 @@ watch(
         没有可写的数据库服务器。请先在数据库页安装或纳管服务器，并确认管理凭据可用。
       </UiAlert>
       <template v-else>
-        <div class="field">
-          <label>数据库服务器</label>
+        <div class="field" role="group" aria-labelledby="create-site-db-server-label">
+          <label id="create-site-db-server-label">数据库服务器</label>
           <UiSelect v-model="serverID" :options="serverOptions" />
         </div>
         <div class="field">
@@ -173,7 +173,7 @@ watch(
         </div>
         <div class="field">
           <label>用途（可选）</label>
-          <UiInput v-model="purpose" placeholder="例如：主站" maxlength="200" />
+          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" />
         </div>
         <UiAlert type="info">
           只创建空数据库并建立站点关联；账号与授权仍需在数据库页单独管理。
@@ -219,8 +219,4 @@ watch(
   margin-top: var(--sp-16);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

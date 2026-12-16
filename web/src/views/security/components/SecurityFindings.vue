@@ -3,11 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Overall, SecurityFinding } from '../../../api/security'
 import {
   EmptyState,
-  StatusTag,
   TableFooter,
   UiAlert,
   UiCard,
   UiTable,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
 
@@ -47,6 +48,11 @@ const paged = computed(() => {
   return sorted.value.slice(start, start + pageSize.value)
 })
 
+// Arco reads `rowKey` as a field name, not a function: the key has to be a real
+// field on every row, so the composite key is written onto the rows the table
+// renders instead of being passed as a getter.
+const rows = computed(() => paged.value.map((finding) => ({ ...finding, row_key: rowKey(finding) })))
+
 function tone(value: string): StatusTone {
   if (value === 'high') return 'danger'
   if (value === 'medium') return 'warning'
@@ -83,7 +89,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <UiCard id="security-findings" :bordered="false" title="风险与提示">
+  <UiCard id="security-findings" title="风险与提示">
     <UiAlert v-if="overall === 'risk'" type="error" title="存在高风险项">
       先处理高风险项，再考虑加固写操作。基线不会自动修复，也不会隐藏不可读的项。
     </UiAlert>
@@ -97,13 +103,15 @@ onUnmounted(() => {
     <div class="table-wrap">
       <UiTable
         :columns="columns"
-        :data="paged"
+        :data="rows"
         :pagination="false"
         :scroll="scroll"
-        :row-key="rowKey"
+        row-key="row_key"
       >
         <template #severity="{ record }">
-          <StatusTag :tone="tone(record.severity)" :text="labels[record.severity] ?? record.severity" />
+          <UiTag size="small" :color="statusColor(tone(record.severity))">
+            {{ labels[record.severity] ?? record.severity }}
+          </UiTag>
         </template>
         <template #finding="{ record }">
           <div class="finding-cell">

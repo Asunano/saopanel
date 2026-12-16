@@ -2,13 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  PageHeader,
   PageShell,
   SettingsSection,
-  StatusTag,
+  UiAlert,
   UiButton,
   UiModal,
   UiPageTabs,
+  UiTag,
 } from '../../components/ui'
 import { session } from '../../state'
 import PanelTlsCard from '../../components/PanelTlsCard.vue'
@@ -17,6 +17,7 @@ import { useSettingsTabs, type SettingsTab } from './useSettingsTabs'
 import { provideSettingsDirtyRegistry } from './useSettingsDirty'
 import AccessNetworkCard from './components/AccessNetworkCard.vue'
 import ActiveSessionsCard from './components/ActiveSessionsCard.vue'
+import ChangePasswordCard from './components/ChangePasswordCard.vue'
 import CloudBackupCard from './components/CloudBackupCard.vue'
 import MaintenanceCard from './components/MaintenanceCard.vue'
 import PanelInfoCard from './components/PanelInfoCard.vue'
@@ -27,7 +28,7 @@ import UsersAndKeysCard from './components/UsersAndKeysCard.vue'
 
 const TABS: SettingsTab[] = [
   { key: 'panel', title: '面板', description: '版本、健康与 HTTPS 摘要' },
-  { key: 'account', title: '账户安全', description: '两步验证与登录设备' },
+  { key: 'account', title: '账户安全', description: '密码、两步验证与登录设备' },
   { key: 'access', title: '访问与网络', description: '来源、入口门禁、端口与 HTTPS' },
   { key: 'users', title: '用户与密钥', description: '角色、API 密钥与权限' },
   { key: 'backup', title: '云备份', description: '远端镜像与保留策略' },
@@ -120,29 +121,27 @@ watch(() => route.hash, applyHashTab)
 
 <template>
   <PageShell class="settings-page">
-    <PageHeader
-      title="设置"
-      description="面板身份、账户安全、访问控制与更新通道。"
-      compact
+    <!-- The unsaved strip is an Arco alert: its surface, tone and icon are the
+         library's. The buttons jump to the section that owns the pending edit. -->
+    <UiAlert
+      v-if="hasDirty"
+      type="warning"
+      title="未保存的修改"
+      role="status"
+      aria-live="polite"
     >
-      <template #extra>
-        <StatusTag v-if="hasDirty" tone="warning" text="有未保存修改" dot />
-      </template>
-    </PageHeader>
-
-    <div v-if="hasDirty" class="dirty-strip" role="status" aria-live="polite">
-      <span class="dirty-title">未保存：</span>
-      <button
-        v-for="entry in dirtyEntries"
-        :key="entry.id"
-        type="button"
-        class="dirty-chip"
-        @click="focusDirty(entry.tab)"
-      >
-        {{ entry.label }}
-      </button>
-      <span class="dirty-note">离开或刷新前请先保存或放弃。</span>
-    </div>
+      <div class="dirty-actions">
+        <UiButton
+          v-for="entry in dirtyEntries"
+          :key="entry.id"
+          size="small"
+          @click="focusDirty(entry.tab)"
+        >
+          {{ entry.label }}
+        </UiButton>
+      </div>
+      <p class="dirty-note">离开或刷新前请先保存或放弃。</p>
+    </UiAlert>
 
     <div class="settings-workspace">
       <div class="settings-main">
@@ -165,15 +164,15 @@ watch(() => route.hash, applyHashTab)
             >
               <div class="effect-grid">
                 <div class="effect">
-                  <StatusTag tone="success" text="独立保存" />
+                  <UiTag size="small" color="green">独立保存</UiTag>
                   <p>各设置区互不覆盖；一个区保存失败，不会写入其他区。</p>
                 </div>
                 <div class="effect">
-                  <StatusTag tone="warning" text="需重启" />
+                  <UiTag size="small" color="orange">需重启</UiTag>
                   <p>端口、TLS、IP 白名单、Docker 与云备份在重启面板后生效。</p>
                 </div>
                 <div class="effect">
-                  <StatusTag tone="info" text="立即生效" />
+                  <UiTag size="small" color="arcoblue">立即生效</UiTag>
                   <p>两步验证、用户、API 密钥和更新通道保存后立即生效。</p>
                 </div>
               </div>
@@ -182,6 +181,7 @@ watch(() => route.hash, applyHashTab)
 
           <template #tab-account>
             <div class="account-columns">
+              <ChangePasswordCard />
               <TwoFactorCard />
               <ActiveSessionsCard v-if="!session.twoFactorSetupRequired" />
             </div>
@@ -303,39 +303,15 @@ watch(() => route.hash, applyHashTab)
   line-height: 1.5;
 }
 
-.dirty-strip {
+.dirty-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid rgba(var(--warning-6), 0.28);
-  border-radius: var(--border-radius-medium);
-  background: rgba(var(--warning-6), 0.1);
-}
-
-.dirty-title {
-  color: var(--color-text-1);
-  font-size: var(--fs-hint);
-  font-weight: 600;
-}
-
-.dirty-chip {
-  padding: 0 var(--sp-8);
-  border: 1px solid rgba(var(--warning-6), 0.4);
-  border-radius: var(--border-radius-round);
-  background: var(--color-bg-2);
-  color: var(--color-text-1);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.dirty-chip:hover {
-  border-color: rgb(var(--warning-6));
+  margin-bottom: var(--sp-8);
 }
 
 .dirty-note {
+  margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
@@ -371,13 +347,8 @@ watch(() => route.hash, applyHashTab)
 }
 
 @media (max-width: 720px) {
-  .dirty-strip,
   .leave-actions {
     align-items: stretch;
-  }
-
-  .dirty-chip {
-    flex: 1 1 auto;
   }
 }
 </style>

@@ -28,8 +28,33 @@ func fixtureProc(t *testing.T) string {
 	return dir
 }
 
-func TestCollectorSnapshotFromProc(t *testing.T) {
-	c := NewCollector(fixtureProc(t))
+// primedCollector wires a collector to a fake clock. The startup prime's sleep
+// advances that clock and writes primeStat, so the first Snapshot measures a
+// real delta without spending 500ms of wall time.
+func primedCollector(t *testing.T, dir, primeStat string, base time.Time) (*Collector, *time.Time) {
+	t.Helper()
+	c := NewCollector(dir)
+	now := base
+	c.now = func() time.Time { return now }
+	c.sleep = func(d time.Duration) {
+		now = now.Add(d)
+		if primeStat == "" {
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(primeStat), 0o644); err != nil {
+			t.Fatalf("write stat during prime: %v", err)
+		}
+	}
+	return c, &now
+}
+
+// primeStatAfterBusy is /proc/stat after the 500ms startup prime: busy
+// 150→600, total 1000→2000, so the first reading is 45%.
+const primeStatAfterBusy = "cpu  300 0 300 1400 0 0 0 0 0 0\n"
+
+func TestCollectorFirstSnapshotFromStartupPrime(t *testing.T) {
+	base := time.Unix(1_700_000_000, 0)
+	c, _ := primedCollector(t, fixtureProc(t), primeStatAfterBusy, base)
 	snap := c.Snapshot()
 
 	if snap.CPU.Cores != 2 || snap.CPU.Model != "Test CPU" {
@@ -38,10 +63,14 @@ func TestCollectorSnapshotFromProc(t *testing.T) {
 	if snap.CPU.MHz != 2500 {
 		t.Fatalf("mhz = %v, want average 2500", snap.CPU.MHz)
 	}
-	// The first read only anchors the window: there is no delta yet, so the
-	// collector must say so instead of inventing a number.
-	if !snap.CPU.WarmingUp || snap.CPU.UsagePct != 0 {
-		t.Fatalf("first sample = %+v, want warming_up with no percentage", snap.CPU)
+	// The very first snapshot is usable: the startup prime measured 500ms of
+	// ticks, so the dashboard does not have to wait for a heartbeat. It is
+	// flagged Estimated because that window is shorter than cpuWindow.
+	if snap.CPU.WarmingUp || snap.CPU.UsagePct != 45 {
+		t.Fatalf("first sample = %+v, want 45%% from the startup prime", snap.CPU)
+	}
+	if !snap.CPU.Estimated {
+		t.Fatalf("first sample = %+v, want estimated (short prime window)", snap.CPU)
 	}
 	if snap.Mem.TotalKB != 1000000 || snap.Mem.AvailableKB != 400000 || snap.Mem.UsedKB != 600000 {
 		t.Fatalf("mem = %+v", snap.Mem)
@@ -57,34 +86,57 @@ func TestCollectorSnapshotFromProc(t *testing.T) {
 	}
 }
 
-func TestCollectorCPUWindow(t *testing.T) {
+func TestCollectorShortWindowReusesLastValid(t *testing.T) {
 	dir := fixtureProc(t)
-	c := NewCollector(dir)
 	base := time.Unix(1_700_000_000, 0)
-	c.now = func() time.Time { return base }
+	// After the prime: busy 225, total 1500 (15% over the 500ms window).
+	c, now := primedCollector(t, dir, "cpu  150 0 75 1275 0 0 0 0 0 0\n", base)
 
-	if got := c.Snapshot().CPU; !got.WarmingUp {
-		t.Fatalf("first sample must be warming_up, got %+v", got)
+	if got := c.Snapshot().CPU; got.WarmingUp || got.UsagePct != 15 || !got.Estimated {
+		t.Fatalf("first sample = %+v, want estimated 15%%", got)
 	}
 
-	// 2s later: still inside the 5s window. The anchor must not move.
-	c.now = func() time.Time { return base.Add(2 * time.Second) }
+	// 2s later (1.5s after the prime anchor): still inside cpuWindow. The
+	// collector must reuse the last valid value, flagged, instead of flipping
+	// back to warming_up. The anchor must not move.
+	*now = base.Add(2 * time.Second)
 	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte("cpu  400 0 250 1350 0 0 0 0 0 0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Snapshot().CPU; !got.WarmingUp || got.UsagePct != 0 {
-		t.Fatalf("2s sample must stay warming_up, got %+v", got)
+	got := c.Snapshot().CPU
+	if got.WarmingUp || !got.Estimated || got.UsagePct != 15 {
+		t.Fatalf("2s sample = %+v, want estimated 15%% (last valid)", got)
 	}
 
-	// 6s after the anchor: busy 150→650, total 1000→2000.
-	c.now = func() time.Time { return base.Add(6 * time.Second) }
-	got := c.Snapshot().CPU
-	if got.WarmingUp {
-		t.Fatalf("6s sample must be measured, got %+v", got)
+	// 5s after the prime anchor: a full window. busy 225→650, total 1500→2000.
+	*now = base.Add(primeWindow + cpuWindow)
+	got = c.Snapshot().CPU
+	if got.WarmingUp || got.Estimated {
+		t.Fatalf("full-window sample = %+v, want a current measurement", got)
 	}
-	// delta busy = 500, delta total = 1000 → 50%.
-	if got.UsagePct != 50 {
-		t.Fatalf("usage = %v, want 50", got.UsagePct)
+	if got.UsagePct != 85 {
+		t.Fatalf("usage = %v, want 85", got.UsagePct)
+	}
+
+	// 1s later: keep the last measured 85% as an estimate, not a new 50%.
+	*now = base.Add(primeWindow + cpuWindow + time.Second)
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte("cpu  450 0 250 1400 0 0 0 0 0 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = c.Snapshot().CPU
+	if got.WarmingUp || !got.Estimated || got.UsagePct != 85 {
+		t.Fatalf("1s sample = %+v, want estimated 85%%", got)
+	}
+
+	// 5s after that anchor: the collector measures again (busy 650→750,
+	// total 2000→2200, 50%).
+	*now = base.Add(primeWindow + 2*cpuWindow + time.Second)
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte("cpu  500 0 250 1450 0 0 0 0 0 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = c.Snapshot().CPU
+	if got.WarmingUp || got.Estimated || got.UsagePct != 50 {
+		t.Fatalf("next full-window sample = %+v, want current 50%%", got)
 	}
 }
 
@@ -93,6 +145,10 @@ func TestCollectorMissingProcDegrades(t *testing.T) {
 	snap := c.Snapshot()
 	if snap.CPU.Cores != 0 || snap.Mem.TotalKB != 0 {
 		t.Fatalf("missing /proc must degrade to zero values, got %+v / %+v", snap.CPU, snap.Mem)
+	}
+	// Nothing can be measured: the flag must stay honest rather than invent 0%.
+	if !snap.CPU.WarmingUp || snap.CPU.Estimated || snap.CPU.UsagePct != 0 {
+		t.Fatalf("missing /proc cpu = %+v, want warming_up", snap.CPU)
 	}
 }
 

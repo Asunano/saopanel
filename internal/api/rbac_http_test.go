@@ -78,8 +78,10 @@ func newRBACHandler(t *testing.T, svc *auth.Service, invoker Invoker) http.Handl
 	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
+	// Only modules that exist after P7: a fake mount for a deleted module would
+	// keep exercising a gate entry the router no longer has.
 	handlers := map[string]http.Handler{}
-	for _, name := range []string{"cron", "appstore", "site", "settings", "ai"} {
+	for _, name := range []string{"docker", "monitor", "settings", "ai"} {
 		handlers[name] = okHandler
 	}
 	return New(Options{
@@ -87,6 +89,9 @@ func newRBACHandler(t *testing.T, svc *auth.Service, invoker Invoker) http.Handl
 		Auth:    svc,
 		Limiter: auth.NewLimiter(),
 		Invoker: invoker,
+		// The central role gate sits on the module mount; these tests mount the
+		// fake module handlers directly, so every write still reaches
+		// moduleHTTPGate.
 		Modules: rbacModules{
 			menus: []registry.Menu{
 				{Name: "rbac", Title: "rbac", Path: "/rbac", Component: "rbac", Enabled: true},
@@ -173,13 +178,13 @@ func TestUserAdminRoutes(t *testing.T) {
 	}
 	rec = doJSON(t, h, http.MethodPost,
 		fmt.Sprintf("/api/auth/users/%d/password", listed.Users[1].ID),
-		`{"password":"short"}`, admin, "")
+		`{"current_password":"saopanel2026","password":"short"}`, admin, "")
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("weak reset = %d", rec.Code)
 	}
 	rec = doJSON(t, h, http.MethodPost,
 		fmt.Sprintf("/api/auth/users/%d/password", listed.Users[1].ID),
-		`{"password":"Reset#12345"}`, admin, "")
+		`{"current_password":"saopanel2026","password":"Reset#12345"}`, admin, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reset = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -283,13 +288,11 @@ func TestModuleHTTPRoleGate(t *testing.T) {
 		cookie *http.Cookie
 		want   int
 	}{
-		{"viewer read cron", http.MethodGet, "/api/cron/tasks", viewer, http.StatusOK},
-		{"viewer write cron", http.MethodPost, "/api/cron/tasks", viewer, http.StatusForbidden},
-		{"viewer write appstore", http.MethodPost, "/api/appstore/install", viewer, http.StatusForbidden},
-		{"operator write cron", http.MethodPost, "/api/cron/tasks", operator, http.StatusForbidden},
-		{"operator write site", http.MethodPost, "/api/site/sites", operator, http.StatusForbidden},
-		{"admin write site", http.MethodPost, "/api/site/sites", admin, http.StatusOK},
-		{"admin write cron", http.MethodPost, "/api/cron/tasks", admin, http.StatusOK},
+		{"viewer read monitor", http.MethodGet, "/api/monitor/overview", viewer, http.StatusOK},
+		{"viewer write monitor", http.MethodPost, "/api/monitor/overview", viewer, http.StatusForbidden},
+		{"viewer write docker", http.MethodPost, "/api/docker/containers", viewer, http.StatusForbidden},
+		{"operator write docker", http.MethodPost, "/api/docker/containers", operator, http.StatusForbidden},
+		{"admin write docker", http.MethodPost, "/api/docker/containers", admin, http.StatusOK},
 		{"operator read ai", http.MethodGet, "/api/ai/conversations", operator, http.StatusForbidden},
 		{"admin read ai", http.MethodGet, "/api/ai/conversations", admin, http.StatusOK},
 	}
@@ -310,13 +313,13 @@ func TestModuleHTTPAPIKeyGate(t *testing.T) {
 	admin := rbacLoginCookie(t, h, "admin", "saopanel2026")
 	plain := createAdminKey(t, h, admin, "plain")
 
-	rec := doJSON(t, h, http.MethodGet, "/api/cron/tasks", "", nil, plain)
+	rec := doJSON(t, h, http.MethodGet, "/api/monitor/overview", "", nil, plain)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("plain key read cron = %d", rec.Code)
+		t.Fatalf("plain key read monitor = %d", rec.Code)
 	}
-	rec = doJSON(t, h, http.MethodPost, "/api/appstore/install", "", nil, plain)
+	rec = doJSON(t, h, http.MethodPost, "/api/docker/containers", "", nil, plain)
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("plain key write appstore = %d", rec.Code)
+		t.Fatalf("plain key write docker = %d", rec.Code)
 	}
 
 	rec = doJSON(t, h, http.MethodPost, "/api/auth/api-keys",
@@ -330,13 +333,15 @@ func TestModuleHTTPAPIKeyGate(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &scoped); err != nil {
 		t.Fatal(err)
 	}
-	rec = doJSON(t, h, http.MethodPost, "/api/appstore/install", "", nil, scoped.Token)
+	rec = doJSON(t, h, http.MethodPost, "/api/docker/containers", "", nil, scoped.Token)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("scoped key write appstore = %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("scoped key write docker = %d: %s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, h, http.MethodPost, "/api/cron/tasks", "", nil, scoped.Token)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_required") {
-		t.Fatalf("scoped key write cron = %d: %s", rec.Code, rec.Body.String())
+	// settings is admin-session-only: a script key may not rewrite panel.yaml
+	// even with the destructive scope.
+	rec = doJSON(t, h, http.MethodPost, "/api/settings/panel", "", nil, scoped.Token)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admin_required") {
+		t.Fatalf("scoped key write settings = %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

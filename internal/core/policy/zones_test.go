@@ -40,6 +40,7 @@ func managedRootsFor(dir string) map[string]bool {
 		l.Apps(),
 		l.Data(),
 		l.Log(),
+		l.AIAttachments(),
 	}
 	out := make(map[string]bool, len(roots))
 	for _, r := range roots {
@@ -109,6 +110,40 @@ func TestSiteTrashConfigIsWritable(t *testing.T) {
 	}
 	if d := p.Decide(write(filepath.Join("trash", "blog.1700000000.conf")), ModeWrite); d.Allowed {
 		t.Fatalf("the old trash path must not be writable: zone=%s", d.Zone)
+	}
+}
+
+// TestAIAttachmentsAreManagedButAIKeyIsNot: chat attachments are written and
+// read through files.* (WS-1 roots are $managed), so the attachments directory
+// is managed. The sibling master.key is a credential and must stay unreachable.
+func TestAIAttachmentsAreManagedButAIKeyIsNot(t *testing.T) {
+	dir := evalTempDir(t)
+	p := New(Options{DataDir: dir})
+	l := paths.Under(dir)
+
+	att := filepath.Join(l.AIAttachments(), "sess_1", "att_1", "original.bin")
+	if err := os.MkdirAll(filepath.Dir(att), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(att, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Decide(att, ModeWrite); !d.Allowed || d.Zone != ZoneManaged {
+		t.Fatalf("attachment path must be managed rw: allowed=%v zone=%s reason=%s", d.Allowed, d.Zone, d.Reason)
+	}
+
+	key := l.AIKey()
+	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Decide(key, ModeRead); d.Allowed {
+		t.Fatalf("state/ai/master.key must stay unreachable: zone=%s reason=%s root=%s", d.Zone, d.Reason, d.Root)
+	}
+	if d := p.Decide(key, ModeWrite); d.Allowed {
+		t.Fatalf("state/ai/master.key must not be writable: zone=%s reason=%s root=%s", d.Zone, d.Reason, d.Root)
 	}
 }
 

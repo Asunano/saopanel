@@ -24,23 +24,57 @@ func WithNodeID(ctx context.Context, id string) context.Context {
 }
 
 // NodeIDFromContext returns the explicit selector, if the transport supplied
-// one. An empty value keeps the legacy "most recently active node" behavior.
+// one. Without a selector the hub uses the home node, never the freshest one.
 func NodeIDFromContext(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(nodeContextKey{}).(string)
 	return id, ok && id != ""
 }
 
-// Call sends one tool call to the node selected by the context, or to the most
-// recently active online node when no selector is present.
+// CodeNodeRequired is "no node was selected and this panel has no home node".
+// It is a panel-side code: the agent never sends it.
+const CodeNodeRequired = "node_required"
+
+// Call sends one tool call to the node selected by the context, or to the home
+// node when no selector is present. It never falls back to the freshest node:
+// old modules that do not know about nodes still land on home, and a panel
+// without a home answers node_required instead of guessing.
 func (h *Hub) Call(ctx context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
 	if nodeID, ok := NodeIDFromContext(ctx); ok {
 		return h.CallNode(ctx, nodeID, name, args)
 	}
-	id, sess, why := h.pick()
-	if sess == nil {
-		return "", nil, &LinkError{CodeName: CodeNodeOffline, Msg: why}
+	return h.CallHome(ctx, name, args)
+}
+
+// CallHome sends one tool call to the persisted home node. A home that the
+// registry knows but that has no live session is node_offline, not
+// node_not_found: the panel knows the machine, it just cannot reach it.
+func (h *Hub) CallHome(ctx context.Context, name string, args json.RawMessage) (string, json.RawMessage, error) {
+	id, sess, err := h.homeSession()
+	if err != nil {
+		return id, nil, err
 	}
 	return h.callSession(ctx, id, sess, name, args)
+}
+
+// homeSession resolves the home node to a live session. It is the one
+// selection rule for everything that carries no explicit node: old modules,
+// host.info and terminals all land on home, never on the freshest agent. A
+// panel without a home answers node_required instead of guessing between
+// connected machines.
+func (h *Hub) homeSession() (string, *session, error) {
+	id, ok := h.HomeNodeID()
+	if !ok {
+		return "", nil, &LinkError{CodeName: CodeNodeRequired,
+			Msg: "no node was selected and no home node is set"}
+	}
+	n, sess, why := h.selectNode(id)
+	if sess == nil {
+		if n == nil {
+			why = "home node " + id + " is not connected to this panel"
+		}
+		return id, nil, &LinkError{CodeName: CodeNodeOffline, Msg: why}
+	}
+	return id, sess, nil
 }
 
 // CallNode sends one tool call to exactly nodeID. It never falls back to a
@@ -116,6 +150,11 @@ func (h *Hub) selectNode(id string) (*node, *session, string) {
 
 // pick returns the session of the freshest node that is still online, plus a
 // reason when there is none (so the AI gets "stale" rather than "missing").
+//
+// It is not a routing decision any more: Call, CallHome, CallNode, the job path
+// and the terminal all select a node explicitly. Only Online() (and therefore
+// the executor's readiness check) still asks "is anything connected", which is
+// what pick answers.
 func (h *Hub) pick() (string, *session, string) {
 	now := h.now()
 	h.mu.RLock()

@@ -12,6 +12,13 @@
 # saopanel-agent. It does NOT install nginx / PHP / MySQL / Redis / Docker, does
 # not touch SSH, iptables, firewalld or ufw, and never writes crontab (06 §3.4).
 #
+# P11 exception, explicit: it creates <root>/docker/{data,compose,binds,
+# backups} and, when it is safe, merges "data-root": "<root>/docker/data" into
+# /etc/docker/daemon.json, keeping every other key. It never restarts dockerd
+# and never moves /var/lib/docker: an existing Docker with data keeps its root
+# until the operator runs deploy/migrate-docker-data-root.sh in a maintenance
+# window. --no-docker-data-root opts out of the daemon.json write.
+#
 # Safety rules this file is held to (06 §3.5):
 #   * set -euo pipefail, every expansion quoted, temp dir removed on exit;
 #   * https only, no redirect to http, checksum failure is fatal — no bypass;
@@ -89,11 +96,12 @@ ETC_DIR=""
 STATE_DIR=""
 # LOG_DIR splits site logs (log/sites) from application logs (log/apps).
 LOG_DIR=""
-# WEB_ROOT is where a site's files live (M3). The agent's unit lists it in
+# WEB_ROOT is where a site's files live (M3). The panel's unit lists it in
 # ReadWritePaths with a "-" prefix so the unit still starts on a host that has
 # no web root yet - and a path that is absent when the unit starts stays
-# read-only under ProtectSystem=strict. So it has to exist before the agent
-# starts, which is what ensure_dirs is for.
+# read-only under ProtectSystem=strict. So it has to exist before the panel
+# starts, which is what ensure_dirs is for. The agent no longer needs a slot
+# allowlist: P9-4 makes its terminal a full root shell.
 WEB_ROOT=""
 # APPS_DIR / APP_DATA_DIR are the store's immutable program trees and the
 # applications' mutable data (uninstall keeps the latter).
@@ -107,6 +115,27 @@ PANEL_CONFIG=""
 AGENT_CONFIG=""
 AGENT_TOKEN=""
 NGINX_INCLUDE=""
+
+# P11: the panel-owned Docker tree. data/ is dockerd's data-root, compose/ is
+# the default Compose project root, binds/ is the default single-container bind
+# root and backups/compose/ holds Compose file backups (plan 23 §12.1). The
+# daemon file is outside the root on purpose: Docker owns it together with
+# anything the operator configured there (registry mirrors, log-driver, proxy).
+DOCKER_ROOT=""
+DOCKER_DATA_DIR=""
+DOCKER_COMPOSE_DIR=""
+DOCKER_BINDS_DIR=""
+DOCKER_BACKUPS_DIR=""
+# Docker's own default, used only to decide whether a switch would hide data.
+DOCKER_LOCAL_ROOT=/var/lib/docker
+# SAOPANEL_DAEMON_JSON is a test seam (tests/docker-data-root-test.sh) and lets
+# a hardened host keep the file elsewhere; the default is Docker's own path.
+DAEMON_JSON=${SAOPANEL_DAEMON_JSON:-/etc/docker/daemon.json}
+FORCE_DOCKER_DATA_ROOT=false
+NO_DOCKER_DATA_ROOT=false
+# Set by ensure_docker_data_root when it returns 3, so the caller can print the
+# right next step ("migrate" vs "resolve the existing config").
+DOCKER_DATA_ROOT_ACTION=""
 
 # The three pointers outside the root (path-model §5). UNIT_DIR is where systemd
 # looks; NGINX_CONF_DIR is the include directory of the host's own nginx, which
@@ -241,6 +270,13 @@ usage: sudo bash install.sh [options]
                         install from a local package or a release directory
   --no-agent            control plane only; the node agent is installed elsewhere
   --agent-only          node agent only (for container mode B / extra nodes)
+  --no-docker-data-root do not write /etc/docker/daemon.json; the
+                        <root>/docker/{data,compose,binds,backups} layout is
+                        still created
+  --force-docker-data-root
+                        write data-root even though /var/lib/docker holds data;
+                        only after deploy/migrate-docker-data-root.sh copied it,
+                        or when the daemon is known to be unused
   --server <ws-url>     agent-only: panel endpoint (default ws://127.0.0.1:8080/agent)
   --upgrade             same as a plain run: idempotent upgrade
   --allow-downgrade     allow a downgrade within the same major version
@@ -555,6 +591,8 @@ while [ $# -gt 0 ]; do
 	--print-unit=*) PRINT_UNIT=${1#*=} ;;
 	--no-agent) NO_AGENT=true ;;
 	--agent-only) AGENT_ONLY=true ;;
+	--no-docker-data-root) NO_DOCKER_DATA_ROOT=true ;;
+	--force-docker-data-root) FORCE_DOCKER_DATA_ROOT=true ;;
 	--upgrade) : ;; # accepted for compatibility: a plain run already upgrades
 	--verbose) VERBOSE=true ;;
 	--no-clear) NO_CLEAR=true ;;
@@ -646,6 +684,14 @@ AGENT_CONFIG=$AGENT_ETC_DIR/agent.yaml
 AGENT_TOKEN=$AGENT_ETC_DIR/token
 # The include body lives in the root; the host nginx gets a symlink to it (§5).
 NGINX_INCLUDE=$ETC_DIR/nginx/saopanel.conf
+# P11 Docker tree (plan 23 §12.1). Keep these four slots and the daemon file in
+# one place: install.sh, deploy/docker-data-root.sh and the migration runbook
+# all derive from ROOT, so --root moves the whole tree including the data-root.
+DOCKER_ROOT=$ROOT/docker
+DOCKER_DATA_DIR=$DOCKER_ROOT/data
+DOCKER_COMPOSE_DIR=$DOCKER_ROOT/compose
+DOCKER_BINDS_DIR=$DOCKER_ROOT/binds
+DOCKER_BACKUPS_DIR=$DOCKER_ROOT/backups/compose
 
 # ---- small helpers --------------------------------------------------------
 
@@ -1409,13 +1455,57 @@ ensure_db_group() {
 	note "group   : $SVC_USER added to $DB_GROUP"
 }
 
+# manifest_runtime_field prints one field of a manifest's runtime block.
+# The manifests are simple generated YAML: a top-level runtime: block followed
+# by scalar fields, so an indentation-aware scan is enough and keeps the
+# installer free of a YAML dependency.
+manifest_runtime_field() {
+	local file=$1 key=$2
+	awk -v key="$key" '
+		/^runtime:[[:space:]]*$/ { rt = 1; next }
+		/^[^[:space:]#]/ { rt = 0 }
+		rt && $1 == key ":" { print $2; exit }
+	' "$file" | tr -d "\"\047\r[:space:]"
+}
+
 # ensure_app_accounts creates the accounts service packages name in
 # runtime.user. MySQL, PostgreSQL and Redis refuse or must not run as root, and
 # running them as the panel's account would hand the panel's database and keys
 # to the service; each gets its own account, created here and only here.
+#
+# The shipped manifests are the source of truth: newer packages add their own
+# runtime.user (memcached, www-node). The built-in list is kept as a fallback
+# for an agent-only install that has no manifest directory yet, and the shared
+# DB group is derived from runtime.group as well as the historical three.
 ensure_app_accounts() {
-	local name
-	for name in mysql postgres redis; do
+	local name accounts=" mysql postgres redis memcached www-node "
+	local db_accounts=" mysql postgres redis " seen=" "
+	local file user group
+	if [ -d "$APP_MANIFEST_DIR" ]; then
+		for file in "$APP_MANIFEST_DIR"/*.yaml; do
+			[ -f "$file" ] || continue
+			user=$(manifest_runtime_field "$file" user)
+			[ -n "$user" ] || continue
+			case "$user" in root | 0) continue ;; esac
+			case "$accounts" in
+			*" $user "*) ;;
+			*) accounts="$accounts$user " ;;
+			esac
+			group=$(manifest_runtime_field "$file" group)
+			if [ "$group" = "$DB_GROUP" ]; then
+				case "$db_accounts" in
+				*" $user "*) ;;
+				*) db_accounts="$db_accounts$user " ;;
+				esac
+			fi
+		done
+	fi
+
+	for name in $accounts; do
+		case "$seen" in
+		*" $name "*) continue ;;
+		esac
+		seen="$seen$name "
 		if getent group "$name" >/dev/null 2>&1 ||
 			grep -q "^${name}:" /etc/group 2>/dev/null; then
 			note "group   : $name already exists (not recreated)"
@@ -1437,7 +1527,12 @@ ensure_app_accounts() {
 		fi
 		note "user    : $name created (service runtime only: no home, no login)"
 	done
-	for name in mysql postgres redis; do
+
+	for name in $db_accounts; do
+		case "$seen" in
+		*" $name "*) ;;
+		*) continue ;;
+		esac
 		if id -u "$name" >/dev/null 2>&1; then
 			case " $(id -nG "$name" 2>/dev/null || true) " in
 			*" $DB_GROUP "*)
@@ -1469,7 +1564,10 @@ ensure_dirs() {
 		"$STATE_DIR/ai" "$STATE_DIR/secrets" "$STATE_DIR/site-conf" \
 		"$STATE_DIR/site-trash" "$STATE_DIR/certs" "$STATE_DIR/acme" \
 		"$STATE_DIR/backups" "$STATE_DIR/snapshots" "$STATE_DIR/work" \
-		"$LOG_DIR/sites" "$LOG_DIR/apps" "$WEB_ROOT"
+		"$LOG_DIR/sites" "$LOG_DIR/apps" "$WEB_ROOT" \
+		"$DOCKER_ROOT" "$DOCKER_DATA_DIR" "$DOCKER_COMPOSE_DIR" \
+		"$DOCKER_BINDS_DIR" "$(dirname "$DOCKER_BACKUPS_DIR")" "$DOCKER_BACKUPS_DIR"
+	docker_layout_perms
 	if $DRY_RUN; then
 		note "[dry-run] chown root:root $ROOT bin etc share units apps data www"
 		note "[dry-run] chown $SVC_USER:$SVC_USER $STATE_DIR $LOG_DIR (0750)"
@@ -1497,10 +1595,17 @@ ensure_dirs() {
 	chmod 0755 "$BIN_DIR" "$ETC_DIR" "$ETC_DIR/nginx" "$APP_MANIFEST_DIR" \
 		"$UNIT_SRC_DIR" "$APPS_DIR" "$APP_DATA_DIR"
 
-	# Agent credentials and config. 0700 root:root: the panel user must not be
-	# able to read the node token, so the panel cannot rewrite the node identity.
-	chown root:root "$AGENT_ETC_DIR"
-	chmod 0700 "$AGENT_ETC_DIR"
+	# Agent credentials and config. 1770 root:saopanel: the panel enters the
+	# directory because it reads the agent's api.token (0640, group-readable) and
+	# creates panel_ed25519.pub there. agent.yaml and the node token inside stay
+	# 0600 root:root (write_agent_config below, wire_agent for the token), so the
+	# panel can read the credential but cannot rewrite the node identity. The
+	# sticky bit closes the remaining hole: in a group-writable directory the
+	# panel could rename or unlink the root-owned files it may not write, and a
+	# replaced agent.yaml or token is a taken-over node. With 1770 only root (the
+	# owner of the files and of the directory) may delete or rename an entry.
+	chown root:"$SVC_USER" "$AGENT_ETC_DIR"
+	chmod 1770 "$AGENT_ETC_DIR"
 
 	# The panel's own state. 0750 saopanel:saopanel: www-php is deliberately not
 	# in the group, so a site's PHP cannot read the database or a key - that is
@@ -1538,9 +1643,11 @@ ensure_agent_dirs() {
 		"$STATE_DIR/site-conf" \
 		"$STATE_DIR/site-trash" "$STATE_DIR/certs" "$STATE_DIR/acme" \
 		"$LOG_DIR/sites" "$LOG_DIR/apps" "$WEB_ROOT" "$APPS_DIR" "$APP_DATA_DIR" \
-		"$UNIT_SRC_DIR"
+		"$UNIT_SRC_DIR" "$DOCKER_ROOT" "$DOCKER_DATA_DIR" "$DOCKER_COMPOSE_DIR" \
+		"$DOCKER_BINDS_DIR" "$(dirname "$DOCKER_BACKUPS_DIR")" "$DOCKER_BACKUPS_DIR"
+	docker_layout_perms
 	if $DRY_RUN; then
-		note "[dry-run] chown root:root $ROOT and its slots; etc/agent stays 0700"
+		note "[dry-run] chown root:root $ROOT and its slots; etc/agent stays 1770"
 		note "[dry-run] write $ROOT/.layout (0644, content 1)"
 		return 0
 	fi
@@ -1549,13 +1656,506 @@ ensure_agent_dirs() {
 	chmod 0755 "$ROOT" "$BIN_DIR" "$ETC_DIR" "$ETC_DIR/nginx" "$WEB_ROOT" \
 		"$APPS_DIR" "$APP_DATA_DIR" "$UNIT_SRC_DIR"
 	chmod 0755 "$STATE_DIR" "$LOG_DIR"
-	# 0700 root:root: the node token is in here.
+	# 1770 root:root: no panel account exists on an agent-only node, so nothing
+	# local needs to read the node token or the agent's api.token. The mode is the
+	# same 1770 the panel side uses so `saopanel paths --check` has one
+	# expectation; here the group is root, so the group bit and the sticky bit
+	# grant nothing beyond what root already had. ensure_dirs moves the directory
+	# to root:saopanel when the machine also runs the panel.
 	chown root:root "$AGENT_ETC_DIR"
-	chmod 0700 "$AGENT_ETC_DIR"
+	chmod 1770 "$AGENT_ETC_DIR"
 	if ! file_equals "$ROOT/.layout" "1"; then
 		write_file "$ROOT/.layout" 0644 root:root "1"
 		note "layout  : $ROOT/.layout = 1"
 	fi
+}
+
+# ---- docker data-root (P11) ----------------------------------------------
+# Docker's engine data is global: image layers, containers, named volumes and
+# container logs all live under one data-root, whichever project created them.
+# Plan 23 §12.1 puts that root at <root>/docker/data so panel-owned data stays
+# under one tree, while user-supplied Compose files and absolute binds stay
+# where the user put them.
+#
+# daemon.json is merged, never replaced: registry-mirrors, log-driver, proxies
+# and keys this installer does not know belong to the operator. A daemon that
+# already serves /var/lib/docker with data is never switched silently - that
+# would hide every existing image, container and named volume behind a new
+# empty root. Moving that data is a maintenance window with dockerd stopped;
+# see deploy/migrate-docker-data-root.sh.
+
+# json_runtime names the JSON implementation this host has. python3 is
+# preferred (no extra package, keeps key order); jq is the fallback.
+json_runtime() {
+	# SAOPANEL_JSON_RUNTIME is a test seam: the merge is exercised through both
+	# implementations on a host that has both, instead of only the preferred one.
+	case "${SAOPANEL_JSON_RUNTIME:-}" in
+	python3)
+		command -v python3 >/dev/null 2>&1 || return 1
+		printf 'python3\n'
+		return 0
+		;;
+	jq)
+		command -v jq >/dev/null 2>&1 || return 1
+		printf 'jq\n'
+		return 0
+		;;
+	esac
+	if command -v python3 >/dev/null 2>&1; then
+		printf 'python3\n'
+	elif command -v jq >/dev/null 2>&1; then
+		printf 'jq\n'
+	else
+		return 1
+	fi
+}
+
+# daemon_json_valid FILE is the non-fatal form: it answers whether the file is
+# one JSON object, without deciding what the caller should do about it.
+daemon_json_valid() {
+	local file=$1 runtime
+	[ -f "$file" ] || return 1
+	runtime=$(json_runtime) || return 1
+	case "$runtime" in
+	python3)
+		python3 - "$file" >/dev/null 2>&1 <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        doc = json.load(fh)
+except Exception as exc:
+    raise SystemExit("invalid JSON: %s" % exc)
+if not isinstance(doc, dict):
+    raise SystemExit("top-level value is not a JSON object")
+PY
+		;;
+	jq)
+		jq -e 'type == "object"' "$file" >/dev/null 2>&1
+		;;
+	esac
+}
+
+# daemon_json_validate FILE refuses anything dockerd would not read as one JSON
+# object (truncated write, array, scalar). A broken file is never "fixed" by
+# replacing it: the operator's other keys would be lost.
+daemon_json_validate() {
+	local file=$1 runtime err
+	[ -f "$file" ] || die "daemon.json is missing: $file"
+	runtime=$(json_runtime) || die "merging $file needs python3 or jq"
+	if daemon_json_valid "$file"; then
+		return 0
+	fi
+	case "$runtime" in
+	python3)
+		err=$(
+			python3 - "$file" 2>&1 <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        doc = json.load(fh)
+except Exception as exc:
+    raise SystemExit("invalid JSON: %s" % exc)
+if not isinstance(doc, dict):
+    raise SystemExit("top-level value is not a JSON object")
+PY
+		) || true
+		;;
+	jq)
+		err=$(jq -e 'type == "object"' "$file" 2>&1 >/dev/null) || true
+		;;
+	esac
+	die "$file is not a usable daemon.json: $err"
+}
+
+# daemon_json_data_root prints the configured data-root (empty when unset). The
+# caller must validate the file first.
+daemon_json_data_root() {
+	local file=$1 runtime
+	runtime=$(json_runtime) || die "reading $file needs python3 or jq"
+	case "$runtime" in
+	python3)
+		python3 - "$file" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    doc = json.load(fh)
+value = doc.get("data-root", "")
+print(value if isinstance(value, str) else "")
+PY
+		;;
+	jq)
+		jq -r '."data-root" // "" | if type == "string" then . else "" end' "$file"
+		;;
+	esac
+}
+
+# daemon_json_merged FILE TARGET prints the next file. Every existing key is
+# kept; only data-root is added or replaced.
+daemon_json_merged() {
+	local file=$1 target=$2 runtime
+	runtime=$(json_runtime) || return 1
+	case "$runtime" in
+	python3)
+		python3 - "$file" "$target" <<'PY'
+import json, os, sys
+path, target = sys.argv[1], sys.argv[2]
+doc = {}
+if os.path.exists(path):
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+if not isinstance(doc, dict):
+    raise SystemExit("top-level value is not a JSON object")
+doc["data-root"] = target
+json.dump(doc, sys.stdout, indent=2, ensure_ascii=False)
+sys.stdout.write("\n")
+PY
+		;;
+	jq)
+		if [ -f "$file" ]; then
+			jq --indent 2 --arg dr "$target" '. + {"data-root": $dr}' "$file"
+		else
+			jq -n --indent 2 --arg dr "$target" '{"data-root": $dr}'
+		fi
+		;;
+	esac
+}
+
+# daemon_json_write publishes the merged document atomically. The existing mode
+# and owner are preserved (a 0600 daemon.json may carry proxy credentials); a
+# new file is 0644 root:root. The chown is skipped when the tests run
+# unprivileged against a temporary file, but a real install always runs as root.
+daemon_json_write() {
+	local file=$1 content=$2 tmp mode=0644 owner=""
+	if [ -e "$file" ]; then
+		mode=$(stat -c '%a' "$file" 2>/dev/null || printf '0644')
+		owner=$(stat -c '%u:%g' "$file" 2>/dev/null || true)
+	fi
+	tmp=$(mktemp "${file}.tmp.XXXXXX") || die "cannot create a temporary file beside $file"
+	printf '%s\n' "$content" >"$tmp"
+	chmod "$mode" "$tmp"
+	if [ "$(id -u)" -eq 0 ]; then
+		if [ -n "$owner" ]; then
+			chown "$owner" "$tmp"
+		else
+			chown root:root "$tmp"
+		fi
+	fi
+	mv -f "$tmp" "$file" || die "cannot replace $file"
+}
+
+# daemon_json_backup keeps the pre-change file. Timestamped names never collide;
+# five are kept, and a hand-made daemon.json.bak (no timestamp) is untouched.
+daemon_json_backup() {
+	local file=$1 ts bak i=1 old
+	ts=$(date -u +%Y%m%dT%H%M%SZ)
+	bak="${file}.bak.${ts}"
+	while [ -e "$bak" ]; do
+		bak="${file}.bak.${ts}-${i}"
+		i=$((i + 1))
+	done
+	run cp -p "$file" "$bak" || die "cannot back up $file"
+	note "daemon  : backup $bak"
+	while IFS= read -r old; do
+		[ -n "$old" ] || continue
+		rm -f "$old"
+	done <<EOF
+$(ls -1t "${file}".bak.* 2>/dev/null | tail -n +6 || true)
+EOF
+}
+
+# daemon_json_merge FILE TARGET [force]
+#   0 changed or already correct; 3 an existing data-root differs and force is
+#   off (or the file cannot be parsed -> die). Returns the target unchanged when
+#   it is already set, so a second install creates no new backup.
+#
+# A symlinked daemon.json (configuration management) is edited through the
+# symlink: the target file is replaced atomically and the link stays in place.
+daemon_json_merge() {
+	local file=$1 target=$2 force=${3:-false} current content real=$1
+	if [ -L "$file" ]; then
+		real=$(readlink -f "$file" 2>/dev/null || true)
+		[ -n "$real" ] || die "daemon.json symlink is dangling: $file"
+		[ -f "$real" ] || die "daemon.json symlink does not resolve to a file: $file -> $real"
+		note "daemon  : $file -> $real (editing the target, keeping the symlink)"
+	fi
+	if [ -e "$real" ]; then
+		daemon_json_validate "$real"
+		current=$(daemon_json_data_root "$real")
+		if [ "$current" = "$target" ]; then
+			note "daemon  : data-root already $target (not rewritten)"
+			return 0
+		fi
+		if [ -n "$current" ] && [ "$current" != "$target" ] && ! $force; then
+			warn "daemon  : $file sets data-root=$current; refusing to overwrite it (re-run with --force after the migration)"
+			return 3
+		fi
+	fi
+	content=$(daemon_json_merged "$real" "$target") ||
+		die "cannot merge $file (need python3 or jq)"
+	if $DRY_RUN; then
+		local mode=0644
+		if [ -e "$real" ]; then
+			note "[dry-run] would back up $real to $real.bak.<UTC>"
+			mode=$(stat -c '%a' "$real" 2>/dev/null || printf '0644')
+		fi
+		write_file "$real" "$mode" root:root "$content"
+		return 0
+	fi
+	run mkdir -p "$(dirname "$real")"
+	if [ -e "$real" ]; then
+		daemon_json_backup "$real"
+	fi
+	daemon_json_write "$real" "$content"
+	daemon_json_validate "$real"
+	note "daemon  : data-root = $target (other keys preserved)"
+	return 0
+}
+
+# docker_layout_perms applies the P11 modes. docker/ is 0711, not 0700: a bind
+# mount under binds/ needs traverse permission on every ancestor for the
+# container's non-root user, and 0711 grants that without letting a site account
+# list the projects. data/ (dockerd's root), compose/ and backups/ stay 0700.
+docker_layout_perms() {
+	if $DRY_RUN; then
+		note "[dry-run] chown root:root $DOCKER_ROOT (0711); data, compose, backups 0700; binds 0755"
+		return 0
+	fi
+	chown root:root "$DOCKER_ROOT" "$DOCKER_DATA_DIR" "$DOCKER_COMPOSE_DIR" \
+		"$DOCKER_BINDS_DIR" "$(dirname "$DOCKER_BACKUPS_DIR")" "$DOCKER_BACKUPS_DIR"
+	chmod 0711 "$DOCKER_ROOT"
+	chmod 0700 "$DOCKER_DATA_DIR" "$DOCKER_COMPOSE_DIR" \
+		"$(dirname "$DOCKER_BACKUPS_DIR")" "$DOCKER_BACKUPS_DIR"
+	chmod 0755 "$DOCKER_BINDS_DIR"
+}
+
+docker_layout_ensure() {
+	run mkdir -p "$DOCKER_ROOT" "$DOCKER_DATA_DIR" "$DOCKER_COMPOSE_DIR" \
+		"$DOCKER_BINDS_DIR" "$(dirname "$DOCKER_BACKUPS_DIR")" "$DOCKER_BACKUPS_DIR"
+	docker_layout_perms
+}
+
+# docker_present is deliberately generous: a stopped Docker still owns
+# daemon.json and /var/lib/docker, and both must be respected.
+docker_present() {
+	# SAOPANEL_DOCKER_ASSUME_ABSENT is a test seam: it makes ensure follow the
+	# fresh-host path without depending on the machine running the tests.
+	if [ "${SAOPANEL_DOCKER_ASSUME_ABSENT:-}" = "1" ]; then
+		return 1
+	fi
+	if command -v docker >/dev/null 2>&1 || command -v dockerd >/dev/null 2>&1; then
+		return 0
+	fi
+	if [ -S /run/docker.sock ] || [ -e "$DAEMON_JSON" ]; then
+		return 0
+	fi
+	return 1
+}
+
+# docker_current_root prints the running daemon's DockerRootDir, or nothing when
+# no daemon answers. Read-only: the installer never starts or restarts dockerd.
+docker_current_root() {
+	local root=""
+	if [ "${SAOPANEL_DOCKER_ASSUME_ABSENT:-}" = "1" ]; then
+		return 0
+	fi
+	if command -v docker >/dev/null 2>&1; then
+		if command -v timeout >/dev/null 2>&1; then
+			root=$(timeout 5 docker info --format '{{.DockerRootDir}}' 2>/dev/null) || root=""
+		else
+			root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) || root=""
+		fi
+	fi
+	printf '%s' "$root"
+}
+
+docker_dir_has_data() {
+	local dir=$1 first
+	[ -d "$dir" ] || return 1
+	# lost+found is what a freshly mounted filesystem has, not Docker data.
+	first=$(ls -A "$dir" 2>/dev/null | grep -vx 'lost+found' | head -n 1) || true
+	[ -n "$first" ]
+}
+
+# docker_local_has_data reports whether /var/lib/docker has been initialised.
+# An untouched host has no such directory (or an empty one); a dockerd that has
+# ever run leaves image/overlay2 metadata, volumes or containers behind.
+docker_local_has_data() {
+	local d
+	if [ "${SAOPANEL_DOCKER_ASSUME_ABSENT:-}" = "1" ]; then
+		return 1
+	fi
+	for d in overlay2 image containers volumes; do
+		if docker_dir_has_data "$DOCKER_LOCAL_ROOT/$d"; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+# docker_helper_path is what the warnings tell the operator to run. The helper
+# is installed next to the cached installer, so both spellings agree.
+docker_helper_path() {
+	if [ -x "$ETC_DIR/docker-data-root.sh" ]; then
+		printf '%s' "$ETC_DIR/docker-data-root.sh"
+	else
+		printf '%s' "deploy/docker-data-root.sh"
+	fi
+}
+
+docker_runbook_path() {
+	if [ -x "$ETC_DIR/migrate-docker-data-root.sh" ]; then
+		printf '%s' "$ETC_DIR/migrate-docker-data-root.sh"
+	else
+		printf '%s' "deploy/migrate-docker-data-root.sh"
+	fi
+}
+
+# ensure_docker_data_root creates the layout and, when it is safe, writes the
+# data-root. Returns 0 applied/not-needed, 3 a deliberate manual step is needed
+# (DOCKER_DATA_ROOT_ACTION says migrate or conflict). It never restarts Docker.
+ensure_docker_data_root() {
+	local live cfg
+	DOCKER_DATA_ROOT_ACTION=""
+	docker_layout_ensure
+	if $NO_DOCKER_DATA_ROOT; then
+		note "docker  : --no-docker-data-root; $DAEMON_JSON left unchanged"
+		return 0
+	fi
+	# A data-root nested inside Docker's own old root would make the next
+	# migration copy a directory into itself. Only a custom --root can do this.
+	case "$DOCKER_DATA_DIR" in
+	"$DOCKER_LOCAL_ROOT" | "$DOCKER_LOCAL_ROOT"/*)
+		DOCKER_DATA_ROOT_ACTION=conflict
+		warn "docker  : data-root would be $DOCKER_DATA_DIR, inside $DOCKER_LOCAL_ROOT; refusing"
+		return 3
+		;;
+	esac
+
+	live=$(docker_current_root)
+	cfg=""
+	# Without a JSON runtime the merge cannot be done safely. This is a pending
+	# manual step, not an install failure: the panel itself does not need it.
+	if ! json_runtime >/dev/null; then
+		DOCKER_DATA_ROOT_ACTION=conflict
+		warn "docker  : neither python3 nor jq is installed; cannot merge $DAEMON_JSON"
+		return 3
+	fi
+	if [ -e "$DAEMON_JSON" ]; then
+		if ! daemon_json_valid "$DAEMON_JSON"; then
+			DOCKER_DATA_ROOT_ACTION=conflict
+			warn "docker  : $DAEMON_JSON is not one JSON object; leaving it untouched"
+			return 3
+		fi
+		cfg=$(daemon_json_data_root "$DAEMON_JSON")
+	fi
+
+	# Already applied. A config-only match still needs a dockerd restart, which
+	# this installer must not perform behind the operator's back.
+	if [ "$live" = "$DOCKER_DATA_DIR" ]; then
+		daemon_json_merge "$DAEMON_JSON" "$DOCKER_DATA_DIR" true || return $?
+		note "docker  : running daemon already uses $DOCKER_DATA_DIR"
+		return 0
+	fi
+	if [ "$cfg" = "$DOCKER_DATA_DIR" ]; then
+		note "docker  : $DAEMON_JSON already sets data-root=$DOCKER_DATA_DIR; restart docker to apply"
+		return 0
+	fi
+
+	# Fresh host: no daemon has initialised /var/lib/docker. Writing the file now
+	# means the first dockerd start creates the root at the target, so there is
+	# nothing to copy. This path is also why installing before Docker is safe.
+	if ! docker_present; then
+		if docker_local_has_data; then
+			warn "docker  : Docker is not installed but $DOCKER_LOCAL_ROOT has data; it is left untouched and the next dockerd will start on $DOCKER_DATA_DIR"
+		fi
+		daemon_json_merge "$DAEMON_JSON" "$DOCKER_DATA_DIR" true || return $?
+		note "docker  : not installed yet; data-root prepared for the first start"
+		return 0
+	fi
+
+	# A different explicit root (dockerd -g, a mounted data disk, the operator's
+	# own daemon.json) is never overwritten: it may hold data elsewhere.
+	if [ -n "$live" ] && [ "$live" != "$DOCKER_LOCAL_ROOT" ]; then
+		DOCKER_DATA_ROOT_ACTION=conflict
+		warn "docker  : the running daemon uses $live, not $DOCKER_LOCAL_ROOT or $DOCKER_DATA_DIR; leaving $DAEMON_JSON alone"
+		return 3
+	fi
+	if [ -n "$cfg" ] && [ "$cfg" != "$DOCKER_LOCAL_ROOT" ] && [ "$cfg" != "$DOCKER_DATA_DIR" ]; then
+		DOCKER_DATA_ROOT_ACTION=conflict
+		warn "docker  : $DAEMON_JSON sets data-root=$cfg; refusing to overwrite it"
+		return 3
+	fi
+
+	# Switching away from /var/lib/docker while it holds images/containers/volumes
+	# would not delete them, but they would disappear from `docker ps` until the
+	# operator ran the real migration. Refuse unless the operator says so.
+	if docker_local_has_data; then
+		if $FORCE_DOCKER_DATA_ROOT; then
+			warn "docker  : --force-docker-data-root: writing data-root=$DOCKER_DATA_DIR while $DOCKER_LOCAL_ROOT still holds data"
+		else
+			DOCKER_DATA_ROOT_ACTION=migrate
+			warn "docker  : $DOCKER_LOCAL_ROOT holds data; not switching data-root automatically"
+			return 3
+		fi
+	fi
+
+	daemon_json_merge "$DAEMON_JSON" "$DOCKER_DATA_DIR" true || return $?
+	note "docker  : $DAEMON_JSON sets data-root=$DOCKER_DATA_DIR (dockerd restart applies it)"
+	return 0
+}
+
+# ensure_docker_data_root_step adapts the helper result to an install step: a
+# pending migration is a warning with the exact next command, not a failed
+# install, because the panel itself is fine on the old root.
+ensure_docker_data_root_step() {
+	local rc=0
+	ensure_docker_data_root || rc=$?
+	case "$rc" in
+	0) ;;
+	3)
+		case "$DOCKER_DATA_ROOT_ACTION" in
+		migrate)
+			warn "docker  : migration required; this installer did not move $DOCKER_LOCAL_ROOT"
+			note "          runbook: $(docker_runbook_path)"
+			note "          check  : $(docker_helper_path) check"
+			;;
+		conflict)
+			warn "docker  : an existing Docker data-root is kept; change it deliberately if that is intended"
+			note "          check  : $(docker_helper_path) check"
+			;;
+		esac
+		;;
+	*) die "docker data-root setup failed (exit $rc)" ;;
+	esac
+}
+
+# docker_purge_guard: --purge deletes the whole root and P11 puts dockerd's data
+# inside it. Deleting that would take every image, container and named volume on
+# the host, including ones the panel never created. Refuse while it has data;
+# the operator stops Docker and moves it out first.
+docker_purge_guard() {
+	if docker_dir_has_data "$DOCKER_DATA_DIR"; then
+		die "--purge would delete Docker engine data at $DOCKER_DATA_DIR (images, containers, named volumes). Stop dockerd and move that directory out first; --purge never deletes Docker data."
+	fi
+	if [ "$(docker_current_root)" = "$DOCKER_DATA_DIR" ]; then
+		die "dockerd is running with data-root=$DOCKER_DATA_DIR; stop Docker and move it off this root before --purge."
+	fi
+}
+
+# install_docker_helpers puts the P11 operator scripts next to the cached
+# installer. docker-data-root.sh sources install.sh from the same directory, so
+# the two must travel together; the migration runbook calls the helper.
+install_docker_helpers() {
+	local helper
+	if $DRY_RUN; then
+		note "[dry-run] install docker-data-root.sh and migrate-docker-data-root.sh in $ETC_DIR"
+		return 0
+	fi
+	for helper in docker-data-root.sh migrate-docker-data-root.sh; do
+		if [ -f "$WORK/pkg/$helper" ]; then
+			run install -m 0755 "$WORK/pkg/$helper" "$ETC_DIR/$helper"
+			note "docker  : $ETC_DIR/$helper"
+		fi
+	done
 }
 
 # install_manifests copies the shipped manifests next to the binaries. They come
@@ -1722,9 +2322,11 @@ security:
 
 # write_agent_config: the agent gets its own file, next to its token, because it
 # has a different job than the panel: it runs as root and writes the sites, the
-# unit bodies and the host nginx include. Both files sit in etc/agent (0700
-# root:root), which the panel user cannot enter, so a compromised panel cannot
-# rewrite the node identity or the token.
+# unit bodies and the host nginx include. Both files sit in etc/agent (1770
+# root:saopanel: the panel enters it for api.token and its public key, and the
+# sticky bit keeps it from renaming either file), and both are written 0600
+# root:root, so a compromised panel can read the credential but cannot rewrite
+# the node identity or the token.
 #
 # data_dir is the installation root for the agent too: both halves derive every
 # path from one root (docs/design/path-model.md). The agent keeps its node id
@@ -1820,21 +2422,28 @@ PrivateTmp=true
 # "-" keeps the unit startable when a managed path does not exist yet; the
 # installer creates them before enabling the service (path-model §2).
 #
-# The panel gets exactly the three slots the path model grants it (§4):
+# The panel gets the slots the path model grants it (§4):
 #   state/  the database, the node token it issues, certs, site configs
 #   log/    the logs it reads back to the operator
 #   www/    the site sources, through the www-php group
-# Everything else in the root is read-only to it. etc/ is not a writable tree:
-# a process that could write etc/nginx or etc/agent would be able to change what
-# nginx serves or what the root agent trusts. The one file it must rewrite in
-# place is its own config (the entrance reset), so that file — not its directory
-# — is granted below.
+#   etc/agent/  its approval public key (panel_ed25519.pub) and, through the
+#               saopanel group, the agent's api.token (0640, read-only). The
+#               node token and agent.yaml there are 0600 root:root and stay
+#               unwritable: a compromised panel cannot rewrite the node identity.
+#               The directory is 1770 root:saopanel, so the sticky bit denies it
+#               the rename/unlink of those files too — group write buys "create
+#               my own file", not "replace theirs".
+# Everything else in the root is read-only to it. etc/nginx is not a writable
+# tree: a process that could write it would be able to change what nginx serves.
+# The files it must write in the agent directory are its own public key and its
+# own config (the entrance reset), so those two are granted below — not the whole
+# of etc/.
 # The panel does not install anything, does not write units and does not write
 # site config: all of that belongs to the agent (M2-A2/A3). A process that can
 # write a unit can ask systemd to run anything as root, and a process that can
 # write a site include can serve anything — so this unit gets neither the unit
 # directory nor the nginx include directory, and never deploy/ or its own unit.
-ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$ETC_DIR/panel.yaml
+ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$ETC_DIR/panel.yaml -$AGENT_ETC_DIR
 NoNewPrivileges=true
 
 [Install]
@@ -1843,13 +2452,11 @@ EOF
 }
 
 agent_unit() {
-	local tiny_flag="" gogc=40 mem=32MiB high=48M max=96M
+	local tiny_flag="" gogc=40 mem=32MiB
 	if $TINY; then
 		tiny_flag=" -tiny"
 		gogc=25
 		mem=20MiB
-		high=32M
-		max=64M
 	fi
 	cat <<EOF
 [Unit]
@@ -1870,39 +2477,28 @@ Environment=SAOPANEL_GOMEMLIMIT=$mem
 Restart=always
 RestartSec=2
 
-# Resource ceiling (06 §3.6). $($TINY && echo "tiny: 32M / 64M" || echo "standard: 48M / 96M")
-MemoryHigh=$high
-MemoryMax=$max
+# P9-4 (L-2): the agent unit deliberately has **no** MemoryHigh/MemoryMax or
+# TasksMax. The terminal is a child in this cgroup, so the old 48M/96M
+# (tiny 32M/64M) ceilings OOM-killed apt, builds and other host-scale work
+# started from the root shell. The agent's own Go heap stays bounded by
+# SAOPANEL_GOMEMLIMIT above and one core by CPUQuota; the shell shares the
+# host's memory and task budget by design (plan 21 §1.1, systemd/README.md).
 CPUQuota=100%
 IOWeight=100
-TasksMax=256
 LimitNOFILE=8192
 
-# The agent is the privileged half: it installs app packages, writes the units
-# it manages and edits site config. strict makes /etc read-only even for root,
-# so each directory it needs is granted explicitly instead of widening /etc:
-#   state/          site configs, the trash, certs, ACME tokens
-#   log/            site and application logs (nginx opens them, conf names them)
-#   www/            site roots; the agent creates them and chowns them to www-php
-#   apps/ data/     the store's version tree and an application's mutable data
-#   units/          the unit bodies it writes; /etc/systemd/system holds only
-#                   the symlinks to them (both are granted for that reason)
-#   etc/agent/      its config, the node token and the node id it persists
-#                   (agent.id). 0700 root:root: the panel user cannot enter it,
-#                   and the agent is root already, so this grants no new power.
-#   /etc/nginx      the conf.d pointer and host nginx.conf takeover writes
-#   /run            nginx -t creates and removes its pid file there
-#   /var/log/nginx  nginx -t also opens the logs its own nginx.conf declares.
-#                   Under strict they are read-only and -t fails with open()
-#                   EROFS before it ever reads a site file. These are nginx's
-#                   own paths, not ours: the agent is root and already writes
-#                   systemd units, which is a far larger grant.
-# It still cannot touch /etc/shadow, /etc/ssh, the panel's own unit or its config.
-ProtectSystem=strict
-ProtectHome=read-only
-PrivateTmp=true
-ReadWritePaths=-$STATE_DIR -$LOG_DIR -$WEB_ROOT -$APPS_DIR -$APP_DATA_DIR -$UNIT_SRC_DIR -$ETC_DIR/agent -$ETC_DIR/nginx -/etc/nginx -/etc/systemd/system -/run -/var/log/nginx
-NoNewPrivileges=true
+# P9-4: the administrator's terminal is a full root shell. The agent used to
+# run under ProtectSystem=strict with a fixed ReadWritePaths allowlist, which
+# made the rest of the host read-only even for root: mkdir outside those slots,
+# apt and most systemctl operations failed from the advertised root shell. The
+# panel administrator is root by design (plan 21 §1.1), so the sandbox is
+# removed instead of pretending: a shell that cannot write /etc is not root.
+# CPU and file-descriptor ceilings remain; the service's own start and restart
+# policy also remains. Memory and process-count are host-scale on purpose.
+ProtectSystem=no
+ProtectHome=no
+PrivateTmp=no
+NoNewPrivileges=false
 
 [Install]
 WantedBy=multi-user.target
@@ -2599,6 +3195,10 @@ install_panel() {
 		run install -m 0755 "$WORK/pkg/install.sh" "$ETC_DIR/install.sh"
 	fi
 
+	step "6b/12 docker data-root"
+	install_docker_helpers
+	ensure_docker_data_root_step
+
 	step "7/12 config"
 	write_config
 
@@ -2684,6 +3284,14 @@ install_agent_only() {
 	ensure_web_user
 	ensure_db_group
 	ensure_app_accounts
+	# The helper sources the cached installer, so an agent-only node keeps both.
+	if [ -f "$WORK/pkg/install.sh" ]; then
+		run install -m 0755 "$WORK/pkg/install.sh" "$ETC_DIR/install.sh"
+	fi
+
+	step "4b/6 docker data-root"
+	install_docker_helpers
+	ensure_docker_data_root_step
 	note "token   : expected at $AGENT_TOKEN (0600, copied from the panel host)"
 
 	step "5/6 unit"
@@ -2714,6 +3322,7 @@ do_uninstall() {
 		die "must run as root: sudo bash $PROG --uninstall"
 	fi
 	if $PURGE; then
+		docker_purge_guard
 		warn "--purge deletes the whole install root $ROOT (state/, www/, data/ included)"
 	else
 		note "binaries and units are removed; state/, www/, data/, etc/ and log/ are kept"
@@ -2774,6 +3383,8 @@ do_uninstall() {
 		note "kept    : $WEB_ROOT and $APP_DATA_DIR (operator data)"
 		note "kept    : $ETC_DIR (panel.yaml, agent/, nginx/) — a reinstall reuses them"
 		note "kept    : $LOG_DIR"
+		note "kept    : $DOCKER_ROOT (Docker engine data, Compose projects, binds)"
+		note "kept    : $DAEMON_JSON (host Docker config; uninstall never edits it)"
 		note "removed : the $NGINX_CONF_DIR pointer; a host nginx stops including"
 		note "          $NGINX_INCLUDE (the body is still there)"
 	fi

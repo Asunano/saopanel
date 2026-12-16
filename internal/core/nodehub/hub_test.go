@@ -135,11 +135,14 @@ func TestHubLifecycle(t *testing.T) {
 }
 
 // TestHubToolCallRoundTrip publishes host.info, sends a call and resolves it
-// with a tool result — the path every AI tool invocation takes on a node.
+// with a tool result — the path every AI tool invocation takes on a node. The
+// single connected node became home, which is what an unqualified call uses.
 func TestHubToolCallRoundTrip(t *testing.T) {
-	h, srv := testHub(t, newClock(time.Now()))
+	nodes, _, _ := newTestRegistry(t)
+	h, srv := registryHub(t, nodes, newClock(time.Now()))
 	conn, _ := dialNode(t, srv, "node-1", "web-1")
 	defer conn.Close()
+	waitFor(t, func() bool { id, ok := h.HomeNodeID(); return ok && id == "node-1" }, "home node")
 
 	reg := registry.New()
 	if err := h.RegisterTools(reg); err != nil {
@@ -186,12 +189,15 @@ func TestHubToolCallRoundTrip(t *testing.T) {
 }
 
 // TestHubGoesOfflineOnSilence is the liveness rule: the socket stays open, the
-// verdict flips to offline, and tool calls are refused with node_offline.
+// verdict flips to offline, and tool calls to the (home) node are refused with
+// node_offline.
 func TestHubGoesOfflineOnSilence(t *testing.T) {
+	reg, _, _ := newTestRegistry(t)
 	clk := newClock(time.Now())
-	h, srv := testHub(t, clk)
+	h, srv := registryHub(t, reg, clk)
 	conn, _ := dialNode(t, srv, "node-1", "web-1")
 	defer conn.Close()
+	waitFor(t, func() bool { id, ok := h.HomeNodeID(); return ok && id == "node-1" }, "home node")
 
 	clk.Advance(31 * time.Second)
 	if list := h.List(); list[0].Status != "offline" {

@@ -94,12 +94,18 @@ func (r *Runner) handleMoreCalls(ctx context.Context, s *Session,
 	if err != nil {
 		r.emitCall(ctx, s, call, cardID, emit)
 		r.appendToolResult(ctx, s, emit, call, cardID, false, "error "+err.Error())
+		r.noteOutcome(s, call, false, "args_invalid")
 		return false, nil
 	}
 	granted, err := r.grantMoreCalls(s, args.Calls)
 	if err != nil {
 		r.emitCall(ctx, s, call, cardID, emit)
 		r.appendToolResult(ctx, s, emit, call, cardID, false, "error "+err.Error())
+		code := "limit_request_denied"
+		if ce, ok := err.(*CodedError); ok {
+			code = ce.Code
+		}
+		r.noteOutcome(s, call, false, code)
 		audit.Emit(ctx, audit.Event{
 			Event: "ai.limit_request", Module: "ai", SessionID: s.ID, Tool: call.Name,
 			Extra: map[string]any{"requested": args.Calls, "granted": 0, "reason": args.Reason},
@@ -119,6 +125,7 @@ func (r *Runner) handleMoreCalls(ctx context.Context, s *Session,
 		"used_this_turn":   s.CallsThisTurn,
 	})
 	r.appendToolResult(ctx, s, emit, call, cardID, true, string(summary))
+	r.noteOutcome(s, call, true, "")
 	audit.Emit(ctx, audit.Event{
 		Event: "ai.limit_request", Module: "ai", SessionID: s.ID, Tool: call.Name,
 		Extra: map[string]any{

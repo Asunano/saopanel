@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  Toolbar,
   UiAlert,
   UiButton,
   UiCard,
   UiEmpty,
   UiProgress,
+  UiSpin,
   UiTag,
   reportError,
   toast,
@@ -94,8 +96,9 @@ async function run(action: Action, app: AppView) {
     await load()
     scheduleRefresh()
   } catch (e) {
-    const message = reportError(e, `${app.name} ${actionText[action]}失败`)
-    actionError.value = message
+    // The action result is a toast; the inline alert above is the list's own
+    // read state and must not repeat the same sentence.
+    reportError(e, `${app.name} ${actionText[action]}失败`)
   } finally {
     busy.value = ''
   }
@@ -115,14 +118,18 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <UiCard :bordered="false" title="已安装应用">
-    <div class="toolbar">
-      <span class="hint">
-        这里只做启动、停止和重载配置；安装、卸载入口在应用商店，不在这里提供删除操作。
-        启动、停止和重载都是后台任务，状态可能延迟更新。
-      </span>
-      <UiButton size="small" :loading="refreshing" @click="load()">刷新应用</UiButton>
-    </div>
+  <UiCard title="已安装应用">
+    <Toolbar class="app-toolbar" aria-label="已安装应用工具栏">
+      <template #start>
+        <span class="hint">
+          这里只做启动、停止和重载配置；安装、卸载入口在应用商店，不在这里提供删除操作。
+          启动、停止和重载都是后台任务，状态可能延迟更新。
+        </span>
+      </template>
+      <template #end>
+        <UiButton size="small" :loading="refreshing" @click="load()">刷新应用</UiButton>
+      </template>
+    </Toolbar>
 
     <UiAlert v-if="actionError" type="error" title="应用操作或读取失败">
       {{ actionError }}
@@ -130,7 +137,8 @@ onUnmounted(() => {
         <UiButton size="small" @click="actionError = ''">关闭</UiButton>
       </template>
     </UiAlert>
-    <div v-if="loading" class="hint">正在读取应用状态…</div>
+    <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+    <UiSpin v-if="loading" tip="正在读取应用状态…" />
     <UiEmpty
       v-else-if="installed.length === 0"
       description="还没有已安装的应用"
@@ -216,7 +224,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.toolbar,
 .app-head,
 .app-actions {
   display: flex;
@@ -225,27 +232,30 @@ onUnmounted(() => {
   gap: var(--sp-8);
 }
 
-.toolbar {
-  justify-content: space-between;
+.app-toolbar {
   margin-bottom: var(--sp-12);
 }
 
 .app-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-8);
 }
 
+/* A hairline between rows, not a second bordered box: the card this list sits
+   in is Arco's, and a nested self-drawn card would be a skin the library
+   already owns. */
 .app-row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-12);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
+  padding-block: var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.app-row:last-child {
+  border-bottom: 0;
 }
 
 .app-main {
@@ -262,15 +272,6 @@ onUnmounted(() => {
 
 .app-message {
   margin: 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

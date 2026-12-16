@@ -32,6 +32,15 @@ type Config struct {
 	// gets its own file (/etc/saopanel/agent.yaml) because data_dir differs: the
 	// panel owns the database, the agent only needs a place for its node id.
 	Server string `yaml:"server"`
+	// Panel is this panel's stable identity. Its id is the writer-lease holder
+	// (P8-4): a node has at most one writing panel, and this value, never a
+	// node id, names the holder. An empty id resolves to the hostname.
+	Panel Panel `yaml:"panel"`
+	// Nodes carries the panel's client identity for a node whose data plane is
+	// mTLS (P8-5). Routing itself stays in the node row.
+	Nodes Nodes `yaml:"nodes"`
+	// Agent is the agent's own listener (P1: loopback, read-only HTTP).
+	Agent Agent `yaml:"agent"`
 	// DisabledModules hides modules from the menu and from invoke. Names must
 	// exist: a typo fails startup instead of silently keeping a module on.
 	DisabledModules []string `yaml:"disabled_modules"`
@@ -53,9 +62,6 @@ type Config struct {
 	// uses the deployment ports and certificate paths; the agent uses the
 	// binary and the directories it writes.
 	Site Site `yaml:"site"`
-	// Database is the M4 read-only inventory surface. SQLite registration is
-	// closed until the operator names at least one allowed directory.
-	Database Database `yaml:"database"`
 	// Docker is the host container-management surface. It is off by default:
 	// the Docker socket is effectively root, so enabling it is an explicit
 	// deployment decision, not a side effect of installing the panel.
@@ -73,42 +79,6 @@ type Config struct {
 	// Update is the signed release-feed policy (06 §5.1). The panel only
 	// checks; it never downloads or installs automatically.
 	Update Update `yaml:"update"`
-}
-
-// Database is the read-only database inventory configuration.
-type Database struct {
-	SQLiteAllowDirs []string `yaml:"sqlite_allow_dirs"`
-}
-
-// Site is the nginx location set shared by both sides. Empty fields keep the
-// documented defaults, so an existing agent.yaml keeps working.
-type Site struct {
-	// NginxBin is the executable to run. A bare name is resolved through PATH
-	// at call time, which is what a package-installed nginx wants.
-	NginxBin string `yaml:"nginx_bin"`
-	// ConfDir is where the panel's rendered site files live.
-	ConfDir string `yaml:"site_conf_dir"`
-	// IncludePath is the single file the panel writes under /etc/nginx. The
-	// agent refuses to replace a file it did not generate.
-	IncludePath string `yaml:"include_path"`
-	// WebRoot is the only tree a new site root may live under.
-	WebRoot string `yaml:"web_root"`
-	// LogDir is where a site's access/error logs go. Both sides must agree:
-	// the panel renders the path into the file, the agent creates the dir.
-	LogDir string `yaml:"log_dir"`
-	// TrashDir is where a deleted site's configuration waits. It defaults to
-	// a directory under the agent's own data directory, which is the only
-	// tree the agent's unit grants for writing besides the web roots.
-	TrashDir string `yaml:"site_trash_dir"`
-	// HTTPPort and TLSPort are the deployment's site listeners. Production
-	// keeps 80/443; an isolated test panel sets 5002/8443 here. They are
-	// never written into sp_sites.
-	HTTPPort int `yaml:"http_port"`
-	TLSPort  int `yaml:"tls_port"`
-	// CertDir and AcmeRoot are where certificates and HTTP-01 tokens live.
-	// Production uses /var/lib/saopanel/certs and /var/lib/saopanel/acme.
-	CertDir  string `yaml:"cert_dir"`
-	AcmeRoot string `yaml:"acme_root"`
 }
 
 // HTTP is the persisted listen surface.
@@ -141,7 +111,14 @@ type Entrance struct {
 // "explicitly false" stay distinguishable: the default is on, and only an
 // operator who writes `ai: {enabled: false}` turns the module off.
 type AI struct {
-	Enabled *bool `yaml:"enabled"`
+	Enabled *bool  `yaml:"enabled"`
+	Exec    AIExec `yaml:"exec"`
+}
+
+// AIExec configures controlled command execution. Allow lists the absolute
+// binary paths cmd.run may execute; an empty list leaves cmd.run unpublished.
+type AIExec struct {
+	Allow []string `yaml:"allow"`
 }
 
 // AIEnabled reports the effective switch.
@@ -167,6 +144,9 @@ func Load(path string) (Config, error) {
 		return cfg, err
 	}
 	cfg.applyEnv(os.LookupEnv)
+	if err := cfg.ResolvePanelID(); err != nil {
+		return cfg, err
+	}
 	if err := cfg.validate(); err != nil {
 		return cfg, err
 	}
@@ -191,9 +171,13 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 	override("SAOPANEL_ROOT", &c.DataDir)
 	override("SAOPANEL_LISTEN", &c.Listen)
 	override("SAOPANEL_LOG_LEVEL", &c.LogLevel)
+	override(PanelIDEnv, &c.Panel.ID)
 	override("SAOPANEL_PANEL_TLS_LISTEN", &c.PanelTLS.Listen)
 	override("SAOPANEL_PANEL_TLS_CERT_FILE", &c.PanelTLS.CertFile)
 	override("SAOPANEL_PANEL_TLS_KEY_FILE", &c.PanelTLS.KeyFile)
+	override("SAOPANEL_NODE_MTLS_CERT_FILE", &c.Nodes.MTLS.CertFile)
+	override("SAOPANEL_NODE_MTLS_KEY_FILE", &c.Nodes.MTLS.KeyFile)
+	override("SAOPANEL_NODE_MTLS_CA_FILE", &c.Nodes.MTLS.CAFile)
 	override("SAOPANEL_ACME_DIRECTORY", &c.Security.ACME.Directory)
 	override("SAOPANEL_ACME_EMAIL", &c.Security.ACME.Email)
 	override("SAOPANEL_SITE_CERT_DIR", &c.Site.CertDir)
@@ -236,7 +220,10 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) {
 	}
 }
 
-func (c Config) validate() error {
+func (c *Config) validate() error {
+	if err := normalizeExecAllow(&c.AI.Exec); err != nil {
+		return err
+	}
 	if _, err := NewNetworkPolicy(c.Security.AllowedIPs, c.Security.TrustedProxies); err != nil {
 		return err
 	}
@@ -245,6 +232,12 @@ func (c Config) validate() error {
 	}
 	if (c.PanelTLS.CertFile == "") != (c.PanelTLS.KeyFile == "") {
 		return fmt.Errorf("panel_tls.cert_file and panel_tls.key_file must be set together")
+	}
+	if err := ValidateAgentAPIBase(c.Agent.API); err != nil {
+		return err
+	}
+	if err := c.Nodes.MTLS.Validate(); err != nil {
+		return err
 	}
 	if c.Docker.Socket != "" {
 		if !strings.HasPrefix(c.Docker.Socket, "/") {
@@ -265,6 +258,45 @@ func (c Config) validate() error {
 	}
 	if err := ValidateUpdateBase(c.Update); err != nil {
 		return err
+	}
+	return nil
+}
+
+// normalizeExecAllow trims, de-duplicates and rejects non-absolute allow items.
+func normalizeExecAllow(e *AIExec) error {
+	seen := make(map[string]bool, len(e.Allow))
+	var out []string
+	for _, raw := range e.Allow {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		if err := validateExecAllowPath(p); err != nil {
+			return err
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	e.Allow = out
+	return nil
+}
+
+func validateExecAllowPath(p string) error {
+	if len(p) > 512 {
+		return fmt.Errorf("ai.exec.allow entry is longer than 512 bytes")
+	}
+	if strings.ContainsRune(p, 0) {
+		return fmt.Errorf("ai.exec.allow entry contains NUL")
+	}
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("ai.exec.allow entry %q must be an absolute path", p)
+	}
+	clean := filepath.Clean(p)
+	if strings.Contains(clean, "..") || clean != p {
+		return fmt.Errorf("ai.exec.allow entry %q must be a clean absolute path without ..", p)
 	}
 	return nil
 }

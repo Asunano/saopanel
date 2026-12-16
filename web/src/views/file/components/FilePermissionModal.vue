@@ -22,6 +22,9 @@ const invalidUser = computed(() => !!user.value && !/^[A-Za-z0-9_][A-Za-z0-9_.-]
 const invalidGroup = computed(
   () => !!group.value && !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/.test(group.value),
 )
+// The agent's chown needs both names, so a half-filled pair is refused here
+// instead of silently changing only the mode.
+const halfOwner = computed(() => !!user.value !== !!group.value)
 
 watch(visible, (open) => {
   if (!open) return
@@ -40,6 +43,10 @@ function submit() {
     error.value = '用户名/组名只能包含字母、数字、下划线、点和短横线'
     return
   }
+  if (halfOwner.value) {
+    error.value = '属主与属组必须同时填写，或同时留空'
+    return
+  }
   error.value = ''
   emit('submit', { mode: mode.value.trim(), user: user.value.trim(), group: group.value.trim() })
 }
@@ -55,7 +62,7 @@ function submit() {
   >
     <p v-if="entry" class="mono source">{{ entry.path }}</p>
     <UiAlert type="info" title="修改会写入快照与审计">
-      权限使用八进制（例如 755、640、1777）。属主/属组留空表示不修改。
+      权限使用八进制（例如 755、640、1777）。属主/属组留空表示不修改；填写时必须成对。
     </UiAlert>
     <div class="field">
       <label class="label" for="file-mode">权限位</label>
@@ -98,10 +105,6 @@ function submit() {
   font-size: var(--fs-body);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .mono {
   font-family: var(--font-mono);

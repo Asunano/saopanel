@@ -63,10 +63,11 @@ var writeExemptPaths = []string{
 	// not a user file: it never passes through the pipeline because no
 	// approval or snapshot may govern it (08 §6 ①).
 	"internal/ai/provider/",
-	// Database DSNs are panel-owned credential files, not user files. The
-	// exemption is scoped to the one file that stages, reads and removes
-	// them; the database module itself still has no general write door.
-	"internal/modules/database/secrets.go",
+	// The database password store is a panel-owned credential store like
+	// ai/master.key: the key file and the ciphertext file are written here,
+	// never through the user-file pipeline, because no approval or snapshot
+	// may govern a credential.
+	"internal/core/dbpassword/",
 	// The auth key encrypts the administrator TOTP secret. It is a
 	// credential file like ai/master.key, not a user file: no approval or
 	// snapshot may govern it, and the write stays in one file.
@@ -96,6 +97,11 @@ var writeExemptPaths = []string{
 	// not user files. The CLI restore calls into this package so the
 	// remove/rename sequence still has one owner.
 	"internal/selfbackup/",
+	// Docker project backups are archive artifacts like internal/backup:
+	// the exporter writes only its own staging files and final .tar.gz under
+	// docker/backups/projects, never a user file through the pipeline. The
+	// download route is read-only.
+	"internal/dockerbackup/",
 	// Remote storage providers write only objects below their configured
 	// root/prefix. They are an infrastructure adapter like internal/backup:
 	// user files still go through the file module and pipeline.
@@ -104,6 +110,10 @@ var writeExemptPaths = []string{
 	// deletes rows only after the archive has been read back. Those are
 	// panel-owned security records, not user files.
 	"internal/core/audit/",
+	// The portable migration-lock fallback creates and removes one
+	// panel-owned lock file next to the database. It is coordination state,
+	// not a user path; the flock implementation on Unix needs no removal.
+	"internal/core/store/lock_other.go",
 }
 
 func writeExempt(rel string) bool {
@@ -141,10 +151,11 @@ func execAllowed(rel string, f *ast.File) bool {
 	return false
 }
 
-// checkExec applies rule 13: exec.Command outside internal/jobs,
-// internal/modules/logs and an agentcore file that carries //lint:allow-exec;
-// in logs the program must be the literal journalctl, never a shell and never a
-// variable.
+// checkExec applies rule 13: exec.Command outside internal/jobs and an
+// agentcore file that carries //lint:allow-exec. The panel log module's
+// journalctl exception was removed with the module in P7-3; a journal read now
+// lives behind the agent's own allowlisted surface, so there is no second
+// directory where starting a process is legitimate.
 func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
 	if strings.HasSuffix(rel, "_test.go") || !strings.HasPrefix(rel, "internal/") {
 		return nil
@@ -155,7 +166,6 @@ func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
 	if execAllowed(rel, f) {
 		return nil
 	}
-	isLogs := strings.HasPrefix(rel, "internal/modules/logs/")
 	var out []violation
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -170,30 +180,11 @@ func checkExec(fset *token.FileSet, rel string, f *ast.File) []violation {
 		if !ok || pkg.Name != "exec" || (sel.Sel.Name != "Command" && sel.Sel.Name != "CommandContext") {
 			return true
 		}
-		if !isLogs {
-			out = append(out, violation{
-				file: rel, line: fset.Position(call.Pos()).Line,
-				what:   "exec outside jobs/logs",
-				reason: "only the job runner, the journal reader and a //lint:allow-exec file may start a process (rule 13)",
-			})
-			return true
-		}
-		// logs: the program literal must be journalctl.
-		idx := 0
-		if sel.Sel.Name == "CommandContext" {
-			idx = 1
-		}
-		if len(call.Args) <= idx {
-			return true
-		}
-		lit, ok := call.Args[idx].(*ast.BasicLit)
-		if !ok || lit.Value != `"journalctl"` {
-			out = append(out, violation{
-				file: rel, line: fset.Position(call.Pos()).Line,
-				what:   "journal program is not the literal journalctl",
-				reason: "logs may only run journalctl with a fixed argv (rule 13)",
-			})
-		}
+		out = append(out, violation{
+			file: rel, line: fset.Position(call.Pos()).Line,
+			what:   "exec outside jobs",
+			reason: "only the job runner and a //lint:allow-exec file may start a process (rule 13)",
+		})
 		return true
 	})
 	return out

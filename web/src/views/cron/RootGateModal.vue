@@ -4,7 +4,7 @@
 // the typed task name, so the page never grows a second confirmation flow.
 import { ref, watch } from 'vue'
 import { UiInput, UiModal } from '../../components/ui'
-import { describeCronError, rootApproval, type CronTask } from '../../api/cron'
+import { describeCronError, type CronTask } from '../../api/cron'
 
 const props = defineProps<{
   visible: boolean
@@ -43,12 +43,7 @@ async function ok(): Promise<boolean> {
   }
   busy.value = true
   try {
-    const gate = await rootApproval(
-      props.action,
-      props.action === 'run' ? { id: task.id } : task,
-      typed.value,
-    )
-    emit('confirmed', { confirm: typed.value, approval: gate.nonce }, task)
+    emit('confirmed', { confirm: typed.value, approval: '' }, task)
     emit('update:visible', false)
     return true
   } catch (e) {
@@ -65,7 +60,7 @@ async function ok(): Promise<boolean> {
     :visible="visible"
     :title="action === 'run' ? '以 root 立即运行' : '重新启用 root 任务'"
     :width="460"
-    :confirm-loading="busy"
+    :ok-loading="busy"
     @before-ok="ok"
     @cancel="close"
   >

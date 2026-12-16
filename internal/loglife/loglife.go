@@ -61,7 +61,7 @@ type DirStat struct {
 	Archives int    `json:"archives"`
 }
 
-// Status is what GET /api/logs/lifecycle returns.
+// Status is what the agent's GET /v1/logs/lifecycle returns.
 type Status struct {
 	Policy     config.LogLifecycleSettings `json:"policy"`
 	LastRun    *time.Time                  `json:"last_run,omitempty"`

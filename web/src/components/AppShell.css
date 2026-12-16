@@ -2,23 +2,10 @@
   margin-left: auto;
 }
 
+/* Arco's own text button paints the rail toggle; only its place in the brand
+   row is ours. */
 .rail-toggle {
-  display: inline-grid;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
   margin-left: auto;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-
-.rail-toggle:hover {
-  background: var(--color-fill-1);
-  color: var(--color-text-1);
 }
 
 .sider.rail .rail-toggle {
@@ -38,5 +25,15 @@
 @media (max-width: 480px) {
   .topbar-end {
     gap: var(--sp-4);
+  }
+
+  .topbar-inner {
+    gap: var(--sp-8);
+  }
+
+  /* At 360px the update shortcut is the one icon that can go without removing
+     a feature: the same entry lives in Settings → Update. */
+  .topbar-end .update-trigger {
+    display: none;
   }
 }

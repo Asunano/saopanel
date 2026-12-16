@@ -5,6 +5,9 @@ package dockerctl
 // because create is the only action with a nested spec.
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+
 	"saopanel/pkg/protocol"
 )
 
@@ -30,4 +33,15 @@ func normalizeRename(req *protocol.DockerManageRequest) error {
 	}
 	req.Name = name
 	return nil
+}
+
+// GeneratedContainerName is the default name for a create with no name. It only
+// has to satisfy the Docker container-name grammar and be unlikely to collide;
+// the caller still owns the allowlist decision.
+func GeneratedContainerName() string {
+	var buf [6]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "sp-container"
+	}
+	return "sp-" + hex.EncodeToString(buf[:])
 }

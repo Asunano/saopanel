@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ref, useId, watch, type ComponentPublicInstance } from 'vue'
 import { useRouter } from 'vue-router'
-import ShellIcon from './ShellIcon.vue'
+import { useDropdownKeyboard } from '../../composables/useDropdownKeyboard'
+import { UiButton, UiDropdown, UiDropdownItem, UiIcon } from '../ui'
 
 interface QuickItem {
   key: string
@@ -13,10 +14,6 @@ interface QuickItem {
 
 const emit = defineEmits<{ palette: []; refresh: [] }>()
 const router = useRouter()
-const open = ref(false)
-const root = ref<HTMLElement | null>(null)
-const menu = ref<HTMLElement | null>(null)
-const trigger = ref<HTMLButtonElement | null>(null)
 
 const items: QuickItem[] = [
   { key: 'refresh', label: '刷新当前页', icon: 'refresh' },
@@ -27,175 +24,107 @@ const items: QuickItem[] = [
   { key: 'settings', label: '打开设置', icon: 'settings', path: '/settings' },
 ]
 
-function firstItem(): HTMLButtonElement | undefined {
-  return menu.value?.querySelector<HTMLButtonElement>('[role="menuitem"]') ?? undefined
-}
+// The menu is Arco's dropdown: it positions, teleports and closes the popup. It
+// ships no menu roles and no key handling, so the roles live here and the keys
+// in useDropdownKeyboard.
+const menuId = `shell-quick-menu-${useId()}`
+// The trigger is an Arco button now, so the template ref is the wrapper
+// instance and the focus calls go through its root element.
+const trigger = ref<ComponentPublicInstance | null>(null)
 
-function close(restore = true): void {
+function focusTrigger(): void {
+  ;(trigger.value?.$el as HTMLElement | undefined)?.focus()
+}
+const open = ref(false)
+
+function close(restore = false): void {
   if (!open.value) return
   open.value = false
-  if (restore) void nextTick(() => trigger.value?.focus())
+  if (restore) focusTrigger()
 }
 
-function toggle(): void {
-  open.value = !open.value
-  if (open.value) void nextTick(() => firstItem()?.focus())
-}
-
-function select(item: QuickItem): void {
-  open.value = false
+function select(key: string): void {
+  const item = items.find((candidate) => candidate.key === key)
+  if (!item) return
   if (item.key === 'refresh') emit('refresh')
   else if (item.key === 'palette') emit('palette')
   else if (item.path) void router.push(item.path)
+  // Arco closes the popup on select, which unmounts the option that has the
+  // focus; the trigger takes it back instead of the focus falling to <body>.
+  focusTrigger()
 }
 
-function onMenuKey(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
+// No quick action is ever disabled, so every menuitem is a step.
+const { onMenuKeydown, focusFirst, focusAt } = useDropdownKeyboard({
+  optionSelector: '[role="menuitem"]',
+  isOpen: () => open.value,
+  close,
+})
+
+function onTriggerKey(event: KeyboardEvent): void {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
-    close()
-    return
+    if (!open.value) open.value = true
+    else focusAt(document.getElementById(menuId), event.key === 'ArrowDown' ? 0 : -1)
+  } else if (event.key === 'Escape') {
+    close(true)
   }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-  const nodes = Array.from(menu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
-  if (!nodes.length) return
-  event.preventDefault()
-  const current = nodes.indexOf(document.activeElement as HTMLButtonElement)
-  if (event.key === 'Home') nodes[0].focus()
-  else if (event.key === 'End') nodes[nodes.length - 1].focus()
-  else if (event.key === 'ArrowDown') nodes[(current + 1 + nodes.length) % nodes.length].focus()
-  else nodes[(current - 1 + nodes.length) % nodes.length].focus()
 }
 
-function onPointer(event: PointerEvent): void {
-  if (!open.value) return
-  if (!root.value?.contains(event.target as Node)) close(false)
-}
-
-function onKey(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && open.value) close()
-}
-
-function onFocusOut(event: FocusEvent): void {
-  if (!open.value) return
-  if (!root.value?.contains(event.relatedTarget as Node)) open.value = false
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onPointer)
-  document.addEventListener('keydown', onKey)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onPointer)
-  document.removeEventListener('keydown', onKey)
-})
+watch(open, () => focusFirst(() => document.getElementById(menuId)))
 </script>
 
 <template>
-  <div ref="root" class="qa-root" @focusout="onFocusOut">
-    <button
+  <UiDropdown
+    :id="menuId"
+    v-model:popup-visible="open"
+    trigger="click"
+    position="br"
+    :popup-max-height="480"
+    role="menu"
+    aria-label="快捷操作"
+    @select="(key) => select(String(key))"
+    @keydown="onMenuKeydown"
+  >
+    <UiButton
       ref="trigger"
-      type="button"
       class="qa-trigger"
+      type="text"
+      size="small"
       aria-label="快捷操作"
       aria-haspopup="menu"
-      aria-controls="shell-quick-menu"
+      :aria-controls="menuId"
       :aria-expanded="open"
-      @click="toggle"
+      @keydown="onTriggerKey"
     >
-      <ShellIcon name="more" :size="18" />
-    </button>
+      <template #icon><UiIcon name="more" :size="18" /></template>
+    </UiButton>
 
-    <div
-      v-if="open"
-      id="shell-quick-menu"
-      ref="menu"
-      class="qa-menu"
-      role="menu"
-      aria-label="快捷操作"
-      @keydown="onMenuKey"
-    >
-      <button
+    <template #content>
+      <UiDropdownItem
         v-for="item in items"
         :key="item.key"
-        type="button"
-        class="qa-item"
+        :value="item.key"
         role="menuitem"
         tabindex="-1"
-        @click="select(item)"
       >
-        <ShellIcon :name="item.icon" :size="15" />
-        <span class="qa-label">{{ item.label }}</span>
+        <template #icon><UiIcon :name="item.icon" :size="15" /></template>
+        {{ item.label }}
         <kbd v-if="item.shortcut" class="qa-shortcut">{{ item.shortcut }}</kbd>
-      </button>
-    </div>
-  </div>
+      </UiDropdownItem>
+    </template>
+  </UiDropdown>
 </template>
 
 <style scoped>
-.qa-root {
-  position: relative;
-}
-
-.qa-trigger {
-  display: grid;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-2);
-  cursor: pointer;
-}
-
-.qa-trigger:hover,
+/* Arco's text button owns the size, the hover and the focus ring; the only
+   state it has no equivalent for is "menu is open". */
 .qa-trigger[aria-expanded='true'] {
   background: var(--color-fill-2);
-  color: var(--color-text-1);
-}
-
-.qa-menu {
-  position: absolute;
-  top: calc(100% + var(--sp-8));
-  right: 0;
-  z-index: var(--z-topmenu);
-  display: flex;
-  min-width: var(--size-200);
-  flex-direction: column;
-  padding: var(--sp-4);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-popup);
-  box-shadow: var(--shadow-menu);
-}
-
-.qa-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  width: 100%;
-  padding: var(--sp-8) var(--sp-12);
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-1);
-  font: inherit;
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.qa-item:hover,
-.qa-item:focus-visible {
-  background: var(--color-fill-2);
-}
-
-.qa-label {
-  flex: 1;
 }
 
 .qa-shortcut {
+  margin-left: var(--sp-8);
   padding: 0 var(--sp-4);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-small);

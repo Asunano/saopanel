@@ -12,11 +12,13 @@ import { loadSession, session } from '../../../state'
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
+  UiCard,
   UiInput,
   UiSkeleton,
+  UiTag,
+  statusColor,
   toast,
 } from '../../../components/ui'
 import TwoFactorDisableDialog from './TwoFactorDisableDialog.vue'
@@ -147,12 +149,9 @@ onMounted(async () => {
       :show-footer="false"
     >
       <template #header>
-        <StatusTag
-          v-if="status"
-          :tone="status.enabled ? 'success' : 'warning'"
-          :text="status.enabled ? '已启用' : '未启用'"
-          dot
-        />
+        <UiTag v-if="status" size="small" :color="statusColor(status.enabled ? 'success' : 'warning')">
+          {{ status.enabled ? '已启用' : '未启用' }}
+        </UiTag>
       </template>
 
       <UiAlert v-if="blocked" type="error" title="必须启用两步验证">
@@ -204,34 +203,36 @@ onMounted(async () => {
           </template>
         </SettingsRow>
 
-        <div v-if="setup" class="setup">
-          <p class="hint">
-            在验证器 App 中手动添加以下 secret，或导入 otpauth URI。secret 只在这里显示。
-          </p>
-          <div class="copy-row">
-            <UiInput :model-value="setup.secret" readonly class="copy-input" />
-            <UiButton @click="copy(setup.secret, 'secret')">复制 secret</UiButton>
+        <UiCard v-if="setup">
+          <div class="setup">
+            <p class="hint">
+              在验证器 App 中手动添加以下 secret，或导入 otpauth URI。secret 只在这里显示。
+            </p>
+            <div class="copy-row">
+              <UiInput :model-value="setup.secret" readonly class="copy-input" />
+              <UiButton @click="copy(setup.secret, 'secret')">复制 secret</UiButton>
+            </div>
+            <div class="copy-row">
+              <UiInput :model-value="setup.otpauth_uri" readonly class="copy-input" />
+              <UiButton @click="copy(setup.otpauth_uri, 'URI')">复制 URI</UiButton>
+            </div>
+            <p class="hint">账号：{{ setup.account }} · 算法：SHA1 / 6 位 / 30 秒</p>
+            <div class="copy-row">
+              <UiInput
+                v-model="setupCode"
+                placeholder="输入验证器当前显示的 6 位码"
+                autocomplete="one-time-code"
+                class="copy-input"
+              />
+              <UiButton type="primary" :loading="confirmBusy" @click="confirm">确认启用</UiButton>
+            </div>
           </div>
-          <div class="copy-row">
-            <UiInput :model-value="setup.otpauth_uri" readonly class="copy-input" />
-            <UiButton @click="copy(setup.otpauth_uri, 'URI')">复制 URI</UiButton>
-          </div>
-          <p class="hint">账号：{{ setup.account }} · 算法：SHA1 / 6 位 / 30 秒</p>
-          <div class="copy-row">
-            <UiInput
-              v-model="setupCode"
-              placeholder="输入验证器当前显示的 6 位码"
-              autocomplete="one-time-code"
-              class="copy-input"
-            />
-            <UiButton type="primary" :loading="confirmBusy" @click="confirm">确认启用</UiButton>
-          </div>
-        </div>
+        </UiCard>
 
         <UiAlert v-if="recoveryCodes.length" type="warning" title="恢复码只显示这一次">
           <p class="hint">请立即保存到离线位置。离开或刷新后无法再次查看明文。</p>
           <div class="codes">
-            <code v-for="code in recoveryCodes" :key="code">{{ code }}</code>
+            <UiTag v-for="code in recoveryCodes" :key="code" class="code-chip">{{ code }}</UiTag>
           </div>
           <template #action>
             <UiButton size="small" @click="clearRecovery">我已保存</UiButton>
@@ -245,7 +246,7 @@ onMounted(async () => {
       title="危险操作"
       description="关闭两步验证会降低账号安全性；需要密码和验证码确认，并额外输入确认词。"
       :show-footer="false"
-      class="danger-zone"
+      header-tone="danger"
     >
       <SettingsRow
         label="关闭两步验证"
@@ -277,11 +278,6 @@ onMounted(async () => {
   gap: var(--sp-16);
 }
 
-.danger-zone {
-  border-top: 1px solid rgba(var(--danger-6), 0.24);
-  padding-top: var(--sp-8);
-}
-
 .state-line {
   font-weight: 600;
 }
@@ -290,10 +286,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
 }
 
 .copy-row {
@@ -315,11 +307,7 @@ onMounted(async () => {
   margin-top: var(--sp-8);
 }
 
-.codes code {
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+.code-chip {
   font-family: var(--font-mono);
 }
 </style>

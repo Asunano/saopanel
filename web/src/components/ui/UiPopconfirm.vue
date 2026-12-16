@@ -1,4 +1,6 @@
 <script setup lang="ts">
+
+
 // Popconfirm forwards to Arco's <a-popconfirm> and adds nothing: no props of its own,
 // no styles, no defaults. Attributes, events and slots reach the official
 // component unchanged, so this layer cannot drift from the shipped look.

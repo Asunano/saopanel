@@ -13,19 +13,23 @@ import {
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
   UiCard,
   UiSkeleton,
+  UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
   type RowActionItem,
 } from '../../../components/ui'
 import ChannelModal from './ChannelModal.vue'
 
 const props = defineProps<{ refreshKey: number }>()
+// Three roots, so fallthrough attributes need an explicit target (see UiCard).
+defineOptions({ inheritAttrs: false })
 const channels = ref<NotificationChannel[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -38,6 +42,17 @@ const removeTarget = ref<NotificationChannel | null>(null)
 const removeOpen = ref(false)
 const removing = ref(false)
 const removeError = ref('')
+
+// Channels are a homogeneous list of rows; Arco's table owns the surface,
+// dividers and hover, and the URL keeps its own column instead of a stacked
+// card body.
+const columns = [
+  { title: '名称', dataIndex: 'name', slotName: 'name' },
+  { title: '类型', dataIndex: 'kind', slotName: 'kind', width: 110 },
+  { title: '地址', dataIndex: 'url', slotName: 'url' },
+  { title: '状态', dataIndex: 'enabled', slotName: 'enabled', width: 90 },
+  { title: '操作', slotName: 'actions', width: 90 },
+]
 
 function rowActions(channel: NotificationChannel): RowActionItem[] {
   return [
@@ -134,7 +149,11 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="通知渠道">
+  <!-- The card, the channel dialog and the typed confirm are three roots, so Vue
+       drops fallthrough attributes on a fragment: the tab panel's id, role and
+       aria-labelledby (MonitorAlertsTab) used to reach nothing and the tab's
+       aria-controls pointed at an element that did not exist. -->
+  <UiCard v-bind="$attrs" title="通知渠道">
     <Toolbar>
       <template #start>
         <UiButton type="primary" size="small" @click="openCreate">新建渠道</UiButton>
@@ -155,19 +174,38 @@ watch(() => props.refreshKey, load)
     </UiAlert>
 
     <UiSkeleton v-if="loading && !channels.length" :animation="true" />
-    <div v-else-if="channels.length" class="channel-list">
-      <article v-for="channel in channels" :key="channel.id" class="channel">
-        <div class="channel-main">
-          <div class="channel-head">
-            <strong>{{ channel.name }}</strong>
-            <StatusTag :tone="channel.enabled ? 'success' : 'neutral'" :text="channel.enabled ? '启用' : '停用'" />
-            <StatusTag tone="info" text="webhook" />
-          </div>
-          <code class="url">{{ channel.url }}</code>
-        </div>
-        <RowActions :actions="rowActions(channel)" :max-visible="2" @action="act(channel, $event)" />
-      </article>
-    </div>
+    <UiTable
+      v-else-if="channels.length"
+      class="channel-table"
+      :data="channels"
+      :columns="columns"
+      :pagination="false"
+      :scroll="{ x: 620 }"
+      row-key="id"
+      stripe
+    >
+      <template #name="{ record: channel }">
+        <strong>{{ channel.name }}</strong>
+      </template>
+      <template #kind="{ record: channel }">
+        <UiTag size="small" color="arcoblue">{{ channel.kind }}</UiTag>
+      </template>
+      <template #url="{ record: channel }">
+        <code class="url">{{ channel.url }}</code>
+      </template>
+      <template #enabled="{ record: channel }">
+        <UiTag size="small" :color="statusColor(channel.enabled ? 'success' : 'neutral')">
+          {{ channel.enabled ? '启用' : '停用' }}
+        </UiTag>
+      </template>
+      <template #actions="{ record: channel }">
+        <RowActions
+          :actions="rowActions(channel)"
+          :max-visible="2"
+          @action="act(channel, $event)"
+        />
+      </template>
+    </UiTable>
     <EmptyState
       v-else-if="!loading && !error"
       title="还没有通知渠道"
@@ -199,51 +237,18 @@ watch(() => props.refreshKey, load)
 </template>
 
 <style scoped>
-.channel-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
+.channel-table {
+  min-width: 0;
   margin-top: var(--sp-12);
 }
 
-.channel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
-}
-
-.channel-main {
-  display: flex;
-  flex: 1 1 var(--size-320);
-  flex-direction: column;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-
-.channel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
 .url {
+  display: block;
   overflow: hidden;
   color: var(--color-text-3);
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 </style>

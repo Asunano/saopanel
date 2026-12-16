@@ -20,9 +20,13 @@ async function model() {
   return import(url)
 }
 
-test('activity poller uses the existing jobs and monitor endpoints', () => {
+test('activity poller reads the v1 jobs envelope and the monitor events', () => {
   const poller = read('src/composables/useShellActivity.ts')
-  assert.match(poller, /request<ShellJobList>\('\/api\/jobs\?limit=50'/)
+  // P7 removed the panel's own /api/jobs: jobs are the agent read surface, and
+  // the poller must unwrap {ok,data.items} like every other v1 reader.
+  assert.match(poller, /request<NodeJobList>\('\/api\/v1\/jobs\?limit=50'/)
+  assert.match(poller, /body\.data\.items \?\? \[\]/)
+  assert.doesNotMatch(poller, /['"`]\/api\/jobs/)
   assert.match(poller, /listEvents\('all', '', 100\)/)
   assert.match(poller, /SHELL_POLL_MS = 30_000/)
   assert.match(poller, /Promise\.allSettled/)
@@ -78,7 +82,13 @@ test('job kinds resolve to real pages and open alerts include every non-closed s
   assert.equal(jobKindLabel('cron_run'), '计划任务')
   assert.equal(isRunningJob({ status: 'running' }), true)
   assert.equal(isRunningJob({ status: 'starting' }), true)
+  assert.equal(isRunningJob({ status: 'queued' }), true)
   assert.equal(isRunningJob({ status: 'succeeded' }), false)
+  for (const kind of ['appstore.install', 'appstore.upgrade', 'appstore.uninstall']) {
+    assert.equal(jobPagePath({ kind }), '/appstore')
+  }
+  assert.equal(jobKindLabel('appstore.install'), '安装应用')
+  assert.equal(jobKindLabel('appstore.upgrade'), '升级应用')
   assert.equal(isOpenAlert({ status: 'firing' }), true)
   assert.equal(isOpenAlert({ status: 'acknowledged' }), true)
   assert.equal(isOpenAlert({ status: 'resolved' }), true)

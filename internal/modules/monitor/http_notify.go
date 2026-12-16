@@ -86,7 +86,8 @@ func (m *Module) handleChannels(w http.ResponseWriter, r *http.Request) {
 		writeMonitorError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": list, "count": len(list)})
+	views := channelViews(list)
+	writeJSON(w, http.StatusOK, map[string]any{"channels": views, "count": len(views)})
 }
 
 func (m *Module) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +109,7 @@ func (m *Module) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.auditChannel(r, "monitor.channel.create", ch)
-	writeJSON(w, http.StatusCreated, ch)
+	writeJSON(w, http.StatusCreated, channelView(ch))
 }
 
 func (m *Module) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
@@ -124,13 +125,19 @@ func (m *Module) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
-	ch, err := m.store.UpdateChannel(r.Context(), r.PathValue("id"), in, m.deps.Now().Unix())
+	existing, err := m.store.GetChannel(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeMonitorError(w, err)
+		return
+	}
+	preserveChannelURL(&in, existing)
+	ch, err := m.store.UpdateChannel(r.Context(), existing.ID, in, m.deps.Now().Unix())
 	if err != nil {
 		writeMonitorError(w, err)
 		return
 	}
 	m.auditChannel(r, "monitor.channel.update", ch)
-	writeJSON(w, http.StatusOK, ch)
+	writeJSON(w, http.StatusOK, channelView(ch))
 }
 
 func (m *Module) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
@@ -175,24 +182,33 @@ func (m *Module) handleTestChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	if err := metrics.NewNotifier(nil).Test(ctx, ch); err != nil {
-		writeError(w, http.StatusBadGateway, "monitor_webhook_failed", err.Error())
+	if err := m.channelTester().Test(ctx, ch); err != nil {
+		writeError(w, http.StatusBadGateway, "monitor_webhook_failed",
+			sanitizeChannelError(err, ch.URL))
 		return
 	}
-	audit.Emit(r.Context(), audit.Event{
-		Event: "monitor.channel.test", Module: Name, Tool: "monitor.channel",
-		Actor: approval.ActorFrom(r.Context()),
-		Extra: map[string]any{"channel_id": ch.ID, "name": ch.Name},
-	})
+	m.auditChannelTest(r.Context(), ch)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "channel": ch.ID})
 }
 
 func (m *Module) auditChannel(r *http.Request, event string, ch metrics.Channel) {
-	audit.Emit(r.Context(), audit.Event{
+	m.auditChannelCtx(r.Context(), event, ch)
+}
+
+func (m *Module) auditChannelCtx(ctx context.Context, event string, ch metrics.Channel) {
+	audit.Emit(ctx, audit.Event{
 		Event: event, Module: Name, Tool: "monitor.channel",
-		Actor: approval.ActorFrom(r.Context()),
+		Actor: approval.ActorFrom(ctx),
 		Extra: map[string]any{
 			"channel_id": ch.ID, "name": ch.Name, "kind": ch.Kind, "enabled": ch.Enabled,
 		},
+	})
+}
+
+func (m *Module) auditChannelTest(ctx context.Context, ch metrics.Channel) {
+	audit.Emit(ctx, audit.Event{
+		Event: "monitor.channel.test", Module: Name, Tool: "monitor.channel",
+		Actor: approval.ActorFrom(ctx),
+		Extra: map[string]any{"channel_id": ch.ID, "name": ch.Name},
 	})
 }

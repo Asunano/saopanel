@@ -46,10 +46,6 @@ function close() {
   font-size: var(--fs-hint);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .preview pre {
   max-height: var(--size-480);

@@ -74,8 +74,12 @@ func main() {
 			return err
 		}
 		if d.IsDir() {
+			// Skip VCS, dependency and build trees. .toolchain is a local Go
+			// distribution unpacked in the workspace to run tests here: it is
+			// not product source, and its ~15k files (many of them deliberately
+			// invalid parser testdata) would bury the real findings.
 			switch d.Name() {
-			case ".git", "node_modules", "vendor", "bin", "web":
+			case ".git", "node_modules", "vendor", "bin", "web", ".toolchain":
 				return filepath.SkipDir
 			}
 			return nil

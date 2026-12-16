@@ -162,7 +162,7 @@ func TestDeleteSelfAndPasswordReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	newPass := "Reset#12345"
-	if err := svc.SetUserPassword(ctx, "admin", viewer.ID, newPass); err != nil {
+	if _, err := svc.AdminResetPassword(ctx, adminID, viewer.ID, "saopanel2026", newPass, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := svc.Session(ctx, res.Token); ok {

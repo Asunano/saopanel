@@ -1,7 +1,9 @@
-// Redis management tool. This is the only fixed redis.manage dispatch.
+// Redis read tool. This is the only fixed redis.manage dispatch.
 //
-// starts; argv is assembled from a fixed command vocabulary, never a shell or
-// a panel-supplied string.
+// P9-2 trimmed it to reads (status, scan, value): the panel page is an overall
+// status plus a read-only key browser, so there is no delete, backup or command
+// action left to dispatch. argv is assembled from a fixed command vocabulary,
+// never a shell or a panel-supplied string.
 //
 //lint:allow-exec the packaged redis-cli is the single process this file
 package agentcore
@@ -13,9 +15,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,30 +30,45 @@ const (
 	redisOutputMaxBytes = 8 << 20
 )
 
-var redisBackupMu sync.Mutex
-
+// redisManager is the local Redis backend plus the conn seam future remote
+// connections plug into. Every method carries the parsed ?conn= value: an empty
+// conn is the local instance, a non-empty one currently answers
+// redis_connection_not_found inside agentRedis.
 type redisManager interface {
-	Status(context.Context) (protocol.RedisStatus, error)
-	Scan(context.Context, string, string) (protocol.RedisScanResult, error)
-	Value(context.Context, string) (protocol.RedisValue, error)
-	Delete(context.Context, string, string) (protocol.RedisDeleteResult, error)
-	Backup(context.Context) (protocol.RedisBackup, error)
-	ListBackups(context.Context) (protocol.RedisBackupList, error)
+	Status(context.Context, int, string) (protocol.RedisStatus, error)
+	Scan(context.Context, int, string, string, string) (protocol.RedisScanResult, error)
+	Value(context.Context, int, string, string) (protocol.RedisValue, error)
+	Create(context.Context, int, string, protocol.RedisKeyWriteRequest) (protocol.RedisKeyWriteResult, error)
+	Update(context.Context, int, string, protocol.RedisKeyWriteRequest) (protocol.RedisKeyWriteResult, error)
+	DeleteKeys(context.Context, int, string, protocol.RedisDeleteKeysRequest) (protocol.RedisDeleteResult, error)
+	Expire(context.Context, int, string, protocol.RedisExpireRequest) (protocol.RedisExpireResult, error)
+	Flush(context.Context, int, string, string) (protocol.RedisFlushResult, error)
+	Backup(context.Context, string) (protocol.RedisBackup, error)
+	ListBackups(context.Context, string) (protocol.RedisBackupList, error)
+	DeleteBackup(context.Context, string, string, string) (protocol.RedisBackupDeleteResult, error)
+	OpenBackup(context.Context, string, string) (*os.File, os.FileInfo, error)
+	ListConnections(context.Context) (protocol.RedisConnectionList, error)
+	CreateConnection(context.Context, protocol.RedisConnectionInput) (protocol.RedisConnection, error)
+	DeleteConnection(context.Context, string) error
 }
 
 type agentRedis struct {
-	client  *redisctl.Client
-	dataDir string
-	now     func() time.Time
-	lock    *sync.Mutex
+	client        *redisctl.Client
+	dataDir       string
+	now           func() time.Time
+	lock          *sync.Mutex
+	publish       func(dir, file string) error
+	remoteFactory func(redisConnectionRecord) *redisctl.Client
+	pingFn        func(context.Context, *redisctl.Client) error
+	resolveHost   func(context.Context, string) error
 }
 
-func newAgentRedis(dataDir, secretPath string) *agentRedis {
-	if strings.TrimSpace(dataDir) == "" {
-		dataDir = paths.Root()
+func newAgentRedis(root, secretPath string) *agentRedis {
+	if strings.TrimSpace(root) == "" {
+		root = paths.Root()
 	}
 	if secretPath == "" {
-		secretPath = filepath.Join(dataDir, "data", "redis", "redis.pass")
+		secretPath = filepath.Join(root, "data", "redis", "redis.pass")
 	}
 	client := redisctl.NewClient(redisctl.Options{
 		CLI:        filepath.Join(paths.AppCurrent("redis"), "sbin", "redis-cli"),
@@ -62,13 +77,13 @@ func newAgentRedis(dataDir, secretPath string) *agentRedis {
 		Executor:   redisCLIExecutor{},
 	})
 	return &agentRedis{
-		client: client, dataDir: dataDir, now: time.Now, lock: &redisBackupMu,
+		client: client, dataDir: root, now: time.Now,
+		lock: &redisBackupMu, publish: publishRedisBackup,
 	}
 }
 
-// execRedisTool is the fixed dispatch entry point. agent.go will call it once
-// the mainline wires the tool; keeping it separate makes that one-line change
-// mechanical.
+// execRedisTool is the fixed dispatch entry point. agent.go calls it for every
+// tool call whose name is protocol.RedisTool.
 func (a *Agent) execRedisTool(ctx context.Context, id string, call *protocol.ToolCall) (protocol.Frame, bool) {
 	if call == nil || call.Tool != redisToolName {
 		return protocol.Frame{}, false
@@ -98,43 +113,36 @@ func execRedisToolWith(ctx context.Context, id string, call *protocol.ToolCall, 
 	if err := redisctl.NormalizeManageRequest(&req); err != nil {
 		return redisErrorFrame(id, err), true
 	}
-	actionCtx, cancel := redisActionContext(ctx, req.Action)
+	actionCtx, cancel := redisActionContext(ctx)
 	defer cancel()
-	data, err := dispatchRedis(actionCtx, mgr, req)
+	data, err := dispatchRedis(actionCtx, mgr, req, "")
 	if err != nil {
 		return redisErrorFrame(id, err), true
 	}
 	return redisFrame(id, true, "", "", data), true
 }
 
-func dispatchRedis(ctx context.Context, mgr redisManager, req protocol.RedisManageRequest) (any, error) {
+func dispatchRedis(ctx context.Context, mgr redisManager, req protocol.RedisManageRequest,
+	conn string) (any, error) {
 	if mgr == nil {
 		return nil, redisctl.Coded(protocol.CodeRedisUnavailable, "Redis 管理器未初始化")
 	}
 	switch req.Action {
 	case protocol.RedisActionStatus:
-		return mgr.Status(ctx)
+		return mgr.Status(ctx, 0, conn)
 	case protocol.RedisActionScan:
-		return mgr.Scan(ctx, req.Match, req.Cursor)
+		return mgr.Scan(ctx, req.DB, conn, req.Match, req.Cursor)
 	case protocol.RedisActionValue:
-		return mgr.Value(ctx, req.Key)
-	case protocol.RedisActionDelete:
-		return mgr.Delete(ctx, req.Key, req.Confirm)
-	case protocol.RedisActionBackup:
-		return mgr.Backup(ctx)
-	case protocol.RedisActionListBackups:
-		return mgr.ListBackups(ctx)
+		return mgr.Value(ctx, req.DB, conn, req.Key)
 	default:
 		return nil, redisctl.Coded(protocol.CodeRedisUnsupported, "不支持的 Redis 操作")
 	}
 }
 
-func redisActionContext(ctx context.Context, action string) (context.Context, context.CancelFunc) {
-	timeout := 20 * time.Second
-	if action == protocol.RedisActionBackup {
-		timeout = 15 * time.Minute
-	}
-	return context.WithTimeout(ctx, timeout)
+// redisActionContext is the read budget: INFO plus DBSIZE, one SCAN page or one
+// bounded key read all finish well inside 20s or are reported as a timeout.
+func redisActionContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, 20*time.Second)
 }
 
 func redisErrorFrame(id string, err error) protocol.Frame {
@@ -164,127 +172,37 @@ func redisFrame(id string, ok bool, code, msg string, data any) protocol.Frame {
 	}}
 }
 
-func (r *agentRedis) Status(ctx context.Context) (protocol.RedisStatus, error) {
-	return r.client.Status(ctx)
-}
-
-func (r *agentRedis) Scan(ctx context.Context, match, cursor string) (protocol.RedisScanResult, error) {
-	return r.client.Scan(ctx, match, cursor)
-}
-
-func (r *agentRedis) Value(ctx context.Context, key string) (protocol.RedisValue, error) {
-	return r.client.Value(ctx, key)
-}
-
-func (r *agentRedis) Delete(ctx context.Context, key, confirm string) (protocol.RedisDeleteResult, error) {
-	return r.client.Delete(ctx, key, confirm)
-}
-
-func (r *agentRedis) ListBackups(context.Context) (protocol.RedisBackupList, error) {
-	backups, err := redisctl.ListBackups(redisctl.BackupDir(r.dataDir))
+// Status reports the overview of the selected target. The socket path comes
+// from the fixed local layout rather than from INFO, which never reports it;
+// the TCP port does come from INFO (0 when Redis only listens on the socket).
+func (r *agentRedis) Status(ctx context.Context, _ int, conn string) (protocol.RedisStatus, error) {
+	var status protocol.RedisStatus
+	client, err := r.clientFor(ctx, conn)
 	if err != nil {
-		return protocol.RedisBackupList{}, err
+		return status, err
 	}
-	return protocol.RedisBackupList{Backups: backups, Count: len(backups)}, nil
+	status, err = client.Status(ctx)
+	if err != nil {
+		return status, err
+	}
+	status.Socket = client.SocketPath()
+	return status, nil
 }
 
-func (r *agentRedis) Backup(ctx context.Context) (protocol.RedisBackup, error) {
-	var result protocol.RedisBackup
-	if r.lock == nil || !r.lock.TryLock() {
-		return result, redisctl.Coded(protocol.CodeRedisBusy, "已有 Redis 备份在进行中")
-	}
-	defer r.lock.Unlock()
-
-	dir := redisctl.BackupDir(r.dataDir)
-	if err := ensureRedisBackupDir(dir); err != nil {
-		return result, err
-	}
-	temp, err := os.CreateTemp(dir, ".redis-*.tmp")
+func (r *agentRedis) Scan(ctx context.Context, db int, conn, match, cursor string) (protocol.RedisScanResult, error) {
+	client, err := r.clientFor(ctx, conn)
 	if err != nil {
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法创建 Redis 备份临时文件")
+		return protocol.RedisScanResult{}, err
 	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if err := temp.Chmod(0o600); err != nil {
-		_ = temp.Close()
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法设置 Redis 备份权限")
-	}
-	if err := temp.Close(); err != nil {
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法关闭 Redis 备份临时文件")
-	}
-	if err := r.client.BackupTo(ctx, tempPath); err != nil {
-		return result, err
-	}
-	size, sum, err := redisctl.VerifyBackup(tempPath)
-	if err != nil {
-		return result, err
-	}
-	now := r.now().UTC()
-	name := redisctl.BackupName(now)
-	final, err := redisctl.BackupPath(dir, name)
-	if err != nil {
-		return result, err
-	}
-	if _, err := os.Lstat(final); err == nil {
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "同名 Redis 备份已存在")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法检查 Redis 备份目标")
-	}
-	if err := os.Rename(tempPath, final); err != nil {
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法发布 Redis 备份文件")
-	}
-	if err := os.Chmod(final, 0o600); err != nil {
-		_ = os.Remove(final)
-		return result, redisctl.Coded(protocol.CodeRedisBackupFailed, "无法设置 Redis 备份权限")
-	}
-	if err := publishRedisBackup(dir, final); err != nil {
-		_ = os.Remove(final)
-		return result, err
-	}
-	return protocol.RedisBackup{
-		Name: name, Size: size, SHA256: sum, CreatedAt: now,
-	}, nil
+	return client.ScanDB(ctx, db, match, cursor)
 }
 
-func ensureRedisBackupDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed, "无法创建 Redis 备份目录")
-	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return redisctl.Coded(protocol.CodeRedisBackupInvalid, "Redis 备份目录不是普通目录")
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed, "无法设置 Redis 备份目录权限")
-	}
-	return nil
-}
-
-func publishRedisBackup(dir, file string) error {
-	account, err := user.Lookup("saopanel")
+func (r *agentRedis) Value(ctx context.Context, db int, conn, key string) (protocol.RedisValue, error) {
+	client, err := r.clientFor(ctx, conn)
 	if err != nil {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed,
-			"无法定位 saopanel 用户，Redis 备份未发布")
+		return protocol.RedisValue{}, err
 	}
-	uid, err := strconv.Atoi(account.Uid)
-	if err != nil || uid < 0 {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed,
-			"saopanel 用户 UID 无效，Redis 备份未发布")
-	}
-	gid, err := strconv.Atoi(account.Gid)
-	if err != nil || gid < 0 {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed,
-			"saopanel 用户 GID 无效，Redis 备份未发布")
-	}
-	if err := os.Chown(dir, uid, gid); err != nil {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed,
-			"无法把 Redis 备份目录交给 saopanel 用户")
-	}
-	if err := os.Chown(file, uid, gid); err != nil {
-		return redisctl.Coded(protocol.CodeRedisBackupFailed,
-			"无法把 Redis 备份文件交给 saopanel 用户")
-	}
-	return nil
+	return client.ValueDB(ctx, db, key)
 }
 
 type redisCLIExecutor struct{}

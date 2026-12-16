@@ -18,38 +18,92 @@ func (e *redisTestError) Error() string { return "test failure" }
 func (e *redisTestError) Code() string  { return e.code }
 
 type fakeRedisManager struct {
-	calls int
-	err   error
+	calls      int
+	err        error
+	scanDB     int
+	scanMatch  string
+	scanCursor string
+	valueDB    int
+	valueKey   string
 }
 
-func (f *fakeRedisManager) Status(context.Context) (protocol.RedisStatus, error) {
+func (f *fakeRedisManager) Status(_ context.Context, db int, conn string) (protocol.RedisStatus, error) {
 	f.calls++
+	f.scanDB = db
 	return protocol.RedisStatus{Version: "7.2.4"}, f.err
 }
 
-func (f *fakeRedisManager) Scan(context.Context, string, string) (protocol.RedisScanResult, error) {
+func (f *fakeRedisManager) Scan(_ context.Context, db int, conn, match, cursor string) (protocol.RedisScanResult, error) {
 	f.calls++
+	f.scanDB, f.scanMatch, f.scanCursor = db, match, cursor
 	return protocol.RedisScanResult{}, f.err
 }
 
-func (f *fakeRedisManager) Value(context.Context, string) (protocol.RedisValue, error) {
+func (f *fakeRedisManager) Value(_ context.Context, db int, conn, key string) (protocol.RedisValue, error) {
 	f.calls++
+	f.valueDB, f.valueKey = db, key
 	return protocol.RedisValue{}, f.err
 }
 
-func (f *fakeRedisManager) Delete(context.Context, string, string) (protocol.RedisDeleteResult, error) {
+func (f *fakeRedisManager) Create(context.Context, int, string, protocol.RedisKeyWriteRequest) (protocol.RedisKeyWriteResult, error) {
 	f.calls++
-	return protocol.RedisDeleteResult{Deleted: true}, f.err
+	return protocol.RedisKeyWriteResult{}, f.err
 }
 
-func (f *fakeRedisManager) Backup(context.Context) (protocol.RedisBackup, error) {
+func (f *fakeRedisManager) Update(context.Context, int, string, protocol.RedisKeyWriteRequest) (protocol.RedisKeyWriteResult, error) {
 	f.calls++
-	return protocol.RedisBackup{Name: "redis-20261129-120000.rdb"}, f.err
+	return protocol.RedisKeyWriteResult{}, f.err
 }
 
-func (f *fakeRedisManager) ListBackups(context.Context) (protocol.RedisBackupList, error) {
+func (f *fakeRedisManager) DeleteKeys(context.Context, int, string, protocol.RedisDeleteKeysRequest) (protocol.RedisDeleteResult, error) {
+	f.calls++
+	return protocol.RedisDeleteResult{}, f.err
+}
+
+func (f *fakeRedisManager) Expire(context.Context, int, string, protocol.RedisExpireRequest) (protocol.RedisExpireResult, error) {
+	f.calls++
+	return protocol.RedisExpireResult{}, f.err
+}
+
+func (f *fakeRedisManager) Flush(context.Context, int, string, string) (protocol.RedisFlushResult, error) {
+	f.calls++
+	return protocol.RedisFlushResult{}, f.err
+}
+
+func (f *fakeRedisManager) Backup(context.Context, string) (protocol.RedisBackup, error) {
+	f.calls++
+	return protocol.RedisBackup{}, f.err
+}
+
+func (f *fakeRedisManager) ListBackups(context.Context, string) (protocol.RedisBackupList, error) {
 	f.calls++
 	return protocol.RedisBackupList{}, f.err
+}
+
+func (f *fakeRedisManager) DeleteBackup(context.Context, string, string, string) (protocol.RedisBackupDeleteResult, error) {
+	f.calls++
+	return protocol.RedisBackupDeleteResult{}, f.err
+}
+
+func (f *fakeRedisManager) OpenBackup(context.Context, string, string) (*os.File, os.FileInfo, error) {
+	f.calls++
+	return nil, nil, f.err
+}
+
+func (f *fakeRedisManager) ListConnections(context.Context) (protocol.RedisConnectionList, error) {
+	f.calls++
+	return protocol.RedisConnectionList{}, f.err
+}
+
+func (f *fakeRedisManager) CreateConnection(context.Context,
+	protocol.RedisConnectionInput) (protocol.RedisConnection, error) {
+	f.calls++
+	return protocol.RedisConnection{}, f.err
+}
+
+func (f *fakeRedisManager) DeleteConnection(context.Context, string) error {
+	f.calls++
+	return f.err
 }
 
 func TestRedisToolNameIsFixed(t *testing.T) {
@@ -58,6 +112,24 @@ func TestRedisToolNameIsFixed(t *testing.T) {
 		if _, ok := a.execRedisTool(context.Background(), "1", &protocol.ToolCall{Tool: name}); ok {
 			t.Fatalf("redis tool accepted %q", name)
 		}
+	}
+}
+
+// TestRedisToolRejectsRemovedWrites is the P9-2 tool contract: the three read
+// actions remain and the delete/backup/list_backups actions are gone, so a
+// stale panel gets redis_unsupported instead of reaching Redis.
+func TestRedisToolRejectsRemovedWrites(t *testing.T) {
+	mgr := &fakeRedisManager{}
+	for _, action := range []string{"delete", "backup", "list_backups", "flushall"} {
+		frame, ok := execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
+			Tool: protocol.RedisTool, Args: []byte(`{"action":"` + action + `"}`),
+		}, mgr)
+		if !ok || frame.ToolResult == nil || frame.ToolResult.Code != protocol.CodeRedisUnsupported {
+			t.Fatalf("action %q = %+v ok=%v", action, frame, ok)
+		}
+	}
+	if mgr.calls != 0 {
+		t.Fatalf("removed action reached manager: %d", mgr.calls)
 	}
 }
 
@@ -102,33 +174,60 @@ func TestRedisToolStatusAndErrorMapping(t *testing.T) {
 		t.Fatalf("status data = %s err=%v", frame.ToolResult.Data, err)
 	}
 
-	mgr = &fakeRedisManager{err: &redisTestError{code: protocol.CodeRedisBusy}}
+	mgr = &fakeRedisManager{err: &redisTestError{code: protocol.CodeRedisTimeout}}
 	frame, _ = execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
-		Tool: protocol.RedisTool, Args: []byte(`{"action":"backup"}`),
+		Tool: protocol.RedisTool, Args: []byte(`{"action":"scan"}`),
 	}, mgr)
 	if frame.ToolResult == nil || frame.ToolResult.OK ||
-		frame.ToolResult.Code != protocol.CodeRedisBusy {
-		t.Fatalf("busy mapping = %+v", frame.ToolResult)
+		frame.ToolResult.Code != protocol.CodeRedisTimeout {
+		t.Fatalf("timeout mapping = %+v", frame.ToolResult)
 	}
 }
 
-func TestAgentRedisUsesProvidedDataDir(t *testing.T) {
-	dir := t.TempDir()
-	backupDir := redisctl.BackupDir(dir)
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		t.Fatal(err)
+func TestRedisToolPassesDBAndDefaultsToZero(t *testing.T) {
+	mgr := &fakeRedisManager{}
+	frame, ok := execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
+		Tool: protocol.RedisTool, Args: []byte(`{"action":"scan","match":"user:*","cursor":"7"}`),
+	}, mgr)
+	if !ok || frame.ToolResult == nil || !frame.ToolResult.OK {
+		t.Fatalf("scan = %+v ok=%v", frame, ok)
 	}
-	name := "redis-20261129-120000.rdb"
-	if err := os.WriteFile(filepath.Join(backupDir, name), []byte("REDIS0011"), 0o600); err != nil {
-		t.Fatal(err)
+	if mgr.scanDB != 0 || mgr.scanMatch != "user:*" || mgr.scanCursor != "7" {
+		t.Fatalf("default scan = db %d match %q cursor %q", mgr.scanDB, mgr.scanMatch, mgr.scanCursor)
 	}
-	mgr := newAgentRedis(dir, filepath.Join(dir, "redis.pass"))
-	if mgr.dataDir != dir {
-		t.Fatalf("manager dataDir = %q, want %q", mgr.dataDir, dir)
+
+	mgr = &fakeRedisManager{}
+	frame, ok = execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
+		Tool: protocol.RedisTool, Args: []byte(`{"action":"scan","db":2,"match":"user:*","cursor":"7"}`),
+	}, mgr)
+	if !ok || frame.ToolResult == nil || !frame.ToolResult.OK {
+		t.Fatalf("scan db2 = %+v ok=%v", frame, ok)
 	}
-	list, err := mgr.ListBackups(context.Background())
-	if err != nil || list.Count != 1 || list.Backups[0].Name != name {
-		t.Fatalf("list = %+v err = %v", list, err)
+	if mgr.scanDB != 2 || mgr.scanMatch != "user:*" || mgr.scanCursor != "7" {
+		t.Fatalf("scan db2 = db %d match %q cursor %q", mgr.scanDB, mgr.scanMatch, mgr.scanCursor)
+	}
+
+	mgr = &fakeRedisManager{}
+	frame, ok = execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
+		Tool: protocol.RedisTool, Args: []byte(`{"action":"value","key":"foo bar","db":3}`),
+	}, mgr)
+	if !ok || frame.ToolResult == nil || !frame.ToolResult.OK {
+		t.Fatalf("value db3 = %+v ok=%v", frame, ok)
+	}
+	if mgr.valueDB != 3 || mgr.valueKey != "foo bar" {
+		t.Fatalf("value db3 = db %d key %q", mgr.valueDB, mgr.valueKey)
+	}
+
+	mgr = &fakeRedisManager{}
+	frame, _ = execRedisToolWith(context.Background(), "1", &protocol.ToolCall{
+		Tool: protocol.RedisTool, Args: []byte(`{"action":"scan","db":256}`),
+	}, mgr)
+	if frame.ToolResult == nil || frame.ToolResult.OK ||
+		frame.ToolResult.Code != protocol.CodeRedisRequestInvalid {
+		t.Fatalf("invalid db = %+v", frame.ToolResult)
+	}
+	if mgr.calls != 0 {
+		t.Fatalf("invalid db reached manager: %d", mgr.calls)
 	}
 }
 
@@ -137,12 +236,6 @@ func TestAgentRedisSecretPath(t *testing.T) {
 	want := filepath.Join("/tmp/root", "data", "redis", "redis.pass")
 	if got := mgr.client.SecretPath(); got != want {
 		t.Fatalf("default secret = %q, want %q", got, want)
-	}
-	if mgr.dataDir != "/tmp/root" {
-		t.Fatalf("backup dataDir = %q", mgr.dataDir)
-	}
-	if got := redisctl.BackupDir(mgr.dataDir); got != "/tmp/root/state/backups/redis" {
-		t.Fatalf("backup dir = %q", got)
 	}
 
 	explicit := filepath.Join(t.TempDir(), "redis.pass")
@@ -155,22 +248,13 @@ func TestAgentRedisSecretPath(t *testing.T) {
 func TestAgentRedisManagerUsesRootAndFallsBackToDataDir(t *testing.T) {
 	a := &Agent{opts: Options{DataDir: "/opt/saopanel/etc/agent", Root: "/opt/saopanel"}}
 	mgr := a.redisManager()
-	if mgr.dataDir != "/opt/saopanel" {
-		t.Fatalf("dataDir = %q, want /opt/saopanel", mgr.dataDir)
-	}
 	wantSecret := "/opt/saopanel/data/redis/redis.pass"
 	if got := mgr.client.SecretPath(); got != wantSecret {
 		t.Fatalf("secret = %q, want %q", got, wantSecret)
 	}
-	if got := redisctl.BackupDir(mgr.dataDir); got != "/opt/saopanel/state/backups/redis" {
-		t.Fatalf("backup dir = %q", got)
-	}
 
 	fallbackRoot := filepath.Join(t.TempDir(), "fallback-root")
 	mgr = (&Agent{opts: Options{DataDir: fallbackRoot}}).redisManager()
-	if mgr.dataDir != fallbackRoot {
-		t.Fatalf("fallback dataDir = %q, want %q", mgr.dataDir, fallbackRoot)
-	}
 	if got, want := mgr.client.SecretPath(), filepath.Join(fallbackRoot, "data", "redis", "redis.pass"); got != want {
 		t.Fatalf("fallback secret = %q, want %q", got, want)
 	}

@@ -38,6 +38,9 @@ export function useImagePull(onFinished: (progress: DockerPullProgress) => void)
       error.value = describeDockerError(e)
       stopTimer()
       busy.value = false
+      // The dialog offers 重新拉取 / 关闭 off `running`. A stale running flag
+      // would leave only a cancel button for a pull the agent cannot cancel.
+      if (progress.value) progress.value = { ...progress.value, running: false }
     }
   }
 
@@ -70,16 +73,20 @@ export function useImagePull(onFinished: (progress: DockerPullProgress) => void)
   }
 
   // resume attaches to a pull that another click (or another tab) already
-  // started, so the progress bar is never a lie after a page reload.
-  async function resume() {
+  // started, so the progress bar is never a lie after a page reload. It reports
+  // whether it attached: the dialog only keeps old progress when it is live,
+  // which is what makes a failed or canceled pull retryable without a reload.
+  async function resume(): Promise<boolean> {
     try {
       const status = await getImagePullStatus()
-      if (!status.running) return
+      if (!status.running) return false
       progress.value = status
       busy.value = true
       startTimer()
+      return true
     } catch {
       // A disabled module answers 503 here; that is not an error worth showing.
+      return false
     }
   }
 

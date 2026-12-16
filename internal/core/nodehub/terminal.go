@@ -19,35 +19,40 @@ const (
 	defaultOpenTimeout  = 10 * time.Second
 )
 
-// TerminalNode returns the node a new terminal would be opened on. It is the
-// same freshest-online rule as Call, exposed so the module can enforce its
-// per-node slot limit before sending an open frame.
+// TerminalNode returns the node a new terminal would be opened on: the home
+// node, exactly as CallHome selects it. It is exposed so the module can enforce
+// its per-node slot limit before sending an open frame.
+//
+// It never asks for the freshest agent (pick). A panel that has no home answers
+// node_required: opening a shell on a machine the operator did not choose is
+// not a decision the transport may make.
 func (h *Hub) TerminalNode(context.Context) (string, error) {
-	id, sess, why := h.pick()
-	if sess == nil {
-		return "", &LinkError{CodeName: CodeNodeOffline, Msg: why}
+	id, _, err := h.homeSession()
+	if err != nil {
+		return "", err
 	}
 	return id, nil
 }
 
-// DialTerminal opens one host shell on the freshest online node.
-func (h *Hub) DialTerminal(ctx context.Context) (*TerminalSession, error) {
-	return h.dialTerminal(ctx, "", "")
+// DialTerminal opens one host shell on the home node. cwd is the browser's
+// current directory; the agent validates it and empty keeps its safe workdir.
+func (h *Hub) DialTerminal(ctx context.Context, cwd string) (*TerminalSession, error) {
+	return h.dialTerminal(ctx, "", "", cwd)
 }
 
 // DialContainerTerminal opens an exec session inside one container. The target
 // and the shell name travel on the open frame; the agent validates both.
 func (h *Hub) DialContainerTerminal(ctx context.Context, target, shell string) (*TerminalSession, error) {
-	return h.dialTerminal(ctx, target, shell)
+	return h.dialTerminal(ctx, target, shell, "")
 }
 
-// dialTerminal opens one PTY on the freshest online node and waits for the
-// agent's acknowledgement. The returned session implements the terminal
-// module's Peer interface structurally; nodehub never imports a module.
-func (h *Hub) dialTerminal(ctx context.Context, target, shell string) (*TerminalSession, error) {
-	nodeID, sess, why := h.pick()
-	if sess == nil {
-		return nil, &LinkError{CodeName: CodeNodeOffline, Msg: why}
+// dialTerminal opens one PTY on the home node and waits for the agent's
+// acknowledgement. The returned session implements the terminal module's Peer
+// interface structurally; nodehub never imports a module.
+func (h *Hub) dialTerminal(ctx context.Context, target, shell, cwd string) (*TerminalSession, error) {
+	nodeID, sess, err := h.homeSession()
+	if err != nil {
+		return nil, err
 	}
 	id := fmt.Sprintf("t%d", h.termSeq.Add(1))
 	t := newTerminalSession(id, nodeID, sess)
@@ -56,7 +61,7 @@ func (h *Hub) dialTerminal(ctx context.Context, target, shell string) (*Terminal
 	}
 	if !sess.send(protocol.Frame{Type: protocol.TypeTerminalOpen, ID: id,
 		TerminalOpen: &protocol.TerminalOpen{
-			ID: id, Cols: 80, Rows: 24, Target: target, Shell: shell,
+			ID: id, Cols: 80, Rows: 24, Target: target, Shell: shell, Cwd: cwd,
 		}}) {
 		sess.removeTerminal(id)
 		t.finish(protocol.TerminalEvent{Type: "error", Code: CodeNodeOffline, Msg: "node link is closed"})

@@ -32,15 +32,18 @@ var (
 // UserInfo is the safe read model for the account list. It never carries a
 // password hash, TOTP secret or session token.
 type UserInfo struct {
-	ID          int64    `json:"id"`
-	Username    string   `json:"username"`
-	Role        string   `json:"role"`
-	Scopes      []string `json:"scopes"`
-	Disabled    bool     `json:"disabled"`
-	CreatedAt   int64    `json:"created_at"`
-	UpdatedAt   int64    `json:"updated_at"`
-	LastLoginAt int64    `json:"last_login_at"`
-	Self        bool     `json:"self,omitempty"`
+	ID       int64    `json:"id"`
+	Username string   `json:"username"`
+	Role     string   `json:"role"`
+	Scopes   []string `json:"scopes"`
+	Disabled bool     `json:"disabled"`
+	// MustChangePassword mirrors users.must_change_password: an admin reset or
+	// root recovery forces a rotation before the account can use the panel.
+	MustChangePassword bool  `json:"must_change_password"`
+	CreatedAt          int64 `json:"created_at"`
+	UpdatedAt          int64 `json:"updated_at"`
+	LastLoginAt        int64 `json:"last_login_at"`
+	Self               bool  `json:"self,omitempty"`
 }
 
 // UserCreate is the create payload. Password is plaintext only in memory.
@@ -61,7 +64,7 @@ type UserPatch struct {
 // ListUsers returns every account, oldest first.
 func (s *Service) ListUsers(ctx context.Context) ([]UserInfo, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, username, role, scopes_json, disabled,
+		SELECT id, username, role, scopes_json, disabled, must_change_password <> 0,
 		       created_at, updated_at, last_login_at
 		FROM users ORDER BY id`)
 	if err != nil {
@@ -93,7 +96,7 @@ func scanUserInfo(row rowScanner) (UserInfo, error) {
 		scopes   string
 		disabled int
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled,
+	if err := row.Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled, &u.MustChangePassword,
 		&u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
 		return UserInfo{}, fmt.Errorf("auth: scan user: %w", err)
 	}
@@ -237,7 +240,7 @@ func resolveUserPatch(cur UserInfo, in UserPatch) (string, bool, []string, error
 // GetUser reads one account for the update path.
 func (s *Service) GetUser(ctx context.Context, id int64) (UserInfo, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, role, scopes_json, disabled,
+		SELECT id, username, role, scopes_json, disabled, must_change_password <> 0,
 		       created_at, updated_at, last_login_at
 		FROM users WHERE id = ?`, id)
 	u, err := scanUserInfo(row)

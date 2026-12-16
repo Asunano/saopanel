@@ -169,6 +169,15 @@ func (c *Client) do(ctx context.Context, method, apiPath string, query url.Value
 // without it.
 func (c *Client) doKeepDetail(ctx context.Context, method, apiPath string, query url.Values,
 	body []byte, notFound string, keepDetail bool) (*http.Response, error) {
+	return c.doWith(ctx, method, apiPath, query, body,
+		func(string) string { return notFound }, keepDetail)
+}
+
+// doWith is doKeepDetail for an endpoint whose 404 code depends on the daemon's
+// own message. /containers/create never 404s for a missing container: it 404s
+// for a missing image or a missing network, and only the message tells which.
+func (c *Client) doWith(ctx context.Context, method, apiPath string, query url.Values,
+	body []byte, notFoundFor func(detail string) string, keepDetail bool) (*http.Response, error) {
 	if err := c.ensureVersion(ctx); err != nil {
 		return nil, err
 	}
@@ -189,7 +198,8 @@ func (c *Client) doKeepDetail(ctx context.Context, method, apiPath string, query
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	return nil, httpErrorFor(resp.StatusCode, notFound, daemonMessage(raw), keepDetail)
+	detail := daemonMessage(raw)
+	return nil, httpErrorFor(resp.StatusCode, notFoundFor(detail), detail, keepDetail)
 }
 
 func (c *Client) ensureVersion(ctx context.Context) error {
@@ -247,6 +257,13 @@ func httpErrorDetail(status int, notFound, detail string) error {
 // daemon message for every status; only image pull asks for that, because there
 // the body is the registry's answer and not a host path.
 func httpErrorFor(status int, notFound, detail string, keepDetail bool) error {
+	// Docker answers 500 for a start-time port conflict, so the 400/409 rule
+	// below would drop the one sentence that explains it. Recognize the
+	// collision phrases and map them to the conflict code the panel shows as a
+	// 409, with the daemon's own message kept.
+	if status >= 500 && detail != "" && dockerConflictDetail(detail) {
+		return Coded(protocol.CodeDockerConflict, "Docker 操作失败："+detail)
+	}
 	message := func(fallback string) string {
 		if detail == "" {
 			return fallback
@@ -274,6 +291,26 @@ func httpErrorFor(status int, notFound, detail string, keepDetail bool) error {
 	default:
 		return Coded(protocol.CodeDockerError, message("Docker 操作失败"))
 	}
+}
+
+// dockerConflictDetail reports whether a daemon message means "the resource
+// this call needs is already in use". The phrases are Docker's own; a start
+// that collides on a host port fails with "port is already allocated" and a
+// 500 status, which is not otherwise a conflict.
+func dockerConflictDetail(detail string) bool {
+	lower := strings.ToLower(detail)
+	for _, phrase := range []string{
+		"port is already allocated",
+		"port is already in use",
+		"address already in use",
+		"is already in use by container",
+		"driver failed programming external connectivity",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func daemonMessage(raw []byte) string {

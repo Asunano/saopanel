@@ -18,6 +18,15 @@ type fakePuller struct {
 	err     error
 	result  protocol.DockerPullResult
 	calls   int
+	auth    *dockerctl.RegistryAuth
+}
+
+// PullWithAuth records the credential the manager passes for one run. The pull
+// itself follows the same test path.
+func (f *fakePuller) PullWithAuth(ctx context.Context, ref string,
+	auth *dockerctl.RegistryAuth, onProgress dockerctl.PullProgressFunc) (protocol.DockerPullResult, error) {
+	f.auth = auth
+	return f.PullWithProgress(ctx, ref, onProgress)
 }
 
 func (f *fakePuller) PullWithProgress(ctx context.Context, ref string,
@@ -107,5 +116,52 @@ func TestPullManagerRefusesSecondPullAndCancelWhenIdle(t *testing.T) {
 	waitPull(t, p)
 	if _, err := p.Cancel(); err == nil || !strings.Contains(err.Error(), "没有正在进行的") {
 		t.Fatalf("idle cancel = %v", err)
+	}
+}
+
+func TestPullManagerPassesRegistryAuth(t *testing.T) {
+	f := &fakePuller{result: protocol.DockerPullResult{Reference: "reg.example.com/app:1", Status: "pulled"}}
+	p := newPullManager(f)
+	auth := &dockerctl.RegistryAuth{Username: "u", Password: "p", Server: "reg.example.com"}
+	if _, err := p.StartWithAuth(context.Background(), "reg.example.com/app:1", auth); err != nil {
+		t.Fatal(err)
+	}
+	status := waitPull(t, p)
+	if !status.Done || f.auth == nil || f.auth.Username != "u" || f.auth.Password != "p" {
+		t.Fatalf("status = %+v auth = %+v", status, f.auth)
+	}
+	// The snapshot must never carry the credential.
+	if strings.Contains(status.Error, "p") && status.Error != "" {
+		t.Fatalf("snapshot error = %q", status.Error)
+	}
+}
+
+// TestPullManagerTotalBudgetFreesSlot pins AG-7: a pull that outlives the
+// total budget ends as a failure (not an operator cancel) and the single slot
+// is usable again.
+func TestPullManagerTotalBudgetFreesSlot(t *testing.T) {
+	p := newPullManager(&fakePuller{blocked: make(chan struct{})})
+	p.timeout = 50 * time.Millisecond
+	if _, err := p.Start(context.Background(), "alpine:3.20"); err != nil {
+		t.Fatal(err)
+	}
+	status := waitPull(t, p)
+	if status.Running || !status.Failed || status.Canceled || status.Done ||
+		!strings.Contains(status.Error, "总预算") {
+		t.Fatalf("budget expiry = %+v", status)
+	}
+	if _, err := p.Start(context.Background(), "redis:7"); err != nil {
+		t.Fatalf("slot was not released after the budget: %v", err)
+	}
+	_, _ = p.Cancel()
+	waitPull(t, p)
+}
+
+// TestPullManagerDefaultBudgetIsBounded: the constructor installs the shared
+// total budget, so a manager that was never tuned still cannot run forever.
+func TestPullManagerDefaultBudgetIsBounded(t *testing.T) {
+	p := newPullManager(&fakePuller{})
+	if p.timeout != asyncTransferTimeout || p.timeout < 30*time.Minute || p.timeout > 60*time.Minute {
+		t.Fatalf("timeout = %s, want the 30-60 minute budget", p.timeout)
 	}
 }

@@ -22,7 +22,7 @@ export interface ShellJobList {
 
 export const ALERT_PAGE = '/monitor?tab=alerts&sub=events'
 
-const RUNNING = new Set(['starting', 'running'])
+const RUNNING = new Set(['queued', 'starting', 'running'])
 
 export function isRunningJob(job: ShellJob): boolean {
   return RUNNING.has(job.status)
@@ -42,6 +42,12 @@ export function jobKindLabel(kind: string): string {
     app_start: '启动应用',
     app_stop: '停止应用',
     app_reload: '重载应用',
+    'appstore.install': '安装应用',
+    'appstore.upgrade': '升级应用',
+    'appstore.start': '启动应用',
+    'appstore.stop': '停止应用',
+    'appstore.reload': '重载应用',
+    'appstore.uninstall': '卸载应用',
     cron_run: '计划任务',
     site_backup: '站点备份',
     site_restore: '站点恢复',
@@ -53,6 +59,7 @@ export function jobKindLabel(kind: string): string {
 }
 
 export function jobStatusLabel(status: string): string {
+  if (status === 'queued') return '排队中'
   if (status === 'starting') return '启动中'
   if (status === 'running') return '运行中'
   return status
@@ -77,6 +84,12 @@ export function jobPagePath(job: Pick<ShellJob, 'kind'>): string {
     case 'app_start':
     case 'app_stop':
     case 'app_reload':
+    case 'appstore.install':
+    case 'appstore.upgrade':
+    case 'appstore.start':
+    case 'appstore.stop':
+    case 'appstore.reload':
+    case 'appstore.uninstall':
       return '/appstore'
     case 'probe':
       return '/system'

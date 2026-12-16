@@ -41,8 +41,8 @@ async function submit() {
     emit('update:visible', false)
     emit('removed')
   } catch (e) {
+    // The dialog stays open with the inline alert; a second toast would repeat it.
     error.value = describeDockerError(e)
-    toast.error(`删除 Compose 项目失败：${error.value}`)
   } finally {
     busy.value = false
   }

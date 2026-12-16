@@ -10,11 +10,20 @@ import (
 
 // composeFileLimit is the body cap for a compose save. It is larger than the
 // 16 KiB default because a compose file is a document, not a request.
-const composeFileLimit = dockerctl.MaxComposeFile + 4<<10
+const composeFileLimit = dockerctl.MaxComposeFile + dockerctl.MaxComposeEnv + 8<<10
 
 type composeSaveRequest struct {
 	Project string `json:"project,omitempty"`
 	YAML    string `json:"yaml"`
+	// Env is the optional .env body next to compose.yaml.
+	Env string `json:"env,omitempty"`
+	// ProjectDir is an optional custom absolute directory; empty means the
+	// agent's default root or an existing mapping.
+	ProjectDir string `json:"project_dir,omitempty"`
+	// Up is optional: absent keeps save-and-start, false is save-only.
+	Up *bool `json:"up,omitempty"`
+	// Pull runs compose pull before up; it is ignored on save-only.
+	Pull bool `json:"pull,omitempty"`
 }
 
 func (m *Module) handleComposeCreate(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +37,10 @@ func (m *Module) handleComposeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
-		return m.saveCompose(ctx, body.Project, body.YAML)
+		return m.saveCompose(ctx, composeSave{
+			Project: body.Project, YAML: body.YAML, Env: body.Env,
+			ProjectDir: body.ProjectDir, Up: body.Up, Pull: body.Pull,
+		})
 	})
 }
 
@@ -43,7 +55,16 @@ func (m *Module) handleComposeUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
-		return m.saveCompose(ctx, r.PathValue("project"), body.YAML)
+		return m.saveCompose(ctx, composeSave{
+			Project: r.PathValue("project"), YAML: body.YAML, Env: body.Env,
+			ProjectDir: body.ProjectDir, Up: body.Up, Pull: body.Pull,
+		})
+	})
+}
+
+func (m *Module) handleComposeStorage(w http.ResponseWriter, r *http.Request) {
+	m.serveDocker(w, r, func(ctx context.Context) (any, error) {
+		return m.composeStorage(ctx)
 	})
 }
 

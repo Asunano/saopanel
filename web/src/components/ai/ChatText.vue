@@ -30,7 +30,7 @@ async function copy(code: string) {
       <div v-if="block.kind === 'code'" class="code">
         <div class="code-head">
           <span class="lang">{{ block.lang || 'text' }}</span>
-          <UiButton type="text" size="mini" @click="copy(block.text)">
+          <UiButton class="code-copy" type="text" size="mini" @click="copy(block.text)">
             {{ failed ? '复制失败' : copied === block.text ? '已复制' : '复制' }}
           </UiButton>
         </div>
@@ -113,20 +113,23 @@ async function copy(code: string) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: var(--sp-8);
+  gap: var(--sp-12);
 }
 
 .paragraph,
 .heading,
 .list {
+  max-width: 72em;
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  line-height: 1.6;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
 }
 
 .heading {
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .h1 {
@@ -140,6 +143,15 @@ async function copy(code: string) {
 
 .list {
   padding-left: var(--sp-24);
+}
+
+.list li + li {
+  margin-top: var(--sp-4);
+}
+
+strong {
+  color: var(--color-text-1);
+  font-weight: 600;
 }
 
 .table-wrap {
@@ -162,7 +174,7 @@ async function copy(code: string) {
 
 .table th,
 .table td {
-  padding: var(--sp-4) var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
   border-bottom: 1px solid var(--color-border-2);
   text-align: left;
   vertical-align: top;
@@ -182,6 +194,7 @@ async function copy(code: string) {
 .code {
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
   overflow: hidden;
 }
 
@@ -191,26 +204,39 @@ async function copy(code: string) {
   justify-content: space-between;
   gap: var(--sp-8);
   padding: 0 var(--sp-8) 0 var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
   background: var(--color-fill-2);
 }
 
 .lang {
-  font-size: var(--fs-hint);
   color: var(--color-text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
+}
+
+.code-copy {
+  color: var(--color-text-3);
+  opacity: 0.75;
+  transition: opacity 0.15s ease;
+}
+
+.code:hover .code-copy,
+.code:focus-within .code-copy {
+  opacity: 1;
 }
 
 .code-body {
   margin: 0;
-  padding: var(--sp-12);
+  padding: var(--sp-12) var(--sp-16);
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 code {
   padding: 0 var(--sp-4);
-  border-radius: var(--border-radius-medium);
+  border-radius: var(--border-radius-small);
   background: var(--color-fill-2);
   font-family: var(--font-mono);
   font-size: var(--fs-hint);

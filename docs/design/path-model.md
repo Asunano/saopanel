@@ -33,7 +33,11 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 ├── bin/                            saopanel, saopanel-agent
 ├── etc/                            配置
 │   ├── panel.yaml                  面板配置（saopanel:saopanel 0600）
-│   ├── agent/                      agent.yaml, token（root:root 0700）
+│   ├── agent/                      agent 的目录（root:saopanel 1770，sticky）
+│   │   ├── agent.yaml              agent 配置（root:root 0600）
+│   │   ├── token                   节点凭据（root:root 0600）
+│   │   ├── api.token               agent HTTP API 凭据（root:saopanel 0640，面板只读）
+│   │   └── panel_ed25519.pub       面板审批公钥（0644，面板写）
 │   └── nginx/saopanel.conf         接管宿主 nginx 时的 include，真身在这
 ├── share/manifests/<id>.yaml       应用清单（只读事实源）
 ├── units/saopanel-*.service        unit 真身（/etc 下只放软链）
@@ -64,7 +68,7 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 | 槽 | 放什么 | 备份 | 卸载时 | 说明 |
 |---|---|---|---|---|
 | `bin/` | 面板自己的二进制 | 否 | 删 | 只有安装器写 |
-| `etc/` | 配置与凭据 | 是 | 保留 | 含 agent 的 root-only 子目录 |
+| `etc/` | 配置与凭据 | 是 | 保留 | 含 agent 目录；其内文件 root 所有，只有 `api.token` 组可读 |
 | `share/` | 只读资产（manifest、内置模板） | 否 | 删 | 随版本替换 |
 | `units/` | unit 真身 | 否 | 删 | `/etc` 里只是软链 |
 | `apps/` | 程序包版本树 | 否 | 删 | 不可变；`current` 是唯一的指针 |
@@ -79,16 +83,19 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 
 | 主体 | 读 | 写 |
 |---|---|---|
-| `saopanel` | 除 `etc/agent/` 外全根 | `state/`、`log/`、`www/`（组写） |
+| `saopanel` | 除 `etc/agent/agent.yaml`、`etc/agent/token` 外全根；可读 `etc/agent/api.token`（组读） | `state/`、`log/`、`www/`（组写）、`etc/agent/` 目录（组写，只用于写 `panel_ed25519.pub`）；不可写 `etc/agent/agent.yaml` 与 `etc/agent/token` |
 | `www-php` | `www/<site>`、`apps/phpmyadmin/*/payload`、`data/php-fpm8*/` | `www/<site>`、`data/php-fpm8*/sessions/`、`log/apps/php-fpm*` |
-| `root`（agent） | 全根 | `state/`、`log/`、`www/`、`apps/`、`data/`、`units/`、`/etc/nginx`（含 conf.d/http.d 指针；`nginx.conf` 仅在需要插入 include 时由 takeover 备份后修改） |
+| `root`（agent） | 全根 | `state/`、`log/`、`www/`、`apps/`、`data/`、`units/`、`etc/agent/`、`/etc/nginx`（含 conf.d/http.d 指针） |
 
 落到模式上：
 
 | 路径 | 属主 | 模式 | 原因 |
 |---|---|---|---|
 | `/opt/saopanel` | root:root | 0755 | 可读、不可写 |
-| `etc/agent/` | root:root | 0700 | 面板不得读节点凭据 |
+| `etc/agent/` | root:saopanel | 1770（sticky） | 面板可进入，以便读 `api.token`、写 `panel_ed25519.pub`；目录本身不给面板（仍 root 所有）。sticky 位让面板**不能** rename/unlink root 所有的 `agent.yaml` 与 `token`：组写权限只换来「进目录 + 建自己的文件」，换不掉节点身份 |
+| `etc/agent/api.token` | root:saopanel | 0640 | **面板组读（每个节点调用都要用），面板不可写** |
+| `etc/agent/agent.yaml`、`etc/agent/token` | root:root | 0600 | agent 配置与节点凭据：面板既不可读也不可写 |
+| `etc/agent/panel_ed25519.pub` | saopanel:saopanel | 0644 | 公钥，agent 读它验审批签名 |
 | `state/` | saopanel:saopanel | 0750 | **`www-php` 不在组里，读不到 DB 与密钥** |
 | `state/certs/`、`state/secrets/` | saopanel:saopanel | 0700 | 机密 |
 | `www/` | root:root | 0755 | 顶层由 agent 建 |
@@ -110,12 +117,10 @@ FHS 对齐情况：`/opt/<package>` 要求静态文件集中在一棵树，本�
 | 路径 | 为什么在外面 | 我们放什么 |
 |---|---|---|
 | `/etc/systemd/system/saopanel-*.service` | systemd 只认这里 | **软链**指向 `units/` |
-| `/etc/nginx/conf.d/saopanel.conf`（Debian 布局）或 `/etc/nginx/http.d/saopanel.conf`（Alpine 包布局） | 宿主 nginx 的 include 目录由 nginx 决定 | **软链**指向 `etc/nginx/saopanel.conf`；必要时 takeover 备份 `nginx.conf` 后在 http{} 插入 `conf.d/*.conf` include |
+| `/etc/nginx/conf.d/saopanel.conf`（Debian 布局）或 `/etc/nginx/http.d/saopanel.conf`（Alpine 包布局） | 宿主 nginx 的 include 目录由 nginx 决定 | **软链**指向 `etc/nginx/saopanel.conf`，由安装脚本创建；面板不再修改宿主 `nginx.conf` |
 | `/run/saopanel/` | 必须 tmpfs（socket、pid） | 运行时目录，`RuntimeDirectory=` 创建 |
 
 除此之外不得有第五处。新增一处必须进本文并在评审里说明。
-
-> **takeover 布局差异（2026-11-30）**：指针位置由 `nginx -V` 的 conf-path 与 include 上下文决定：Debian 默认 `/etc/nginx/conf.d/saopanel.conf`；Alpine 包布局的 `conf.d` 在 root 上下文、`http.d` 在 http 内，指针落 `/etc/nginx/http.d/saopanel.conf` 且不改 `nginx.conf`。只有宿主没有可用 http{} include 目录时，才在备份后插入 `include /etc/nginx/conf.d/*.conf;`。详见 `07` §2.18。
 
 ## 6. 命名约定
 
@@ -233,3 +238,11 @@ func NginxConfDir() string              // /etc/nginx/conf.d（Debian 默认；A
 4. 备份只覆盖 `state/` 与 `www/`（`data/` 由应用自己负责，应用备份策略写在 manifest 里）；
 5. 日志不备份、不迁移，轮转由 systemd/journald 或 logrotate 负责；
 6. `www-php` 读不到 `state/`——每次评审路径改动都要重新确认这一条。
+7. `saopanel` 对 `etc/agent/` 只有「进目录 + 读 `api.token` + 写自己的公钥」这一份授权：
+   `agent.yaml` 与 `token` 是 0600 root:root，面板不可读写；目录本身归 root，
+   面板只靠 `saopanel` 组进入（1770 + sticky）。**sticky 位是这条不变量的一部分**：
+   只有组写权限、没有 sticky 时，面板虽读不到那两个文件，却能 rename/unlink 后用
+   自己的同名文件替换——那等于改写节点身份。组可写的目录一律配 sticky，`0770` 不算合规。
+8. `www-php` 读不到 `etc/agent/`：它不在 `saopanel` 组里，`1770` 目录不给它任何权限——
+   面板的审批公钥虽然是 0644，`www-php` 也进不去父目录。sticky 位对 `www-php`
+   没有额外影响（它本来就连目录都进不去）。

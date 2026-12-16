@@ -9,7 +9,7 @@ import {
   type LogQuery,
   type LogSource,
 } from '../../../api/logs'
-import { StatusTag, UiAlert, UiButton, UiCard, UiEmpty, UiInput } from '../../../components/ui'
+import { UiAlert, UiButton, UiCard, UiEmpty, UiInput, UiTag } from '../../../components/ui'
 
 const props = defineProps<{ source: LogSource | null }>()
 
@@ -60,7 +60,7 @@ watch(
 </script>
 
 <template>
-  <UiCard class="query-card" :bordered="false" title="查询与错误聚合" fill>
+  <UiCard class="query-card" title="查询与错误聚合" fill>
     <div class="query-bar">
       <label class="field">
         <span class="hint">起始时间（可选）</span>
@@ -73,7 +73,12 @@ watch(
       </label>
       <label class="field">
         <span class="hint">行数</span>
-        <UiInput v-model="linesInput" class="lines-input" type="number" :min="1" :max="2000" />
+        <UiInput
+          v-model="linesInput"
+          class="lines-input"
+          type="number"
+          :input-attrs="{ min: 1, max: 2000 }"
+        />
       </label>
       <UiButton type="primary" :loading="loading" :disabled="!source" @click="run">查询</UiButton>
     </div>
@@ -96,7 +101,7 @@ watch(
         <h4>错误聚合 <span class="hint">{{ buckets.length }} 组</span></h4>
         <div class="buckets">
           <div v-for="bucket in buckets" :key="bucket.fingerprint" class="bucket">
-            <StatusTag tone="danger" :text="`${bucket.count} 次`" />
+            <UiTag size="small" color="red">{{ `${bucket.count} 次` }}</UiTag>
             <div class="bucket-body">
               <code class="sample">{{ bucket.sample }}</code>
               <span class="hint fingerprint">{{ bucket.fingerprint }}</span>
@@ -209,10 +214,6 @@ watch(
   font-family: var(--font-mono);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 720px) {
   .since-input,

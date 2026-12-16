@@ -2,20 +2,18 @@
 // Account list and CRUD. The last-admin rule is enforced by the server; the
 // UI mirrors it so a click that cannot succeed is disabled and explained.
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ApiError } from '../../../api'
 import {
   createUser,
   deleteUser,
   listUsers,
-  resetUserPassword,
   updateUser,
   type AdminUser,
   type UserRole,
 } from '../../../api/users'
 import {
+  RowActions,
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiEmpty,
@@ -27,15 +25,24 @@ import {
   UiSelect,
   UiSkeleton,
   UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
 } from '../../../components/ui'
+import { useNarrow } from '../../../composables/useNarrow'
+import SelfPasswordDialog from './SelfPasswordDialog.vue'
+import UserPasswordResetDialog from './UserPasswordResetDialog.vue'
+import UserResetTokenDialog from './UserResetTokenDialog.vue'
 import {
   formatTime,
+  messageOf,
   roleLabel,
   roleTone,
   ROLE_OPTIONS,
   USER_COLUMNS,
+  USER_MOBILE_COLUMNS,
+  userRowActions,
 } from './usersModel'
 
 const users = ref<AdminUser[]>([])
@@ -45,15 +52,16 @@ const saving = ref(false)
 
 const createOpen = ref(false)
 const createForm = reactive({ username: '', password: '', role: 'viewer' as UserRole })
-
 const editTarget = ref<AdminUser | null>(null)
 const editRole = ref<UserRole>('viewer')
 const editOpen = ref(false)
 
 const pwdTarget = ref<AdminUser | null>(null)
-const pwdValue = ref('')
 const pwdOpen = ref(false)
-
+const tokenTarget = ref<AdminUser | null>(null)
+const tokenOpen = ref(false)
+const selfOpen = ref(false)
+const selfName = ref('')
 const deleteTarget = ref<AdminUser | null>(null)
 const deleteOpen = ref(false)
 
@@ -61,13 +69,11 @@ const adminCount = computed(
   () => users.value.filter((u) => u.role === 'admin' && !u.disabled).length,
 )
 
+const narrow = useNarrow()
+const columns = computed(() => (narrow.value ? USER_MOBILE_COLUMNS : USER_COLUMNS))
+
 function isLastAdmin(u: AdminUser): boolean {
   return u.role === 'admin' && !u.disabled && adminCount.value <= 1
-}
-
-function messageOf(e: unknown): string {
-  if (e instanceof ApiError) return e.message
-  return e instanceof Error ? e.message : '请求失败'
 }
 
 async function load() {
@@ -81,6 +87,14 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function onRowAction(u: AdminUser, key: string) {
+  if (key === 'role') openEdit(u)
+  else if (key === 'toggle') void toggleDisabled(u)
+  else if (key === 'password') openPassword(u)
+  else if (key === 'token') openResetToken(u)
+  else if (key === 'delete') askDelete(u)
 }
 
 function openCreate() {
@@ -146,25 +160,20 @@ async function toggleDisabled(u: AdminUser) {
 }
 
 function openPassword(u: AdminUser) {
+  // Resetting yourself through the admin endpoint would revoke the browser
+  // doing the reset; use the self endpoint instead.
+  if (u.self) {
+    selfName.value = u.username
+    selfOpen.value = true
+    return
+  }
   pwdTarget.value = u
-  pwdValue.value = ''
   pwdOpen.value = true
 }
 
-async function savePassword() {
-  const u = pwdTarget.value
-  if (!u || saving.value) return
-  saving.value = true
-  try {
-    await resetUserPassword(u.id, pwdValue.value)
-    toast.success('密码已重置，该用户已有会话已下线')
-    pwdOpen.value = false
-    await load()
-  } catch (e) {
-    toast.error(messageOf(e))
-  } finally {
-    saving.value = false
-  }
+function openResetToken(u: AdminUser) {
+  tokenTarget.value = u
+  tokenOpen.value = true
 }
 
 function askDelete(u: AdminUser) {
@@ -209,6 +218,13 @@ onMounted(load)
       <span>管理员全权，运维可写但禁危险操作，只读不能修改。</span>
     </SettingsRow>
 
+    <SettingsRow
+      label="密码与重置"
+      hint="管理员无法查看或找回用户旧密码；重置会覆盖旧密码并下线目标全部会话，需要管理员自己的当前密码确认。"
+    >
+      <span>自助改密保留当前设备；管理员重置会退出目标用户的所有设备。</span>
+    </SettingsRow>
+
     <UiAlert v-if="error" type="error" title="用户列表读取失败">
       {{ error }}
       <template #action>
@@ -218,61 +234,72 @@ onMounted(load)
     <UiSkeleton v-else-if="loading" :animation="true" />
     <UiEmpty v-else-if="users.length === 0" description="没有用户" />
 
-    <div v-else class="table-wrap">
-      <UiTable
-        :data="users"
-        :columns="USER_COLUMNS"
-        :pagination="false"
-        :scroll="{ x: 900 }"
-        row-key="id"
-      >
-        <template #username="{ record }">
-          <span class="mono">{{ record.username }}</span>
-          <UiTag v-if="record.self" size="small" class="self-tag">当前</UiTag>
-        </template>
-        <template #role="{ record }">
-          <StatusTag :tone="roleTone(record.role)" :text="roleLabel(record.role)" />
-        </template>
-        <template #status="{ record }">
-          <StatusTag
-            :tone="record.disabled ? 'neutral' : 'success'"
-            :text="record.disabled ? '已禁用' : '正常'"
-            dot
-          />
-        </template>
-        <template #login="{ record }">
-          <span class="hint">{{ record.last_login_at ? formatTime(record.last_login_at) : '从未登录' }}</span>
-        </template>
-        <template #actions="{ record }">
-          <div class="row-actions">
-            <UiButton size="small" @click="openEdit(record)">改角色</UiButton>
-            <UiButton
-              size="small"
-              :status="record.disabled ? 'success' : 'warning'"
-              :disabled="isLastAdmin(record) && !record.disabled"
-              @click="toggleDisabled(record)"
-            >
-              {{ record.disabled ? '启用' : '禁用' }}
-            </UiButton>
-            <UiButton size="small" @click="openPassword(record)">重置密码</UiButton>
-            <UiButton size="small" status="danger" :disabled="record.self" @click="askDelete(record)">
-              删除
-            </UiButton>
-          </div>
-        </template>
-      </UiTable>
-    </div>
+    <UiTable
+      v-else
+      :data="users"
+      :columns="columns"
+      :pagination="false"
+      :scroll="narrow ? { x: '100%' } : { x: 900 }"
+      row-key="id"
+    >
+      <template #username="{ record }">
+        <span class="mono">{{ record.username }}</span>
+        <UiTag v-if="record.self" size="small" class="self-tag">当前</UiTag>
+        <UiTag v-if="record.must_change_password" size="small" class="flag-tag">
+          需改密
+        </UiTag>
+      </template>
+      <template #role="{ record }">
+        <UiTag size="small" :color="statusColor(roleTone(record.role))">
+          {{ roleLabel(record.role) }}
+        </UiTag>
+      </template>
+      <template #status="{ record }">
+        <UiTag size="small" :color="statusColor(record.disabled ? 'neutral' : 'success')">
+          {{ record.disabled ? '已禁用' : '正常' }}
+        </UiTag>
+      </template>
+      <template #login="{ record }">
+        <span class="hint">{{ record.last_login_at ? formatTime(record.last_login_at) : '从未登录' }}</span>
+      </template>
+      <template #actions="{ record }">
+        <RowActions
+          v-if="narrow"
+          :actions="userRowActions(record, isLastAdmin(record))"
+          :max-visible="1"
+          @action="onRowAction(record, $event)"
+        />
+        <div v-else class="row-actions">
+          <UiButton size="small" @click="openEdit(record)">改角色</UiButton>
+          <UiButton
+            size="small"
+            :status="record.disabled ? 'success' : 'warning'"
+            :disabled="isLastAdmin(record) && !record.disabled"
+            @click="toggleDisabled(record)"
+          >
+            {{ record.disabled ? '启用' : '禁用' }}
+          </UiButton>
+          <UiButton size="small" @click="openPassword(record)">
+            {{ record.self ? '修改我的密码' : '重置密码' }}
+          </UiButton>
+          <UiButton size="small" @click="openResetToken(record)">生成一次性重置码</UiButton>
+          <UiButton size="small" status="danger" :disabled="record.self" @click="askDelete(record)">
+            删除
+          </UiButton>
+        </div>
+      </template>
+    </UiTable>
   </SettingsSection>
 
   <UiModal v-model:visible="createOpen" title="新建用户" :width="520">
-    <UiForm layout="vertical">
+    <UiForm :model="createForm" layout="vertical">
       <UiFormItem label="用户名" required>
         <UiInput v-model="createForm.username" placeholder="3-32 位，字母/数字/._-" />
       </UiFormItem>
       <UiFormItem label="初始密码" required>
         <UiInputPassword v-model="createForm.password" placeholder="至少 10 位，混合三类字符" />
       </UiFormItem>
-      <UiFormItem label="角色" required>
+      <UiFormItem label="角色" required role="group" aria-label="角色">
         <UiSelect v-model="createForm.role" :options="ROLE_OPTIONS" />
       </UiFormItem>
     </UiForm>
@@ -285,8 +312,9 @@ onMounted(load)
   </UiModal>
 
   <UiModal v-model:visible="editOpen" :title="`修改角色：${editTarget?.username ?? ''}`" :width="480">
-    <UiForm layout="vertical">
-      <UiFormItem label="角色">
+    <!-- Arco's form requires a model; this one has a single field. -->
+    <UiForm :model="{ role: editRole }" layout="vertical">
+      <UiFormItem label="角色" role="group" aria-label="角色">
         <UiSelect v-model="editRole" :options="ROLE_OPTIONS" />
       </UiFormItem>
     </UiForm>
@@ -301,20 +329,9 @@ onMounted(load)
     </template>
   </UiModal>
 
-  <UiModal v-model:visible="pwdOpen" :title="`重置密码：${pwdTarget?.username ?? ''}`" :width="480">
-    <UiForm layout="vertical">
-      <UiFormItem label="新密码" required>
-        <UiInputPassword v-model="pwdValue" placeholder="至少 10 位，混合三类字符" />
-      </UiFormItem>
-    </UiForm>
-    <p class="hint">重置后该用户的所有会话会立即下线。</p>
-    <template #footer>
-      <div class="modal-actions">
-        <UiButton @click="pwdOpen = false">取消</UiButton>
-        <UiButton type="primary" :loading="saving" @click="savePassword">重置</UiButton>
-      </div>
-    </template>
-  </UiModal>
+  <UserPasswordResetDialog v-model:visible="pwdOpen" :user="pwdTarget" @done="load" />
+  <UserResetTokenDialog v-model:visible="tokenOpen" :user="tokenTarget" />
+  <SelfPasswordDialog v-model:visible="selfOpen" :username="selfName" @done="load" />
 
   <UiTypedConfirm
     v-model:visible="deleteOpen"
@@ -335,7 +352,8 @@ onMounted(load)
   font-size: var(--fs-hint);
 }
 
-.self-tag {
+.self-tag,
+.flag-tag {
   margin-left: var(--sp-4);
 }
 
@@ -351,11 +369,4 @@ onMounted(load)
   gap: var(--sp-8);
 }
 
-.table-wrap {
-  overflow-x: auto;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
 </style>

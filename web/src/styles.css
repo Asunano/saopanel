@@ -1,5 +1,16 @@
-/* App frame only. Components still get their visuals from Arco; this file
-   positions the shell and publishes the one content grid every page shares. */
+/*
+ * App frame only. Arco owns every component's look; this file owns what Arco
+ * ships nothing for, and nothing else:
+ *   - the page canvas (Arco publishes no body background),
+ *   - the shell geometry (sider, topbar, content column) and its responsive
+ *     drawer/rail behaviour,
+ *   - page-skeleton helpers, the shared grid rhythm and a11y utilities,
+ *   - keyboard focus rings (Arco clears outlines and recolours borders instead),
+ *   - scrollbars, selection, the dark contrast floor for small text,
+ *   - the page-swap defocus and the elevation ladder for floating surfaces.
+ * Everything that duplicates an Arco default (card, table, tab arrows, button
+ * hover/focus skin) is deliberately absent: it lives in the library, or in the
+ * component's own props. */
 
 html,
 body,
@@ -26,13 +37,11 @@ html body {
      have it installed and a fallback everywhere else, so the same panel would
      look different per host. Everything here is a font the OS already has. */
   font-family: var(--font-sans);
+  /* Arco publishes the palette but paints no canvas: it expects the host page
+     to. fill-2 is Arco's canvas colour (it is what a bg-2 surface reads
+     against), so a card needs no border or shadow of its own. Dark mode swaps
+     it for bg-1, Arco's own dark canvas. */
   background: var(--color-fill-2);
-  background-image: radial-gradient(
-    1100px 420px at 78% -180px,
-    rgba(var(--primary-6), 0.08),
-    transparent 72%
-  );
-  background-attachment: fixed;
   color: var(--color-text-1);
   font-variant-numeric: tabular-nums;
 }
@@ -43,7 +52,6 @@ body {
 
 html body[arco-theme='dark'] {
   background: var(--color-bg-1);
-  background-image: none;
 }
 
 /*
@@ -131,7 +139,7 @@ html body[arco-theme='dark'] {
   flex-direction: column;
   width: var(--sider-w);
   height: 100%;
-  border-right: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border-2);
   background: var(--color-menu-light-bg);
   transition: width 0.18s ease, flex-basis 0.18s ease;
 }
@@ -168,7 +176,7 @@ html body[arco-theme='dark'] {
   flex: 0 0 var(--sp-24);
   border-radius: var(--border-radius-small);
   background: rgb(var(--primary-6));
-  color: #fff;
+  color: var(--color-white);
   font-size: var(--fs-hint);
   font-weight: 600;
 }
@@ -241,6 +249,13 @@ html body[arco-theme='dark'] {
   cursor: pointer;
 }
 
+.nav-item {
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
 .nav-item:hover {
   background: var(--color-fill-1);
 }
@@ -253,6 +268,9 @@ html body[arco-theme='dark'] {
 
 .nav-item-indicator {
   position: absolute;
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 0.16s ease, background-color 0.16s ease;
   top: var(--sp-8);
   bottom: var(--sp-8);
   left: 0;
@@ -262,6 +280,7 @@ html body[arco-theme='dark'] {
 }
 
 .nav-item.is-active .nav-item-indicator {
+  transform: scaleY(1);
   background: rgb(var(--primary-6));
 }
 
@@ -320,8 +339,8 @@ html body[arco-theme='dark'] {
 .topbar {
   flex: 0 0 var(--topbar-h);
   height: var(--topbar-h);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-1);
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
 }
 
 .topbar-inner {
@@ -353,10 +372,6 @@ html body[arco-theme='dark'] {
   white-space: nowrap;
 }
 
-.crumb-sep {
-  color: var(--color-text-4);
-}
-
 .crumb-current {
   overflow: hidden;
   font-weight: 600;
@@ -374,12 +389,49 @@ html body[arco-theme='dark'] {
 }
 
 .content {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+.route-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sticky);
+  padding: var(--sp-24);
+  background: var(--color-bg-2);
+  pointer-events: none;
+}
+
+/*
+ * The one animation Arco has no equivalent for: a page swap. It is a fade plus
+ * a 3px defocus of the incoming/outgoing view only — never of the shell — so
+ * the browser composites one layer for 160ms, and the blur is on an element
+ * that is already being repainted by the transition.
+ */
+.route-fade-enter-active,
+.route-fade-leave-active {
+  filter: blur(0);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    filter 0.16s ease;
+}
+
+.route-fade-enter-from {
+  opacity: 0;
+  transform: translateY(var(--sp-4));
+  filter: blur(3px);
+}
+
+.route-fade-leave-to {
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--sp-4)));
+  filter: blur(3px);
 }
 
 /* ---------- auth ---------- */
@@ -505,86 +557,25 @@ html body[arco-theme='dark'] {
   z-index: var(--z-sticky);
   margin-inline: calc(-1 * var(--page-inline-padding, var(--page-padding)));
   padding-inline: var(--page-inline-padding, var(--page-padding));
-  background: var(--color-fill-2);
+  background: var(--color-bg-2);
 }
 
 /* ---------- component surface ---------- */
 
 /*
- * Every view builds from UiCard, so the depth strategy belongs here rather
- * than in each page: one radius, one border, one quiet shadow. The hover
- * variant is opt-in for cards that open another page.
+ * There is no card skin and no table skin. Arco's card and table keep the
+ * library defaults (bg-2, square corners, no shadow, a border only when a page
+ * asks for `bordered`), and a page changes density with the library's own props
+ * (`size`, `stripe`, `bordered`) instead of with a rule here. UiCard and UiTable
+ * forward attributes unchanged, so this file cannot drift from the shipped look.
  */
-.ui-card.ui-card {
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-  box-shadow: var(--shadow-card);
-  transition:
-    border-color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
-}
 
+/* Elevation is the one thing Arco publishes no token for. Pages that float a
+ * surface (chat composer, command palette, context menus) read --shadow-*;
+ * dark mode re-points the two rungs below once instead of in each component. */
 body[arco-theme='dark'] {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.42);
-}
-
-.ui-card.ui-card-hover:hover {
-  border-color: rgba(var(--primary-6), 0.38);
-  box-shadow: var(--shadow-card-hover);
-  transform: translateY(-1px);
-}
-
-/* One table density for every Arco table that goes through UiTable. The
-   selector intentionally stops at HTML elements: Arco's own class names stay
-   out of the shared stylesheet. */
-.ui-page-tabs-nav {
-  display: grid;
-  flex: 0 0 auto;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  margin: 0 var(--sp-4);
-  place-items: center;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-round);
-  background: var(--color-bg-popup);
-  box-shadow: var(--shadow-raised);
-  color: var(--color-text-2);
-  font: inherit;
-  font-size: var(--fs-section);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.ui-page-tabs-nav:hover {
-  border-color: rgb(var(--primary-6));
-  color: rgb(var(--primary-6));
-}
-
-.ui-page-tabs-nav.is-left {
-  margin-left: 0;
-}
-
-.ui-page-tabs-nav.is-right {
-  margin-right: 0;
-}
-
-.ui-table.ui-table table {
-  font-size: var(--table-font);
-}
-
-.ui-table.ui-table thead th {
-  height: var(--table-header-height);
-  padding-block: 0;
-  font-size: var(--fs-table);
-}
-
-.ui-table.ui-table tbody td {
-  height: var(--row-height);
-  padding-block: 0;
-  font-size: var(--fs-table);
 }
 
 html body button:not(:disabled):focus-visible,
@@ -639,6 +630,32 @@ button.ui-button.ui-button:focus-visible {
   box-shadow: var(--shadow-focus-ring);
 }
 
+/* ---------- dropdown option states ---------- */
+
+/*
+ * Arco's dropdown option has a disabled state but no destructive one, so a
+ * caller marks a dangerous option with `is-danger` and the colour lives here,
+ * once. The class is repeated in the hover rules because the library repaints
+ * an option's text on hover with the same specificity, and in dev a lazily
+ * loaded stylesheet lands after this file.
+ */
+.ui-dropdown-item.is-danger {
+  color: rgb(var(--danger-6));
+}
+
+.ui-dropdown-item.is-danger.is-danger:hover {
+  color: rgb(var(--danger-6));
+  background-color: rgba(var(--danger-6), 0.08);
+}
+
+/* The dropdown has no divider of its own: a group break is a hairline the
+   caller adds between two options, and the options around it stay Arco's. */
+.ui-dropdown-divider {
+  height: 1px;
+  margin: var(--sp-4) 0;
+  background: var(--color-border-2);
+}
+
 /* ---------- responsive ---------- */
 
 .scrim {
@@ -691,6 +708,15 @@ button.ui-button.ui-button:focus-visible {
   .card-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* iOS Safari zooms the page when a focused field renders below 16px. The
+     panel's controls are 14px by design, so on a phone they take the section
+     size; control height still comes from the density tokens. */
+  html body input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  html body textarea:not([disabled]),
+  html body select:not([disabled]) {
+    font-size: var(--fs-section);
+  }
 }
 
 @media (max-width: 480px) {
@@ -715,11 +741,24 @@ button.ui-button.ui-button:focus-visible {
     transition: none;
   }
 
-  .ui-card {
+  /* The page-swap defocus is decoration, not a state change: with reduced
+     motion the view still fades (the global rule above keeps a 0.01ms
+     transition) but it never blurs or slides. */
+  .route-fade-enter-active,
+  .route-fade-leave-active {
     transition: none;
   }
 
-  .ui-card-hover:hover {
+  .route-fade-enter-from,
+  .route-fade-leave-to {
+    filter: none;
     transform: none;
   }
+}
+
+/* A page component that renders a panel plus its dialogs has several root
+   nodes, which the router's <Transition> cannot animate; this wrapper is a
+   single element that takes no box of its own. */
+.page-fragment {
+  display: contents;
 }

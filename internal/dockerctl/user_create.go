@@ -13,11 +13,8 @@ package dockerctl
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
-	"unicode"
+	"time"
 
 	"saopanel/pkg/protocol"
 )
@@ -30,9 +27,10 @@ const (
 	maxCmdLength  = 4096
 	maxBindCount  = 32
 	maxMountPath  = 512
+	// createRollbackTimeout bounds the delete that undoes a failed start. It is
+	// deliberately independent of the caller's budget.
+	createRollbackTimeout = 10 * time.Second
 )
-
-var volumeNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
 // NormalizeCreateSpec validates and canonicalises one create request. It checks
 // syntax only: the panel decides whether the name is managed (allowlist) and the
@@ -46,6 +44,13 @@ func NormalizeCreateSpec(spec *protocol.DockerCreateSpec) error {
 		return err
 	}
 	spec.Image = image
+	// An empty name is the normal UI case: the create form says a name is
+	// optional and promises the panel fills one in. Both the panel and the
+	// agent run this normalizer, so the generated name exists whichever
+	// surface the caller used.
+	if strings.TrimSpace(spec.Name) == "" {
+		spec.Name = GeneratedContainerName()
+	}
 	name, err := NormalizeContainerRef(spec.Name)
 	if err != nil {
 		return err
@@ -61,6 +66,12 @@ func NormalizeCreateSpec(spec *protocol.DockerCreateSpec) error {
 		return err
 	}
 	if err := normalizeCreateBinds(spec); err != nil {
+		return err
+	}
+	if err := normalizeBindRoot(spec); err != nil {
+		return err
+	}
+	if err := normalizeCreateLimits(spec); err != nil {
 		return err
 	}
 	return normalizeCreateRestart(spec)
@@ -163,72 +174,12 @@ func normalizeCreateRestart(spec *protocol.DockerCreateSpec) error {
 	}
 }
 
-// normalizeBindSyntax validates "source:destination[:ro|:rw]" and returns the
-// canonical spelling. Host-path authorisation happens later, on the agent.
-func normalizeBindSyntax(raw string) (string, error) {
-	s := strings.TrimSpace(raw)
-	if s == "" || len(s) > maxMountPath || hasControl(s) {
-		return "", requestInvalid("挂载格式无效")
-	}
-	mode := ""
-	if idx := strings.LastIndex(s, ":"); idx > 0 {
-		switch s[idx+1:] {
-		case "ro", "rw":
-			mode, s = s[idx+1:], s[:idx]
-		}
-	}
-	parts := strings.Split(s, ":")
-	if len(parts) != 2 {
-		return "", requestInvalid("挂载必须是 源:容器内路径（可选 :ro）")
-	}
-	source, dest := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-	if err := checkMountPath(dest); err != nil {
-		return "", err
-	}
-	switch {
-	case strings.HasPrefix(source, "/"):
-		if filepath.Clean(source) == "/" || hasDotDot(source) {
-			return "", requestInvalid("挂载源路径无效")
-		}
-	case volumeNamePattern.MatchString(source):
-	default:
-		return "", requestInvalid("挂载源必须是命名卷或绝对路径")
-	}
-	if mode != "" {
-		return source + ":" + dest + ":" + mode, nil
-	}
-	return source + ":" + dest, nil
-}
-
-func checkMountPath(dest string) error {
-	if !strings.HasPrefix(dest, "/") || hasDotDot(dest) || hasControl(dest) {
-		return requestInvalid("容器内路径必须是绝对路径且不含 ..")
-	}
-	return nil
-}
-
-func hasDotDot(s string) bool {
-	for _, part := range strings.Split(s, "/") {
-		if part == ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func hasControl(s string) bool {
-	for _, r := range s {
-		if unicode.IsControl(r) || r == '\uFFFD' {
-			return true
-		}
-	}
-	return false
-}
-
 // CreateUserContainer creates one admin-defined container and starts it. roots
-// are the only host trees a bind may point at, after symlink resolution.
+// are the only host trees an absolute bind may point at, after symlink
+// resolution. bindRoot is the effective root relative sources resolve against
+// (empty only when the caller has no bind root, which forbids relative binds).
 func (c *Client) CreateUserContainer(ctx context.Context, spec protocol.DockerCreateSpec,
-	roots []string) (protocol.DockerCreateResult, error) {
+	roots []string, bindRoot string) (protocol.DockerCreateResult, error) {
 	if err := NormalizeCreateSpec(&spec); err != nil {
 		return protocol.DockerCreateResult{}, err
 	}
@@ -240,65 +191,40 @@ func (c *Client) CreateUserContainer(ctx context.Context, spec protocol.DockerCr
 		}
 		ports = append(ports, binding)
 	}
-	binds, err := userBinds(spec.Binds, roots)
+	binds, created, root, err := userBinds(spec.Binds, roots, bindRoot)
 	if err != nil {
+		return protocol.DockerCreateResult{}, err
+	}
+	if err := c.requireNetwork(ctx, spec.Network); err != nil {
 		return protocol.DockerCreateResult{}, err
 	}
 	id, err := c.CreateContainer(ctx, ContainerSpec{
 		Name: spec.Name, Image: spec.Image, Cmd: spec.Cmd, Env: spec.Env,
 		Binds: binds, Ports: ports, Restart: spec.Restart,
+		Network: spec.Network, MemoryBytes: spec.MemoryBytes, NanoCPUs: spec.NanoCPUs,
 	})
 	if err != nil {
 		return protocol.DockerCreateResult{}, err
 	}
 	if err := c.StartContainer(ctx, id); err != nil {
 		// A created but dead container is worse than none: the name stays taken
-		// and the page shows a stopped row nobody asked for.
-		_ = c.RemoveContainerByID(ctx, id, true)
+		// and the page shows a stopped row nobody asked for. The rollback runs on
+		// its own budget, because the start may well have failed on an expired
+		// one and a DELETE on that context would never reach the daemon.
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), createRollbackTimeout)
+		rollbackErr := c.removeCreatedContainer(rollbackCtx, id)
+		cancel()
+		if rollbackErr != nil {
+			return protocol.DockerCreateResult{}, fmt.Errorf(
+				"容器 %s 已创建但启动失败，且回滚失败（请手动删除 %s）：%w", spec.Name, id, err)
+		}
 		return protocol.DockerCreateResult{}, fmt.Errorf(
 			"容器 %s 已创建但启动失败，已回滚：%w", spec.Name, err)
 	}
 	return protocol.DockerCreateResult{
 		ID: id, Name: spec.Name, Image: spec.Image, Started: true,
+		BindRoot: root, ResolvedBinds: binds, CreatedDirs: created,
 	}, nil
-}
-
-// userBinds enforces the bind roots. A named volume needs no path; a host path
-// is resolved (symlinks included) and must stay under one of roots.
-func userBinds(raw []string, roots []string) ([]string, error) {
-	out := make([]string, 0, len(raw))
-	for _, item := range raw {
-		bind, err := normalizeBindSyntax(item)
-		if err != nil {
-			return nil, err
-		}
-		source := strings.SplitN(bind, ":", 2)[0]
-		if strings.HasPrefix(source, "/") {
-			if err := checkHostBind(source, roots); err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, bind)
-	}
-	return out, nil
-}
-
-func checkHostBind(source string, roots []string) error {
-	resolved, err := filepath.EvalSymlinks(source)
-	if err != nil {
-		return requestInvalid("挂载源 " + source + " 不存在")
-	}
-	clean := filepath.Clean(resolved)
-	for _, root := range roots {
-		root = filepath.Clean(strings.TrimSpace(root))
-		if root == "" || root == "/" {
-			continue
-		}
-		if clean == root || strings.HasPrefix(clean, root+string(os.PathSeparator)) {
-			return nil
-		}
-	}
-	return requestInvalid("挂载源 " + source + " 不在面板目录（www、data）内")
 }
 
 // RenameUserContainer renames one container after the same allowlist checks the

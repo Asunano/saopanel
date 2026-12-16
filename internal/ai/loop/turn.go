@@ -1,6 +1,9 @@
 package loop
 
 // One turn, and its resumption after a human decision.
+//
+// The turn itself lives in turn_run.go and the approval decision in
+// turn_decision.go; this file owns the entry points and the terminal frames.
 
 import (
 	"context"
@@ -9,8 +12,8 @@ import (
 	"saopanel/internal/ai/client"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
-	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
+	"saopanel/pkg/tool"
 )
 
 // Turn runs one user message.
@@ -18,14 +21,30 @@ func (r *Runner) Turn(ctx context.Context, sessionID string, in TurnInput, emit 
 	if strings.TrimSpace(in.Message) == "" {
 		return TurnResult{}, coded("args_invalid", "message is required")
 	}
+	// One executor per conversation. The HTTP layer usually pre-locks to answer
+	// 409 before the stream opens; this is the authoritative check for every
+	// other caller.
+	release, err := r.acquireSession(ctx, sessionID)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	defer release()
 	s, ok := r.store.Get(sessionID)
 	if !ok {
 		s = r.store.Create(sessionID)
-		// A new session may arrive with history from a stateless client.
+		// A new session may arrive with history from a stateless client. Tool
+		// calls and tool results are kept: dropping them made a rebuilt session
+		// believe it had never run a tool, so it re-ran the same inventory
+		// (T-2). An empty Content is fine when the message carries tool calls.
 		for _, m := range in.History {
-			if m.Role != "system" && strings.TrimSpace(m.Content) != "" {
-				s.Messages = append(s.Messages, client.Message{Role: m.Role, Content: m.Content})
+			if m.Role == "system" {
+				continue
 			}
+			if strings.TrimSpace(m.Content) == "" && len(m.ToolCalls) == 0 &&
+				strings.TrimSpace(m.ToolCallID) == "" {
+				continue
+			}
+			s.Messages = append(s.Messages, m)
 		}
 	}
 	if s.Pending != nil {
@@ -34,10 +53,15 @@ func (r *Runner) Turn(ctx context.Context, sessionID string, in TurnInput, emit 
 		return r.failTurn(ctx, s, emit, coded("approval_pending",
 			"this session is waiting for approval %s", s.Pending.ApprovalID))
 	}
+	r.applyTurnModes(ctx, s, in)
 	s.ApprovalCommitted = false
 	s.ApprovalDecision = ""
+	s.Attachments = in.Attachments
 	s.CallsThisTurn = 0
 	s.ExtraTurnCalls = 0
+	// A new user message starts a new failure streak: the breaker is about one
+	// answer's repeated attempts, not about the conversation's history.
+	s.FailSig, s.FailTool, s.FailStreak = "", "", 0
 	// One turn is 15 minutes of model and tool time; approval waiting is
 	// excluded, so Resume resets this.
 	s.Deadline = r.now().Add(r.limits.Turn)
@@ -48,18 +72,66 @@ func (r *Runner) Turn(ctx context.Context, sessionID string, in TurnInput, emit 
 	return r.run(ctx, s, emit)
 }
 
-// Resume continues a session after the human answered an approval. The wire
-// contract has exactly two decisions; anything else is a programming error.
-func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit Emitter) (TurnResult, error) {
+// applyTurnModes applies the request's access/approval modes to the session.
+// A new user message ends the previous turn's grant, and a mode switch drops
+// it too: an authorization for the old reach must not carry over.
+func (r *Runner) applyTurnModes(ctx context.Context, s *Session, in TurnInput) {
+	s.Grant = nil
+	oldMode := accessModeOf(s)
+	newMode := oldMode
+	if strings.TrimSpace(in.AccessMode) != "" {
+		newMode = normalizeAccessMode(in.AccessMode)
+	}
+	if newMode != oldMode {
+		auditAccessMode(ctx, s.ID, oldMode, newMode)
+	}
+	s.AccessMode = newMode
+	s.ApprovalMode = normalizeApprovalMode(in.ApprovalMode)
+}
+
+// normalizeResumeDecision validates the two decision/scope fields of /approve.
+func normalizeResumeDecision(decision, scope string) (string, string, *CodedError) {
 	decision = strings.ToLower(strings.TrimSpace(decision))
 	if decision != "approve" && decision != "deny" {
-		return TurnResult{}, coded("invalid_decision", "decision must be approve or deny")
+		return "", "", coded("invalid_decision", "decision must be approve or deny")
+	}
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if scope == "" {
+		scope = "call"
+	}
+	if scope != "call" && scope != "turn" {
+		return "", "", coded("invalid_scope", "scope must be turn or call")
+	}
+	return decision, scope, nil
+}
+
+// Resume continues a session after the human answered an approval. The wire
+// contract has exactly two decisions; anything else is a programming error.
+func (r *Runner) Resume(ctx context.Context, approvalID, decision, scope string, emit Emitter) (TurnResult, error) {
+	decision, scope, cerr := normalizeResumeDecision(decision, scope)
+	if cerr != nil {
+		return TurnResult{}, cerr
 	}
 	s, ok := r.store.FindByApproval(approvalID)
 	if !ok {
 		return r.resumeMissing(ctx, approvalID, emit)
 	}
+	// The decision must not run twice for one approval: a double click or a
+	// retried /approve would otherwise execute the tool twice and write two tool
+	// results for one call id (C-1).
+	release, err := r.acquireSession(ctx, s.ID)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	defer release()
 	p := s.Pending
+	if p == nil || p.ApprovalID != approvalID {
+		// The decision landed between the lookup and the lock (the first click
+		// finished while this one was waiting). The row's status is the truth
+		// now; re-reading Pending here is what keeps the stale pointer from
+		// being dereferenced.
+		return r.resumeMissing(ctx, approvalID, emit)
+	}
 	// An approval belongs to the node it was proposed for. Rebind it before the
 	// decision runs so a switch in another tab cannot silently retarget the
 	// write (and a node that stayed selected keeps its result attributable).
@@ -67,6 +139,9 @@ func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit E
 	call := client.ToolCall{ID: p.CallID, Name: p.Tool, Args: p.Args}
 	if cerr := r.applyDecision(ctx, s, p, decision, call, emit); cerr != nil {
 		return r.decisionFailed(ctx, s, p, call, cerr, emit)
+	}
+	if decision == "approve" && scope == "turn" {
+		r.establishGrant(ctx, s, p, emit)
 	}
 	s.Pending = nil
 	// The human thinking time does not count against the turn budget.
@@ -92,99 +167,61 @@ func (r *Runner) Resume(ctx context.Context, approvalID, decision string, emit E
 	return r.run(ctx, s, emit)
 }
 
+// establishGrant records the turn-wide plan after a scope=turn approval. A
+// destructive call never establishes a grant (it stays per-call), and a tool
+// that is no longer registered cannot name an owner to grant.
+func (r *Runner) establishGrant(ctx context.Context, s *Session, p *Pending, emit Emitter) {
+	owner, t, ok := r.reg.FindTool(p.Tool)
+	if !ok || t.Risk == tool.RiskDestructive {
+		return
+	}
+	remaining := r.planLimit() - 1
+	if remaining < 0 {
+		remaining = 0
+	}
+	now := r.timeNow()
+	g := &Grant{
+		PlanID: p.ApprovalID, Owners: map[string]bool{owner: true},
+		Remaining: remaining, Expires: now.Add(planGrantTTL),
+	}
+	s.Grant = g
+	owners := sortedOwners(g.Owners)
+	tools := r.grantTools(g.Owners)
+	mode := accessModeOf(s)
+	expires := g.Expires.UnixMilli()
+	emit(EventGrant, grantPayload{
+		PlanID: g.PlanID, Owners: owners, Tools: tools, Remaining: g.Remaining,
+		Mode: mode, ExpiresAt: expires,
+	})
+	audit.Emit(ctx, audit.Event{
+		Event: "ai.plan_granted", Module: "ai", SessionID: s.ID,
+		Extra: map[string]any{
+			"plan_id": g.PlanID, "owners": owners, "tools": tools,
+			"remaining": g.Remaining, "mode": mode, "expires_at": expires,
+		},
+	})
+}
+
+// ClearGrant drops a session's active grant, e.g. after a mode switch through
+// the conversation API.
+func (r *Runner) ClearGrant(sessionID string) {
+	if r == nil || r.store == nil || sessionID == "" {
+		return
+	}
+	s, ok := r.store.Get(sessionID)
+	if !ok || s.Grant == nil {
+		return
+	}
+	s.Grant = nil
+	r.store.Put(s)
+}
+
 // bindPendingNode restores the approval's original node on the resume context.
 func bindPendingNode(ctx context.Context, p *Pending) context.Context {
 	if p == nil || p.Node == "" {
 		return ctx
 	}
 	return nodehub.WithNodeID(ctx, p.Node)
-}
-
-// applyDecision commits the human answer. The committed flags are set before
-// any downstream step, so every later failure can tell the browser not to rewind
-// the card.
-func (r *Runner) applyDecision(ctx context.Context, s *Session, p *Pending,
-	decision string, call client.ToolCall, emit Emitter) *CodedError {
-	if decision == "deny" {
-		if _, err := r.approvals.Reject(ctx, p.ApprovalID, actorUser, "denied in chat"); err != nil {
-			return coded("approval_decision_failed", "%v", err)
-		}
-		s.ApprovalCommitted, s.ApprovalDecision = true, "denied"
-		r.auditDecision(ctx, s, p.ApprovalID, p.Tool, "denied")
-		r.appendToolResult(ctx, s, emit, call, p.CardID, false, "user denied the operation")
-		return nil
-	}
-	if _, err := r.approvals.Approve(ctx, p.ApprovalID, actorUser); err != nil {
-		return coded("approval_decision_failed", "%v", err)
-	}
-	s.ApprovalCommitted, s.ApprovalDecision = true, "approved"
-	r.auditDecision(ctx, s, p.ApprovalID, p.Tool, "approved")
-	env, _ := r.invoker.Invoke(ctx, invoke.Request{
-		Tool: p.Tool, Args: p.Args, Approval: p.Nonce, Actor: actorAI,
-	})
-	r.appendToolResult(ctx, s, emit, call, p.CardID, env.OK, renderEnvelope(env))
-	return nil
-}
-
-// decisionFailed is the only place that decides whether a failed Approve/Reject
-// actually committed. A row that is still Pending keeps the batch and can be
-// retried; an Expired row is terminal because the store will never accept it.
-func (r *Runner) decisionFailed(ctx context.Context, s *Session, p *Pending,
-	call client.ToolCall, cause *CodedError, emit Emitter) (TurnResult, error) {
-	a, err := r.approvals.Get(ctx, p.ApprovalID)
-	if err == nil && a.Status == approval.Expired {
-		code := CodeApprovalExpired
-		msg := "approval " + p.ApprovalID + " expired; the operation was not executed"
-		// The approval is not committed and the store will keep refusing it.
-		// Close every call instead of leaving a pending card that cannot retry.
-		r.failRemaining(ctx, s, emit, s.BatchIndex, code, msg)
-		s.ApprovalCommitted, s.ApprovalDecision = false, ""
-		return r.failTurn(ctx, s, emit, coded(code, "%s", msg))
-	}
-	if err == nil && a.Status != approval.Pending {
-		return r.alreadyDecided(ctx, s, p, call, a.Status, emit)
-	}
-	// Pending or unknown after the error: the decision did not land. Preserve
-	// Pending and Batch so the same call can be retried.
-	return r.failTurn(ctx, s, emit, cause)
-}
-
-// alreadyDecided settles a row another request already answered. It never runs
-// the tool a second time for a used row, and it fills every remaining call so
-// the assistant message is not left with orphan tool_calls.
-func (r *Runner) alreadyDecided(ctx context.Context, s *Session, p *Pending,
-	call client.ToolCall, status approval.Status, emit Emitter) (TurnResult, error) {
-	decision := decisionOf(status)
-	s.ApprovalCommitted, s.ApprovalDecision = true, decision
-	switch status {
-	case approval.Approved:
-		env, _ := r.invoker.Invoke(ctx, invoke.Request{
-			Tool: p.Tool, Args: p.Args, Approval: p.Nonce, Actor: actorAI,
-		})
-		r.appendToolResult(ctx, s, emit, call, p.CardID, env.OK, renderEnvelope(env))
-	case approval.Used:
-		// The decision was consumed by an earlier request. The tool result is
-		// not recoverable, so this must not paint the card green.
-		r.appendToolResult(ctx, s, emit, call, p.CardID, false,
-			"approval was already used; the original tool result is unavailable")
-	default:
-		r.appendToolResult(ctx, s, emit, call, p.CardID, false, "user denied the operation")
-	}
-	msg := "approval " + p.ApprovalID + " was already " + string(status)
-	r.failRemaining(ctx, s, emit, s.BatchIndex+1, CodeApprovalDecided, msg)
-	s.Pending = nil
-	return r.failTurn(ctx, s, emit, coded(CodeApprovalDecided, "%s", msg))
-}
-
-func decisionOf(status approval.Status) string {
-	switch status {
-	case approval.Rejected:
-		return "denied"
-	case approval.Approved, approval.Used:
-		return "approved"
-	default:
-		return ""
-	}
 }
 
 // resumeMissing answers a decision for a session that is already gone.
@@ -221,57 +258,6 @@ func (r *Runner) resumeMissing(ctx context.Context, approvalID string, emit Emit
 	emit(EventError, errorPayload{Code: code, Msg: msg})
 	emit(EventDone, donePayload{FinishReason: "error"})
 	return TurnResult{Error: code}, coded(code, "%s", msg)
-}
-
-// run is the loop itself: stream, execute or suspend, repeat.
-func (r *Runner) run(ctx context.Context, s *Session, emit Emitter) (TurnResult, error) {
-	// No provider is current until pick succeeds. Clearing first prevents a
-	// disabled or failed provider from leaving the previous model in done.
-	s.Model, s.Provider = "", ""
-	toolList, err := r.toolList()
-	if err != nil {
-		return r.failTurn(ctx, s, emit, coded("tool_list_error", "%v", err))
-	}
-	p, err := r.pick(ctx, s)
-	if err != nil {
-		return r.failTurn(ctx, s, emit, err)
-	}
-	specs, wireNames := ToolSpecsAndNames(toolList)
-	block := ToolBlock(toolList)
-
-	for i := 0; i < maxModelCalls; i++ {
-		if r.now().After(s.Deadline) {
-			return r.failTurn(ctx, s, emit, coded(CodeTurnTimeout, "the turn exceeded %s", r.limits.Turn))
-		}
-		res, err := r.streamOnce(ctx, s, p, block, specs, emit)
-		if err != nil {
-			return r.failTurn(ctx, s, emit, err)
-		}
-		s.Tokens += res.Usage.Total
-		if len(res.ToolCalls) == 0 {
-			return r.finish(ctx, s, res, emit)
-		}
-		calls := normalizeToolCalls(s, res.ToolCalls)
-		for i := range calls {
-			if real, ok := wireNames[calls[i].Name]; ok {
-				calls[i].WireName = calls[i].Name
-				calls[i].Name = real
-			}
-		}
-		s.Messages = append(s.Messages, client.Message{
-			Role: "assistant", Content: res.Content, ReasoningContent: res.Reasoning,
-			ToolCalls: client.AssistantToolCalls(calls),
-		})
-		startBatch(s, calls)
-		complete, err := r.runBatch(ctx, s, emit)
-		if err != nil {
-			return r.failTurn(ctx, s, emit, err)
-		}
-		if !complete {
-			return r.suspend(ctx, s, emit)
-		}
-	}
-	return r.failTurn(ctx, s, emit, coded(CodeTurnLimit, "the model kept calling tools; turn stopped"))
 }
 
 // resolveModel repoints the session at the provider selected right now. It is

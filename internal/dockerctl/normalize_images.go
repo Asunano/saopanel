@@ -53,7 +53,7 @@ func normalizeImageTag(req *protocol.DockerManageRequest) error {
 }
 
 func normalizeImagePush(req *protocol.DockerManageRequest) error {
-	if err := onlyEmptyExcept(req, "reference", "username", "password"); err != nil {
+	if err := onlyEmptyExcept(req, "reference", "username", "password", "registry_id"); err != nil {
 		return err
 	}
 	ref, err := NormalizeImageRef(req.Reference)
@@ -61,15 +61,7 @@ func normalizeImagePush(req *protocol.DockerManageRequest) error {
 		return err
 	}
 	req.Reference = ref
-	for _, value := range []string{req.Username, req.Password} {
-		if len(value) > maxCredential || strings.ContainsAny(value, "\x00\r\n") {
-			return requestInvalid("仓库凭据过长或含控制字符")
-		}
-	}
-	if req.Username == "" && req.Password != "" {
-		return requestInvalid("只填密码时也必须填用户名")
-	}
-	return nil
+	return normalizeRegistryCredential(req)
 }
 
 func normalizeImageLoad(req *protocol.DockerManageRequest) error {

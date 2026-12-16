@@ -6,8 +6,8 @@
 .service-filter {
   display: flex;
   min-width: 0;
-  width: 148px;
-  flex: 0 0 148px;
+  width: var(--size-150);
+  flex: 0 0 var(--size-150);
 }
 
 .toolbar-filters {
@@ -51,17 +51,8 @@
   margin-top: var(--sp-12);
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
-
 .block {
   display: block;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 720px) {

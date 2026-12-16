@@ -8,10 +8,8 @@ package agentcore
 import (
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -66,11 +64,20 @@ func (execDockerHostRunner) Run(ctx context.Context, env []string, name string,
 
 // dockerStep is one fixed command. Optional steps may fail without failing the
 // install: not every distribution packages a compose plugin under the same name.
+// Apply steps are the agent's own file work (daemon.json); they never take an
+// argv from the panel.
 type dockerStep struct {
 	Title    string
 	Argv     []string
 	Env      []string
 	Optional bool
+	Apply    func(context.Context) (string, error)
+}
+
+// dockerEngineInfoer is the daemon sample the host card adds when the socket
+// answers. *dockerctl.Client implements it; tests can leave it nil.
+type dockerEngineInfoer interface {
+	EngineInfo(context.Context) (protocol.DockerEngineInfo, error)
 }
 
 // dockerInstaller owns the host probe and the one install allowed at a time.
@@ -78,14 +85,44 @@ type dockerInstaller struct {
 	runner dockerHostRunner
 	socket string
 	now    func() time.Time
+	// daemonPath is /etc/docker/daemon.json in production. Tests point it at a
+	// temporary file so mirror writes never touch the host.
+	daemonPath string
+	// dataDir is /var/lib/docker in production: the data root a keep_data=false
+	// uninstall removes when daemon.json names none. Tests point it elsewhere.
+	dataDir  string
+	euid     func() int
+	info     dockerEngineInfoer
+	cliPaths []string
+	// probe is the unit-state seam for the service lifecycle. Tests set it so
+	// no init system is required; nil asks the detected one.
+	probe func(context.Context) bool
+	// serviceWait shortens waitDaemon in tests; zero keeps the production
+	// start/stop budgets.
+	serviceWait time.Duration
+	// verifyWait shortens the `docker info` retry budget of a mirror write in
+	// tests; zero keeps the production budget.
+	verifyWait time.Duration
 
 	mu    sync.Mutex
 	state protocol.DockerInstallState
 	runs  bool
 }
 
+// dockerCLIPaths are the binaries a package remove can leave behind. They are
+// the only CLI paths the uninstall deletes.
+var dockerCLIPaths = []string{
+	"/usr/bin/docker", "/usr/local/bin/docker",
+	"/usr/bin/docker-compose", "/usr/local/bin/docker-compose",
+}
+
 func newDockerInstaller(socket string) *dockerInstaller {
-	return &dockerInstaller{runner: execDockerHostRunner{}, socket: socket, now: time.Now}
+	return &dockerInstaller{
+		runner: execDockerHostRunner{}, socket: socket, now: time.Now,
+		daemonPath: dockerctl.DefaultDaemonConfig, euid: currentEUID,
+		dataDir:  dockerDataDir,
+		cliPaths: append([]string{}, dockerCLIPaths...),
+	}
 }
 
 // Status answers the host card: what is installed, what is running, and how the
@@ -95,6 +132,7 @@ func (d *dockerInstaller) Status(ctx context.Context) protocol.DockerHostStatus 
 		Socket:         d.socket,
 		Init:           d.initSystem(),
 		PackageManager: d.packageManager(),
+		DaemonConfig:   d.daemonPath,
 	}
 	out.SocketPresent = socketExists(d.socket)
 	out.DaemonRunning = dialSocket(ctx, d.socket)
@@ -102,6 +140,18 @@ func (d *dockerInstaller) Status(ctx context.Context) protocol.DockerHostStatus 
 	out.ServerVersion = d.version(ctx, "docker", "version", "--format", "{{.Server.Version}}")
 	out.ComposeVersion = d.version(ctx, "docker", "compose", "version", "--short")
 	out.Installed = out.ClientVersion != ""
+	// The service lifecycle is separate from "the CLI exists": a host may have
+	// the unit but a stopped daemon. ServiceManaged is false when no supported
+	// init system answered, and the page then shows a CLI hint instead.
+	out.ServiceName = dockerServiceName
+	out.ServiceManaged = out.Init != "" && out.Init != "none"
+	out.CanControl = out.ServiceManaged && out.Installed
+	out.ServiceState = "stopped"
+	if out.DaemonRunning {
+		out.ServiceState = "running"
+	}
+	d.readMirrorStatus(&out)
+	d.readEngineStatus(ctx, &out)
 	d.mu.Lock()
 	if d.state.Running || len(d.state.Steps) > 0 {
 		state := d.state
@@ -112,18 +162,65 @@ func (d *dockerInstaller) Status(ctx context.Context) protocol.DockerHostStatus 
 	return out
 }
 
+// readEngineStatus adds the daemon's own info while it answers. A missing
+// daemon is already reported by DaemonRunning, so an info failure only fills
+// EngineError: the host card still shows what the probe found.
+func (d *dockerInstaller) readEngineStatus(ctx context.Context, out *protocol.DockerHostStatus) {
+	if !out.DaemonRunning || d.info == nil {
+		return
+	}
+	infoCtx, cancel := context.WithTimeout(ctx, dockerEngineInfoTimeout)
+	defer cancel()
+	info, err := d.info.EngineInfo(infoCtx)
+	if err != nil {
+		out.EngineError = err.Error()
+		return
+	}
+	out.Engine = &info
+	out.APIVersion = info.APIVersion
+	out.StorageDriver = info.StorageDriver
+	out.RootDir = info.RootDir
+	out.Containers = info.Containers
+	out.ContainersRunning = info.ContainersRunning
+	out.Images = info.Images
+	out.Volumes = info.Volumes
+	out.Networks = info.Networks
+	out.SystemDF = info.SystemDF
+	out.SystemDFError = info.SystemDFError
+}
+
 // Start validates the request and launches the plan in the background. The
 // returned status is the initial one (all steps pending).
 func (d *dockerInstaller) Start(ctx context.Context, confirm string) (protocol.DockerHostStatus, error) {
+	return d.StartWithMirror(ctx, confirm, nil)
+}
+
+// StartWithMirror is Start plus the optional registry config the panel sends
+// with the install. The file is written between the packages and the service
+// start, so the daemon's first start already uses the mirrors.
+func (d *dockerInstaller) StartWithMirror(ctx context.Context, confirm string,
+	mirror *protocol.DockerMirrorConfig) (protocol.DockerHostStatus, error) {
 	if strings.TrimSpace(confirm) != dockerConfirmToken {
 		return protocol.DockerHostStatus{}, errDockerHostConfirm
+	}
+	// The plan runs the host package manager and the init system, so it is a
+	// root-only action whether or not it also writes daemon.json.
+	if err := d.requireRoot(); err != nil {
+		return protocol.DockerHostStatus{}, err
+	}
+	if mirror != nil {
+		cfg := *mirror
+		if err := dockerctl.NormalizeMirrorConfig(&cfg); err != nil {
+			return protocol.DockerHostStatus{}, err
+		}
+		mirror = &cfg
 	}
 	// Reinstalling a working daemon would restart every container on the host.
 	// A stopped daemon is different: that is what the install path is for.
 	if status := d.Status(ctx); status.Installed && status.DaemonRunning {
 		return status, errDockerHostPresent
 	}
-	steps, err := d.plan()
+	steps, err := d.planWithMirror(mirror)
 	if err != nil {
 		return protocol.DockerHostStatus{}, err
 	}
@@ -155,26 +252,46 @@ func (d *dockerInstaller) run(steps []dockerStep) {
 		d.state.FinishedAt = d.now().Unix()
 		d.mu.Unlock()
 	}()
+	failed, message := d.execute(context.Background(), steps, d.mark)
+	if failed {
+		d.mu.Lock()
+		d.state.Failed = true
+		d.state.Error = message
+		d.mu.Unlock()
+	}
+}
+
+// execute runs one fixed plan and reports the first required failure. mark is
+// the step observer: install writes into its shared state, uninstall collects a
+// local slice.
+func (d *dockerInstaller) execute(ctx context.Context, steps []dockerStep,
+	mark func(int, string, string)) (bool, string) {
 	for i, step := range steps {
-		d.mark(i, protocol.DockerStepRunning, "")
-		ctx, cancel := context.WithTimeout(context.Background(), dockerStepTimeout)
-		stdout, stderr, err := d.runner.Run(ctx, step.Env, step.Argv[0], step.Argv[1:]...)
-		cancel()
-		output := dockerStepOutput(stdout, stderr)
+		mark(i, protocol.DockerStepRunning, "")
+		output, err := d.runStep(ctx, step)
 		switch {
 		case err == nil:
-			d.mark(i, protocol.DockerStepDone, output)
+			mark(i, protocol.DockerStepDone, output)
 		case step.Optional:
-			d.mark(i, protocol.DockerStepSkipped, output)
+			mark(i, protocol.DockerStepSkipped, output)
 		default:
-			d.mark(i, protocol.DockerStepFailed, output)
-			d.mu.Lock()
-			d.state.Failed = true
-			d.state.Error = fmt.Sprintf("%s：%v", step.Title, err)
-			d.mu.Unlock()
-			return
+			mark(i, protocol.DockerStepFailed, output)
+			return true, fmt.Sprintf("%s：%v", step.Title, err)
 		}
 	}
+	return false, ""
+}
+
+// runStep is one command or one agent-side file operation. The command gets a
+// budget of its own so a hung package manager cannot hold the plan forever.
+func (d *dockerInstaller) runStep(ctx context.Context, step dockerStep) (string, error) {
+	if step.Apply != nil {
+		return step.Apply(ctx)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, dockerStepTimeout)
+	defer cancel()
+	stdout, stderr, err := d.runner.Run(runCtx, step.Env, step.Argv[0], step.Argv[1:]...)
+	return dockerStepOutput(stdout, stderr), err
 }
 
 func (d *dockerInstaller) mark(index int, state, output string) {
@@ -189,147 +306,7 @@ func (d *dockerInstaller) mark(index int, state, output string) {
 }
 
 // plan picks the steps for this distribution. An unknown package manager is an
-// error with the list we do support: guessing would half-install a machine.
-func (d *dockerInstaller) plan() ([]dockerStep, error) {
-	switch d.packageManager() {
-	case "apt-get":
-		return append(aptSteps(), d.serviceSteps()...), nil
-	case "dnf", "yum":
-		return append(rpmSteps(), d.serviceSteps()...), nil
-	case "apk":
-		return append(apkSteps(), d.serviceSteps()...), nil
-	case "pacman":
-		return append(pacmanSteps(), d.serviceSteps()...), nil
-	case "zypper":
-		return append(zypperSteps(), d.serviceSteps()...), nil
-	default:
-		return nil, fmt.Errorf("不支持的发行版：没有找到 apt-get/dnf/yum/apk/pacman/zypper")
-	}
-}
-
-func (d *dockerInstaller) serviceSteps() []dockerStep {
-	switch d.initSystem() {
-	case "systemd":
-		return []dockerStep{{
-			Title: "启用并启动 docker 服务",
-			Argv:  []string{"systemctl", "enable", "--now", "docker"},
-		}}
-	case "openrc":
-		return []dockerStep{
-			{Title: "开机启用 docker", Argv: []string{"rc-update", "add", "docker", "default"}},
-			{Title: "启动 docker 服务", Argv: []string{"service", "docker", "start"}},
-		}
-	default:
-		return []dockerStep{{
-			Title: "启动 docker 服务", Argv: []string{"service", "docker", "start"}, Optional: true,
-		}}
-	}
-}
-
-func aptSteps() []dockerStep {
-	env := []string{"DEBIAN_FRONTEND=noninteractive"}
-	return []dockerStep{
-		{Title: "更新软件源", Argv: []string{"apt-get", "update"}, Env: env},
-		{Title: "安装 docker.io", Argv: []string{"apt-get", "install", "-y", "docker.io"}, Env: env},
-		{Title: "安装 compose 插件（可选）",
-			Argv: []string{"apt-get", "install", "-y", "docker-compose-v2"}, Env: env, Optional: true},
-	}
-}
-
-func rpmSteps() []dockerStep {
-	return []dockerStep{
-		{Title: "安装 docker", Argv: []string{"dnf", "install", "-y", "docker"}},
-		{Title: "安装 compose 插件（可选）", Argv: []string{"dnf", "install", "-y", "docker-compose-plugin"}, Optional: true},
-	}
-}
-
-func apkSteps() []dockerStep {
-	return []dockerStep{
-		{Title: "安装 docker", Argv: []string{"apk", "add", "--no-cache", "docker"}},
-		{Title: "安装 compose 插件（可选）", Argv: []string{"apk", "add", "--no-cache", "docker-cli-compose"}, Optional: true},
-	}
-}
-
-func pacmanSteps() []dockerStep {
-	return []dockerStep{
-		{Title: "安装 docker", Argv: []string{"pacman", "-Sy", "--noconfirm", "docker"}},
-		{Title: "安装 compose 插件（可选）", Argv: []string{"pacman", "-S", "--noconfirm", "docker-compose"}, Optional: true},
-	}
-}
-
-func zypperSteps() []dockerStep {
-	return []dockerStep{
-		{Title: "安装 docker", Argv: []string{"zypper", "--non-interactive", "install", "docker"}},
-		{Title: "安装 compose 插件（可选）", Argv: []string{"zypper", "--non-interactive", "install", "docker-compose"}, Optional: true},
-	}
-}
-
-func (d *dockerInstaller) packageManager() string {
-	for _, name := range []string{"apt-get", "dnf", "yum", "apk", "pacman", "zypper"} {
-		if _, err := d.runner.LookPath(name); err == nil {
-			return name
-		}
-	}
-	return ""
-}
-
-func (d *dockerInstaller) initSystem() string {
-	if _, err := d.runner.LookPath("systemctl"); err == nil {
-		return "systemd"
-	}
-	if _, err := d.runner.LookPath("rc-service"); err == nil {
-		return "openrc"
-	}
-	return "none"
-}
-
-// version returns the first non-empty output line, or "" when the binary is
-// missing. A failed call (no daemon) is not an install failure.
-func (d *dockerInstaller) version(ctx context.Context, name string, args ...string) string {
-	path, err := d.runner.LookPath(name)
-	if err != nil {
-		return ""
-	}
-	runCtx, cancel := context.WithTimeout(ctx, dockerProbeTimeout)
-	defer cancel()
-	stdout, stderr, err := d.runner.Run(runCtx, nil, path, args...)
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(stdout)+string(stderr), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			return line
-		}
-	}
-	return ""
-}
-
-func dockerStepOutput(stdout, stderr []byte) string {
-	out := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
-	if len(out) > dockerStepOutputLimit {
-		out = "…" + out[len(out)-dockerStepOutputLimit:]
-	}
-	return out
-}
-
-func socketExists(path string) bool {
-	if path == "" {
-		return false
-	}
-	info, err := os.Stat(path)
-	return err == nil && info.Mode()&os.ModeSocket != 0
-}
-
-// dialSocket proves the daemon answers on the unix socket. A stale socket file
-// exists but refuses connections, which is exactly the difference the page shows.
-func dialSocket(ctx context.Context, path string) bool {
-	if path == "" {
-		return false
-	}
-	conn, err := net.DialTimeout("unix", filepath.Clean(path), dockerSocketProbe)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return ctx.Err() == nil
-}
+// error with the list we do support: guessing would half-install a machine. The
+// daemon.json step sits between the packages and the service start, so a host
+// whose operator configured a registry mirror never starts Docker with the
+// default Hub-only configuration.

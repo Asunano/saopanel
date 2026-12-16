@@ -16,7 +16,7 @@ type fakeSurvey struct{}
 func (fakeSurvey) Survey(context.Context) (Report, error) {
 	return Report{
 		GeneratedAt: time.Unix(1_700_000_000, 0), Health: "attention",
-		Nodes: NodeSummary{Online: 1}, Sites: 2, Databases: 1,
+		Nodes:    NodeSummary{Online: 1},
 		Findings: []string{"管理员尚未启用两步验证"},
 	}, nil
 }

@@ -3,8 +3,8 @@
 // each model row carries only its own knobs and the single "current" switch.
 import { computed, ref } from 'vue'
 import {
-  StatusTag,
   UiButton,
+  UiCard,
   UiSwitch,
   UiTag,
   UiTypedConfirm,
@@ -71,98 +71,99 @@ function confirmRemoveModel() {
 </script>
 
 <template>
-  <section class="channel">
-    <header class="head">
-      <div class="identity">
-        <div class="line">
-          <span class="name">{{ title }}</span>
-          <UiTag size="small" color="gray">{{ kindLabel }}</UiTag>
-          <StatusTag
-            v-if="!channel.base_url_valid"
-            tone="danger"
-            text="地址不合规"
-          />
-          <StatusTag v-else-if="channel.models.length === 0" tone="warning" text="还没有模型" />
-        </div>
-        <div class="meta">
-          <span class="mono">{{ channel.base_url }}</span>
-          <span>Key {{ channel.key || '（无 Key）' }}</span>
-        </div>
-      </div>
-      <div class="head-actions">
-        <UiButton size="small" :disabled="busy || !canUse" @click="emit('add-models')">
-          获取模型
-        </UiButton>
-        <UiButton size="small" :disabled="busy" @click="emit('edit')">编辑</UiButton>
-        <UiButton size="small" status="danger" :disabled="busy" @click="removeChannel = true">
-          删除
-        </UiButton>
-      </div>
-    </header>
-
-    <div v-if="channel.models.length === 0" class="empty">
-      <span class="hint">还没有模型。点“获取模型”从上游列表多选，或手动填写模型名。</span>
-    </div>
-
-    <ul v-else class="models">
-      <li v-for="model in channel.models" :key="model.id" class="model-row">
-        <div class="model-main">
+  <!-- A channel is nested inside the model section's card, so it keeps Arco's
+       bordered card: the hairline is what separates two bg-2 surfaces. -->
+  <UiCard class="channel" flush>
+    <div class="channel-body">
+      <header class="head">
+        <div class="identity">
           <div class="line">
-            <span class="model-name mono">{{ model.model }}</span>
-            <span v-if="model.display_name" class="display">{{ model.display_name }}</span>
-            <StatusTag v-if="model.id === activeId" tone="info" text="当前使用" dot />
+            <span class="name">{{ title }}</span>
+            <UiTag size="small" color="gray">{{ kindLabel }}</UiTag>
+            <UiTag v-if="!channel.base_url_valid" size="small" color="red">地址不合规</UiTag>
+            <UiTag v-else-if="channel.models.length === 0" size="small" color="orange">还没有模型</UiTag>
           </div>
-          <div class="hint">{{ paramsLabel(model) }}</div>
+          <div class="meta">
+            <span class="mono">{{ channel.base_url }}</span>
+            <span>Key {{ channel.key || '（无 Key）' }}</span>
+          </div>
         </div>
-        <div class="model-actions">
-          <UiSwitch
-            :model-value="model.enabled"
-            :disabled="busy"
-            size="small"
-            :aria-label="`启用 ${model.model}`"
-            @change="emit('toggle', model, Boolean($event))"
-          />
-          <UiButton size="mini" :disabled="busy" @click="emit('params', model)">参数</UiButton>
-          <UiButton size="mini" status="danger" :disabled="busy" @click="removeModel = model">
+        <div class="head-actions">
+          <UiButton size="small" :disabled="busy || !canUse" @click="emit('add-models')">
+            获取模型
+          </UiButton>
+          <UiButton size="small" :disabled="busy" @click="emit('edit')">编辑</UiButton>
+          <UiButton size="small" status="danger" :disabled="busy" @click="removeChannel = true">
             删除
           </UiButton>
         </div>
-      </li>
-    </ul>
+      </header>
 
-    <UiTypedConfirm
-      v-model:visible="removeChannel"
-      title="删除渠道"
-      :expected="title"
-      :description="`删除渠道会同时删除它下面的 ${channel.models.length} 个模型；Key 也会一起删除，且不可恢复。`"
-      confirm-label="删除渠道"
-      danger
-      :busy="busy"
-      @confirm="confirmRemoveChannel"
-    />
-    <UiTypedConfirm
-      :visible="!!removeModel"
-      title="删除模型"
-      :expected="removeModel?.model || ''"
-      :description="`删除 ${removeModel?.model || ''} 后该模型立即不可用；渠道和 Key 保留。`"
-      confirm-label="删除模型"
-      danger
-      :busy="busy"
-      @confirm="confirmRemoveModel"
-      @cancel="removeModel = null"
-    />
-  </section>
+      <div v-if="channel.models.length === 0" class="empty">
+        <span class="hint">还没有模型。点“获取模型”从上游列表多选，或手动填写模型名。</span>
+      </div>
+
+      <ul v-else class="models">
+        <li v-for="model in channel.models" :key="model.id" class="model-row">
+          <div class="model-main">
+            <div class="line">
+              <span class="model-name mono">{{ model.model }}</span>
+              <span v-if="model.display_name" class="display">{{ model.display_name }}</span>
+              <UiTag v-if="model.id === activeId" size="small" color="arcoblue">当前使用</UiTag>
+            </div>
+            <div class="hint">{{ paramsLabel(model) }}</div>
+          </div>
+          <div class="model-actions">
+            <UiSwitch
+              :model-value="model.enabled"
+              :disabled="busy"
+              size="small"
+              :aria-label="`启用 ${model.model}`"
+              @change="emit('toggle', model, Boolean($event))"
+            />
+            <UiButton size="mini" :disabled="busy" @click="emit('params', model)">参数</UiButton>
+            <UiButton size="mini" status="danger" :disabled="busy" @click="removeModel = model">
+              删除
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+
+      <UiTypedConfirm
+        v-model:visible="removeChannel"
+        title="删除渠道"
+        :expected="title"
+        :description="`删除渠道会同时删除它下面的 ${channel.models.length} 个模型；Key 也会一起删除，且不可恢复。`"
+        confirm-label="删除渠道"
+        danger
+        :busy="busy"
+        @confirm="confirmRemoveChannel"
+      />
+      <UiTypedConfirm
+        :visible="!!removeModel"
+        title="删除模型"
+        :expected="removeModel?.model || ''"
+        :description="`删除 ${removeModel?.model || ''} 后该模型立即不可用；渠道和 Key 保留。`"
+        confirm-label="删除模型"
+        danger
+        :busy="busy"
+        @confirm="confirmRemoveModel"
+        @cancel="removeModel = null"
+      />
+    </div>
+  </UiCard>
 </template>
 
 <style scoped>
 .channel {
+  min-width: 0;
+}
+
+.channel-body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
   padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
 }
 
 .head {
@@ -225,7 +226,6 @@ function confirmRemoveModel() {
   justify-content: space-between;
   gap: var(--sp-8);
   padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
   background: var(--color-fill-1);
 }

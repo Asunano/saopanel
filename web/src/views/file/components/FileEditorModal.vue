@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// Preview and edit in one place: file.read (<=1MB, binary refused by the
-// tool) fills the textarea; save goes through file.write with its own
-// approval. A truncated file is shown but never saved: writing back the
-// first megabyte would silently drop the rest.
+// Preview and edit in one place: readFile fills the textarea (<=1MB, binary
+// refused by the API client); save writes through the conditional PUT that
+// names the version it replaces. A truncated file is shown but never saved:
+// writing back the first megabyte would silently drop the rest.
 import { computed, ref, watch } from 'vue'
-import { ApiError } from '../../../api'
 import {
   describeFileError,
   downloadUrl,
@@ -12,7 +11,7 @@ import {
   writeText,
   type FileEntry,
 } from '../../../api/file'
-import { UiAlert, UiButton, UiModal, UiTag } from '../../../components/ui'
+import { UiAlert, UiButton, UiModal, UiSkeleton, UiTag } from '../../../components/ui'
 import { formatSize } from './format'
 
 const props = defineProps<{ entry: FileEntry | null; busy: boolean; writable: boolean }>()
@@ -48,15 +47,12 @@ async function load() {
   original.value = ''
   try {
     const res = await readFile(props.entry.path)
-    content.value = res.content
-    original.value = res.content
+    binary.value = res.binary
     truncated.value = res.truncated
+    content.value = res.binary ? '' : res.content
+    original.value = content.value
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'args_invalid' && /binary/i.test(e.message)) {
-      binary.value = true
-    } else {
-      error.value = describeFileError(e)
-    }
+    error.value = describeFileError(e)
   } finally {
     loading.value = false
   }
@@ -121,7 +117,8 @@ function discard() {
       当前文件所在目录只读，可以预览和下载，但不能在线保存。
     </UiAlert>
     <UiAlert v-if="error" type="error" title="读取或保存失败">{{ error }}</UiAlert>
-    <div v-if="loading" class="hint">正在读取…</div>
+    <!-- A bare "正在读取…" named nothing: the file body is text, so the placeholder is text lines. -->
+    <UiSkeleton v-if="loading" :animation="true" :rows="8" />
     <textarea
       v-else-if="!binary && (!error || !!content || !!original)"
       v-model="content"
@@ -140,7 +137,7 @@ function discard() {
         :disabled="!canSave"
         @click="save"
       >
-        保存（需审批）
+        保存
       </UiButton>
     </div>
   </UiModal>
@@ -180,10 +177,6 @@ function discard() {
   color: var(--color-text-3);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .editor {
   width: 100%;

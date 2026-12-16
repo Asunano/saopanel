@@ -71,6 +71,11 @@ test('skill page is a switchboard, not a hidden config file', () => {
   assert.match(page, /检查清单与输出格式/)
   assert.match(page, /skill\.tools/)
   assert.match(page, /默认只开故障诊断与安全体检/)
+  // The checklist is a disclosure: Arco's collapse replaced the native details
+  // element, and UiCollapseItem answers Enter/Space on its header.
+  assert.match(page, /<UiCollapse class="skill-detail" :bordered="false">/)
+  assert.match(page, /<UiCollapseItem value="detail" header="检查清单与输出格式">/)
+  assert.doesNotMatch(page, /<details|<summary/)
 })
 
 test('stats page has an inline SVG chart and a range selector', () => {

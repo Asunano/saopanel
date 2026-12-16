@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { UiAlert, UiButton, UiModal, UiTag } from '../../../components/ui'
-import type { AppView } from '../../../api/appstore'
+import type { AppConflict, AppView } from '../../../api/appstore'
 
 const props = defineProps<{
   app: AppView | null
   mode: 'install' | 'upgrade' | 'uninstall'
+  conflict?: AppConflict | null
   busy: boolean
   error: string
 }>()
@@ -27,7 +28,7 @@ const actionTitle = computed(() => {
 })
 
 const capabilityText: Record<string, string> = {
-  'web-server': 'Web 服务器（Nginx）',
+  'web-server': 'Web 服务器',
   php83_fpm: 'PHP-FPM 8.3',
   mysql: 'MySQL / MariaDB',
 }
@@ -82,6 +83,17 @@ const capabilityText: Record<string, string> = {
         </template>
       </UiAlert>
 
+      <UiAlert
+        v-if="mode === 'install' && conflict"
+        type="warning"
+        title="应用互斥，无法安装"
+      >
+        已安装 <strong>{{ conflict.app.name }}</strong>。{{ app.name }} 与
+        <strong>{{ conflict.app.name }}</strong> 都提供
+        {{ capabilityText[conflict.capability] ?? conflict.capability }} 能力，两者互斥，
+        只能安装一个。请先卸载 {{ conflict.app.name }}，再安装 {{ app.name }}。
+      </UiAlert>
+
       <UiAlert v-if="error" type="error" title="操作失败">{{ error }}</UiAlert>
 
       <div v-if="mode !== 'uninstall'" class="section">
@@ -126,7 +138,12 @@ const capabilityText: Record<string, string> = {
 
       <div class="actions">
         <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
-        <UiButton type="primary" :loading="busy" @click="emit('confirm')">
+        <UiButton
+          type="primary"
+          :loading="busy"
+          :disabled="busy || (mode === 'install' && !!conflict)"
+          @click="emit('confirm')"
+        >
           {{ mode === 'upgrade' ? '确认升级' : mode === 'uninstall' ? '确认卸载' : '确认安装' }}
         </UiButton>
       </div>

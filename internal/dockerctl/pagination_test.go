@@ -200,6 +200,9 @@ func TestImageAndNetworkListsArePagedAndSearched(t *testing.T) {
 				{"Id":"sha256:b","RepoTags":["redis:7"],"Size":20},
 				{"Id":"sha256:c","RepoTags":["nginx:1.28"],"Size":30}
 			]`)
+		case "/v1.45/containers/json":
+			// P10 T11 attribution scan: no containers in this fixture.
+			_, _ = io.WriteString(w, `[]`)
 		case "/v1.45/networks":
 			networkCalls++
 			_, _ = io.WriteString(w, `[
@@ -272,5 +275,37 @@ func TestWaitHealthyRequiresASettleWindowWithoutHealthcheck(t *testing.T) {
 	}
 	if polls < 5 {
 		t.Fatalf("polls = %d, want at least one second of observation", polls)
+	}
+}
+
+// TestStatusAndListAgreeOnRunningContainers keeps one predicate behind the
+// overview counter and the list filter: a paused or restarting container is up
+// on both surfaces.
+func TestStatusAndListAgreeOnRunningContainers(t *testing.T) {
+	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.45/containers/json":
+			_, _ = io.WriteString(w, `[
+				{"Id":"a","Names":["/up"],"State":"running"},
+				{"Id":"b","Names":["/paused"],"State":"paused"},
+				{"Id":"c","Names":["/restarting"],"State":"restarting"},
+				{"Id":"d","Names":["/gone"],"State":"exited"}]`)
+		case "/v1.45/images/json":
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	status, err := client.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := client.ListContainersPageState(context.Background(), true, "", "running", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.ContainersRunning != 3 || list.Count != 3 {
+		t.Fatalf("overview = %d, list = %d: paused and restarting are up",
+			status.ContainersRunning, list.Count)
 	}
 }

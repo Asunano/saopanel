@@ -9,7 +9,6 @@ import {
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
@@ -19,7 +18,9 @@ import {
   UiSelect,
   UiSkeleton,
   UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
   type RowActionItem,
   type StatusTone,
@@ -167,7 +168,7 @@ function syncNarrow() {
 </script>
 
 <template>
-  <UiCard :bordered="false" class="system-surface" flush fill>
+  <UiCard class="system-surface" flush fill>
     <div class="system-body" :aria-busy="loading || refreshing">
     <Toolbar aria-label="进程工具栏">
       <template #start>
@@ -184,8 +185,8 @@ function syncNarrow() {
             @keyup.enter="submitSearch"
             @clear="clearSearch"
           />
-          <div class="process-sort">
-            <UiSelect v-model="sort" :options="sortOptions" aria-label="进程排序" />
+          <div class="process-sort" role="group" aria-label="进程排序">
+            <UiSelect v-model="sort" :options="sortOptions" />
           </div>
           <UiButton :loading="refreshing" @click="submitSearch">查询</UiButton>
         </div>
@@ -216,7 +217,7 @@ function syncNarrow() {
       @action="load"
     />
     <template v-else>
-      <div class="table-wrap system-table-wrap">
+      <div class="system-table-wrap">
         <UiTable
           :data="processes"
           :columns="visibleColumns"
@@ -224,18 +225,18 @@ function syncNarrow() {
           :scroll="tableScroll"
           :loading="loading"
           row-key="pid"
+          :size="narrow ? 'small' : 'large'"
           table-layout-fixed
           stripe
         >
           <template #state="{ record }">
             <div class="state-cell">
-              <StatusTag :tone="stateTone(record.state)" :text="record.state || '?'" />
-              <StatusTag
-                v-if="protectedProcess(record)"
-                tone="warning"
-                text="受保护"
-                title="PID 1、内核线程、面板与 agent 进程不允许结束"
-              />
+              <UiTag size="small" :color="statusColor(stateTone(record.state))">
+                {{ record.state || '?' }}
+              </UiTag>
+              <UiTag v-if="protectedProcess(record)" size="small" color="orange" title="PID 1、内核线程、面板与 agent 进程不允许结束">
+                受保护
+              </UiTag>
             </div>
           </template>
           <template #user="{ record }">
@@ -324,14 +325,6 @@ function syncNarrow() {
   gap: var(--sp-8);
 }
 
-.table-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-}
-
 .state-cell {
   display: flex;
   flex-wrap: wrap;
@@ -365,15 +358,6 @@ function syncNarrow() {
 
 .user {
   white-space: nowrap;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 720px) {

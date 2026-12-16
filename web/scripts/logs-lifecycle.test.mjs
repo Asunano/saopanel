@@ -11,18 +11,21 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (path) => readFileSync(join(root, path), 'utf8')
 
-test('logs API names every maintenance endpoint', () => {
+test('logs API names every maintenance endpoint on the v1 agent surface', () => {
   const api = read('src/api/logs.ts')
   for (const path of [
-    '/api/logs/lifecycle',
-    '/api/logs/lifecycle/run',
-    '/api/logs/audit',
-    '/api/logs/panel-backups',
-    '/api/logs/panel-backups/run',
-    '/api/logs/panel-backups/download',
+    '/api/v1/logs/lifecycle',
+    '/api/v1/logs/lifecycle/run',
+    '/api/v1/logs/audit',
+    '/api/v1/logs/panel-backups',
+    '/api/v1/logs/panel-backups/run',
+    '/api/v1/logs/panel-backups/download',
   ]) {
     assert.match(api, new RegExp(path.replaceAll('/', '\\/').replaceAll('.', '\\.')))
   }
+  // P7 retired the panel's own /api/logs module endpoints: the panel answers
+  // 404 there now, so no client string may still name one.
+  assert.doesNotMatch(api, /['"`]\/api\/logs\//)
   assert.match(api, /method: 'PUT'/)
   assert.match(api, /encodeURIComponent\(name\)/)
   for (const code of ['lifecycle_unavailable', 'audit_unavailable', 'backup_unavailable']) {

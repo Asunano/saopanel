@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DockerContainer } from '../../../api/docker'
-import { StatusTag, UiButton } from '../../../components/ui'
+import { RowActions, UiTag, statusColor, type RowActionItem } from '../../../components/ui'
 import {
   composeName,
   containerState,
@@ -12,15 +12,14 @@ import {
   stateTone,
 } from '../format'
 
-defineProps<{
+const props = defineProps<{
   container: DockerContainer
   busy: boolean
+  busyName?: string
+  actionsLocked?: boolean
 }>()
 const emit = defineEmits<{
-  (e: 'inspect', container: DockerContainer): void
-  (e: 'logs', container: DockerContainer): void
-  (e: 'more', container: DockerContainer): void
-  (e: 'lifecycle', container: DockerContainer, action: 'start' | 'stop'): void
+  (e: 'action', container: DockerContainer, key: string): void
 }>()
 
 function isRunning(container: DockerContainer): boolean {
@@ -30,33 +29,72 @@ function isRunning(container: DockerContainer): boolean {
     container.state === 'paused'
   )
 }
+
+function actionItems(container: DockerContainer): RowActionItem[] {
+  const running = isRunning(container)
+  const locked = props.actionsLocked === true
+  const hint = locked
+    ? props.busy
+      ? '正在操作该容器，请等待完成'
+      : `正在操作 ${props.busyName || '其他容器'}，请等待完成`
+    : undefined
+  const item = (key: string, label: string): RowActionItem => ({
+    key,
+    label,
+    disabled: locked,
+    title: hint,
+  })
+  return [
+    item('inspect', '查看详情'),
+    item('logs', '查看日志'),
+    item('stats', '资源占用'),
+    // Export stops the container it packs, so it sits after the read-only
+    // actions and before the lifecycle pair it briefly shares.
+    item('backup', '备份容器'),
+    item(running ? 'stop' : 'start', running ? '停止' : '启动'),
+    item('restart', '重启'),
+    item('rename', '重命名'),
+    {
+      key: 'terminal',
+      label: '容器终端',
+      disabled: locked || container.state !== 'running',
+      title: container.state !== 'running' ? '容器未运行，无法打开终端' : hint,
+    },
+    {
+      key: 'remove',
+      label: '删除',
+      danger: true,
+      dividerBefore: true,
+      disabled: locked,
+      title: hint,
+    },
+  ]
+}
+
+function onAction(container: DockerContainer, key: string) {
+  emit('action', container, key)
+}
 </script>
 
 <template>
   <article class="container-card">
     <header class="head">
-      <button type="button" class="name" :title="container.name" @click="emit('inspect', container)">
+      <button type="button" class="name" :title="container.name" @click="onAction(container, 'inspect')">
         {{ container.name || shortID(container.id) }}
       </button>
-      <StatusTag
-        :tone="stateTone(container.state)"
-        :text="containerState(container.state).label"
-        dot
-      />
+      <UiTag size="small" :color="statusColor(stateTone(container.state))">
+        {{ containerState(container.state).label }}
+      </UiTag>
     </header>
 
     <div class="meta">
       <span class="mono">{{ shortID(container.id) }}</span>
-      <StatusTag
-        v-if="container.managed"
-        tone="info"
-        :text="`应用 ${container.app_id || '托管'}`"
-      />
-      <StatusTag
-        v-if="container.health"
-        :tone="healthTone(container.health)"
-        :text="healthLabel(container.health)"
-      />
+      <UiTag v-if="container.managed" size="small" color="arcoblue">
+        {{ `应用 ${container.app_id || '托管'}` }}
+      </UiTag>
+      <UiTag v-if="container.health" size="small" :color="statusColor(healthTone(container.health))">
+        {{ healthLabel(container.health) }}
+      </UiTag>
     </div>
 
     <dl class="facts">
@@ -88,25 +126,13 @@ function isRunning(container: DockerContainer): boolean {
     </dl>
 
     <footer class="actions">
-      <UiButton
-        v-if="isRunning(container)"
-        size="small"
-        :loading="busy"
-        @click="emit('lifecycle', container, 'stop')"
-      >
-        停止
-      </UiButton>
-      <UiButton
-        v-else
-        size="small"
-        type="primary"
-        :loading="busy"
-        @click="emit('lifecycle', container, 'start')"
-      >
-        启动
-      </UiButton>
-      <UiButton size="small" @click="emit('logs', container)">日志</UiButton>
-      <UiButton size="small" @click="emit('more', container)">更多</UiButton>
+      <RowActions
+        :actions="actionItems(container)"
+        :max-visible="0"
+        trigger-text="操作"
+        menu-label="容器操作"
+        @action="onAction(container, $event)"
+      />
     </footer>
   </article>
 </template>
@@ -215,10 +241,6 @@ function isRunning(container: DockerContainer): boolean {
   border-top: 1px solid var(--color-border-1);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .mono {
   overflow-wrap: anywhere;

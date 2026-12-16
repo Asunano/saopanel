@@ -15,6 +15,9 @@ export interface AdminUser {
   updated_at: number
   last_login_at: number
   self?: boolean
+  // Set by an administrator reset with force_change; the server blocks every
+  // API except session/logout/self password change until the user clears it.
+  must_change_password?: boolean
 }
 
 export interface APIKeyInfo {
@@ -69,10 +72,45 @@ export async function updateUser(id: number, body: UpdateUserBody): Promise<Admi
   return res.user
 }
 
-export async function resetUserPassword(id: number, password: string): Promise<void> {
-  await request<{ ok: boolean }>(`/api/auth/users/${id}/password`, {
+export interface AdminPasswordResetBody {
+  // The acting administrator's own password, not the target user's.
+  current_password: string
+  password: string
+  force_change?: boolean
+}
+
+export interface AdminPasswordResetResult {
+  ok: boolean
+  user_id: number
+  sessions_revoked: number
+  force_change: boolean
+}
+
+export interface PasswordResetTokenResult {
+  ok: boolean
+  username: string
+  token: string
+  expires_at: number
+  expires_in: number
+}
+
+export async function resetUserPassword(
+  id: number,
+  body: AdminPasswordResetBody,
+): Promise<AdminPasswordResetResult> {
+  return request<AdminPasswordResetResult>(`/api/auth/users/${id}/password`, {
     method: 'POST',
-    body: JSON.stringify({ password }),
+    body: JSON.stringify(body),
+  })
+}
+
+export async function issuePasswordResetToken(
+  id: number,
+  currentPassword: string,
+): Promise<PasswordResetTokenResult> {
+  return request<PasswordResetTokenResult>(`/api/auth/users/${id}/password-reset-token`, {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword }),
   })
 }
 

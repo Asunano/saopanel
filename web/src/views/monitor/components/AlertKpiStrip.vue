@@ -7,7 +7,7 @@ import {
   type AlertEvent,
   type MonitorOverview,
 } from '../../../api/monitor'
-import { StatusTag, UiAlert, UiCard, UiSkeleton } from '../../../components/ui'
+import { UiAlert, UiCard, UiSkeleton, UiTag, statusColor } from '../../../components/ui'
 
 const props = defineProps<{ refreshKey: number }>()
 const overview = ref<MonitorOverview | null>(null)
@@ -82,7 +82,7 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <UiCard class="kpi-card" :bordered="false">
+  <UiCard class="kpi-card">
     <UiAlert v-if="error" type="error" title="告警摘要读取失败">{{ error }}</UiAlert>
     <UiSkeleton v-if="loading" :animation="true" />
     <div v-else class="kpi-strip">
@@ -90,10 +90,7 @@ watch(() => props.refreshKey, load)
         <span class="kpi-label">{{ item.label }}</span>
         <div class="kpi-value-row">
           <strong class="kpi-value">{{ item.value }}</strong>
-          <StatusTag
-            :tone="item.tone"
-            :text="item.state"
-          />
+          <UiTag size="small" :color="statusColor(item.tone)">{{ item.state }}</UiTag>
         </div>
         <span class="hint">{{ item.hint }}</span>
       </div>

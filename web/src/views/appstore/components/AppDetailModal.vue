@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { StatusTag, UiModal } from '../../../components/ui'
+import { UiDescriptions, UiModal, UiTag, statusColor } from '../../../components/ui'
 import type { AppView } from '../../../api/appstore'
 import type { StatusTone } from '../../../components/ui'
 
@@ -34,6 +34,25 @@ const capabilityText: Record<string, string> = {
 
 const tone = computed(() => stateTone[props.app?.state ?? ''] ?? 'neutral')
 const installed = computed(() => !!props.app && props.app.state !== 'not_installed')
+
+// Facts are a description table, not a page-specific grid: Arco's Descriptions
+// owns the label/value rhythm, the responsive column count and the borders.
+const facts = computed(() => {
+  const app = props.app
+  if (!app) return []
+  return [
+    { label: '运行方式', value: runtimeText[app.runtime] ?? app.runtime },
+    { label: '索引版本', value: `${app.version}-${app.build}` },
+    { label: '已安装版本', value: app.installed_version || '—' },
+    { label: '可更新', value: app.update_available ? '索引中有更新版本' : '已是最新' },
+    { label: '监听端口', value: app.ports.length ? app.ports.join(' / ') : '—' },
+    { label: '应用标识', value: app.id },
+    ...(app.image ? [{ label: '容器镜像', value: app.image }] : []),
+    ...(app.container_name ? [{ label: '容器名称', value: app.container_name }] : []),
+    ...(app.container_state ? [{ label: '容器状态', value: app.container_state }] : []),
+    ...(app.container_health ? [{ label: '健康检查', value: app.container_health }] : []),
+  ]
+})
 </script>
 
 <template>
@@ -46,51 +65,16 @@ const installed = computed(() => !!props.app && props.app.state !== 'not_install
     <template v-if="app">
       <div class="summary">
         <p>{{ app.summary || '暂无说明' }}</p>
-        <StatusTag :tone="tone" :text="stateText[app.state] ?? app.state" dot />
+        <UiTag size="small" :color="statusColor(tone)">
+          {{ stateText[app.state] ?? app.state }}
+        </UiTag>
       </div>
 
-      <dl class="facts">
-        <div>
-          <dt>运行方式</dt>
-          <dd>{{ runtimeText[app.runtime] ?? app.runtime }}</dd>
-        </div>
-        <div>
-          <dt>索引版本</dt>
-          <dd class="mono">{{ app.version }}-{{ app.build }}</dd>
-        </div>
-        <div>
-          <dt>已安装版本</dt>
-          <dd class="mono">{{ app.installed_version || '—' }}</dd>
-        </div>
-        <div>
-          <dt>可更新</dt>
-          <dd>{{ app.update_available ? '索引中有更新版本' : '已是最新' }}</dd>
-        </div>
-        <div>
-          <dt>监听端口</dt>
-          <dd class="mono">{{ app.ports.length ? app.ports.join(' / ') : '—' }}</dd>
-        </div>
-        <div>
-          <dt>应用标识</dt>
-          <dd class="mono">{{ app.id }}</dd>
-        </div>
-        <div v-if="app.image">
-          <dt>容器镜像</dt>
-          <dd class="mono">{{ app.image }}</dd>
-        </div>
-        <div v-if="app.container_name">
-          <dt>容器名称</dt>
-          <dd class="mono">{{ app.container_name }}</dd>
-        </div>
-        <div v-if="app.container_state">
-          <dt>容器状态</dt>
-          <dd class="mono">{{ app.container_state }}</dd>
-        </div>
-        <div v-if="app.container_health">
-          <dt>健康检查</dt>
-          <dd>{{ app.container_health }}</dd>
-        </div>
-      </dl>
+      <UiDescriptions
+        :data="facts"
+        :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }"
+        class="facts"
+      />
 
       <section v-if="installed && app.installed_version" class="section">
         <h3>版本关系</h3>
@@ -146,30 +130,7 @@ const installed = computed(() => !!props.app && props.app.state !== 'not_install
 }
 
 .facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--sp-12) var(--sp-16);
-  margin: var(--sp-16) 0 0;
-}
-
-.facts div {
-  min-width: 0;
-}
-
-.facts dt {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.facts dd {
-  margin: var(--sp-4) 0 0;
-  overflow-wrap: anywhere;
-  color: var(--color-text-1);
-  font-size: var(--fs-body);
-}
-
-.mono {
-  font-family: var(--font-mono);
+  margin-top: var(--sp-16);
 }
 
 .section {

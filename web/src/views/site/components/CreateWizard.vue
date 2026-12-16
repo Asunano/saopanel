@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 import { UiAlert, UiButton, UiModal, toast } from '../../../components/ui'
 import { previewSite, saveSite, SiteError, type Site } from '../../../api/site'
 import type { ManagedDatabase } from '../../../api/database'
@@ -29,6 +29,9 @@ const emit = defineEmits<{
 }>()
 
 const form = ref<SiteFormState>(newSiteForm())
+// A fixed modal frame is what keeps the footer put when the database branch or
+// the advanced disclosure grows: only the body scrolls, never the whole dialog.
+const modalStyle: CSSProperties = { height: 'min(760px, calc(100dvh - 48px))' }
 const attempted = ref(false)
 const idTouched = ref(false)
 const saving = ref(false)
@@ -50,6 +53,10 @@ const databaseBlocked = ref(false)
 const databaseFailure = ref<DatabaseFailure | null>(null)
 const createdSite = ref<Site | null>(null)
 let createdEmitted = false
+
+// The site type is the dialog's own tab strip; the tab list and the switch rule
+// live in siteForm.ts so the form's arithmetic stays testable without a DOM.
+// The copy drops the readonly marker Arco's items prop does not accept.
 
 const isEdit = computed(() => !!props.site?.created_at)
 const takenIds = computed(() => new Set(props.sites.map((site) => site.id)))
@@ -86,8 +93,7 @@ watch([() => form.value.domainsText, () => form.value.name], syncAutoId)
 function syncAutoId() {
   if (isEdit.value || idTouched.value) return
   const domains = parseDomains(form.value.domainsText)
-  const source = domains[0] || form.value.name.trim()
-  const next = nextSiteId(source, takenIds.value)
+  const next = nextSiteId(domains[0] || form.value.name.trim(), takenIds.value)
   if (form.value.id !== next) form.value = { ...form.value, id: next }
 }
 
@@ -99,9 +105,7 @@ function validateForSubmit(): boolean {
   return Object.keys(validation.value).length === 0
 }
 
-function validateDatabaseForSubmit(): boolean {
-  return databaseFlow.value?.validate() ?? true
-}
+const databaseValid = () => databaseFlow.value?.validate() ?? true
 
 function errorText(error: unknown): string {
   return error instanceof SiteError ? `${error.code}: ${error.message}` : String(error)
@@ -123,7 +127,7 @@ async function preview() {
 }
 
 async function submit() {
-  if (createdSite.value || !validateForSubmit() || !validateDatabaseForSubmit()) return
+  if (createdSite.value || !validateForSubmit() || !databaseValid()) return
   saving.value = true
   formError.value = ''
   let closeAfter = false
@@ -199,7 +203,9 @@ function close() {
   <UiModal
     :visible="visible"
     :title="isEdit ? `编辑站点：${site?.name || site?.id || ''}` : '新建站点'"
-    :width="720"
+    :width="880"
+    title-align="center"
+    :modal-style="modalStyle"
     @cancel="close"
   >
     <div class="dialog-body">
@@ -220,17 +226,21 @@ function close() {
           :web-root="webRoot"
           :conf-dir="confDir"
           @id-input="onIdInput"
-        />
-
-        <SiteDatabaseFields
-          v-if="!isEdit"
-          ref="databaseFlow"
-          :visible="visible"
-          :site-id="form.id"
-          @blocked-change="databaseBlocked = $event"
-          @failure="databaseFailure = $event"
-          @clear="databaseFailure = null"
-        />
+        >
+          <!-- The optional database branch sits where the field order puts it:
+             after the certificate row, before the runtime-specific one. -->
+          <template #database>
+            <SiteDatabaseFields
+              v-if="!isEdit"
+              ref="databaseFlow"
+              :visible="visible"
+              :site-id="form.id"
+              @blocked-change="databaseBlocked = $event"
+              @failure="databaseFailure = $event"
+              @clear="databaseFailure = null"
+            />
+          </template>
+        </SiteFormFields>
       </div>
 
       <SiteDatabaseOutcome
@@ -253,11 +263,19 @@ function close() {
           </div>
         </template>
         <template v-else>
-          <span class="footer-hint">保存后校验配置并 reload nginx；失败自动回滚。</span>
-          <div class="footer-actions">
-            <UiButton :loading="previewing" :disabled="saving" @click="preview">
+          <div class="footer-rules">
+            <span class="footer-hint">保存后校验配置并 reload nginx；失败自动回滚。</span>
+            <UiButton
+              type="text"
+              size="small"
+              :loading="previewing"
+              :disabled="saving"
+              @click="preview"
+            >
               预览配置
             </UiButton>
+          </div>
+          <div class="footer-actions">
             <UiButton :disabled="saving || previewing" @click="close">取消</UiButton>
             <UiButton
               type="primary"
@@ -302,6 +320,13 @@ function close() {
   gap: var(--sp-16);
 }
 
+.footer-rules {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
 .footer-hint {
   min-width: 0;
   color: var(--color-text-3);
@@ -319,6 +344,11 @@ function close() {
     align-items: stretch;
     flex-direction: column;
     gap: var(--sp-8);
+  }
+
+  .footer-rules {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .footer-actions {

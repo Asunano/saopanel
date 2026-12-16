@@ -58,10 +58,9 @@ function submit() {
     <UiAlert type="info" title="压缩在面板的临时目录完成，再原子替换目标文件">
       已选择 {{ count }} 项。符号链接会被跳过并计入结果。
     </UiAlert>
-    <div class="field">
-      <label class="label" for="file-compress-format">格式</label>
+    <div class="field" role="group" aria-labelledby="file-compress-format-label">
+      <span id="file-compress-format-label" class="label">格式</span>
       <UiSelect
-        id="file-compress-format"
         class="select"
         :model-value="format"
         :options="formats"

@@ -49,7 +49,7 @@ export const SCROLLBAR = { size: 8, radius: 4 } as const
 // times or more becomes one of these, so "220px" cannot drift to "224px" in one
 // page. Values are the ones the panel already used — this scale is a snapshot,
 // not an aspiration.
-export const SIZE = [18, 64, 120, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360, 420, 480, 560] as const
+export const SIZE = [18, 20, 48, 64, 96, 120, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300, 320, 360, 420, 480, 560] as const
 
 // The stacking ladder. Every value here already existed in the stylesheets; the
 // names make a new z-index a decision about the layer it joins, and keep the
@@ -78,9 +78,9 @@ export const Z = {
 // invents: a floating surface picks a rung, and dark mode re-points the rungs in
 // styles.css instead of every component carrying its own rgba.
 export const SHADOW = {
-  card: '0 1px 2px rgba(0, 0, 0, 0.04)',
-  cardHover: '0 10px 28px rgba(0, 0, 0, 0.08)',
-  raised: '0 2px 8px rgba(0, 0, 0, 0.12)',
+  card: '0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06)',
+  cardHover: '0 6px 18px rgba(16, 24, 40, 0.08), 0 1px 3px rgba(16, 24, 40, 0.05)',
+  raised: '0 2px 8px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04)',
   tooltip: '0 8px 24px rgba(0, 0, 0, 0.14)',
   menu: '0 10px 28px rgba(0, 0, 0, 0.12)',
   overlay: '0 18px 48px rgba(0, 0, 0, 0.18)',

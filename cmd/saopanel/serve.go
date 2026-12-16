@@ -12,22 +12,21 @@ import (
 
 	"saopanel/internal/api"
 	"saopanel/internal/auth"
+	"saopanel/internal/bff"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/audit"
+	"saopanel/internal/core/dbpassword"
+	"saopanel/internal/core/dockerregistry"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/nodehub"
 	"saopanel/internal/core/policy"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/core/rt"
 	"saopanel/internal/core/sse"
+	"saopanel/internal/core/sshtargets"
 	"saopanel/internal/core/store"
 	"saopanel/internal/core/supervisor"
-	"saopanel/internal/jobs"
 	aipkg "saopanel/internal/modules/ai"
-	appstorepkg "saopanel/internal/modules/appstore"
-	cronpkg "saopanel/internal/modules/cron"
-	databasepkg "saopanel/internal/modules/database"
-	sitepkg "saopanel/internal/modules/site"
 	terminalpkg "saopanel/internal/modules/terminal"
 	"saopanel/internal/paths"
 	"saopanel/internal/selfbackup"
@@ -38,11 +37,18 @@ import (
 // app is everything serve() needs that outlives a single request.
 type app struct {
 	reg     *registry.Registry
+	nodeReg *nodehub.Registry
 	hub     *nodehub.Hub
+	// tunnel is the P8-3 data-plane endpoint. The BFF routes a node to it when
+	// the node has a live tunnel and falls back to loopback otherwise.
+	tunnel *nodehub.TunnelHub
+	// bff is the one outbound agent client every node-scoped handler uses. It
+	// carries the P8-4 writer-lease guard; leases is its in-memory state.
+	bff     *bff.Client
+	leases  *bff.LeaseKeeper
 	db      *store.DB
 	writer  *writer.Writer
 	auth    *auth.Service
-	jobs    *jobs.Service
 	sup     *supervisor.Supervisor
 	streams *sse.Hub
 	appr    *approval.Service
@@ -53,15 +59,23 @@ type app struct {
 	// pol is the live allowlist: invoke enforces module root declarations
 	// against it, so it must be the same instance the file module uses.
 	pol *policy.Policy
+	// ssh owns the external SSH targets and their live terminal sessions.
+	ssh *sshtargets.Service
 	// audit is closed before the writer and the database it reads.
 	audit *audit.SQLSink
 }
 
-// close releases services in reverse dependency order: jobs first (they write),
-// then the writer, then the database they both use.
+// close releases services in reverse dependency order: held writer leases
+// first (they need the database), then the audit sink (it reads), then the
+// writer, then the database they both use.
 func (a *app) close() {
-	if a.jobs != nil {
-		a.jobs.Shutdown()
+	if a.ssh != nil {
+		a.ssh.CloseAll("panel_shutdown")
+	}
+	if a.leases != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		a.leases.ReleaseAll(ctx)
+		cancel()
 	}
 	if a.audit != nil {
 		a.audit.Close()
@@ -92,7 +106,7 @@ func serve(b *boot) error {
 	}
 	// A restore must be able to tell that this process owns the database. The
 	// heartbeat is portable; the PID file adds a hard check on Unix.
-	if stopHeartbeat, err := selfbackup.MarkRunning(paths.State()); err != nil {
+	if stopHeartbeat, err := selfbackup.MarkRunning(paths.State(), b.cfg.Panel.ID); err != nil {
 		b.logger.Warn("panel liveness marker unavailable", "err", err)
 	} else {
 		defer stopHeartbeat()
@@ -116,8 +130,7 @@ func (b *boot) logStarted(a *app) {
 		"tools", len(a.reg.ToolNames()),
 		"heartbeat", a.hub.Heartbeat(), "offline_after", a.hub.OfflineAfter(),
 		"profile", b.prof.Name, "sample_every", b.prof.SampleEvery, "ring_points", b.prof.RingPoints,
-		"gate", b.gateState(),
-		"jobs_isolation", a.jobs.Isolation())
+		"gate", b.gateState())
 }
 
 // newApp wires the long-lived services in dependency order.
@@ -126,36 +139,46 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	backfillSiteState(ctx, b, c)
 	reg, aiDeps, streams, err := buildSecurityAwareModules(b, c)
 	if err != nil {
 		c.close()
 		return nil, err
 	}
 
-	hub, err := newHub(b, reg)
+	nodeReg, err := newNodeRegistry(ctx, b, c.db)
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	tunnelHub := newNodeTunnelHub(b, nodeReg)
+	hub, err := newHub(b, reg, nodeReg, tunnelHub)
 	if err != nil {
 		c.close()
 		return nil, err
 	}
 	rt.Go("nodehub.sweep", func(context.Context) { hub.SweepLoop(ctx) })
 
-	a := &app{reg: reg, hub: hub, db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol, audit: c.audit}
+	bffClient, leaseKeeper, err := newBFF(b, tunnelHub, nodeReg)
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	// SIGHUP is always consumed; without an mTLS client it is a logged no-op,
+	// so `systemctl reload` cannot become a restart-by-signal.
+	watchMTLSReload(ctx, bffClient, b.logger)
+
+	a := &app{reg: reg, hub: hub, tunnel: tunnelHub, bff: bffClient, leases: leaseKeeper,
+		db: c.db, writer: c.w, streams: streams, appr: c.appr, pol: c.pol, audit: c.audit,
+		ssh: c.ssh}
 	a.invoker = *invoke.NewDispatcher(reg, b.logger, c.appr, c.pol)
 	wireAI(b, c, reg, a, aiDeps)
+	wireAIAgentLink(reg, hub, bffClient)
 	a.sup = supervisor.New(supervisor.Options{Logger: b.logger, Registry: reg})
 	if err := a.startModules(ctx, b); err != nil {
 		a.close()
 		return nil, err
 	}
-	if err := a.startMaintenance(ctx, b, c); err != nil {
-		a.close()
-		return nil, err
-	}
-	if err := a.startBackground(ctx, b, c); err != nil {
-		a.close()
-		return nil, err
-	}
+	a.startBackground(ctx, b, c)
 
 	if err := a.wireAuth(ctx, b, c.db); err != nil {
 		a.close()
@@ -169,7 +192,7 @@ func newApp(ctx context.Context, b *boot) (*app, error) {
 	return a, nil
 }
 
-func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {
+func newHub(b *boot, reg *registry.Registry, nodes *nodehub.Registry, tunnels *nodehub.TunnelHub) (*nodehub.Hub, error) {
 	devToken := ""
 	if b.devMode {
 		devToken = "dev"
@@ -180,6 +203,8 @@ func newHub(b *boot, reg *registry.Registry) (*nodehub.Hub, error) {
 		DevToken:    devToken,
 		SampleEvery: b.prof.SampleEvery,
 		RingPoints:  b.prof.RingPoints,
+		Registry:    nodes,
+		Tunnels:     tunnels,
 	})
 	if err := hub.RegisterTools(reg); err != nil {
 		return nil, err
@@ -219,16 +244,35 @@ func (a *app) startModules(ctx context.Context, b *boot) error {
 // newServer builds the HTTP server. Timeouts are deliberate: a panel on a slow
 // uplink must still answer /healthz, and an idle keep-alive must not pin memory.
 func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *http.Server {
+	layout := paths.Under(b.dataDir)
+	dbPasswords, err := dbpassword.Open(layout.DatabasePasswordKey(), layout.DatabasePasswordStore())
+	if err != nil {
+		// A panel whose key/store cannot be opened still serves: reveals answer
+		// 503 and new passwords are simply not retained, which is better than
+		// refusing to start the whole console.
+		b.logger.Error("database password store unavailable", "err", err)
+		dbPasswords = nil
+	}
 	return &http.Server{
 		Handler: api.New(api.Options{
-			Logger:             b.logger,
-			Version:            Version,
-			Commit:             Commit,
-			DataDir:            b.dataDir,
-			DB:                 a.db,
-			Invoker:            &a.invoker,
-			Approvals:          a.appr,
-			Nodes:              a.hub,
+			Logger:      b.logger,
+			Version:     Version,
+			Commit:      Commit,
+			DataDir:     b.dataDir,
+			DB:          a.db,
+			DBPasswords: dbPasswords,
+			ClientKeys:  a.nodeReg,
+			Invoker:     &a.invoker,
+			Approvals:   a.appr,
+			Nodes:       a.hub,
+			BFF:         a.bff,
+			Docker: &api.DockerPolicy{
+				Enabled:           b.cfg.DockerEnabled() && !a.reg.IsDisabled("docker"), // disabled_modules closes v1 too
+				AllowAll:          b.cfg.Docker.AllowAllContainers,
+				AllowedContainers: append([]string{}, b.cfg.Docker.AllowedContainers...),
+			},
+			Registries:         dockerregistry.New(a.db.SQL(), paths.DockerRegistryKey()),
+			SSH:                a.ssh,
 			Modules:            a.reg,
 			Auth:               a.auth,
 			Limiter:            auth.NewLimiter(auth.WithLockout(b.cfg.LoginLockDuration())),
@@ -237,12 +281,14 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 			TrustedProxies:     b.cfg.Security.TrustedProxies,
 			DevMode:            b.devMode,
 			Agent:              http.HandlerFunc(a.hub.HandleWS),
+			Tunnel:             http.HandlerFunc(a.tunnel.HandleTunnel),
 			Gate:               b.entrance,
-			Jobs:               a.jobs,
 			Streams:            a.streams,
 			SPA:                a.ui.Handler(),
 			Activity:           activity,
 			PanelTLS:           b.panelTLSStatus,
+			PanelListen:        b.listen,
+			PanelID:            b.cfg.Panel.ID,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -251,45 +297,9 @@ func (b *boot) newServer(ctx context.Context, a *app, activity *atomic.Int64) *h
 	}
 }
 
-// handOverQueue gives the modules that need the queue a reference to it. The
-// modules are built before the queue is, so this is the second half of their
-// wiring: the app store installs through it, the cron scheduler runs through it.
-func handOverQueue(ctx context.Context, reg *registry.Registry, svc *jobs.Service) {
-	if mod, ok := reg.Get(appstorepkg.Name); ok {
-		if am, ok := mod.(*appstorepkg.Module); ok {
-			am.SetJobs(svc)
-			am.StartBoot(ctx)
-		}
-	}
-	if mod, ok := reg.Get(cronpkg.Name); ok {
-		if cm, ok := mod.(*cronpkg.Module); ok {
-			cm.SetJobs(svc)
-		}
-	}
-	if mod, ok := reg.Get(sitepkg.Name); ok {
-		if sm, ok := mod.(*sitepkg.Module); ok {
-			sm.SetJobs(svc)
-		}
-	}
-	if mod, ok := reg.Get(databasepkg.Name); ok {
-		if dm, ok := mod.(*databasepkg.Module); ok {
-			dm.SetJobs(svc)
-		}
-	}
-	if smod, ok := reg.Get(sitepkg.Name); ok {
-		if sm, ok := smod.(*sitepkg.Module); ok {
-			if dmod, ok := reg.Get(databasepkg.Name); ok {
-				if dm, ok := dmod.(*databasepkg.Module); ok {
-					sm.SetDatabaseBackups(dm)
-				}
-			}
-		}
-	}
-}
-
 // handOverNode gives the modules that speak to the node its link. The node hub
-// registers tool providers and is created after the modules, so this is the
-// same second-half wiring the queue gets.
+// registers tool providers and is created after the modules, so this is
+// second-half wiring.
 func handOverNode(reg *registry.Registry, hub *nodehub.Hub) {
 	if mod, ok := reg.Get(aipkg.Name); ok {
 		if am, ok := mod.(*aipkg.Module); ok {
@@ -297,14 +307,7 @@ func handOverNode(reg *registry.Registry, hub *nodehub.Hub) {
 		}
 	}
 	wireSecurityNode(reg, hub)
-	wireRedisNode(reg, hub)
 	wireDockerNode(reg, hub)
-	wireTakeoverNode(reg, hub)
-	if mod, ok := reg.Get(sitepkg.Name); ok {
-		if sm, ok := mod.(*sitepkg.Module); ok {
-			sm.SetAgent(hub)
-		}
-	}
 	if mod, ok := reg.Get(terminalpkg.Name); ok {
 		if tm, ok := mod.(*terminalpkg.Module); ok {
 			tm.SetDialer(terminalDialer{hub: hub})

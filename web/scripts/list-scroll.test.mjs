@@ -22,7 +22,9 @@ test('ListPage gives tables a readable floor inside a local scroller', () => {
 
 test('database engine chips wrap on narrow screens', () => {
   const page = read('src/views/database/index.vue')
-  assert.match(page, /\.chips\s*\{[\s\S]*?flex-wrap:\s*wrap;/)
+  // The chips share a wrapping block with the advanced body; the selector list
+  // may grow, but the wrap must stay on the chips themselves.
+  assert.match(page, /\.chips[^{}]*\{[\s\S]*?flex-wrap:\s*wrap;/)
 })
 
 test('site list keeps runtime categories outside the table card', () => {

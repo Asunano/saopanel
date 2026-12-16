@@ -1,22 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, type ComponentPublicInstance } from 'vue'
 import { useShellOverlay } from '../../composables/useShellOverlay'
-import ShellIcon from './ShellIcon.vue'
+import { UiButton, UiIcon } from '../ui'
 
 const props = withDefaults(
-  defineProps<{ open: boolean; title: string; ariaLabel?: string }>(),
+  defineProps<{ open: boolean; title: string; ariaLabel?: string; 'aria-label'?: string }>(),
   { ariaLabel: '' },
 )
 const emit = defineEmits<{ close: [] }>()
 
 const panel = ref<HTMLElement | null>(null)
-const closeButton = ref<HTMLButtonElement | null>(null)
+// A template ref on UiButton is the wrapper's instance, not the DOM node: the
+// instance's root element is the <button> Arco renders.
+const closeButton = ref<ComponentPublicInstance | null>(null)
 
 useShellOverlay({
   active: () => props.open,
   container: panel,
   onClose: () => emit('close'),
-  initialFocus: () => closeButton.value,
+  initialFocus: () => closeButton.value?.$el as HTMLElement | null,
 })
 </script>
 
@@ -34,15 +36,17 @@ useShellOverlay({
         >
           <header class="shell-drawer-head">
             <h2 class="shell-drawer-title">{{ title }}</h2>
-            <button
+            <UiButton
               ref="closeButton"
-              type="button"
-              class="shell-drawer-close"
+              type="text"
+              size="small"
               aria-label="关闭"
               @click="emit('close')"
             >
-              <ShellIcon name="close" :size="18" />
-            </button>
+              <template #icon>
+                <UiIcon name="close" :size="18" />
+              </template>
+            </UiButton>
           </header>
           <div class="shell-drawer-body">
             <slot />
@@ -95,6 +99,7 @@ useShellOverlay({
 .shell-drawer-foot {
   border-top: 1px solid var(--color-border-2);
   border-bottom: 0;
+  padding-bottom: calc(var(--sp-16) + env(safe-area-inset-bottom));
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
@@ -104,24 +109,6 @@ useShellOverlay({
   flex: 1;
   font-size: var(--fs-section);
   font-weight: 600;
-}
-
-.shell-drawer-close {
-  display: grid;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-2);
-  cursor: pointer;
-}
-
-.shell-drawer-close:hover {
-  background: var(--color-fill-2);
-  color: var(--color-text-1);
 }
 
 .shell-drawer-body {

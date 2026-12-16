@@ -1,26 +1,28 @@
 <script setup lang="ts">
+// The compose workspace shell (P10 T10). Left master list, right detail; the
+// selected project is remembered in localStorage and falls back to the first
+// row when it disappears. Docker actions stay here so the panes are presentational.
 import { computed, onMounted, ref } from 'vue'
 import {
-  composeAction,
+  applyCompose,
   describeDockerError,
+  getDockerComposeStorage,
   listComposeProjects,
   type DockerComposeProject,
-  type DockerComposeResult,
+  type DockerComposeStorage,
 } from '../../../api/docker'
+import { UiAlert, UiButton, UiEmpty, UiTag, toast } from '../../../components/ui'
 import {
-  Toolbar,
-  UiAlert,
-  UiButton,
-  UiEmpty,
-  UiInput,
-  UiTag,
-  toast,
-} from '../../../components/ui'
-import { containerState } from '../format'
+  loadComposeSelection,
+  saveComposeSelection,
+} from '../composeSelection'
+import ComposeDetail from './ComposeDetail.vue'
 import ComposeEditorModal from './ComposeEditorModal.vue'
 import ComposeLogsModal from './ComposeLogsModal.vue'
+import ComposeMasterList from './ComposeMasterList.vue'
 import ComposeRemoveModal from './ComposeRemoveModal.vue'
-import DockerConfirmModal from './DockerConfirmModal.vue'
+import ComposeTemplateGallery from './ComposeTemplateGallery.vue'
+import DockerNote from './DockerNote.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
@@ -28,50 +30,53 @@ const projects = ref<DockerComposeProject[]>([])
 const loading = ref(false)
 const error = ref('')
 const search = ref('')
-const busyProject = ref('')
-const lastResult = ref<DockerComposeResult | null>(null)
+const storage = ref<DockerComposeStorage | null>(null)
+const storageError = ref('')
+const selectedName = ref(loadComposeSelection())
+const mobileDetail = ref(false)
+const applyBusy = ref('')
 
 const editorVisible = ref(false)
-const editorTarget = ref<DockerComposeProject | null>(null)
+const createTemplate = ref('')
+const templateVisible = ref(false)
 const logsVisible = ref(false)
 const logsProject = ref('')
 const removeVisible = ref(false)
 const removeProject = ref('')
 
-const confirmVisible = ref(false)
-const confirmTarget = ref<DockerComposeProject | null>(null)
-const confirmAction = ref<'up' | 'down'>('up')
-const confirmError = ref('')
-
-const filtered = computed(() => {
-  const needle = search.value.trim().toLowerCase()
-  if (!needle) return projects.value
-  return projects.value.filter((project) =>
-    [project.name, ...(project.services ?? []), ...(project.containers ?? []).map((c) => c.name)]
-      .some((value) => value.toLowerCase().includes(needle)),
-  )
+const selectedProject = computed(
+  () => projects.value.find((project) => project.name === selectedName.value) ?? null,
+)
+const selectedSource = computed(() => {
+  const source = selectedProject.value?.storage_source
+  if (source === 'custom') return '自定义目录'
+  if (source === 'default') return '默认目录'
+  return ''
 })
+const selectedIsCustom = computed(() => selectedProject.value?.storage_source === 'custom')
 
-const confirmDescription = computed(() => {
-  const project = confirmTarget.value?.name ?? ''
-  if (confirmAction.value === 'up') {
-    return (
-      `启动 Compose 项目 ${project} 内已停止的成员。不会创建、重建或删除任何容器，` +
-      '也不会改动网络和卷；成员之间没有依赖顺序保证。请输入项目名确认。'
-    )
+async function loadStorage() {
+  storageError.value = ''
+  try {
+    storage.value = await getDockerComposeStorage()
+  } catch (e) {
+    storageError.value = describeDockerError(e)
   }
-  return (
-    `停止 Compose 项目 ${project} 内运行中的成员。不会删除容器、网络或卷，不会重建，` +
-    '也没有依赖顺序保证。请输入项目名确认。'
-  )
-})
+}
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await listComposeProjects()
-    projects.value = result.projects ?? []
+    projects.value = (await listComposeProjects()).projects ?? []
+    const names = new Set(projects.value.map((project) => project.name))
+    let next = selectedName.value
+    if (!next || !names.has(next)) {
+      const saved = loadComposeSelection()
+      next = names.has(saved) ? saved : (projects.value[0]?.name ?? '')
+    }
+    selectedName.value = next
+    if (next) saveComposeSelection(next)
   } catch (e) {
     error.value = describeDockerError(e)
   } finally {
@@ -79,286 +84,202 @@ async function load() {
   }
 }
 
-function openConfirm(project: DockerComposeProject, action: 'up' | 'down') {
-  confirmTarget.value = project
-  confirmAction.value = action
-  confirmError.value = ''
-  confirmVisible.value = true
-}
-
-async function submitConfirm(_force: boolean, typedValue: string) {
-  const project = confirmTarget.value
-  if (!project || busyProject.value) return
-  busyProject.value = project.name
-  confirmError.value = ''
-  try {
-    const result = await composeAction(project.name, confirmAction.value, typedValue)
-    lastResult.value = result
-    const changed = (result.started?.length ?? 0) + (result.stopped?.length ?? 0)
-    if (result.failed?.length) {
-      toast.warning(`Compose 操作完成 ${changed} 个，失败 ${result.failed.length} 个`)
-    } else {
-      toast.success(`Compose 操作完成，共变更 ${changed} 个成员`)
-    }
-    confirmVisible.value = false
-    confirmTarget.value = null
-    await load()
-    emit('changed')
-  } catch (e) {
-    confirmError.value = describeDockerError(e)
-    toast.error(`Compose 操作失败：${describeDockerError(e)}`)
-  } finally {
-    busyProject.value = ''
-  }
-}
-
-function resultText(result: DockerComposeResult): string {
-  const parts: string[] = []
-  if (result.started?.length) parts.push(`启动 ${result.started.join('、')}`)
-  if (result.stopped?.length) parts.push(`停止 ${result.stopped.join('、')}`)
-  if (result.failed?.length) parts.push(`失败 ${result.failed.join('、')}`)
-  return parts.join('；') || '没有成员需要变更'
+function selectProject(project: DockerComposeProject) {
+  selectedName.value = project.name
+  saveComposeSelection(project.name)
+  mobileDetail.value = true
 }
 
 function openCreate() {
-  editorTarget.value = null
+  createTemplate.value = ''
   editorVisible.value = true
 }
 
-function openEdit(project: DockerComposeProject) {
-  editorTarget.value = project
+function openTemplate(id: string) {
+  createTemplate.value = id
   editorVisible.value = true
 }
 
-function openLogs(project: DockerComposeProject) {
-  logsProject.value = project.name
+function openLogs() {
+  if (!selectedProject.value) return
+  logsProject.value = selectedProject.value.name
   logsVisible.value = true
 }
 
-function openRemove(project: DockerComposeProject) {
-  removeProject.value = project.name
+function openRemove() {
+  if (!selectedProject.value) return
+  removeProject.value = selectedProject.value.name
   removeVisible.value = true
 }
 
-onMounted(load)
+async function applySelected() {
+  const project = selectedProject.value
+  if (!project || applyBusy.value) return
+  applyBusy.value = project.name
+  try {
+    await applyCompose(project.name)
+    toast.success(`已应用 ${project.name} 的存储文件（up -d）`)
+    await afterAction()
+  } catch (e) {
+    toast.error(`应用 Compose 文件失败：${describeDockerError(e)}`)
+  } finally {
+    applyBusy.value = ''
+  }
+}
+
+async function afterAction() {
+  await load()
+  emit('changed')
+}
+
+onMounted(() => {
+  void load()
+  void loadStorage()
+})
 </script>
 
 <template>
   <DockerWorkSurface>
-    <Toolbar aria-label="Compose 工具栏">
-      <template #start>
-        <span class="hint">{{ filtered.length }} 个项目已加载</span>
-      </template>
-      <template #end>
-        <UiInput
-          v-model="search"
-          allow-clear
-          placeholder="搜索项目、服务或容器"
-          class="search"
-        />
-        <UiButton type="primary" @click="openCreate">新建项目</UiButton>
-        <UiButton :loading="loading" @click="load">刷新</UiButton>
-      </template>
-    </Toolbar>
-
-    <UiAlert type="info" title="面板托管的项目与只识别的项目">
-      面板可以保存 compose 文件并 <code>up -d</code>（重建有变化的服务），也可以删除整个项目；
-      带 <code>compose.project</code> 标签但不由面板托管的项目只能按成员启停。
-    </UiAlert>
-
-    <UiAlert v-if="error" type="error" title="读取 Compose 项目失败">
-      {{ error }}
+    <DockerNote title="面板托管的项目与只识别的项目">
+      <p>
+        面板可以保存 compose 文件（可只保存）并应用 <code>up -d</code>（重建有变化的服务），
+        也可以删除整个项目；带 <code>compose.project</code> 标签但不由面板托管的项目只能按成员启停。
+      </p>
+      <p v-if="storage">
+        默认项目目录：<code>{{ storage.compose_root }}/&lt;项目名&gt;</code>；
+        自定义项目使用项目详情中的实际目录，Docker data-root 在
+        <code>{{ storage.data_root }}</code>。
+      </p>
+    </DockerNote>
+    <UiAlert v-if="!storage && storageError" type="warning" title="未能读取 Compose 默认存储位置">
+      {{ storageError }}
       <template #action>
-        <UiButton size="small" @click="load">重试</UiButton>
+        <UiButton size="small" @click="loadStorage">重试</UiButton>
       </template>
     </UiAlert>
 
-    <UiAlert
-      v-if="lastResult"
-      :type="lastResult.failed?.length ? 'warning' : 'success'"
-      :title="`${lastResult.project} · ${lastResult.action}`"
-      closable
-      @close="lastResult = null"
-    >
-      {{ resultText(lastResult) }}
-    </UiAlert>
+    <div class="compose-split" :class="{ 'show-detail': mobileDetail }">
+      <ComposeMasterList
+        class="master-pane"
+        :projects="projects"
+        :selected="selectedName"
+        :loading="loading"
+        :error="error"
+        :search="search"
+        @update:search="search = $event"
+        @select="selectProject"
+        @create="openCreate"
+        @templates="templateVisible = true"
+        @refresh="load"
+      />
 
-    <div class="surface-scroll">
-      <UiEmpty v-if="!loading && !error && !filtered.length" description="还没有 Compose 项目">
-        <p class="hint">
-          新建项目会保存一份 compose 文件并由 agent 启动；带 com.docker.compose.project
-          标签的容器也会出现在这里。
+      <div v-if="selectedProject" class="detail-pane">
+        <p class="storage-line">
+          <span class="storage-label">存储位置</span>
+          <code>{{ selectedProject.working_dir || '未返回 working_dir' }}</code>
+          <UiTag v-if="selectedSource" size="small" color="gray">{{ selectedSource }}</UiTag>
+          <span v-if="selectedIsCustom && selectedProject.default_dir" class="hint">
+            默认目录 {{ selectedProject.default_dir }}
+          </span>
         </p>
-      </UiEmpty>
-
-      <div v-else class="projects">
-        <article v-for="project in filtered" :key="project.name" class="project">
-        <div class="project-head">
-          <div class="project-title">
-            <div class="name-row">
-              <strong class="mono">{{ project.name }}</strong>
-              <UiTag :color="project.containers_stopped ? 'orange' : 'green'" size="small">
-                {{ project.containers_running }}/{{ project.containers_total }} 运行
-              </UiTag>
-              <UiTag size="small" color="gray">{{ project.services.length }} 个服务</UiTag>
-            </div>
-            <span v-if="project.working_dir" class="hint mono">{{ project.working_dir }}</span>
-            <div v-if="project.config_files?.length" class="tags">
-              <UiTag v-for="file in project.config_files" :key="file" size="small" color="arcoblue">
-                {{ file }}
-              </UiTag>
-            </div>
-          </div>
-          <div class="actions">
-            <UiButton
-              size="small"
-              :loading="busyProject === project.name"
-              :disabled="!!busyProject"
-              @click="openConfirm(project, 'up')"
-            >
-              启动项目（up）
-            </UiButton>
-            <UiButton
-              size="small"
-              status="danger"
-              :loading="busyProject === project.name"
-              :disabled="!!busyProject"
-              @click="openConfirm(project, 'down')"
-            >
-              停止项目（down）
-            </UiButton>
-            <template v-if="project.panel_managed">
-              <UiButton size="small" @click="openEdit(project)">编辑文件</UiButton>
-              <UiButton size="small" @click="openLogs(project)">日志</UiButton>
-              <UiButton size="small" status="danger" @click="openRemove(project)">删除项目</UiButton>
-            </template>
-          </div>
-        </div>
-
-        <ul class="members">
-          <li v-for="member in project.containers" :key="member.id" class="member">
-            <UiTag :color="containerState(member.state).color" size="small">
-              {{ containerState(member.state).label }}
-            </UiTag>
-            <span class="service">{{ member.service || '未标记服务' }}</span>
-            <span class="mono">{{ member.name }}</span>
-          </li>
-        </ul>
-        </article>
+        <UiAlert
+          v-if="selectedProject.warnings?.length"
+          type="warning"
+          title="风险提示（不会阻止保存）"
+        >
+          <ul class="risk-list">
+            <li v-for="item in selectedProject.warnings" :key="item">{{ item }}</li>
+          </ul>
+        </UiAlert>
+        <ComposeDetail
+          class="detail-body"
+          :project="selectedProject"
+          :apply-busy="applyBusy === selectedProject.name"
+          @changed="afterAction"
+          @back="mobileDetail = false"
+          @apply="applySelected"
+          @logs="openLogs"
+          @remove="openRemove"
+        />
       </div>
+      <UiEmpty v-else class="detail-pane" description="从左侧选择一个 Compose 项目">
+        <p class="hint">还没有项目时，可以先新建项目，或从“编排模板”的示例片段开始。</p>
+      </UiEmpty>
     </div>
   </DockerWorkSurface>
 
   <ComposeEditorModal
     v-model:visible="editorVisible"
-    :project="editorTarget"
-    @saved="load(); emit('changed')"
+    :project="null"
+    :template-id="createTemplate"
+    @saved="afterAction"
   />
-
+  <ComposeTemplateGallery
+    v-model:visible="templateVisible"
+    @select="openTemplate"
+  />
   <ComposeLogsModal v-model:visible="logsVisible" :project="logsProject" />
-
   <ComposeRemoveModal
     v-model:visible="removeVisible"
     :project="removeProject"
-    @removed="load(); emit('changed')"
-  />
-
-  <DockerConfirmModal
-    v-model:visible="confirmVisible"
-    :title="confirmAction === 'up' ? '启动 Compose 项目' : '停止 Compose 项目'"
-    :expected="confirmTarget?.name ?? ''"
-    :description="confirmDescription"
-    :confirm-label="confirmAction === 'up' ? '启动已停止成员' : '停止运行中成员'"
-    :danger="confirmAction === 'down'"
-    :busy="!!busyProject"
-    :error="confirmError"
-    @confirm="submitConfirm"
+    @removed="afterAction"
   />
 </template>
 
 <style scoped>
-.project-head,
-.project-title,
-.name-row,
-.actions,
-.tags,
-.members,
-.member {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-8);
-}
-
-.search {
-  width: var(--size-300);
-}
-
-.projects {
-  display: flex;
-  flex-direction: column;
+.compose-split {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(var(--size-260), var(--size-320)) minmax(0, 1fr);
   gap: var(--sp-12);
 }
 
-.surface-scroll {
+.master-pane,
+.detail-pane {
+  min-width: 0;
+  min-height: 0;
+}
+
+.detail-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
 }
 
-.project {
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
-}
-
-.project-head {
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.project-title {
+.storage-line {
+  display: flex;
   min-width: 0;
-  flex: 1 1 var(--size-420);
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.name-row,
-.tags,
-.members,
-.member {
+  flex-wrap: wrap;
   align-items: center;
-}
-
-.actions {
-  justify-content: flex-end;
-}
-
-.members {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--sp-4);
-  margin: var(--sp-12) 0 0;
-  padding: var(--sp-8) 0 0;
-  border-top: 1px solid var(--color-border-1);
-  list-style: none;
-}
-
-.member {
-  padding: var(--sp-4) 0;
-}
-
-.service {
-  min-width: var(--size-120);
-  color: var(--color-text-2);
+  gap: var(--sp-4) var(--sp-8);
+  margin: 0;
+  color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
 
-.mono {
+.storage-label {
+  flex: 0 0 auto;
+}
+
+.storage-line code {
+  min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
+}
+
+.risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding-left: var(--sp-16);
 }
 
 .hint {
@@ -368,13 +289,27 @@ onMounted(load)
 }
 
 @media (max-width: 720px) {
-  .search,
-  .actions {
-    width: 100%;
+  .compose-split {
+    display: flex;
+    flex-direction: column;
   }
 
-  .actions {
-    justify-content: flex-start;
+  .compose-split .master-pane {
+    display: flex;
+    flex: 1 1 auto;
+  }
+
+  .compose-split .detail-pane {
+    display: none;
+  }
+
+  .compose-split.show-detail .master-pane {
+    display: none;
+  }
+
+  .compose-split.show-detail .detail-pane {
+    display: flex;
+    flex: 1 1 auto;
   }
 }
 </style>

@@ -4,29 +4,24 @@
 // expiry: the card shows what the app view actually carries.
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { act, listApps, type AppView } from '../../api/appstore'
+import { listApps, type AppView } from '../../api/appstore'
 import {
   EmptyState,
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiSkeleton,
-  reportError,
-  toast,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../components/ui'
 
-const props = withDefaults(
-  defineProps<{ isAdmin: boolean; refreshKey?: number }>(),
-  { refreshKey: 0 },
-)
+const props = withDefaults(defineProps<{ refreshKey?: number }>(), { refreshKey: 0 })
 const router = useRouter()
 
 const apps = ref<AppView[]>([])
 const loading = ref(true)
 const error = ref('')
-const busy = ref('')
 let sequence = 0
 
 const stateText: Record<string, string> = {
@@ -52,7 +47,7 @@ const installed = computed(() =>
       return rank(a.state) - rank(b.state) || a.name.localeCompare(b.name, 'zh-CN')
     }),
 )
-const visibleApps = computed(() => installed.value.slice(0, 8))
+const visibleApps = computed(() => installed.value.slice(0, 4))
 const hiddenCount = computed(() => Math.max(0, installed.value.length - visibleApps.value.length))
 const runningCount = computed(
   () => installed.value.filter((app) => app.state === 'running').length,
@@ -77,15 +72,6 @@ function version(app: AppView): string {
   return app.installed_version || app.version
 }
 
-function canToggle(app: AppView): boolean {
-  return (
-    props.isAdmin &&
-    app.kind !== 'files' &&
-    app.runtime !== 'files' &&
-    (app.state === 'running' || app.state === 'stopped')
-  )
-}
-
 async function load() {
   const current = ++sequence
   if (!apps.value.length) loading.value = true
@@ -99,21 +85,6 @@ async function load() {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     if (current === sequence) loading.value = false
-  }
-}
-
-async function toggle(app: AppView) {
-  if (busy.value) return
-  const op = app.state === 'running' ? 'stop' : 'start'
-  busy.value = app.id
-  try {
-    apps.value = await act(op, app.id)
-    toast.success(`${app.name}：${op === 'stop' ? '已停止' : '已启动'}`)
-    error.value = ''
-  } catch (e) {
-    reportError(e, `${app.name} ${op === 'stop' ? '停止' : '启动'}失败`)
-  } finally {
-    busy.value = ''
   }
 }
 
@@ -131,7 +102,7 @@ watch(() => props.refreshKey, () => void load())
 </script>
 
 <template>
-  <UiCard class="apps-card" :bordered="false" fill>
+  <UiCard class="apps-card" fill>
     <div class="apps-head">
       <div>
         <h2>已安装软件</h2>
@@ -163,38 +134,21 @@ watch(() => props.refreshKey, () => void load())
 
     <div v-else class="app-grid">
       <article v-for="app in visibleApps" :key="app.id" class="app-item">
-        <RouterLink class="app-avatar" :to="{ path: '/appstore' }" :aria-label="`打开 ${app.name}`">
+        <RouterLink class="app-avatar" :to="{ path: '/appstore' }" v-bind="{ 'aria-label': `打开 ${app.name}` }">
           {{ initial(app.name) }}
         </RouterLink>
         <div class="app-identity">
-          <RouterLink class="app-name" :to="{ path: '/appstore' }" :title="app.name">
+          <RouterLink class="app-name" :to="{ path: '/appstore' }" v-bind="{ title: app.name }">
             {{ app.name }}
           </RouterLink>
           <span class="app-version" :title="`版本 ${version(app)}`">v{{ version(app) }}</span>
         </div>
-        <StatusTag class="app-status" :tone="tone(app)" :text="label(app)" dot />
+        <UiTag size="small" :color="statusColor(tone(app))" class="app-status">
+          {{ label(app) }}
+        </UiTag>
         <p v-if="app.summary" class="app-summary" :title="app.summary">
           {{ app.summary }}
         </p>
-        <UiButton
-          v-if="canToggle(app)"
-          class="app-action"
-          size="small"
-          :loading="busy === app.id"
-          :disabled="!!busy && busy !== app.id"
-          @click="toggle(app)"
-        >
-          {{ app.state === 'running' ? '停止' : '启动' }}
-        </UiButton>
-        <span
-          v-else-if="isAdmin && (app.kind === 'files' || app.runtime === 'files')"
-          class="app-action hint"
-        >
-          无独立服务
-        </span>
-        <span v-else-if="isAdmin" class="app-action hint">
-          状态处理中
-        </span>
       </article>
     </div>
 
@@ -259,15 +213,11 @@ watch(() => props.refreshKey, () => void load())
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'avatar identity status'
-    'summary summary summary'
-    'action action action';
+    'summary summary summary';
   align-items: center;
   gap: var(--sp-4) var(--sp-8);
   min-width: 0;
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
+  padding: var(--sp-8) 0;
 }
 
 .app-avatar {
@@ -328,11 +278,6 @@ watch(() => props.refreshKey, () => void load())
   grid-area: status;
 }
 
-.app-action {
-  grid-area: action;
-  justify-self: start;
-}
-
 .apps-foot {
   display: flex;
   flex: 0 0 auto;
@@ -358,10 +303,6 @@ watch(() => props.refreshKey, () => void load())
   margin: var(--sp-8) 0 0;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 720px) {
   .app-grid {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PageHeader, PageShell, UiAlert, UiButton, UiPageTabs } from '../../components/ui'
+import { PageShell, UiAlert, UiPageTabs } from '../../components/ui'
 import { session } from '../../state'
 import MonitorAlertsTab from './components/MonitorAlertsTab.vue'
 import MonitorHistoryTab from './components/MonitorHistoryTab.vue'
@@ -39,17 +39,6 @@ watch(tab, () => {
 
 <template>
   <PageShell class="monitor-page" fill>
-    <PageHeader
-      title="监控"
-      description="查看节点快照、资源趋势与阈值告警；历史图表共用一套节点和时间范围。"
-      compact
-      description-collapsible
-    >
-      <template #extra>
-        <UiButton v-if="tab !== 'history'" :disabled="!isAdmin" @click="refreshKey += 1">刷新</UiButton>
-      </template>
-    </PageHeader>
-
     <UiAlert v-if="!isAdmin" type="warning" title="仅管理员可查看监控">
       历史指标、告警规则和通知渠道只对管理员开放；当前账号不会发起监控请求。
     </UiAlert>

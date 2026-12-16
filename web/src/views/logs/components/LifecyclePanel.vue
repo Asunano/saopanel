@@ -2,7 +2,7 @@
 // Rotation policy and its last run. The backend rotates in-process, so a
 // container without systemd still has a working lifecycle; the generated
 // logrotate file is only the host fallback.
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   getLogLifecycle,
   runLogLifecycle,
@@ -14,6 +14,8 @@ import {
 import {
   UiAlert,
   UiButton,
+  UiCard,
+  UiDescriptions,
   UiInput,
   UiSelect,
   UiSkeleton,
@@ -45,6 +47,34 @@ const scheduleOptions = [
   { label: '每日 03:20', value: 'daily' },
   { label: '每小时', value: 'hourly' },
 ]
+
+// The status / last-run blocks are Arco's descriptions, not a grid of
+// hand-drawn chips: same fields, the library's own label column.
+const descColumns = { xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }
+
+const statusFacts = computed(() => {
+  const state = status.value
+  if (!state) return []
+  const policy = state.policy
+  return [
+    { label: '自动切割', value: policy.enabled ? '已启用' : '已停用' },
+    { label: '调度', value: policy.schedule === 'hourly' ? '每小时' : '每日 03:20' },
+    { label: '上次运行', value: formatTime(state.last_run) },
+    { label: '下次运行', value: formatTime(state.next_run) },
+    { label: '保留', value: `${policy.keep_files} 份 / ${policy.max_age_days} 天` },
+    { label: '压缩', value: policy.compress ? 'gzip' : '不压缩' },
+  ]
+})
+
+const reportFacts = computed(() => {
+  const last = report.value ?? status.value?.last_report ?? null
+  return [
+    { label: '轮转', value: String(last?.rotated ?? 0) },
+    { label: '压缩', value: String(last?.compressed ?? 0) },
+    { label: '删除归档', value: String(last?.deleted ?? 0) },
+    { label: '错误', value: String(last?.errors ?? 0) },
+  ]
+})
 
 function formatTime(value?: string): string {
   if (!value || value.startsWith('0001-')) return '—'
@@ -127,116 +157,84 @@ onMounted(load)
   <UiSkeleton v-if="loading && !status" :animation="true" />
 
   <template v-else-if="status">
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2 class="card-title">运行状态</h2>
-          <p class="hint">
-            面板内进程轮转，不依赖 systemd；采用 copytruncate 保留 nginx/php-fpm 的写入句柄。
-            安装脚本另写 /etc/logrotate.d/saopanel 作为宿主机兜底。
-          </p>
-        </div>
+    <UiCard class="lifecycle-card" title="运行状态">
+      <template #extra>
         <UiButton :loading="running" @click="runConfirm = true">立即执行</UiButton>
+      </template>
+      <div class="stack">
+        <p class="hint note">
+          面板内进程轮转，不依赖 systemd；采用 copytruncate 保留 nginx/php-fpm 的写入句柄。
+          安装脚本另写 /etc/logrotate.d/saopanel 作为宿主机兜底。
+        </p>
+        <UiDescriptions :data="statusFacts" :column="descColumns" />
+        <UiAlert v-if="status.last_error" type="warning" title="上次运行有错误">
+          {{ status.last_error }}
+        </UiAlert>
       </div>
+    </UiCard>
 
-      <div class="facts">
-        <div class="fact">
-          <span class="fact-label">自动切割</span>
-          <span class="fact-value">{{ status.policy.enabled ? '已启用' : '已停用' }}</span>
+    <UiCard class="lifecycle-card" title="策略">
+      <div class="stack">
+        <div class="form-grid">
+          <label class="field">
+            <span>启用自动切割</span>
+            <div class="switch-wrap"><UiSwitch v-model="form.enabled" /></div>
+          </label>
+          <label class="field">
+            <span>调度</span>
+            <UiSelect v-model="form.schedule" :options="scheduleOptions" />
+          </label>
+          <label class="field">
+            <span>单文件阈值（MB）</span>
+            <UiInput v-model="form.max_size_mb" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+          </label>
+          <label class="field">
+            <span>保留天数</span>
+            <UiInput v-model="form.max_age_days" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+          </label>
+          <label class="field">
+            <span>保留份数</span>
+            <UiInput v-model="form.keep_files" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+          </label>
+          <label class="field">
+            <span>gzip 压缩</span>
+            <div class="switch-wrap"><UiSwitch v-model="form.compress" /></div>
+          </label>
         </div>
-        <div class="fact">
-          <span class="fact-label">调度</span>
-          <span class="fact-value">{{ status.policy.schedule === 'hourly' ? '每小时' : '每日 03:20' }}</span>
-        </div>
-        <div class="fact">
-          <span class="fact-label">上次运行</span>
-          <span class="fact-value">{{ formatTime(status.last_run) }}</span>
-        </div>
-        <div class="fact">
-          <span class="fact-label">下次运行</span>
-          <span class="fact-value">{{ formatTime(status.next_run) }}</span>
-        </div>
-        <div class="fact">
-          <span class="fact-label">保留</span>
-          <span class="fact-value">{{ status.policy.keep_files }} 份 / {{ status.policy.max_age_days }} 天</span>
-        </div>
-        <div class="fact">
-          <span class="fact-label">压缩</span>
-          <span class="fact-value">{{ status.policy.compress ? 'gzip' : '不压缩' }}</span>
+        <label class="field">
+          <span>目录（每行一个，必须位于面板日志根目录下）</span>
+          <UiTextarea v-model="form.dirs" :auto-size="{ minRows: 3, maxRows: 8 }" />
+        </label>
+        <div class="actions">
+          <UiButton type="primary" :loading="saving" @click="save">保存策略</UiButton>
+          <span class="hint">保存会写回 panel.yaml；轮转在进程内热生效，不需要重启。</span>
         </div>
       </div>
+    </UiCard>
 
-      <UiAlert v-if="status.last_error" type="warning" title="上次运行有错误">
-        {{ status.last_error }}
-      </UiAlert>
-    </section>
-
-    <section class="card">
-      <h2 class="card-title">策略</h2>
-      <div class="form-grid">
-        <label class="field">
-          <span>启用自动切割</span>
-          <div class="switch-wrap"><UiSwitch v-model="form.enabled" /></div>
-        </label>
-        <label class="field">
-          <span>调度</span>
-          <UiSelect v-model="form.schedule" :options="scheduleOptions" />
-        </label>
-        <label class="field">
-          <span>单文件阈值（MB）</span>
-          <UiInput v-model="form.max_size_mb" type="number" inputmode="numeric" />
-        </label>
-        <label class="field">
-          <span>保留天数</span>
-          <UiInput v-model="form.max_age_days" type="number" inputmode="numeric" />
-        </label>
-        <label class="field">
-          <span>保留份数</span>
-          <UiInput v-model="form.keep_files" type="number" inputmode="numeric" />
-        </label>
-        <label class="field">
-          <span>gzip 压缩</span>
-          <div class="switch-wrap"><UiSwitch v-model="form.compress" /></div>
-        </label>
-      </div>
-      <label class="field">
-        <span>目录（每行一个，必须位于面板日志根目录下）</span>
-        <UiTextarea v-model="form.dirs" :auto-size="{ minRows: 3, maxRows: 8 }" />
-      </label>
-      <div class="actions">
-        <UiButton type="primary" :loading="saving" @click="save">保存策略</UiButton>
-        <span class="hint">保存会写回 panel.yaml；轮转在进程内热生效，不需要重启。</span>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2 class="card-title">目录</h2>
+    <UiCard class="lifecycle-card" title="目录">
       <div class="dir-list">
         <div v-for="dir in status.dirs" :key="dir.dir" class="dir-row">
-          <code class="mono">{{ dir.dir }}</code>
+          <code class="mono dir-path">{{ dir.dir }}</code>
           <span class="hint">
             {{ dir.exists ? `${dir.files} 个文件 · ${formatBytes(dir.bytes)} · ${dir.archives} 个归档` : '目录不存在' }}
           </span>
         </div>
       </div>
-    </section>
+    </UiCard>
 
-    <section v-if="report || status.last_report" class="card">
-      <h2 class="card-title">上次结果</h2>
-      <div class="facts">
-        <div class="fact"><span class="fact-label">轮转</span><span class="fact-value">{{ (report || status.last_report)?.rotated ?? 0 }}</span></div>
-        <div class="fact"><span class="fact-label">压缩</span><span class="fact-value">{{ (report || status.last_report)?.compressed ?? 0 }}</span></div>
-        <div class="fact"><span class="fact-label">删除归档</span><span class="fact-value">{{ (report || status.last_report)?.deleted ?? 0 }}</span></div>
-        <div class="fact"><span class="fact-label">错误</span><span class="fact-value">{{ (report || status.last_report)?.errors ?? 0 }}</span></div>
+    <UiCard v-if="report || status.last_report" class="lifecycle-card" title="上次结果">
+      <div class="stack">
+        <UiDescriptions :data="reportFacts" :column="descColumns" />
+        <ul v-if="report?.dirs.some((d) => d.rotated?.length)" class="report-list">
+          <li v-for="dir in report?.dirs ?? []" :key="dir.dir">
+            <span class="mono">{{ dir.dir }}</span>
+            <span v-if="dir.rotated?.length">{{ dir.rotated.length }} 个文件被轮转</span>
+            <span v-if="dir.errors?.length" class="error-text">{{ dir.errors.join('；') }}</span>
+          </li>
+        </ul>
       </div>
-      <ul v-if="report?.dirs.some((d) => d.rotated?.length)" class="report-list">
-        <li v-for="dir in report?.dirs ?? []" :key="dir.dir">
-          <span class="mono">{{ dir.dir }}</span>
-          <span v-if="dir.rotated?.length">{{ dir.rotated.length }} 个文件被轮转</span>
-          <span v-if="dir.errors?.length" class="error-text">{{ dir.errors.join('；') }}</span>
-        </li>
-      </ul>
-    </section>
+    </UiCard>
   </template>
 
   <UiTypedConfirm
@@ -252,59 +250,15 @@ onMounted(load)
 </template>
 
 <style scoped>
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
+/* The cards, their headers and the fact columns are Arco's; only the form
+   labels, the directory rows and the report list are this page's own. */
+.lifecycle-card {
+  flex: 0 0 auto;
 }
 
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.card-title {
+.note {
   margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
-}
-
-.hint {
-  margin: var(--sp-4) 0 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
   line-height: 1.5;
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: var(--sp-8);
-}
-
-.fact {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
-}
-
-.fact-label {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.fact-value {
-  font-weight: 600;
 }
 
 .form-grid {
@@ -345,13 +299,15 @@ onMounted(load)
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-4) var(--sp-12);
-  padding: var(--sp-8) var(--sp-12);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--color-border-2);
 }
 
-.mono {
-  font-family: var(--font-mono);
+.dir-row:last-child {
+  border-bottom: 0;
+}
+
+.dir-path {
   word-break: break-all;
 }
 

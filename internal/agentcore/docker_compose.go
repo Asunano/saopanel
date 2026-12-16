@@ -7,16 +7,13 @@ package agentcore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
 	"saopanel/internal/dockerctl"
+	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
 
@@ -33,57 +30,132 @@ var errComposeMissing = dockerctl.Coded(protocol.CodeDockerUnavailable,
 
 // composeManager owns the panel's compose tree and the CLI calls for it.
 type composeManager struct {
+	// layout is the install tree this manager serves; root is its canonical
+	// ComposeRoot. Carrying the layout (instead of reading paths.Default())
+	// keeps a test's temporary root, its bind policy and its backup root in one
+	// consistent tree.
+	layout paths.Layout
 	root   string
 	client *dockerctl.Client
-	runner dockerHostRunner
+	// dirs persists the project -> directory mapping (default or custom). Nil
+	// means no agent database: default projects still work, a custom directory
+	// is refused rather than silently forgotten on restart.
+	dirs composeProjectDirs
+	// bindRoots are the only host trees a service volume may bind from. They
+	// are the same www/ and data/ roots the create form uses.
+	bindRoots []string
+	runner    dockerHostRunner
 	// runCmd is the process seam: production uses runCompose, tests capture the
 	// argv without starting anything.
 	runCmd func(ctx context.Context, name string, args []string) ([]byte, []byte, error)
 }
 
 func newComposeManager(root string, client *dockerctl.Client) *composeManager {
+	layout := paths.Under(root)
 	return &composeManager{
-		root:   filepath.Join(root, "compose"),
-		client: client,
-		runner: execDockerHostRunner{},
-		runCmd: runCompose,
+		layout:    layout,
+		root:      layout.ComposeRoot(),
+		client:    client,
+		bindRoots: []string{layout.WWW(), layout.Data()},
+		runner:    execDockerHostRunner{},
+		runCmd:    runCompose,
+	}
+}
+
+// policy is the per-project half of the compose file rules. dir is the resolved
+// project directory, so a custom directory's relative binds and build contexts
+// are judged against the directory the file actually lives in.
+func (m *composeManager) policy(dir string) composePolicy {
+	return composePolicy{
+		roots:      append([]string{}, m.bindRoots...),
+		projectDir: dir,
+	}
+}
+
+// Storage reports the canonical roots. It is a read from the manager's own
+// layout, so the answer cannot drift from the paths the writes use.
+func (m *composeManager) Storage() protocol.DockerComposeStorage {
+	return protocol.DockerComposeStorage{
+		DockerRoot:  m.layout.DockerRoot(),
+		DataRoot:    m.layout.DockerData(),
+		ComposeRoot: m.layout.ComposeRoot(),
+		BindsRoot:   m.layout.BindsRoot(),
+		BackupsRoot: m.layout.ComposeBackupsRoot(),
 	}
 }
 
 // Save validates the file, writes it atomically and, unless the caller only
 // stores it, starts the project.
 func (m *composeManager) Save(ctx context.Context, project, body string, start bool) (protocol.DockerComposeSaveResult, error) {
-	name, err := dockerctl.NormalizeProject(project)
+	return m.SaveWithEnv(ctx, project, body, "", start)
+}
+
+// SaveWithEnv is Save plus the optional .env body, with the default project
+// directory and no pull. It is the historical entry point; the HTTP/API path
+// calls SaveProject with a resolved directory and the optional pull switch.
+func (m *composeManager) SaveWithEnv(ctx context.Context, project, body, env string,
+	start bool) (protocol.DockerComposeSaveResult, error) {
+	return m.SaveProject(ctx, composeSaveOptions{
+		Project: project, Body: body, Env: env, Start: start,
+	})
+}
+
+// SaveProject writes a compose file in its resolved directory (default or
+// custom, persisted so a restart finds it), then optionally pulls and starts.
+// Pull only runs for a start request: "save only" must not touch the daemon.
+// A failed pull returns before `up`, so a typo'd tag leaves the stack untouched.
+func (m *composeManager) SaveProject(ctx context.Context,
+	opt composeSaveOptions) (protocol.DockerComposeSaveResult, error) {
+	name, err := composeProjectName(opt.Project)
 	if err != nil {
 		return protocol.DockerComposeSaveResult{}, err
 	}
-	services, err := validateComposeFile(body)
+	dir, source, err := m.resolveProjectDir(ctx, name, opt.ProjectDir)
 	if err != nil {
 		return protocol.DockerComposeSaveResult{}, err
 	}
-	dir := filepath.Join(m.root, name)
-	if err := m.writeFile(dir, body); err != nil {
+	services, warnings, err := validateComposeFile(opt.Body, m.policy(dir))
+	if err != nil {
+		return protocol.DockerComposeSaveResult{}, err
+	}
+	if err := m.writeFile(dir, opt.Body); err != nil {
+		return protocol.DockerComposeSaveResult{}, err
+	}
+	if err := m.writeComposeEnv(dir, opt.Env); err != nil {
+		return protocol.DockerComposeSaveResult{}, err
+	}
+	if err := m.persistProjectDir(ctx, name, dir, source); err != nil {
 		return protocol.DockerComposeSaveResult{}, err
 	}
 	out := protocol.DockerComposeSaveResult{
-		Project: name, Path: filepath.Join(dir, composeFileName),
-		Bytes: len(body), Services: services,
+		Project: name, ProjectDir: dir, Path: filepath.Join(dir, composeFileName),
+		Bytes: len(opt.Body), Services: services,
+		Warnings: append(warnings, composeOverrideNote(dir)...),
 	}
-	if !start {
+	if !opt.Start {
 		return out, nil
 	}
-	log, err := m.run(ctx, name, "up", "-d", "--remove-orphans")
-	out.Output = log
+	if opt.Pull {
+		log, err := m.runIn(ctx, dir, name, "pull")
+		out.Output = log
+		if err != nil {
+			return out, fmt.Errorf("compose pull 失败：%w", err)
+		}
+		out.Pulled = true
+	}
+	log, err := m.runIn(ctx, dir, name, "up", "-d", "--remove-orphans")
+	out.Output = joinComposeOutput(out.Output, log)
 	if err != nil {
 		return out, fmt.Errorf("compose up 失败：%w", err)
 	}
+	out.Started = true
 	return out, nil
 }
 
 // File returns one stored file. Only the panel's own tree is readable: a
 // project discovered from container labels has no file here.
-func (m *composeManager) File(_ context.Context, project string) (protocol.DockerComposeFile, error) {
-	name, path, err := m.locate(project)
+func (m *composeManager) File(ctx context.Context, project string) (protocol.DockerComposeFile, error) {
+	name, path, err := m.locate(ctx, project)
 	if err != nil {
 		return protocol.DockerComposeFile{}, err
 	}
@@ -100,16 +172,21 @@ func (m *composeManager) File(_ context.Context, project string) (protocol.Docke
 	if err != nil {
 		return protocol.DockerComposeFile{}, dockerctl.Coded(protocol.CodeDockerError, "读取 compose 文件失败")
 	}
-	services, _ := composeServices(string(raw))
+	services, _ := composeServices(string(raw), m.policy(filepath.Dir(path)))
+	env, envPath, envBytes, envErr := m.readComposeEnv(filepath.Dir(path))
+	if envErr != nil {
+		return protocol.DockerComposeFile{}, envErr
+	}
 	return protocol.DockerComposeFile{
 		Project: name, Path: path, Content: string(raw),
 		Size: len(raw), UpdatedAt: info.ModTime().Unix(), Services: services,
+		Env: env, EnvPath: envPath, EnvBytes: envBytes,
 	}, nil
 }
 
 // Apply starts an existing file without changing it.
 func (m *composeManager) Apply(ctx context.Context, project string) (protocol.DockerComposeSaveResult, error) {
-	name, path, err := m.locate(project)
+	name, path, err := m.locate(ctx, project)
 	if err != nil {
 		return protocol.DockerComposeSaveResult{}, err
 	}
@@ -118,16 +195,20 @@ func (m *composeManager) Apply(ctx context.Context, project string) (protocol.Do
 			"项目 "+name+" 没有 compose 文件，先保存一份")
 	}
 	log, err := m.run(ctx, name, "up", "-d", "--remove-orphans")
-	out := protocol.DockerComposeSaveResult{Project: name, Path: path, Output: log}
+	out := protocol.DockerComposeSaveResult{
+		Project: name, ProjectDir: filepath.Dir(path), Path: path, Output: log, Started: true,
+	}
 	if err != nil {
 		return out, fmt.Errorf("compose up 失败：%w", err)
 	}
 	return out, nil
 }
 
-// Logs tails a project's output. It never follows.
+// Logs tails a project's output. It never follows. A project the panel does
+// not store has no file to load, so it answers the same 404 as File instead of
+// letting the CLI report a missing path.
 func (m *composeManager) Logs(ctx context.Context, project string, tail int) (protocol.DockerComposeLogs, error) {
-	name, _, err := m.locate(project)
+	name, _, err := m.locateExisting(ctx, project)
 	if err != nil {
 		return protocol.DockerComposeLogs{}, err
 	}
@@ -147,10 +228,21 @@ func (m *composeManager) Logs(ctx context.Context, project string, tail int) (pr
 	return out, nil
 }
 
-// Remove stops and deletes the project, then deletes the file directory. The
-// confirmation is the project name; volumes are only removed when asked.
+// Remove stops and deletes the project, then deletes the files the panel
+// wrote. The confirmation is the project name; volumes are only removed when
+// asked. Directory cleanup never recurses: a custom directory may hold files
+// the operator put there, so it is only rmdir'd once it is empty and otherwise
+// preserved and reported (see docker_compose_dir_policy.go).
+//
+// A project whose name the CLI rejects (one stored before the grammar check)
+// cannot have been started by compose, so there is nothing for `down` to
+// remove: composeDown is skipped and only the panel's files and the mapping go.
 func (m *composeManager) Remove(ctx context.Context, project, confirm string, removeVolumes bool) (protocol.DockerComposeRemoveResult, error) {
-	name, file, err := m.locate(project)
+	name, err := dockerctl.NormalizeProject(project)
+	if err != nil {
+		return protocol.DockerComposeRemoveResult{}, err
+	}
+	_, file, err := m.locateDir(ctx, name)
 	if err != nil {
 		return protocol.DockerComposeRemoveResult{}, err
 	}
@@ -161,177 +253,58 @@ func (m *composeManager) Remove(ctx context.Context, project, confirm string, re
 		return protocol.DockerComposeRemoveResult{}, dockerctl.Coded(protocol.CodeDockerConfirmInvalid,
 			"请准确输入 Compose 项目名确认删除")
 	}
-	args := []string{"down", "--remove-orphans"}
-	if removeVolumes {
-		args = append(args, "--volumes")
+	dir := filepath.Dir(file)
+	// A persisted custom directory was validated when it was saved; a tampered
+	// row must not turn this removal into a write into /etc or through a
+	// symlink the operator created later. The default directory needs no such
+	// guard: it is composed from this manager's own ComposeRoot.
+	if _, source, err := m.projectDir(ctx, name); err != nil {
+		return protocol.DockerComposeRemoveResult{}, err
+	} else if source != sourceDirDefault || dir != m.defaultDir(name) {
+		if err := assertRemovableCustomDir(dir); err != nil {
+			return protocol.DockerComposeRemoveResult{}, err
+		}
 	}
-	log, err := m.run(ctx, name, args...)
-	out := protocol.DockerComposeRemoveResult{Project: name, Output: log, RemovedVolumes: removeVolumes}
+	out, err := m.composeDown(ctx, name, removeVolumes)
 	if err != nil {
-		return out, fmt.Errorf("compose down 失败：%w", err)
+		return out, err
 	}
-	if err := os.RemoveAll(filepath.Dir(file)); err != nil {
-		return out, dockerctl.Coded(protocol.CodeDockerError, "删除 compose 目录失败："+err.Error())
+	kept, err := removeComposeProjectDir(dir)
+	if err != nil {
+		return out, err
+	}
+	out.DirPreserved = kept > 0
+	out.DirPreservedEntries = kept
+	if kept > 0 {
+		out.Output = joinComposeOutput(out.Output, composeDirPreservedNote(dir, kept))
+	}
+	if m.dirs != nil {
+		if err := m.dirs.Delete(ctx, name); err != nil {
+			return out, dockerctl.Coded(protocol.CodeDockerError, "删除 Compose 项目目录映射失败")
+		}
 	}
 	out.Removed = true
 	return out, nil
 }
 
-// Projects merges what the daemon shows (from labels) with the files the panel
-// stores, so a stopped project is still listed and editable.
-func (m *composeManager) Projects(ctx context.Context) (protocol.DockerComposeList, error) {
-	stored, _ := m.stored()
-	list, err := m.client.ComposeProjects(ctx)
-	if err != nil && len(stored) == 0 {
-		return protocol.DockerComposeList{}, err
+// composeDown is the CLI half of Remove. A name the CLI rejects is the one
+// case that runs no command: compose could never have created a container
+// under it, so `down` would only fail and leave the project undeletable. The
+// result says the command was skipped and reports no volume as removed.
+func (m *composeManager) composeDown(ctx context.Context, name string, removeVolumes bool) (protocol.DockerComposeRemoveResult, error) {
+	out := protocol.DockerComposeRemoveResult{Project: name}
+	if !composeCLIProjectName(name) {
+		out.Output = "已跳过 compose down（项目名不符合 CLI 语法）：只删除了面板文件与目录映射"
+		return out, nil
 	}
-	byName := make(map[string]int, len(list.Projects))
-	for i := range list.Projects {
-		byName[list.Projects[i].Name] = i
+	args := []string{"down", "--remove-orphans"}
+	if removeVolumes {
+		args = append(args, "--volumes")
 	}
-	for _, item := range stored {
-		if idx, ok := byName[item.Name]; ok {
-			list.Projects[idx].PanelManaged = true
-			list.Projects[idx].Source = item.Source
-			continue
-		}
-		list.Projects = append(list.Projects, item)
-	}
-	sort.Slice(list.Projects, func(i, j int) bool { return list.Projects[i].Name < list.Projects[j].Name })
-	list.Count = len(list.Projects)
-	return list, nil
-}
-
-// stored lists the files under the compose root as empty projects.
-func (m *composeManager) stored() ([]protocol.DockerComposeProject, error) {
-	entries, err := os.ReadDir(m.root)
+	log, err := m.run(ctx, name, args...)
+	out.Output, out.RemovedVolumes = log, removeVolumes
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	out := make([]protocol.DockerComposeProject, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		path := filepath.Join(m.root, entry.Name(), composeFileName)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		services, _ := composeServices(string(raw))
-		out = append(out, protocol.DockerComposeProject{
-			Name: entry.Name(), Services: services, PanelManaged: true, Source: path,
-			Containers: []protocol.DockerComposeContainer{},
-		})
+		return out, fmt.Errorf("compose down 失败：%w", err)
 	}
 	return out, nil
 }
-
-func (m *composeManager) locate(project string) (string, string, error) {
-	name, err := dockerctl.NormalizeProject(project)
-	if err != nil {
-		return "", "", err
-	}
-	dir := filepath.Join(m.root, name)
-	// The name grammar has no separators, but the file is still built from a
-	// cleaned path so a future grammar change cannot escape the root.
-	if filepath.Dir(dir) != filepath.Clean(m.root) {
-		return "", "", dockerctl.Coded(protocol.CodeDockerComposeInvalid, "项目路径无效")
-	}
-	return name, filepath.Join(dir, composeFileName), nil
-}
-
-// writeFile creates the project directory and replaces the file atomically.
-func (m *composeManager) writeFile(dir, body string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return dockerctl.Coded(protocol.CodeDockerError, "创建项目目录失败："+err.Error())
-	}
-	tmp, err := os.CreateTemp(dir, ".compose-*.yaml")
-	if err != nil {
-		return dockerctl.Coded(protocol.CodeDockerError, "写入 compose 文件失败："+err.Error())
-	}
-	name := tmp.Name()
-	if _, err := tmp.WriteString(body); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return dockerctl.Coded(protocol.CodeDockerError, "写入 compose 文件失败："+err.Error())
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return dockerctl.Coded(protocol.CodeDockerError, "写入 compose 文件失败："+err.Error())
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		os.Remove(name)
-		return dockerctl.Coded(protocol.CodeDockerError, "设置 compose 文件权限失败")
-	}
-	if err := os.Rename(name, filepath.Join(dir, composeFileName)); err != nil {
-		os.Remove(name)
-		return dockerctl.Coded(protocol.CodeDockerError, "替换 compose 文件失败")
-	}
-	return nil
-}
-
-// run executes one compose verb in the stored directory.
-func (m *composeManager) run(ctx context.Context, project string, args ...string) (string, error) {
-	base, err := m.command()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(m.root, project)
-	argv := append(append([]string{}, base...), "--project-directory", dir,
-		"--project-name", project, "--file", filepath.Join(dir, composeFileName))
-	argv = append(argv, args...)
-	runCtx, cancel := context.WithTimeout(ctx, composeWriteTimeout)
-	defer cancel()
-	stdout, stderr, err := m.runCmd(runCtx, argv[0], argv[1:])
-	out := combineComposeOutput(stdout, stderr)
-	if err != nil {
-		if strings.TrimSpace(out) == "" {
-			out = err.Error()
-		}
-		return out, dockerctl.Coded(protocol.CodeDockerError, out)
-	}
-	return out, nil
-}
-
-// command prefers the v2 plugin and falls back to the legacy binary.
-func (m *composeManager) command() ([]string, error) {
-	if _, err := m.runner.LookPath("docker"); err == nil {
-		return []string{"docker", "compose"}, nil
-	}
-	if _, err := m.runner.LookPath("docker-compose"); err == nil {
-		return []string{"docker-compose"}, nil
-	}
-	return nil, errComposeMissing
-}
-
-// runCompose starts the compose CLI with a fixed argv built by the manager.
-func runCompose(ctx context.Context, name string, args []string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "COMPOSE_PROGRESS=plain", "DOCKER_CLI_HINTS=false")
-	var stdout, stderr tailBuffer
-	stdout.limit, stderr.limit = composeOutputLimit, composeOutputLimit
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
-}
-
-// tailBuffer keeps the last N bytes, which is where compose puts the reason a
-// command failed.
-type tailBuffer struct {
-	buf   []byte
-	limit int
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.buf = append(b.buf, p...)
-	if b.limit > 0 && len(b.buf) > b.limit {
-		b.buf = append([]byte{}, b.buf[len(b.buf)-b.limit:]...)
-	}
-	return len(p), nil
-}
-
-func (b *tailBuffer) Bytes() []byte { return b.buf }

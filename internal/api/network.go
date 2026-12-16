@@ -13,10 +13,10 @@ type trustedProxyKey struct{}
 
 // ipExemptPaths are reachable from any source even with a non-empty
 // security.allowed_ips: the liveness probes keep a monitor honest, and /agent
-// is the node's outbound control channel.
+// plus /agent/tunnel are the node's outbound channels.
 func ipExemptPath(path string) bool {
 	switch path {
-	case "/healthz", "/api/health", "/agent":
+	case "/healthz", "/api/health", "/agent", "/agent/tunnel":
 		return true
 	default:
 		return false

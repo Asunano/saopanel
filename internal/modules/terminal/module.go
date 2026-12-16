@@ -42,10 +42,19 @@ type Peer interface {
 // adapts *nodehub.Hub to this interface.
 type Dialer interface {
 	TerminalNode(context.Context) (string, error)
-	DialTerminal(context.Context) (Peer, error)
+	DialTerminal(context.Context, string) (Peer, error)
 	// DialContainerTerminal opens an exec session inside one container. The
 	// module only reaches it with a container the docker module authorised.
 	DialContainerTerminal(context.Context, string, string) (Peer, error)
+}
+
+// ContainerPolicy is the docker module's allowlist, asked again when a
+// container ticket is spent. Minting already checked the container; the socket
+// asks a second time so a ticket can never outlive the decision that produced
+// it, and so a module wired without a policy refuses container shells instead
+// of trusting the ticket. *docker.Module implements it.
+type ContainerPolicy interface {
+	AuthorizeContainer(ctx context.Context, container string) error
 }
 
 // Deps configures policy. Zero values keep the production defaults.
@@ -64,6 +73,7 @@ type Module struct {
 
 	mu       sync.Mutex
 	dialer   Dialer
+	policy   ContainerPolicy
 	tickets  map[string]*ticket
 	active   map[string]int
 	sessions map[string]*browserSession
@@ -112,6 +122,34 @@ func (m *Module) SetDialer(d Dialer) {
 	m.mu.Lock()
 	m.dialer = d
 	m.mu.Unlock()
+}
+
+// SetContainerPolicy is the docker module's handover: the container allowlist
+// is re-checked when a container ticket is spent. Without it a container ticket
+// is refused, never dialled on trust.
+func (m *Module) SetContainerPolicy(p ContainerPolicy) {
+	m.mu.Lock()
+	m.policy = p
+	m.mu.Unlock()
+}
+
+func (m *Module) containerPolicy() ContainerPolicy {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.policy
+}
+
+// containerAllowed is the socket-time half of the container allowlist. A host
+// shell is always allowed; a container needs a policy and its approval.
+func (m *Module) containerAllowed(ctx context.Context, container string) bool {
+	if container == "" {
+		return true
+	}
+	policy := m.containerPolicy()
+	if policy == nil {
+		return false
+	}
+	return policy.AuthorizeContainer(ctx, container) == nil
 }
 
 func (m *Module) Start(ctx context.Context) error {

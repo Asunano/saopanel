@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// One-time adoption of a server the panel did not install. The DSN is a
-// write-only input: it is cleared after submit and never rendered from the
-// Server response.
-import { computed, ref, watch } from 'vue'
+// One-time connection of an external database server the panel did not
+// install. The DSN is a write-only input: it is cleared after submit and never
+// rendered from the Server response.
+import { computed, ref, useId, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
@@ -75,7 +75,7 @@ async function submit() {
       confirm: confirm.value.trim(),
     })
     dsn.value = ''
-    toast.success(`已纳管服务器 ${server.id}`)
+    toast.success(`已连接外部数据库 ${server.id}`)
     emit('update:visible', false)
     emit('adopted', server)
   } catch (e) {
@@ -84,6 +84,11 @@ async function submit() {
     busy.value = false
   }
 }
+
+// Two instances of this dialog can be mounted at once (the page keeps one
+// and DatabaseServers keeps another), so label ids are per instance.
+const uid = useId()
+const fieldId = (name: string) => `${name}-${uid}`
 
 watch(
   () => props.visible,
@@ -96,14 +101,14 @@ watch(
 <template>
   <UiModal
     :visible="visible"
-    title="纳管已有数据库服务器"
+    title="连接外部数据库"
     :width="580"
     :footer="false"
     @cancel="close"
   >
     <UiAlert type="info">
-      服务器凭据会先实际连接验证，成功后以 0600 文件保存；接口不会回传 DSN。
-      同 ID、同引擎、同模式的 adopted/readonly 会更新 DSN；managed 与模式切换会被拒绝。
+      连接会先实际验证 DSN，成功后以 0600 文件保存；接口不会回传 DSN。
+      同一 ID / 名称已存在会冲突（409）；更换凭据需先断开连接后重连；managed 不由这里切换。
     </UiAlert>
 
     <div class="field">
@@ -113,12 +118,12 @@ watch(
     </div>
 
     <div class="grid">
-      <div class="field">
-        <label>引擎</label>
+      <div class="field" role="group" :aria-labelledby="fieldId('engine')">
+        <label :id="fieldId('engine')">引擎</label>
         <UiSelect v-model="engine" :options="engineOptions" />
       </div>
-      <div class="field">
-        <label>管理模式</label>
+      <div class="field" role="group" :aria-labelledby="fieldId('mode')">
+        <label :id="fieldId('mode')">管理模式</label>
         <UiSelect v-model="mode" :options="modeOptions" />
       </div>
     </div>
@@ -150,7 +155,7 @@ watch(
     <div class="actions">
       <UiButton :disabled="busy" @click="close">取消</UiButton>
       <UiButton type="primary" :loading="busy" :disabled="!valid" @click="submit">
-        验证并纳管
+        验证并连接
       </UiButton>
     </div>
   </UiModal>
@@ -183,8 +188,4 @@ watch(
   margin-top: var(--sp-16);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

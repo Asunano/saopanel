@@ -1,5 +1,10 @@
 # M4 database management and phpMyAdmin design freeze
 
+> 2026-12-06 更新：SQLite 注册已退役；`database.preview/query/query_enabled` 与面板
+> `/api/database/.../query|preview|query-enabled` 已退役。数据库页面只保留 agent
+> `/v1/database/databases/{id}/schema` 的只读 introspection。
+>
+
 > **Superseded（2026-11-28）**：本文的"单库 source / 先注册只读库再开启管理"模型已被
 > `docs/plan/09-方向修正-服务器直接接管.md` 取代。当前方向是 `DatabaseServer → Database → DatabaseUser`，
 > 商店安装自动初始化/注册，面板自建/接管默认全功能；只读只用于外部/无凭据资源。

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 // A row shows at most two actions. Everything else lives in one keyboard
 // usable menu; danger items stay in that menu and may start a new visual group.
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+// maxVisible=0 keeps every action in the menu, so a row can offer one trigger.
+// The menu itself is Arco's dropdown: it owns the popup, its position and its
+// closing. It ships no menu roles and no key handling, so the roles live here
+// and the keys live in useDropdownKeyboard.
+import { computed, ref, useId, watch, type ComponentPublicInstance } from 'vue'
+import { useDropdownKeyboard } from '../../composables/useDropdownKeyboard'
+import UiButton from './UiButton.vue'
+import UiDropdown from './UiDropdown.vue'
+import UiDropdownItem from './UiDropdownItem.vue'
 import UiIcon from './UiIcon.vue'
 
 export interface RowActionItem {
@@ -18,190 +26,135 @@ const props = withDefaults(
     actions: RowActionItem[]
     maxVisible?: number
     menuLabel?: string
+    triggerText?: string
   }>(),
-  { maxVisible: 2, menuLabel: '更多操作' },
+  { maxVisible: 2, menuLabel: '更多操作', triggerText: '' },
 )
 
 const emit = defineEmits<{ (e: 'action', key: string, item: RowActionItem): void }>()
 
-const limit = computed(() => Math.min(2, Math.max(1, props.maxVisible)))
+const limit = computed(() => Math.min(2, Math.max(0, props.maxVisible)))
 const visible = computed(() => props.actions.slice(0, limit.value))
 const overflow = computed(() => props.actions.slice(limit.value))
+const triggerLabel = computed(() => props.triggerText.trim())
 const hasMenu = computed(() => overflow.value.length > 0)
 
-const trigger = ref<HTMLButtonElement | null>(null)
-const menu = ref<HTMLElement | null>(null)
+// The popup is teleported to <body>, so the trigger names it: aria-controls
+// points at the id, and focusAt() finds the options through the same id.
+const menuId = `ui-row-menu-${useId()}`
+const trigger = ref<ComponentPublicInstance | null>(null)
 const open = ref(false)
-const style = ref<Record<string, string>>({})
+// Arco caps a dropdown list at 200px, which would hide the destructive half of
+// a nine-action row menu below a scrollbar. The cap is the 480 size token, and
+// a menu taller than that scrolls inside it.
+const menuMaxHeight = 480
 
 function choose(item: RowActionItem) {
   if (item.disabled) return
-  close(true)
   emit('action', item.key, item)
 }
 
-function items(): HTMLButtonElement[] {
-  return Array.from(
-    menu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? [],
-  )
-}
-
-function focusAt(index: number) {
-  const list = items()
-  if (!list.length) return
-  const next = (index + list.length) % list.length
-  list[next]?.focus()
-}
-
-function place() {
-  if (!trigger.value) return
-  const rect = trigger.value.getBoundingClientRect()
-  const width = menu.value?.offsetWidth || 200
-  const height =
-    menu.value?.offsetHeight ||
-    overflow.value.length * 32 + overflow.value.filter((item) => item.dividerBefore).length * 8
-  const left = Math.min(
-    Math.max(8, rect.right - width),
-    Math.max(8, window.innerWidth - width - 8),
-  )
-  const below = rect.bottom + 4
-  const top =
-    below + height > window.innerHeight - 8
-      ? Math.max(8, rect.top - height - 4)
-      : below
-  style.value = {
-    left: `${left}px`,
-    top: `${top}px`,
-  }
-}
-
-function openMenu() {
-  if (!hasMenu.value) return
-  open.value = true
-  void nextTick(() => {
-    place()
-    focusAt(0)
-  })
+function focusTrigger() {
+  ;(trigger.value?.$el as HTMLElement | undefined)?.focus()
 }
 
 function close(restore = false) {
   if (!open.value) return
   open.value = false
-  if (restore) void nextTick(() => trigger.value?.focus())
+  if (restore) focusTrigger()
 }
 
-function toggle() {
-  if (open.value) close(false)
-  else openMenu()
+function onSelect(key: string) {
+  const item = overflow.value.find((candidate) => candidate.key === key)
+  if (!item || item.disabled) return
+  emit('action', item.key, item)
+  // Arco closes the popup on select, which unmounts the option that has the
+  // focus; the trigger takes it back instead of the focus falling to <body>.
+  focusTrigger()
 }
 
-function onDocumentPointer(event: PointerEvent) {
-  const target = event.target as Node
-  if (trigger.value?.contains(target) || menu.value?.contains(target)) return
-  close(false)
-}
+// A disabled option carries aria-disabled, so the arrows step over it.
+const { onMenuKeydown, focusFirst, focusAt } = useDropdownKeyboard({
+  optionSelector: '[role="menuitem"]:not([aria-disabled="true"])',
+  isOpen: () => open.value,
+  close,
+})
 
-function onViewportChange() {
-  close(false)
-}
-
-function onMenuKeydown(event: KeyboardEvent) {
-  const list = items()
-  const index = list.indexOf(document.activeElement as HTMLButtonElement)
-  if (event.key === 'Escape') {
+function onTriggerKeydown(event: KeyboardEvent) {
+  if (!hasMenu.value) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
+    if (!open.value) open.value = true
+    else focusAt(document.getElementById(menuId), event.key === 'ArrowDown' ? 0 : -1)
+  } else if (event.key === 'Escape') {
     close(true)
-  } else if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    focusAt(index + 1)
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    focusAt(index - 1)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    focusAt(0)
-  } else if (event.key === 'End') {
-    event.preventDefault()
-    focusAt(list.length - 1)
-  } else if (event.key === 'Tab') {
-    close(false)
   }
 }
 
-watch(open, (value) => {
-  if (value) {
-    document.addEventListener('pointerdown', onDocumentPointer, true)
-    window.addEventListener('resize', onViewportChange)
-    window.addEventListener('scroll', onViewportChange, true)
-  } else {
-    document.removeEventListener('pointerdown', onDocumentPointer, true)
-    window.removeEventListener('resize', onViewportChange)
-    window.removeEventListener('scroll', onViewportChange, true)
-  }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointer, true)
-  window.removeEventListener('resize', onViewportChange)
-  window.removeEventListener('scroll', onViewportChange, true)
-})
+watch(open, () => focusFirst(() => document.getElementById(menuId)))
 </script>
 
 <template>
   <div class="ui-row-actions">
-    <button
+    <!-- The visible actions are the same Arco button as the trigger: one row,
+         one control. `html-type` is Arco's name for the button's type
+         attribute, so the row never submits a form it happens to sit in. -->
+    <UiButton
       v-for="item in visible"
       :key="item.key"
-      type="button"
-      class="ui-row-action"
-      :class="{ 'is-danger': item.danger }"
+      html-type="button"
+      size="small"
+      :status="item.danger ? 'danger' : undefined"
       :disabled="item.disabled"
       :title="item.title"
       @click="choose(item)"
     >
       {{ item.label }}
-    </button>
-    <button
+    </UiButton>
+    <UiDropdown
       v-if="hasMenu"
-      ref="trigger"
-      type="button"
-      class="ui-row-more"
-      :aria-label="menuLabel"
-      aria-haspopup="menu"
-      :aria-expanded="open"
-      @click="toggle"
-      @keydown.down.prevent="openMenu"
-    >
-      <UiIcon name="more" :size="16" />
-    </button>
-  </div>
-
-  <Teleport to="body">
-    <div
-      v-if="open"
-      ref="menu"
-      class="ui-row-menu"
-      :style="style"
+      :id="menuId"
+      v-model:popup-visible="open"
+      trigger="click"
+      position="br"
+      :popup-max-height="menuMaxHeight"
       role="menu"
       :aria-label="menuLabel"
+      @select="(key) => onSelect(String(key))"
       @keydown="onMenuKeydown"
     >
-      <template v-for="item in overflow" :key="item.key">
-        <div v-if="item.dividerBefore" class="ui-row-menu-divider" role="separator" />
-        <button
-          type="button"
-          class="ui-row-menu-item"
-          :class="{ 'is-danger': item.danger }"
-          role="menuitem"
-          :disabled="item.disabled"
-          :title="item.title"
-          @click="choose(item)"
-        >
-          {{ item.label }}
-        </button>
+      <UiButton
+        ref="trigger"
+        class="ui-row-more"
+        :class="{ 'has-text': triggerLabel }"
+        size="small"
+        :aria-label="triggerLabel || menuLabel"
+        :aria-controls="menuId"
+        aria-haspopup="menu"
+        :aria-expanded="open"
+        @keydown="onTriggerKeydown"
+      >
+        <span v-if="triggerLabel">{{ triggerLabel }}</span>
+        <UiIcon name="more" :size="16" />
+      </UiButton>
+      <template #content>
+        <template v-for="item in overflow" :key="item.key">
+          <li v-if="item.dividerBefore" class="ui-dropdown-divider" role="separator" />
+          <UiDropdownItem
+            :value="item.key"
+            :disabled="item.disabled"
+            :aria-disabled="item.disabled"
+            role="menuitem"
+            tabindex="-1"
+            :title="item.title"
+            :class="{ 'is-danger': item.danger }"
+          >
+            {{ item.label }}
+          </UiDropdownItem>
+        </template>
       </template>
-    </div>
-  </Teleport>
+    </UiDropdown>
+  </div>
 </template>
 
 <style scoped>
@@ -213,95 +166,16 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.ui-row-action,
-.ui-row-more {
-  display: inline-flex;
-  min-height: var(--control-height-sm);
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-small);
-  background: var(--color-bg-2);
-  color: var(--color-text-1);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.ui-row-more {
+/* The trigger is Arco's small button, so its border, colour and focus ring are
+   the library's. Only the shape is narrowed: icon-only it is the square the
+   density tokens call for, and with a label it keeps the library's padding and
+   just gains the gap between the label and the icon. */
+.ui-row-more:not(.has-text) {
   width: var(--control-height-sm);
   padding: 0;
 }
 
-.ui-row-action:hover:not(:disabled),
-.ui-row-more:hover:not(:disabled) {
-  border-color: rgb(var(--primary-6));
-  color: rgb(var(--primary-6));
-}
-
-.ui-row-action.is-danger {
-  color: rgb(var(--danger-6));
-}
-
-.ui-row-action.is-danger:hover:not(:disabled) {
-  border-color: rgb(var(--danger-6));
-}
-
-.ui-row-action:disabled,
-.ui-row-more:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.ui-row-menu {
-  position: fixed;
-  z-index: var(--z-menu);
-  display: flex;
-  width: var(--size-200);
-  max-width: calc(100vw - var(--sp-16));
-  flex-direction: column;
-  padding: var(--sp-4);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-popup);
-  box-shadow: var(--shadow-tooltip);
-}
-
-.ui-row-menu-item {
-  min-height: var(--sp-32);
-  padding: 0 var(--sp-8);
-  border: 0;
-  border-radius: var(--border-radius-small);
-  background: transparent;
-  color: var(--color-text-1);
-  font: inherit;
-  font-size: var(--fs-table);
-  text-align: left;
-  cursor: pointer;
-}
-
-.ui-row-menu-item:hover:not(:disabled),
-.ui-row-menu-item:focus-visible {
-  background: var(--color-fill-1);
-}
-
-.ui-row-menu-item.is-danger {
-  color: rgb(var(--danger-6));
-}
-
-.ui-row-menu-item.is-danger:hover:not(:disabled) {
-  background: rgba(var(--danger-6), 0.08);
-}
-
-.ui-row-menu-item:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.ui-row-menu-divider {
-  height: 1px;
-  margin: var(--sp-4) 0;
-  background: var(--color-border-2);
+.ui-row-more.has-text {
+  gap: var(--sp-4);
 }
 </style>

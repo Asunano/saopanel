@@ -31,7 +31,7 @@ type ruleIDArgs struct {
 }
 
 func (m *Module) Tools() []tool.Tool {
-	return []tool.Tool{
+	tools := []tool.Tool{
 		{
 			Name: "monitor.history", Title: "监控历史",
 			Desc: "读取 1h/24h/7d 的降采样 CPU、内存、磁盘、负载与网络历史",
@@ -54,16 +54,8 @@ func (m *Module) Tools() []tool.Tool {
 			Name: "monitor.alert_create", Title: "创建告警规则",
 			Desc: "创建阈值告警；持续 duration_sec 才触发，写入需审批",
 			Risk: tool.RiskWrite, Timeout: 10 * time.Second,
-			Schema: toolSchema(`"name":{"type":"string","minLength":1,"maxLength":80},`+
-				`"node_id":{"type":"string","maxLength":128},`+
-				`"metric":{"type":"string","enum":["cpu","mem","disk","load1","load5","load15"]},`+
-				`"operator":{"type":"string","enum":["gt","gte","lt","lte"]},`+
-				`"threshold":{"type":"number"},`+
-				`"duration_sec":{"type":"integer","minimum":0,"maximum":86400},`+
-				`"severity":{"type":"string","enum":["info","warning","critical"]},`+
-				`"channel_ids":{"type":"array","maxItems":20,"items":{"type":"string"}},`+
-				`"enabled":{"type":"boolean"}`, "name", "metric", "operator", "threshold"),
-			Call: m.toolAlertCreate,
+			Schema: toolSchema(ruleInputProps, "name", "metric", "operator", "threshold"),
+			Call:   m.toolAlertCreate,
 		},
 		{
 			Name: "monitor.alert_delete", Title: "删除告警规则",
@@ -81,6 +73,7 @@ func (m *Module) Tools() []tool.Tool {
 			Call:   m.toolAlertAck,
 		},
 	}
+	return append(tools, m.extraTools()...)
 }
 
 func (m *Module) toolHistory(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -117,9 +110,10 @@ func (m *Module) toolAlertsList(ctx context.Context, raw json.RawMessage) (any, 
 	if err != nil {
 		return nil, err
 	}
+	channelList := channelViews(channels)
 	return map[string]any{
-		"rules": rules, "events": events, "channels": channels,
-		"rule_count": len(rules), "event_count": len(events), "channel_count": len(channels),
+		"rules": rules, "events": events, "channels": channelList,
+		"rule_count": len(rules), "event_count": len(events), "channel_count": len(channelList),
 	}, nil
 }
 

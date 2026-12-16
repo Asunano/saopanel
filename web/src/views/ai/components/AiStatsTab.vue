@@ -5,7 +5,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { describeApiError } from '../../../errors'
 import {
-  UiAlert, UiButton, UiCard, UiEmpty, UiSkeleton, UiTag, reportError,
+  UiAlert, UiButton, UiCard, UiEmpty, UiSkeleton, UiTable, UiTag, reportError,
 } from '../../../components/ui'
 import { getAiStats, type AiStats, type StatsRange } from '../../../api/aiAdmin'
 
@@ -36,6 +36,15 @@ const bars = computed(() => {
   })
 })
 const chartWidth = computed(() => Math.max(600, bars.value.length * 70 + 30))
+
+// The tool breakdown is a real table (four columns, one row per tool), so it is
+// Arco's table rather than a hand-drawn grid that would drift from the library.
+const toolColumns = [
+  { title: '工具', slotName: 'tool', width: '40%' },
+  { title: '调用', dataIndex: 'calls', width: '16%' },
+  { title: '成功', slotName: 'success', width: '20%' },
+  { title: '平均', slotName: 'avg', width: '24%' },
+]
 
 async function load() {
   loading.value = true
@@ -147,25 +156,24 @@ onMounted(load)
 
     <div class="lower-grid">
       <UiCard :bordered="false" title="工具明细">
-        <div v-if="stats.tools.length" class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr><th>工具</th><th>调用</th><th>成功</th><th>平均</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in stats.tools" :key="row.tool">
-                <td class="mono">{{ row.tool }}</td>
-                <td>{{ row.calls }}</td>
-                <td>
-                  <UiTag size="small" :color="row.failed ? 'orange' : 'green'">
-                    {{ row.success_rate.toFixed(0) }}%
-                  </UiTag>
-                </td>
-                <td>{{ ms(row.avg_ms) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <UiTable
+          v-if="stats.tools.length"
+          :columns="toolColumns"
+          :data="stats.tools"
+          :pagination="false"
+          :scroll="{ x: 520 }"
+          row-key="tool"
+          size="small"
+          stripe
+        >
+          <template #tool="{ record }"><code class="mono">{{ record.tool }}</code></template>
+          <template #success="{ record }">
+            <UiTag size="small" :color="record.failed ? 'orange' : 'green'">
+              {{ record.success_rate.toFixed(0) }}%
+            </UiTag>
+          </template>
+          <template #avg="{ record }">{{ ms(record.avg_ms) }}</template>
+        </UiTable>
         <UiEmpty v-else description="没有工具调用" />
       </UiCard>
 
@@ -258,33 +266,6 @@ onMounted(load)
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: var(--sp-16);
   align-items: start;
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-hint);
-}
-
-.data-table th,
-.data-table td {
-  padding: var(--sp-8);
-  border-bottom: 1px solid var(--color-border-2);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.data-table th {
-  color: var(--color-text-3);
-  font-weight: 500;
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 
 .coverage-list {

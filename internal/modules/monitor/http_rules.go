@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -99,6 +100,10 @@ func (m *Module) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) auditRule(r *http.Request, event string, rule metrics.Rule, extra map[string]any) {
+	m.auditRuleCtx(r.Context(), event, rule, extra)
+}
+
+func (m *Module) auditRuleCtx(ctx context.Context, event string, rule metrics.Rule, extra map[string]any) {
 	fields := map[string]any{
 		"rule_id": rule.ID, "name": rule.Name, "metric": rule.Metric,
 		"operator": rule.Operator, "threshold": rule.Threshold,
@@ -107,8 +112,8 @@ func (m *Module) auditRule(r *http.Request, event string, rule metrics.Rule, ext
 	for k, v := range extra {
 		fields[k] = v
 	}
-	audit.Emit(r.Context(), audit.Event{
+	audit.Emit(ctx, audit.Event{
 		Event: event, Module: Name, Tool: "monitor.alert",
-		Actor: approval.ActorFrom(r.Context()), Extra: fields,
+		Actor: approval.ActorFrom(ctx), Extra: fields,
 	})
 }

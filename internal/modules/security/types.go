@@ -104,7 +104,9 @@ type FirewallStatus struct {
 	Protection    string            `json:"protection"` // active|inactive|unknown
 }
 
-// CertificateInfo is one row from sp_site_certificates.
+// CertificateInfo is the certificate wire shape. The panel no longer stores
+// these rows (P7-5); the node API owns the certificate catalog and this section
+// reports unavailable until a BFF call fills it.
 type CertificateInfo struct {
 	SiteID   string `json:"site_id"`
 	Domain   string `json:"domain"`

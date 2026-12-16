@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Toolbar, UiInput } from '../../../components/ui'
+import { computed } from 'vue'
+import { Toolbar, UiButton, UiInput } from '../../../components/ui'
 
 type CatalogFilter = 'all' | 'installed' | 'update'
 
@@ -10,42 +11,32 @@ const props = defineProps<{
 }>()
 const filter = defineModel<CatalogFilter>('filter', { required: true })
 const search = defineModel<string>('search', { required: true })
+
+// The category strip is Arco's own primary/outline button pair, matching the
+// cron filters: no local border, radius or active-state rule, so light and dark
+// themes both follow the library.
+const filters = computed<{ value: CatalogFilter; label: string; count: number }[]>(() => [
+  { value: 'all', label: '全部', count: props.counts.all },
+  { value: 'installed', label: '已安装', count: props.counts.installed },
+  { value: 'update', label: '可更新', count: props.counts.update },
+])
 </script>
 
 <template>
   <Toolbar aria-label="应用筛选">
     <template #start>
       <div class="chips" role="group" aria-label="应用分类">
-        <button
-          type="button"
-          class="chip"
-          :class="{ active: filter === 'all' }"
-          :aria-pressed="filter === 'all'"
+        <UiButton
+          v-for="item in filters"
+          :key="item.value"
+          size="small"
+          :type="filter === item.value ? 'primary' : 'outline'"
+          :aria-pressed="filter === item.value"
           :disabled="props.disabled"
-          @click="filter = 'all'"
+          @click="filter = item.value"
         >
-          全部 <span>{{ props.counts.all }}</span>
-        </button>
-        <button
-          type="button"
-          class="chip"
-          :class="{ active: filter === 'installed' }"
-          :aria-pressed="filter === 'installed'"
-          :disabled="props.disabled"
-          @click="filter = 'installed'"
-        >
-          已安装 <span>{{ props.counts.installed }}</span>
-        </button>
-        <button
-          type="button"
-          class="chip"
-          :class="{ active: filter === 'update' }"
-          :aria-pressed="filter === 'update'"
-          :disabled="props.disabled"
-          @click="filter = 'update'"
-        >
-          可更新 <span>{{ props.counts.update }}</span>
-        </button>
+          {{ item.label }} <span class="count">{{ item.count }}</span>
+        </UiButton>
       </div>
     </template>
     <template #end>
@@ -66,46 +57,14 @@ const search = defineModel<string>('search', { required: true })
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-4);
+  gap: var(--sp-8);
 }
 
-.chip {
-  display: inline-flex;
-  min-height: var(--control-height-sm);
-  align-items: center;
-  gap: var(--sp-4);
-  padding: 0 var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-round);
-  background: var(--color-bg-2);
-  color: var(--color-text-2);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-hint);
-}
-
-.chip span {
-  color: var(--color-text-3);
+/* The button is a flex box, which drops the whitespace between the label and
+   the count; the gap has to be a margin. */
+.count {
+  margin-left: var(--sp-4);
   font-variant-numeric: tabular-nums;
-}
-
-.chip:hover {
-  border-color: rgb(var(--primary-6));
-}
-
-.chip:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.chip:disabled:hover {
-  border-color: var(--color-border-2);
-}
-
-.chip.active {
-  border-color: rgb(var(--primary-6));
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
 }
 
 .search {

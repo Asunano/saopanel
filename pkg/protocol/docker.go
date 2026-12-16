@@ -26,29 +26,38 @@ const (
 	// Host actions provision the machine itself. They are not AI tools: an
 	// operator clicks them, because installing a package manager package is a
 	// far larger change than starting a container.
-	DockerActionHost        = "host"
-	DockerActionHostInstall = "host_install"
-	DockerActionCreate      = "create"
-	DockerActionRename      = "rename"
-	DockerActionStart       = "start"
-	DockerActionStop        = "stop"
-	DockerActionRestart     = "restart"
-	DockerActionRemove      = "rm"
-	DockerActionLogs        = "logs"
-	DockerActionStats       = "stats"
-	DockerActionImages      = "images"
-	DockerActionPull        = "pull"
+	DockerActionHost          = "host"
+	DockerActionHostInstall   = "host_install"
+	DockerActionHostMirror    = "host_mirror"
+	DockerActionHostUninstall = "host_uninstall"
+	DockerActionCreate        = "create"
+	DockerActionRename        = "rename"
+	DockerActionStart         = "start"
+	DockerActionStop          = "stop"
+	DockerActionRestart       = "restart"
+	DockerActionRemove        = "rm"
+	DockerActionLogs          = "logs"
+	DockerActionStats         = "stats"
+	DockerActionImages        = "images"
+	DockerActionPull          = "pull"
 	// The async pull: start returns at once, status is polled, cancel stops the
 	// stream. A 2GB image must not have to fit inside one HTTP request.
 	DockerActionPullStart   = "pull.start"
 	DockerActionPullStatus  = "pull.status"
 	DockerActionPullCancel  = "pull.cancel"
 	DockerActionImageRemove = "image_rm"
-	DockerActionPrune       = "prune"
-	DockerActionNetworks    = "networks"
-	DockerActionCompose     = "compose"
-	DockerActionComposeUp   = "compose.up"
-	DockerActionComposeDown = "compose.down"
+	// Prune is the dangling-image prune. The four object prunes below are
+	// separate actions because each one targets a different daemon endpoint and
+	// a different blast radius.
+	DockerActionPrune           = "prune"
+	DockerActionPruneContainers = "prune.containers"
+	DockerActionPruneVolumes    = "prune.volumes"
+	DockerActionPruneNetworks   = "prune.networks"
+	DockerActionPruneBuildCache = "prune.build_cache"
+	DockerActionNetworks        = "networks"
+	DockerActionCompose         = "compose"
+	DockerActionComposeUp       = "compose.up"
+	DockerActionComposeDown     = "compose.down"
 )
 
 // Docker error codes cross the panel/agent link and are returned by the HTTP
@@ -57,13 +66,19 @@ const (
 	CodeDockerDisabled          = "docker_disabled"
 	CodeDockerUnavailable       = "docker_unavailable"
 	CodeDockerAdminRequired     = "docker_admin_required"
+	CodeDockerRootRequired      = "docker_root_required"
 	CodeDockerRequestInvalid    = "docker_request_invalid"
 	CodeDockerContainerInvalid  = "docker_container_invalid"
 	CodeDockerContainerNotFound = "docker_container_not_found"
 	CodeDockerImageInvalid      = "docker_image_invalid"
 	CodeDockerImageNotFound     = "docker_image_not_found"
+	CodeDockerBackupInvalid     = "docker_backup_invalid"
+	CodeDockerBackupNotFound    = "docker_backup_not_found"
+	CodeDockerBackupConflict    = "docker_backup_conflict"
+	CodeDockerBackupEncrypted   = "docker_backup_encrypted"
 	CodeDockerComposeInvalid    = "docker_compose_invalid"
 	CodeDockerComposeNotFound   = "docker_compose_not_found"
+	CodeDockerNetworkNotFound   = "docker_network_not_found"
 	CodeDockerConfirmInvalid    = "docker_confirm_invalid"
 	CodeDockerNotAllowed        = "permission_denied"
 	CodeDockerConflict          = "docker_conflict"
@@ -82,14 +97,17 @@ type DockerManageRequest struct {
 	Project   string `json:"project,omitempty"`
 	Reference string `json:"reference,omitempty"`
 	Tail      int    `json:"tail,omitempty"`
-	All       bool   `json:"all,omitempty"`
-	Query     string `json:"q,omitempty"`
-	State     string `json:"state,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Offset    int    `json:"offset,omitempty"`
-	Confirm   string `json:"confirm,omitempty"`
-	Force     bool   `json:"force,omitempty"`
-	Driver    string `json:"driver,omitempty"`
+	// Timestamps asks Docker to prefix every log line with its RFC3339Nano
+	// timestamp. It travels on logs and logs.stream.
+	Timestamps bool   `json:"timestamps,omitempty"`
+	All        bool   `json:"all,omitempty"`
+	Query      string `json:"q,omitempty"`
+	State      string `json:"state,omitempty"`
+	Limit      int    `json:"limit,omitempty"`
+	Offset     int    `json:"offset,omitempty"`
+	Confirm    string `json:"confirm,omitempty"`
+	Force      bool   `json:"force,omitempty"`
+	Driver     string `json:"driver,omitempty"`
 	// YAML is a compose file body. It is bounded by the HTTP layer and parsed
 	// by the agent before anything is written.
 	YAML string `json:"yaml,omitempty"`
@@ -103,29 +121,64 @@ type DockerManageRequest struct {
 	Password      string            `json:"password,omitempty"`
 	RemoveVolumes bool              `json:"remove_volumes,omitempty"`
 	Spec          *DockerCreateSpec `json:"spec,omitempty"`
-}
-
-// DockerCreateSpec is the closed create vocabulary. It can express a published
-// port, an environment list, named volumes and binds inside the panel's own
-// tree, a restart policy and an argv override. Privileged mode, host
-// networking, capabilities and arbitrary HostConfig are not expressible.
-type DockerCreateSpec struct {
-	Image   string   `json:"image"`
-	Name    string   `json:"name,omitempty"`
-	Ports   []string `json:"ports,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	Binds   []string `json:"binds,omitempty"`
-	Restart string   `json:"restart,omitempty"`
-	Cmd     []string `json:"cmd,omitempty"`
+	// Up is the compose save switch: nil keeps the historical "save and start"
+	// behaviour, false stores the file only, true is the same as nil. It travels
+	// only on compose.save.
+	Up *bool `json:"up,omitempty"`
+	// ProjectDir is the optional custom Compose project directory. Empty means
+	// the default root; a custom value is validated by dockerctl and again by
+	// the agent, then persisted in the agent database. It travels only on
+	// compose.save.
+	ProjectDir string `json:"project_dir,omitempty"`
+	// Pull asks compose.save to run `compose pull` before `up`. It is ignored
+	// for a save-only request: pull belongs to the start path. It travels only
+	// on compose.save.
+	Pull bool `json:"pull,omitempty"`
+	// Host mirror configuration (host_mirror) and the engine uninstall switch
+	// (host_uninstall). They travel only on those two actions.
+	RegistryMirrors    []string `json:"registry_mirrors,omitempty"`
+	InsecureRegistries []string `json:"insecure_registries,omitempty"`
+	HTTPProxy          string   `json:"http_proxy,omitempty"`
+	HTTPSProxy         string   `json:"https_proxy,omitempty"`
+	NoProxy            string   `json:"no_proxy,omitempty"`
+	// Env is the optional .env body saved next to compose.yaml (compose.save).
+	// It is bounded by dockerctl (64 KiB) and never audited.
+	Env string `json:"env,omitempty"`
+	// IDs is the comma separated container list of stats_batch. It is bounded
+	// by dockerctl (64 entries) before any daemon call.
+	IDs string `json:"ids,omitempty"`
+	// RegistryID names a saved panel registry on a push. The panel replaces it
+	// with the decrypted username/password before forwarding; the agent never
+	// sees the id and never persists the secret.
+	RegistryID string `json:"registry_id,omitempty"`
+	// ServiceAction is the host service verb (start/stop/restart). It travels
+	// only on host.service.
+	ServiceAction string `json:"service_action,omitempty"`
+	// KeepData is a pointer so an omitted field is distinguishable from an
+	// explicit false: the uninstall deletes /var/lib/docker only when the caller
+	// asked for it. Nil means keep.
+	KeepData *bool `json:"keep_data,omitempty"`
 }
 
 // DockerCreateResult reports the container the panel just created and started.
+// P11 adds the effective bind root, the binds actually handed to the daemon and
+// the directories the agent created for relative sources. All three are
+// additive and omitted by older paths.
 type DockerCreateResult struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Image   string `json:"image"`
 	Started bool   `json:"started"`
 	Warning string `json:"warning,omitempty"`
+	// BindRoot is the effective root relative sources resolved against, even
+	// when the request carried no binds.
+	BindRoot string `json:"bind_root,omitempty"`
+	// ResolvedBinds is the daemon-ready mount list after relative sources were
+	// turned into absolute paths.
+	ResolvedBinds []string `json:"resolved_binds,omitempty"`
+	// CreatedDirs lists only the directories this call created (0755, never
+	// chowned). It stays empty when no relative bind needed a directory.
+	CreatedDirs []string `json:"created_dirs,omitempty"`
 }
 
 // DockerRenameResult reports a renamed container.
@@ -174,9 +227,10 @@ type DockerContainerAction struct {
 
 // DockerRemoveResult reports a removed container.
 type DockerRemoveResult struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Removed bool   `json:"removed"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Removed        bool   `json:"removed"`
+	RemovedVolumes bool   `json:"removed_volumes,omitempty"`
 }
 
 // DockerLogs is the bounded combined stdout/stderr log view.
@@ -212,6 +266,9 @@ type DockerImage struct {
 	Size        int64    `json:"size"`
 	SharedSize  int64    `json:"shared_size,omitempty"`
 	Containers  int      `json:"containers"`
+	// UsedBy is the bounded, sorted list of container names using this image.
+	// Containers stays the count for older clients.
+	UsedBy []string `json:"used_by,omitempty"`
 }
 
 // DockerImageList is GET /api/docker/images.
@@ -237,83 +294,52 @@ type DockerPruneResult struct {
 	SpaceReclaimed int64    `json:"space_reclaimed"`
 }
 
-// DockerNetwork is one Docker network with attached container names.
-type DockerNetwork struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Driver     string   `json:"driver"`
-	Scope      string   `json:"scope,omitempty"`
-	Internal   bool     `json:"internal"`
-	Attachable bool     `json:"attachable"`
-	Containers []string `json:"containers,omitempty"`
-}
-
-// DockerNetworkList is GET /api/docker/networks.
-type DockerNetworkList struct {
-	Networks []DockerNetwork `json:"networks"`
-	Count    int             `json:"count"`
-	Total    int             `json:"total"`
-	Limit    int             `json:"limit,omitempty"`
-	Offset   int             `json:"offset,omitempty"`
-	HasMore  bool            `json:"has_more"`
-}
-
-// DockerComposeContainer is one member of a Compose project.
-type DockerComposeContainer struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Service string `json:"service,omitempty"`
-	State   string `json:"state"`
-	Managed bool   `json:"managed"`
-	AppID   string `json:"app_id,omitempty"`
-}
-
-// DockerComposeProject is one project recognized from Compose labels.
-type DockerComposeProject struct {
-	Name              string                   `json:"name"`
-	Services          []string                 `json:"services"`
-	ContainersTotal   int                      `json:"containers_total"`
-	ContainersRunning int                      `json:"containers_running"`
-	ContainersStopped int                      `json:"containers_stopped"`
-	WorkingDir        string                   `json:"working_dir,omitempty"`
-	ConfigFiles       []string                 `json:"config_files,omitempty"`
-	Containers        []DockerComposeContainer `json:"containers"`
-	// PanelManaged marks a project whose compose file lives under the panel's
-	// own tree. Such a project is listed even when every container is stopped.
-	PanelManaged bool   `json:"panel_managed"`
-	Source       string `json:"source,omitempty"`
-}
-
-// DockerComposeList is GET /api/docker/compose.
-type DockerComposeList struct {
-	Projects []DockerComposeProject `json:"projects"`
-	Count    int                    `json:"count"`
-}
-
-// DockerComposeResult reports which project members were started or stopped.
-type DockerComposeResult struct {
-	Project string   `json:"project"`
-	Action  string   `json:"action"`
-	Started []string `json:"started,omitempty"`
-	Stopped []string `json:"stopped,omitempty"`
-	Failed  []string `json:"failed,omitempty"`
-}
-
 // DockerHostStatus is what the page needs to tell "Docker is missing" apart from
 // "Docker is installed but the daemon is down". It is answerable while the
 // module is disabled: a host without Docker is exactly when the operator needs
 // the install button.
 type DockerHostStatus struct {
-	Installed      bool                `json:"installed"`
-	ClientVersion  string              `json:"client_version,omitempty"`
-	ServerVersion  string              `json:"server_version,omitempty"`
-	DaemonRunning  bool                `json:"daemon_running"`
+	Installed     bool   `json:"installed"`
+	ClientVersion string `json:"client_version,omitempty"`
+	ServerVersion string `json:"server_version,omitempty"`
+	DaemonRunning bool   `json:"daemon_running"`
+	// The init-system service is separate from the CLI/daemon: a host may have
+	// the unit but a stopped daemon. ServiceManaged is false when no supported
+	// init system answered; ServiceState is running/stopped for the UI.
+	ServiceName    string              `json:"service_name,omitempty"`
+	ServiceManaged bool                `json:"service_managed,omitempty"`
+	CanControl     bool                `json:"can_control,omitempty"`
+	ServiceState   string              `json:"service_state,omitempty"`
 	Socket         string              `json:"socket,omitempty"`
 	SocketPresent  bool                `json:"socket_present"`
 	Init           string              `json:"init,omitempty"`
 	PackageManager string              `json:"package_manager,omitempty"`
 	ComposeVersion string              `json:"compose_version,omitempty"`
 	Install        *DockerInstallState `json:"install,omitempty"`
+	// Engine is the daemon's own `docker info` projection, present only while
+	// the daemon answers. Mirrors and the proxy mirror /etc/docker/daemon.json;
+	// they are readable before Docker exists, which is what makes the settings
+	// page useful on a fresh host.
+	Engine      *DockerEngineInfo `json:"engine,omitempty"`
+	EngineError string            `json:"engine_error,omitempty"`
+	// Flat copies of the engine sample. The nested Engine is what a page reads;
+	// the flat fields keep the older "host status has the version" shape usable
+	// by a client that only knows DockerHostStatus.
+	APIVersion         string             `json:"api_version,omitempty"`
+	StorageDriver      string             `json:"storage_driver,omitempty"`
+	RootDir            string             `json:"root_dir,omitempty"`
+	Containers         int                `json:"containers,omitempty"`
+	ContainersRunning  int                `json:"containers_running,omitempty"`
+	Images             int                `json:"images,omitempty"`
+	Volumes            int                `json:"volumes,omitempty"`
+	Networks           int                `json:"networks,omitempty"`
+	SystemDF           *DockerSystemDF    `json:"system_df,omitempty"`
+	SystemDFError      string             `json:"system_df_error,omitempty"`
+	DaemonConfig       string             `json:"daemon_config,omitempty"`
+	DaemonConfigError  string             `json:"daemon_config_error,omitempty"`
+	Mirrors            []string           `json:"mirrors,omitempty"`
+	InsecureRegistries []string           `json:"insecure_registries,omitempty"`
+	Proxy              *DockerProxyConfig `json:"proxy,omitempty"`
 }
 
 // DockerInstallState is the progress of one host install. Steps carry the tail

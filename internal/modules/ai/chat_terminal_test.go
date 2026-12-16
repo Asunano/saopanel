@@ -29,7 +29,7 @@ func (l *terminalLoop) Turn(_ context.Context, _ string, _ ailp.TurnInput,
 	return ailp.TurnResult{SessionID: "sess_test", Model: "m"}, l.err
 }
 
-func (l *terminalLoop) Resume(context.Context, string, string, ailp.Emitter) (ailp.TurnResult, error) {
+func (l *terminalLoop) Resume(context.Context, string, string, string, ailp.Emitter) (ailp.TurnResult, error) {
 	return ailp.TurnResult{}, nil
 }
 

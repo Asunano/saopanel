@@ -17,14 +17,18 @@ const props = withDefaults(
     series: MetricSeries[]
     unit?: string
     ariaLabel?: string
+    sparseHint?: string
   }>(),
-  { unit: '', ariaLabel: '指标历史曲线' },
+  { unit: '', ariaLabel: '指标历史曲线', sparseHint: '' },
 )
 
 const width = 640
 const height = 180
 const host = ref<HTMLElement | null>(null)
 const hover = ref<number | null>(null)
+// Touch has no hover: a tap pins the reading, a second tap on the same point
+// releases it. Mouse keeps the hover behaviour.
+const pinned = ref(false)
 
 function raw(series: MetricSeries, point: HistoryPoint): number {
   const value = Number(point[series.key])
@@ -68,8 +72,17 @@ function coords(series: MetricSeries): string {
     .join(' ')
 }
 
+const shortSpan = computed(
+  () =>
+    props.points.length > 1 &&
+    props.points[props.points.length - 1].ts - props.points[0].ts < 120,
+)
+
 function formatTime(ts: number): string {
-  return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
+  return new Date(ts * 1000).toLocaleString('zh-CN', {
+    hour12: false,
+    second: shortSpan.value ? '2-digit' : undefined,
+  })
 }
 
 function formatAxisTime(ts: number): string {
@@ -78,6 +91,7 @@ function formatAxisTime(ts: number): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: shortSpan.value ? '2-digit' : undefined,
     hour12: false,
   })
 }
@@ -107,12 +121,37 @@ const hoverPercent = computed(() => {
   return (hover.value / (props.points.length - 1)) * 100
 })
 
-function onMove(event: PointerEvent) {
-  if (!host.value || props.points.length === 0) return
+function pick(event: PointerEvent): number | null {
+  if (!host.value || props.points.length === 0) return null
   const box = host.value.getBoundingClientRect()
   const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
-  hover.value = Math.round(ratio * Math.max(0, props.points.length - 1))
+  return Math.round(ratio * Math.max(0, props.points.length - 1))
 }
+
+function onMove(event: PointerEvent) {
+  if (pinned.value) return
+  const index = pick(event)
+  if (index !== null) hover.value = index
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (event.pointerType === 'mouse') return
+  const index = pick(event)
+  if (index === null) return
+  if (pinned.value && index === hover.value) {
+    pinned.value = false
+    hover.value = null
+    return
+  }
+  hover.value = index
+  pinned.value = true
+}
+
+function onPointerLeave() {
+  if (!pinned.value) hover.value = null
+}
+
+const tooltipLeft = computed(() => Math.min(88, Math.max(12, hoverPercent.value)))
 
 function tone(series: MetricSeries): StatusTone {
   return series.tone ?? 'info'
@@ -125,7 +164,13 @@ function tone(series: MetricSeries): StatusTone {
       <div class="y-axis" aria-hidden="true">
         <span v-for="(tick, index) in ticks" :key="index">{{ tick }}</span>
       </div>
-      <div ref="host" class="plot-wrap" @pointermove="onMove" @pointerleave="hover = null">
+      <div
+        ref="host"
+        class="plot-wrap"
+        @pointermove="onMove"
+        @pointerdown="onPointerDown"
+        @pointerleave="onPointerLeave"
+      >
         <svg
           class="plot"
           :viewBox="`0 0 ${width} ${height}`"
@@ -168,7 +213,10 @@ function tone(series: MetricSeries): StatusTone {
             :y2="height"
           />
         </svg>
-        <div v-if="hoverPoint" class="tooltip" :style="{ left: `${hoverPercent}%` }">
+        <!-- One point cannot draw a line, and the axis collapses to a single
+             time; say so instead of leaving an empty plot. -->
+        <p v-if="sparseHint && points.length < 2" class="sparse-hint">{{ sparseHint }}</p>
+        <div v-if="hoverPoint" class="tooltip" :style="{ left: `${tooltipLeft}%` }">
           <div class="tooltip-time">{{ formatTime(hoverPoint.ts) }}</div>
           <div v-for="item in series" :key="item.key" class="tooltip-row">
             <span class="tooltip-dot" :class="`is-${tone(item)}`" />
@@ -217,19 +265,49 @@ function tone(series: MetricSeries): StatusTone {
   text-align: right;
 }
 
+.sparse-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  margin: 0;
+  place-items: center;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  pointer-events: none;
+  text-align: center;
+}
+
 .plot-wrap {
   position: relative;
   min-width: 0;
   min-height: 0;
   flex: 1;
+  /* A horizontal drag reads the chart; a vertical drag still scrolls the page. */
+  touch-action: pan-y;
 }
 
 .plot {
   display: block;
   width: 100%;
   height: 100%;
+  animation: chart-fade 0.25s ease-out both;
   min-height: var(--size-120);
   overflow: visible;
+}
+
+@keyframes chart-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plot {
+    animation: none;
+  }
 }
 
 .grid {
@@ -279,94 +357,6 @@ function tone(series: MetricSeries): StatusTone {
   stroke-dasharray: 4 4;
 }
 
-.tooltip {
-  position: absolute;
-  top: var(--sp-8);
-  z-index: var(--z-local);
-  display: flex;
-  width: max-content;
-  max-width: var(--size-240);
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-popup);
-  box-shadow: var(--shadow-tooltip);
-  font-size: var(--fs-hint);
-  pointer-events: none;
-  transform: translateX(-50%);
-}
-
-.tooltip-time {
-  color: var(--color-text-3);
-}
-
-.tooltip-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-}
-
-.tooltip-row strong {
-  font-family: var(--font-mono);
-  font-weight: 500;
-}
-
-.tooltip-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--border-radius-round);
-  background: rgb(var(--primary-6));
-}
-
-.tooltip-dot.is-success {
-  background: rgb(var(--success-6));
-}
-
-.tooltip-dot.is-warning {
-  background: rgb(var(--warning-6));
-}
-
-.tooltip-dot.is-danger {
-  background: rgb(var(--danger-6));
-}
-
-.tooltip-dot.is-neutral {
-  background: var(--color-text-3);
-}
-
-.axis {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding-left: calc(var(--sp-32) + var(--sp-8));
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.axis-middle {
-  flex: 1;
-  text-align: center;
-}
-
-@media (max-width: 720px) {
-  .plot {
-    height: var(--size-160);
-  }
-
-  .y-axis {
-    width: var(--sp-32);
-    flex-basis: var(--sp-32);
-  }
-
-  .axis-middle {
-    display: none;
-  }
-
-  .tooltip {
-    display: none;
-  }
-}
 </style>
+
+<style scoped src="./MetricChart.css"></style>

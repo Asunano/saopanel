@@ -67,9 +67,10 @@ type fakeDialer struct {
 	mu      sync.Mutex
 	next    int
 	peers   []*fakePeer
-	// last container request, so a test can prove the ticket reached the dialer
+	// last request, so a test can prove the ticket reached the dialer
 	lastTarget string
 	lastShell  string
+	lastCwd    string
 }
 
 func (d *fakeDialer) TerminalNode(context.Context) (string, error) {
@@ -80,7 +81,7 @@ func (d *fakeDialer) DialContainerTerminal(_ context.Context, target, shell stri
 	d.mu.Lock()
 	d.lastTarget, d.lastShell = target, shell
 	d.mu.Unlock()
-	peer, err := d.DialTerminal(context.Background())
+	peer, err := d.DialTerminal(context.Background(), "")
 	if err != nil {
 		return nil, err
 	}
@@ -91,18 +92,22 @@ func (d *fakeDialer) DialContainerTerminal(_ context.Context, target, shell stri
 	return peer, nil
 }
 
-func (d *fakeDialer) DialTerminal(context.Context) (Peer, error) {
+func (d *fakeDialer) DialTerminal(_ context.Context, cwd string) (Peer, error) {
 	if d.openErr != nil {
 		return nil, d.openErr
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.lastCwd = cwd
 	if d.next >= len(d.peers) {
 		d.next++
-		return newFakePeer(fmt.Sprintf("t%d", d.next), d.node), nil
+		peer := newFakePeer(fmt.Sprintf("t%d", d.next), d.node)
+		peer.opened.Cwd = cwd
+		return peer, nil
 	}
 	p := d.peers[d.next]
 	d.next++
+	p.opened.Cwd = cwd
 	return p, nil
 }
 
@@ -228,7 +233,7 @@ func TestTicketExpiresAndBindsIP(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/sessions", nil)
 	req.RemoteAddr = "203.0.113.9:5555"
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sess"})
-	token, _, err := m.mintTicket(req)
+	token, _, err := m.mintTicket(req, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +242,7 @@ func TestTicketExpiresAndBindsIP(t *testing.T) {
 	}
 
 	req.RemoteAddr = "127.0.0.1:5555"
-	token, _, err = m.mintTicket(req)
+	token, _, err = m.mintTicket(req, "")
 	if err != nil {
 		t.Fatal(err)
 	}

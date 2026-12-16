@@ -25,21 +25,26 @@ func (o Options) serveEntrance(w http.ResponseWriter, r *http.Request) {
 		o.entrancePost(w, r, next)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
-		v := o.entranceView(r, next)
+		v := o.entranceQueryView(r, next)
 		v.Error = "不支持的请求方法"
 		o.renderEntrance(w, r, http.StatusMethodNotAllowed, v)
 	}
 }
 
-// entranceGet shows the form, or silently re-issues the gate for a browser
-// whose gate expired but whose session is still valid.
+// entranceGet always shows the form. A session cookie is never enough to open
+// the panel from here: doing so turns a stale (or merely still-valid) session
+// into a silent auto-login, so a wrong password followed by "forgot" and a
+// refresh would land inside the panel. Only entrancePost may issue the gate
+// and session, after the password (and second factor, when enabled) succeeds.
+//
+// The GET deliberately leaves an existing sp_session alone. It cannot tell a
+// stale cookie from the live session of an SPA tab that is still open, and
+// clearing the shared cookie would log those tabs out (and give any page a
+// logout-CSRF). The cookie is redundant for the entrance because this handler
+// does not consult it; a stale one expires on its own, while a valid one keeps
+// /api/auth/session working for the already-open panel.
 func (o Options) entranceGet(w http.ResponseWriter, r *http.Request, next string) {
-	if o.hasSession(r) {
-		o.issueGate(w, r)
-		http.Redirect(w, r, next, http.StatusFound)
-		return
-	}
-	o.renderEntrance(w, r, http.StatusOK, o.entranceView(r, next))
+	o.renderEntrance(w, r, http.StatusOK, o.entranceQueryView(r, next))
 }
 
 // entrancePost checks the request before touching the password: origin, form
@@ -59,7 +64,7 @@ func (o Options) entrancePost(w http.ResponseWriter, r *http.Request, next strin
 	path := o.Gate.Path()
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		v := o.entranceView(r, next)
+		v := o.entranceQueryView(r, next)
 		v.Error = "表单无法解析"
 		o.renderEntrance(w, r, http.StatusBadRequest, v)
 		return
@@ -75,9 +80,13 @@ func (o Options) entrancePost(w http.ResponseWriter, r *http.Request, next strin
 	ip := o.clientIP(r)
 	if o.Limiter != nil && !o.Limiter.Allow(ip) {
 		o.auditRateLimited(r, ip)
-		v := o.entranceView(r, next)
+		v := o.entrancePostView(r, next)
 		v.Error = "尝试过于频繁，请稍后再试"
 		o.renderEntrance(w, r, http.StatusTooManyRequests, v)
+		return
+	}
+	if r.PostFormValue("mode") == "forgot" || r.URL.Query().Get("forgot") == "1" {
+		o.entranceForgot(w, r, next, ip)
 		return
 	}
 	if challenge := r.PostFormValue("challenge"); challenge != "" {

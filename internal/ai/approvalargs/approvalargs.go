@@ -7,8 +7,10 @@ package approvalargs
 
 import "strings"
 
-// Limit is the largest argument blob a human may be asked to approve.
-const Limit = 16 << 10
+// Limit is the largest argument blob a human may be asked to approve. A
+// static page written by files.write needs more than 16 KiB, and the modal
+// scrolls, so 64 KiB stays fully displayable while still bounded.
+const Limit = 64 << 10
 
 // Text returns the exact bytes the model sent, or "{}" for an empty blob.
 func Text(raw []byte) string {

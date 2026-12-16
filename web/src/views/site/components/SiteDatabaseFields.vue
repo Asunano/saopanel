@@ -3,7 +3,7 @@
 // database-server capability check: read-only servers and servers without a
 // usable admin credential cannot be selected.
 import { computed, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiInput, UiSelect, UiSwitch } from '../../../components/ui'
+import { UiAlert, UiButton, UiCard, UiInput, UiSelect, UiSpin, UiSwitch, UiTag } from '../../../components/ui'
 import { createServerDatabase, listDatabaseServers } from '../../../api/database'
 import type { DatabaseServer, ManagedDatabase } from '../../../api/database'
 import { bindSiteDatabase, type Site } from '../../../api/site'
@@ -175,27 +175,28 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
 </script>
 
 <template>
-  <section class="database" aria-label="同时创建数据库">
-    <div class="section-head">
-      <div class="copy">
-        <div class="section-title">
-          同时创建数据库
-          <span class="optional">可选</span>
-        </div>
-        <p>站点保存后创建空数据库并自动绑定；不会创建业务账号或授权。</p>
-      </div>
+  <UiCard role="group" aria-label="同时创建数据库">
+    <template #title>
+      <span class="section-title">
+        同时创建数据库
+        <UiTag size="small" color="gray">可选</UiTag>
+      </span>
+    </template>
+    <template #extra>
       <UiSwitch
         :model-value="enabled"
         aria-label="同时创建数据库"
-        @update:model-value="chooseEnabled"
+        @update:model-value="(v) => chooseEnabled(Boolean(v))"
       />
-    </div>
+    </template>
+    <p class="section-desc">站点保存后创建空数据库并自动绑定；不会创建业务账号或授权。</p>
 
     <div v-if="enabled" class="section-body">
       <UiAlert v-if="loadError" type="error">
         读取数据库服务器失败：{{ loadError }}
       </UiAlert>
-      <p v-else-if="loading" class="hint">正在读取可写数据库服务器…</p>
+      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+      <UiSpin v-else-if="loading" tip="正在读取可写数据库服务器…" />
 
       <div v-else-if="writableServers.length" class="fields">
         <div class="field-grid">
@@ -207,11 +208,11 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
             <span class="field-label">数据库名</span>
             <UiInput
               :model-value="name"
-              :status="nameError ? 'error' : undefined"
+              :error="!!nameError"
               :aria-invalid="!!nameError"
               placeholder="site_blog"
               autocomplete="off"
-              maxlength="64"
+              :max-length="64"
               @update:model-value="chooseName"
             />
             <span v-if="nameError" class="field-error">{{ nameError }}</span>
@@ -221,7 +222,7 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
 
         <label class="field">
           <span class="field-label">用途（可选）</span>
-          <UiInput v-model="purpose" placeholder="例如：主站" maxlength="200" />
+          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" />
         </label>
 
         <p class="hint">数据库创建后自动绑定到站点；账号与权限仍需在数据库页管理。</p>
@@ -240,36 +241,22 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
         <UiButton size="small" @click="load">重新读取服务器</UiButton>
       </div>
     </div>
-  </section>
+  </UiCard>
 </template>
 
 <style scoped>
-.database {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
-}
-
-.section-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-16);
-}
-
-.copy {
-  min-width: 0;
-}
-
-.copy p,
-.hint {
+/* The section surface is Arco's card: header, extra slot and body padding are
+   the library's. Only the title row, the description and the field grid are
+   laid out here. */
+.hint,
+.section-desc {
   margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+}
+
+.section-desc {
+  margin-bottom: var(--sp-12);
 }
 
 .section-title {
@@ -279,15 +266,6 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
   color: var(--color-text-2);
   font-size: var(--fs-body);
   font-weight: 600;
-}
-
-.optional {
-  padding: 0 var(--sp-4);
-  border-radius: var(--border-radius-small);
-  background: var(--color-fill-2);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  font-weight: 400;
 }
 
 .section-body,

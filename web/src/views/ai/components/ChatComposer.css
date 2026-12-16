@@ -1,0 +1,260 @@
+/* The composer is the one surface in the transcript column that floats: it is
+   Arco's card lifted by the shared elevation rung plus a hairline border and a
+   focus ring. Density lives in one inner wrapper, so this file draws no card
+   skin and the buttons are the library's, not a second copy. */
+.composer {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(var(--primary-6), 0.6);
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.composer-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-12) var(--sp-16);
+}
+
+/* The card owns the border and ring, so the inner Arco field stays quiet. */
+.composer .field,
+.composer .field:hover,
+.composer .field:focus-within {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer .field :deep(textarea) {
+  padding: var(--sp-4) 0;
+  line-height: 1.6;
+}
+
+.field {
+  min-width: 0;
+}
+
+.bar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+/* The toggle keeps its state word inside an Arco button, so "follow the model"
+   stays readable without a custom chip. */
+.pill-state {
+  margin-left: var(--sp-4);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.thinking-btn[aria-pressed='true'] .pill-state {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.left {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+/* The three access modes are one segmented control: contiguous cells, one
+   hairline frame, and the active cell filled with the primary colour. */
+.mode-group {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  box-shadow: inset 0 0 0 1px var(--color-border-2);
+}
+
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-height-sm);
+  padding: 0 var(--sp-8);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--fs-hint);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn:hover {
+  background: var(--color-fill-2);
+  color: var(--color-text-1);
+}
+
+.mode-btn.active {
+  background: rgb(var(--primary-6));
+  color: var(--color-white);
+  font-weight: 500;
+}
+
+.mode-btn.active:hover {
+  background: rgb(var(--primary-5));
+  color: var(--color-white);
+}
+
+.right {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.restored-approval {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  font-size: var(--fs-hint);
+  color: var(--color-text-2);
+}
+
+.restored-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.grant-note {
+  margin: 0;
+  color: rgb(var(--success-6));
+  font-size: var(--fs-hint);
+}
+
+.stop-mark {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  border-radius: var(--border-radius-small);
+  background: currentColor;
+}
+
+.attachments {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.attachment {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  font-size: var(--fs-hint);
+}
+
+.attachment.failed {
+  border-color: rgba(var(--danger-6), 0.4);
+}
+
+.attachment-name {
+  min-width: 0;
+  flex: 1 1 160px;
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-size,
+.attachment-state {
+  color: var(--color-text-3);
+}
+
+.attachment-state.failed {
+  color: rgb(var(--danger-6));
+}
+
+.attachment-action {
+  padding: 0 var(--sp-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-3);
+  font: inherit;
+  font-size: var(--fs-hint);
+  cursor: pointer;
+}
+
+.attachment-action:hover {
+  color: rgb(var(--primary-6));
+}
+
+.attachment-progress {
+  width: 100%;
+}
+
+.attachment-node {
+  margin: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.picker {
+  display: none;
+}
+
+.approval {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-8);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+}
+
+.approval code {
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 720px) {
+  .composer-body {
+    padding: var(--sp-8);
+  }
+
+  /* When the bar wraps, .right gets its own line: keep the model chip and the
+     round send button against the right edge instead of the left one. */
+  .right {
+    margin-left: auto;
+  }
+
+  /* On a phone the label is dropped so the attach button joins the model/send
+     row instead of spending a whole row on one word. */
+  .attach-label {
+    display: none;
+  }
+}

@@ -24,15 +24,30 @@ export type SiteFormField =
 
 export type SiteFormErrors = Partial<Record<SiteFormField, string>>
 
-export const RUNTIME_OPTIONS: ReadonlyArray<{
-  value: SiteRuntime
-  label: string
-  hint: string
-}> = [
-  { value: 'static', label: '静态', hint: '直接返回根目录中的文件' },
-  { value: 'php', label: 'PHP', hint: '交给 PHP-FPM 执行' },
-  { value: 'proxy', label: '反向代理', hint: '转发到已有服务' },
+// The dialog asks the type as a tab strip, not as a button group: the title is
+// the only place the template is named, and the keys stay the API's runtime
+// values so a tab and a payload cannot drift apart. There is deliberately no
+// second runtime list for a control group to drift from.
+export const RUNTIME_TABS: ReadonlyArray<{ key: SiteRuntime; title: string; hint: string }> = [
+  { key: 'static', title: '静态站点', hint: '直接返回根目录中的文件' },
+  { key: 'php', title: 'PHP 站点', hint: '交给 PHP-FPM 执行' },
+  { key: 'proxy', title: '反向代理', hint: '转发到已有服务' },
 ]
+
+/**
+ * Switching the type keeps every other answer. PHP starts at the version the
+ * store ships instead of an empty box that would fail validation for a reason
+ * the operator cannot see; leaving PHP keeps the typed version for a switch
+ * back, because the backend ignores it for static and proxy sites.
+ */
+export function withRuntime(form: SiteFormState, runtime: SiteRuntime): SiteFormState {
+  if (form.runtime === runtime) return form
+  return {
+    ...form,
+    runtime,
+    phpVersion: runtime === 'php' && !form.phpVersion ? '8.3' : form.phpVersion,
+  }
+}
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/
 const DOMAIN_PATTERN =

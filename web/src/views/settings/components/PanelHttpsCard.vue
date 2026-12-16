@@ -2,10 +2,10 @@
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiInput,
   UiSwitch,
+  UiTag,
 } from '../../../components/ui'
 import type { AccessNetworkForm } from './useAccessNetwork'
 
@@ -31,7 +31,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
     @discard="emit('discard')"
   >
     <template #header>
-      <StatusTag tone="warning" text="保存后需重启" dot />
+      <UiTag size="small" color="orange">保存后需重启</UiTag>
     </template>
 
     <UiAlert type="info" title="不会热切换">

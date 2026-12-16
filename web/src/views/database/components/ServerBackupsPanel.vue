@@ -9,6 +9,7 @@ import {
   UiAlert,
   UiButton,
   UiSelect,
+  UiSpin,
   reportError,
 } from '../../../components/ui'
 import {
@@ -17,6 +18,7 @@ import {
   type ManagedDatabase,
 } from '../../../api/database'
 import ServerBackupList from './ServerBackupList.vue'
+import ServerInstanceBackups from './ServerInstanceBackups.vue'
 
 const props = defineProps<{ server: DatabaseServer }>()
 
@@ -30,7 +32,10 @@ const selected = computed(
 )
 const options = computed(() =>
   databases.value.map((database) => ({
-    label: `${database.name} · ${size(database.size_bytes)}`,
+    // v1's schema row has no size; omit the suffix rather than show "0 B".
+    label: database.size_bytes
+      ? `${database.name} · ${size(database.size_bytes)}`
+      : database.name,
     value: database.id,
   })),
 )
@@ -53,7 +58,8 @@ async function load() {
 }
 
 function size(bytes: number): string {
-  if (!bytes) return '0 B'
+  // The v1 schema row does not publish a size; "—" is more honest than "0 B".
+  if (!bytes) return '—'
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
@@ -67,7 +73,7 @@ watch(() => props.server.id, load, { immediate: true })
   <div class="panel">
     <Toolbar aria-label="服务器备份工具栏">
       <template #start>
-        <div class="selector">
+        <div class="selector" role="group" aria-label="数据库选择">
           <UiSelect
             v-model="selectedId"
             :options="options"
@@ -89,7 +95,8 @@ watch(() => props.server.id, load, { immediate: true })
       </template>
     </UiAlert>
 
-    <div v-if="loading && !databases.length" class="hint">正在读取数据库列表…</div>
+    <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+    <UiSpin v-if="loading && !databases.length" tip="正在读取数据库列表…" />
     <EmptyState
       v-else-if="!databases.length"
       kind="empty"
@@ -100,7 +107,10 @@ watch(() => props.server.id, load, { immediate: true })
     <template v-else-if="selected">
       <div class="chosen">
         <strong class="mono">{{ selected.name }}</strong>
-        <span class="hint">{{ selected.charset || '默认字符集' }} · {{ size(selected.size_bytes) }}</span>
+        <span class="hint">
+          {{ selected.charset || '默认字符集' }} ·
+          {{ selected.size_bytes ? size(selected.size_bytes) : '大小未报告' }}
+        </span>
       </div>
       <ServerBackupList
         :key="selected.id"
@@ -109,6 +119,7 @@ watch(() => props.server.id, load, { immediate: true })
         :closable="false"
       />
     </template>
+    <ServerInstanceBackups :server="server" />
   </div>
 </template>
 
@@ -134,10 +145,6 @@ watch(() => props.server.id, load, { immediate: true })
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-1);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
 .mono {
@@ -145,8 +152,4 @@ watch(() => props.server.id, load, { immediate: true })
   overflow-wrap: anywhere;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

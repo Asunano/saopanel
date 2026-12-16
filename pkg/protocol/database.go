@@ -38,4 +38,8 @@ type DatabaseRun struct {
 	// DropOnFailure names a freshly created database that must be removed when
 	// a clone import fails. It is never the source database.
 	DropOnFailure string `json:"drop_on_failure,omitempty"`
+	// AllDatabases makes a dump cover the whole engine instance instead of one
+	// schema: mysqldump --all-databases or pg_dumpall. Database is empty in that
+	// mode, and import/restore never sets it.
+	AllDatabases bool `json:"all_databases,omitempty"`
 }

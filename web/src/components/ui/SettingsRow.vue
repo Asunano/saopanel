@@ -2,8 +2,8 @@
 // Label / control / hint / status. The hint column is for context that would
 // otherwise become a second paragraph under every input; below 900px it moves
 // under the control instead of squeezing it.
-import StatusTag from './StatusTag.vue'
-import type { StatusTone } from './tone'
+import UiTag from './UiTag.vue'
+import { statusColor, type StatusTone } from './tone'
 
 withDefaults(
   defineProps<{
@@ -13,13 +13,14 @@ withDefaults(
     statusTone?: StatusTone
     controlId?: string
     required?: boolean
+    compact?: boolean
   }>(),
-  { hint: '', status: '', statusTone: 'neutral', controlId: '', required: false },
+  { hint: '', status: '', statusTone: 'neutral', controlId: '', required: false, compact: false },
 )
 </script>
 
 <template>
-  <div class="ui-settings-row" role="group" :aria-label="label">
+  <div class="ui-settings-row" :class="{ 'is-compact': compact }" role="group" :aria-label="label">
     <div class="ui-settings-label">
       <label v-if="controlId" :for="controlId">{{ label }}</label>
       <span v-else>{{ label }}</span>
@@ -30,7 +31,7 @@ withDefaults(
       <slot />
     </div>
     <div class="ui-settings-meta">
-      <StatusTag v-if="status" :tone="statusTone" :text="status" />
+      <UiTag v-if="status" size="small" :color="statusColor(statusTone)">{{ status }}</UiTag>
       <slot name="status" />
       <p v-if="hint" class="ui-settings-hint">{{ hint }}</p>
       <slot name="hint" />
@@ -50,6 +51,19 @@ withDefaults(
 
 .ui-settings-row:last-child {
   border-bottom: 0;
+}
+
+/*
+ * A dialog is narrower than a page, so the third column would take the space
+ * the control needs: `compact` is the same two-column shape the ≤1440px rule
+ * below applies, available at any width.
+ */
+.ui-settings-row.is-compact {
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+}
+
+.ui-settings-row.is-compact .ui-settings-meta {
+  grid-column: 2;
 }
 
 .ui-settings-label {

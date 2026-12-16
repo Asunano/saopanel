@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   createNetwork,
   describeDockerError,
-  listNetworksPage,
+  listDockerNetworks,
   removeNetwork,
   type DockerNetwork,
 } from '../../../api/docker'
@@ -19,10 +19,21 @@ import {
   UiTag,
   toast,
 } from '../../../components/ui'
-import { shortID } from '../format'
+import {
+  formatCreated,
+  labelsText,
+  networkGateway,
+  networkSubnet,
+  networkSubnetTitle,
+  shortID,
+} from '../format'
 import DockerConfirmModal from './DockerConfirmModal.vue'
+import DockerNote from './DockerNote.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
 import { usePagedList } from '../usePagedList'
+
+const props = defineProps<{ refreshToken?: number }>()
+const emit = defineEmits<{ (e: 'changed', total: number): void }>()
 
 const {
   items: networks,
@@ -35,7 +46,7 @@ const {
   reload,
   loadMore,
 } = usePagedList<DockerNetwork>(async (options) => {
-  const result = await listNetworksPage(options)
+  const result = await listDockerNetworks(options)
   return {
     rows: result.networks ?? [],
     total: result.total ?? result.count,
@@ -44,23 +55,34 @@ const {
 })
 
 const desktopColumns = [
-  { title: '网络', slotName: 'name', width: 260 },
-  { title: '驱动 / Scope', slotName: 'driver', width: 170 },
-  { title: '属性', slotName: 'flags', width: 180 },
-  { title: '连接容器', slotName: 'containers', width: 360 },
+  { title: '网络', slotName: 'name', width: 220 },
+  { title: '设备', slotName: 'driver', width: 150 },
+  { title: 'IPv4 网络号', slotName: 'subnet', width: 150 },
+  { title: 'IPv4 网关', slotName: 'gateway', width: 140 },
+  { title: '连接容器', slotName: 'containers', width: 190 },
   { title: '操作', slotName: 'actions', width: 96, fixed: 'right' as const },
 ]
 const mobileColumns = [
-  { title: '网络', slotName: 'name', width: 142 },
-  { title: '驱动', slotName: 'driver', width: 94 },
-  { title: '容器', slotName: 'containers', width: 70 },
+  { title: '网络', slotName: 'name', width: 150 },
+  { title: '驱动', slotName: 'driver', width: 90 },
   { title: '操作', slotName: 'actions', width: 76, fixed: 'right' as const },
 ]
 
 const compact = ref(false)
 let media: MediaQueryList | null = null
 const columns = computed(() => (compact.value ? mobileColumns : desktopColumns))
-const scrollX = computed(() => (compact.value ? 382 : 1066))
+// 6 columns + the 44px expand column; 标签 / 创建时间 moved into the row detail.
+const scrollX = computed(() => (compact.value ? 360 : 990))
+
+// Arco renders the expanded <tr>; the trigger is ours so it can carry aria-expanded.
+const expandedKeys = ref<string[]>([])
+function toggleDetail(key: string) {
+  const open = expandedKeys.value.includes(key)
+  expandedKeys.value = open ? expandedKeys.value.filter((item) => item !== key) : [...expandedKeys.value, key]
+}
+const detailTrigger = (record: DockerNetwork) =>
+  h(UiButton, { size: 'mini', type: 'text', 'aria-expanded': expandedKeys.value.includes(record.id), 'aria-label': `${record.name} 详情`, onClick: () => toggleDetail(record.id) }, () => (expandedKeys.value.includes(record.id) ? '▾' : '▸'))
+const tableComponents = { operations: () => [{ name: 'expand', width: 44, fixed: true, render: detailTrigger }] }
 
 const createVisible = ref(false)
 const createName = ref('')
@@ -88,9 +110,10 @@ async function submitCreate() {
     toast.success(`已创建网络 ${network.name}`)
     createVisible.value = false
     await reload()
+    emit('changed', total.value)
   } catch (e) {
+    // The create dialog stays open with its own alert; one surface is enough.
     createError.value = describeDockerError(e)
-    toast.error(`创建网络失败：${createError.value}`)
   } finally {
     createBusy.value = false
   }
@@ -113,13 +136,28 @@ async function submitRemove(_force: boolean, typedValue: string) {
     removeVisible.value = false
     removeTarget.value = null
     await reload()
+    emit('changed', total.value)
   } catch (e) {
+    // The typed gate stays open and shows removeError.
     removeError.value = describeDockerError(e)
-    toast.error(`删除网络失败：${removeError.value}`)
   } finally {
     removeBusy.value = false
   }
 }
+
+async function afterPrune() {
+  await reload()
+  emit('changed', total.value)
+}
+
+// The prune entry moved to the tab-strip menu; the shell bumps the token after
+// a cleanup, which is the reload and badge refresh the toolbar used to do.
+watch(
+  () => props.refreshToken,
+  () => {
+    void afterPrune()
+  },
+)
 
 function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
@@ -157,10 +195,12 @@ function clearSearch() {
       </template>
     </Toolbar>
 
-    <UiAlert type="info" title="网络的作用域">
-      可以创建和删除 bridge 网络；预置的 bridge / host / none 由 Docker 自己维护，
-      Docker 会拒绝删除。删除一个仍有容器连接的网络会失败，请先断开容器。
-    </UiAlert>
+    <DockerNote title="网络的作用域">
+      <p>
+        可以创建和删除 bridge 网络；预置的 bridge / host / none 由 Docker 自己维护，
+        Docker 会拒绝删除。删除一个仍有容器连接的网络会失败，请先断开容器。
+      </p>
+    </DockerNote>
 
     <UiAlert v-if="error" type="error" title="读取网络列表失败">
       {{ error }}
@@ -175,19 +215,21 @@ function clearSearch() {
         :data="networks"
         :loading="loading"
         :pagination="false"
-        :bordered="false"
         :scroll="{ x: '100%', minWidth: scrollX }"
+        :components="tableComponents"
+        v-model:expanded-keys="expandedKeys"
         row-key="id"
         stripe
+        size="small"
       >
       <template #empty>
         <EmptyState
           :kind="search.trim() ? 'filtered' : 'empty'"
           :title="search.trim() ? '没有匹配的网络' : '还没有 Docker 网络'"
           :reason="search.trim() ? '当前搜索下没有网络。' : '本机 Docker daemon 还没有网络。'"
-          :next="search.trim() ? '清除搜索后重新加载。' : '创建容器或网络后刷新列表。'"
-          :cta="search.trim() ? '清除搜索' : '刷新'"
-          @action="search.trim() ? clearSearch() : reload()"
+          :next="search.trim() ? '清除搜索后重新加载。' : '可以先创建一个 bridge 网络。'"
+          :cta="search.trim() ? '清除搜索' : '创建网络'"
+          @action="search.trim() ? clearSearch() : openCreate()"
         />
       </template>
       <template #name="{ record }">
@@ -197,32 +239,38 @@ function clearSearch() {
         </div>
       </template>
       <template #driver="{ record }">
-        {{ compact ? record.driver : `${record.driver} / ${record.scope || 'local'}` }}
-      </template>
-      <template #flags="{ record }">
-        <div class="tags">
-          <UiTag :color="record.internal ? 'orange' : 'gray'" size="small">
-            {{ record.internal ? 'internal' : '外部可达' }}
-          </UiTag>
-          <UiTag :color="record.attachable ? 'green' : 'gray'" size="small">
-            {{ record.attachable ? 'attachable' : '不可附加' }}
-          </UiTag>
+        <div class="stack">
+          <span>{{ record.driver }} / {{ record.scope || 'local' }}</span>
+          <span class="tags">
+            <UiTag v-if="record.internal" size="small" color="orange">internal</UiTag>
+            <UiTag v-if="record.attachable" size="small" color="green">attachable</UiTag>
+          </span>
         </div>
       </template>
+      <template #subnet="{ record }">
+        <span class="mono" :title="networkSubnetTitle(record)">{{ networkSubnet(record) }}</span>
+      </template>
+      <template #gateway="{ record }">
+        <span class="mono">{{ networkGateway(record) }}</span>
+      </template>
       <template #containers="{ record }">
-        <span v-if="compact" class="hint">{{ (record.containers || []).length }} 个</span>
-        <div v-else-if="(record.containers || []).length" class="tags">
-          <UiTag size="small" color="gray">
-            {{ record.containers.length }} 个容器
-          </UiTag>
+        <div v-if="(record.containers || []).length" class="tags">
           <UiTag v-for="container in record.containers" :key="container" size="small">
             {{ container }}
           </UiTag>
+          <span class="hint">共 {{ record.containers.length }} 个</span>
         </div>
         <span v-else class="hint">没有容器连接</span>
       </template>
       <template #actions="{ record }">
         <UiButton size="mini" status="danger" @click="openRemove(record)">删除</UiButton>
+      </template>
+      <template #expand-row="{ record }">
+        <dl class="detail">
+          <dt>标签</dt><dd>{{ labelsText(record.labels) }}</dd>
+          <dt>创建时间</dt><dd>{{ formatCreated(record.created) }}</dd>
+          <dt>网络 ID</dt><dd class="mono">{{ record.id }}</dd>
+        </dl>
       </template>
       </UiTable>
     </div>
@@ -242,6 +290,7 @@ function clearSearch() {
     title="创建网络"
     :width="520"
     :mask-closable="false"
+    :on-before-cancel="() => !createBusy"
     @cancel="!createBusy && (createVisible = false)"
   >
     <UiAlert v-if="createError" type="error" title="创建失败">{{ createError }}</UiAlert>
@@ -328,10 +377,18 @@ function clearSearch() {
   font-size: var(--fs-hint);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
+.stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-4);
 }
+
+.detail { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); margin: 0; }
+
+.detail dt { color: var(--color-text-3); font-size: var(--fs-hint); }
+
+.detail dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {
   .search {

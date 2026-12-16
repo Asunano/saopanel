@@ -124,6 +124,13 @@ export interface Skill {
   tools: string[]
   checklist: string[]
   output_template: string
+  // Runtime counters (P9-6): 最近调用/失败, written by the executable tools.
+  call_count: number
+  failure_count: number
+  last_call_at: number
+  last_ok_at: number
+  last_failure_at: number
+  last_error: string
 }
 
 export async function listSkills(): Promise<Skill[]> {
@@ -213,14 +220,11 @@ export interface InspectionReport {
   health: string
   modules: { name: string; title: string; enabled: boolean; health: string }[]
   nodes: { online: number; source: string }
-  sites: number
-  databases: number
   security: {
     two_factor_enabled: boolean
     login_failures_24h: number
     active_alerts: number
   }
-  backups: { last_24h: number; failed: number; latest: number }
   findings: string[]
 }
 

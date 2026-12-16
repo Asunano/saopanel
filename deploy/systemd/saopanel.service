@@ -43,21 +43,28 @@ PrivateTmp=true
 # "-" keeps the unit startable when a managed path does not exist yet; the
 # installer creates them before enabling the service (path-model §2).
 #
-# The panel gets exactly the three slots the path model grants it (§4):
+# The panel gets the slots the path model grants it (§4):
 #   state/  the database, the node token it issues, certs, site configs
 #   log/    the logs it reads back to the operator
 #   www/    the site sources, through the www-php group
-# Everything else in the root is read-only to it. etc/ is not a writable tree:
-# a process that could write etc/nginx or etc/agent would be able to change what
-# nginx serves or what the root agent trusts. The one file it must rewrite in
-# place is its own config (the entrance reset), so that file — not its directory
-# — is granted below.
+#   etc/agent/  its approval public key (panel_ed25519.pub) and, through the
+#               saopanel group, the agent's api.token (0640, read-only). The
+#               node token and agent.yaml there are 0600 root:root and stay
+#               unwritable: a compromised panel cannot rewrite the node identity.
+#               The directory is 1770 root:saopanel, so the sticky bit denies it
+#               the rename/unlink of those files too — group write buys "create
+#               my own file", not "replace theirs".
+# Everything else in the root is read-only to it. etc/nginx is not a writable
+# tree: a process that could write it would be able to change what nginx serves.
+# The files it must write in the agent directory are its own public key and its
+# own config (the entrance reset), so those two are granted below — not the whole
+# of etc/.
 # The panel does not install anything, does not write units and does not write
 # site config: all of that belongs to the agent (M2-A2/A3). A process that can
 # write a unit can ask systemd to run anything as root, and a process that can
 # write a site include can serve anything — so this unit gets neither the unit
 # directory nor the nginx include directory, and never deploy/ or its own unit.
-ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/etc/panel.yaml
+ReadWritePaths=-/opt/saopanel/state -/opt/saopanel/log -/opt/saopanel/www -/opt/saopanel/etc/panel.yaml -/opt/saopanel/etc/agent
 NoNewPrivileges=true
 
 [Install]

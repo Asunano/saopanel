@@ -16,6 +16,12 @@ type Surveyor interface {
 }
 
 // DBSurveyor is the production surveyor.
+//
+// It reads only panel-owned tables. P7-5 dropped the panel copies of sites,
+// databases and site backups, and the agent owns the live rows in its own
+// database; a panel-local SQL count would either fail or, worse, silently
+// report zero for a node that has rows. Those counters are therefore not part
+// of this report until a BFF/agent call replaces them.
 type DBSurveyor struct {
 	DB      *sql.DB
 	Modules func() []ModuleStatus
@@ -38,9 +44,6 @@ func (s DBSurveyor) Survey(ctx context.Context) (Report, error) {
 	out.Nodes = NodeSummary{Online: s.count(ctx,
 		`SELECT COUNT(DISTINCT node_id) FROM sp_metrics_samples WHERE ts>=?`,
 		at.Unix()-120), Source: "monitor samples in the last 120s"}
-	out.Sites = s.count(ctx, `SELECT COUNT(*) FROM sp_sites`)
-	out.Databases = s.count(ctx, `SELECT COUNT(*) FROM sp_databases`)
-	out.Backups = s.backups(ctx, at)
 	out.Security = s.security(ctx, at)
 	out.Health, out.Findings = verdict(out)
 	return out, nil
@@ -51,19 +54,6 @@ func (s DBSurveyor) modules() []ModuleStatus {
 		return []ModuleStatus{}
 	}
 	return s.Modules()
-}
-
-func (s DBSurveyor) backups(ctx context.Context, at time.Time) BackupSummary {
-	var out BackupSummary
-	out.Last24h = s.count(ctx,
-		`SELECT COUNT(*) FROM sp_site_backups WHERE created_at>=?`,
-		at.Add(-24*time.Hour).UnixMilli())
-	out.Failed = s.count(ctx,
-		`SELECT COUNT(*) FROM sp_site_backups WHERE created_at>=? AND state='failed'`,
-		at.Add(-24*time.Hour).UnixMilli())
-	_ = s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(created_at),0) FROM sp_site_backups`).
-		Scan(&out.Latest)
-	return out
 }
 
 func (s DBSurveyor) security(ctx context.Context, at time.Time) SecuritySummary {
@@ -102,16 +92,13 @@ func verdict(r Report) (string, []string) {
 	if !r.Security.TwoFactorEnabled {
 		findings = append(findings, "管理员尚未启用两步验证")
 	}
-	if r.Backups.Failed > 0 {
-		findings = append(findings, fmt.Sprintf("最近 24 小时有 %d 个站点备份失败", r.Backups.Failed))
-	}
 	if r.Security.ActiveAlerts > 0 {
 		findings = append(findings, fmt.Sprintf("当前有 %d 条活动告警", r.Security.ActiveAlerts))
 	}
 	if r.Security.LoginFailures24h > 0 {
 		findings = append(findings, fmt.Sprintf("最近 24 小时有 %d 次登录失败", r.Security.LoginFailures24h))
 	}
-	if unhealthy > 0 || r.Backups.Failed > 0 {
+	if unhealthy > 0 {
 		return "risk", findings
 	}
 	if len(findings) > 0 {
@@ -123,10 +110,9 @@ func verdict(r Report) (string, []string) {
 // Text is the compact body stored in the docs step and sent to webhooks.
 func (r Report) Text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "健康：%s\n节点在线：%d\n站点：%d · 数据库：%d\n",
-		r.Health, r.Nodes.Online, r.Sites, r.Databases)
-	fmt.Fprintf(&b, "备份：24h %d 次，失败 %d 次\n两步验证：%s · 登录失败：%d · 活动告警：%d\n",
-		r.Backups.Last24h, r.Backups.Failed, yesNo(r.Security.TwoFactorEnabled),
+	fmt.Fprintf(&b, "健康：%s\n节点在线：%d\n", r.Health, r.Nodes.Online)
+	fmt.Fprintf(&b, "两步验证：%s · 登录失败：%d · 活动告警：%d\n",
+		yesNo(r.Security.TwoFactorEnabled),
 		r.Security.LoginFailures24h, r.Security.ActiveAlerts)
 	if len(r.Findings) == 0 {
 		b.WriteString("发现：无\n")

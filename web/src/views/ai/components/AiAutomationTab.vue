@@ -99,13 +99,13 @@ onMounted(load)
     <template #action><UiButton size="small" @click="load">重试</UiButton></template>
   </UiAlert>
   <UiAlert type="warning" title="只报告，不自动修复">
-    巡检只读采集健康、节点、站点、数据库、安全基线与备份状态；任何修复仍需你逐次审批。
+    巡检只读采集面板健康、节点在线与安全基线；站点、数据库和备份属于节点数据，由节点 API 提供。任何修复仍需你逐次审批。
   </UiAlert>
   <UiSkeleton v-if="loading && !config" :animation="true" />
 
   <div v-else-if="config" class="automation-grid">
     <UiCard :bordered="false" title="巡检计划">
-      <UiForm layout="vertical">
+      <UiForm :model="config" layout="vertical">
         <UiFormItem label="启用每日巡检">
           <div class="switch-row">
             <UiSwitch v-model="config.enabled" />
@@ -140,9 +140,6 @@ onMounted(load)
         </div>
         <div class="mini-grid">
           <div><span class="mini-label">节点在线</span><strong>{{ result.report.nodes.online }}</strong></div>
-          <div><span class="mini-label">站点</span><strong>{{ result.report.sites }}</strong></div>
-          <div><span class="mini-label">数据库</span><strong>{{ result.report.databases }}</strong></div>
-          <div><span class="mini-label">24h 备份</span><strong>{{ result.report.backups.last_24h }}</strong></div>
         </div>
         <div class="delivery">
           <span class="hint">

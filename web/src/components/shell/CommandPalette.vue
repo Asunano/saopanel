@@ -3,8 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { menu } from '../../state'
 import { useShellOverlay } from '../../composables/useShellOverlay'
-import { EmptyState } from '../ui'
-import ShellIcon from './ShellIcon.vue'
+import { EmptyState, UiIcon } from '../ui'
 import {
   buildPaletteCommands,
   filterCommands,
@@ -94,6 +93,12 @@ function onKey(event: KeyboardEvent): void {
       event.preventDefault()
       run(command)
     }
+  } else if (event.key === 'Tab') {
+    // The options are tabindex="-1", so the input is the only tab stop; without
+    // this the shared trap (it wraps from the last focusable node, an option)
+    // lets Tab walk out of the modal into the page behind it.
+    event.preventDefault()
+    event.stopPropagation()
   }
 }
 
@@ -120,7 +125,8 @@ function run(command: PaletteCommand): void {
           @keydown="onKey"
         >
           <div class="cp-search">
-            <ShellIcon name="search" :size="16" />
+            <UiIcon name="search" :size="16" />
+            <!-- The listbox is v-if: aria-expanded and aria-controls follow its presence. -->
             <input
               ref="input"
               v-model="query"
@@ -129,8 +135,8 @@ function run(command: PaletteCommand): void {
               role="combobox"
               aria-label="搜索页面与操作"
               aria-autocomplete="list"
-              aria-expanded="true"
-              :aria-controls="listId"
+              :aria-expanded="results.length > 0"
+              :aria-controls="results.length ? listId : undefined"
               :aria-activedescendant="activeId"
               placeholder="搜索页面、操作…"
               autocomplete="off"
@@ -157,7 +163,7 @@ function run(command: PaletteCommand): void {
                 @mousemove="selected = entry.index"
                 @click="run(entry.command)"
               >
-                <span class="cp-option-icon"><ShellIcon :name="entry.command.icon" :size="16" /></span>
+                <span class="cp-option-icon"><UiIcon :name="entry.command.icon" :size="16" /></span>
                 <span class="cp-option-text">
                   <span class="cp-option-title">{{ entry.command.title }}</span>
                   <span class="cp-option-desc">{{ entry.command.description }}</span>

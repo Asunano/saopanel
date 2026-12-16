@@ -29,6 +29,10 @@ type TerminalOpen struct {
 	// Shell is a choice from a closed set the agent validates (sh, bash, ash).
 	// It is a name, never a path and never an argv.
 	Shell string `json:"shell,omitempty"`
+	// Cwd is the host shell's initial working directory. The agent validates
+	// it as an absolute, existing directory before starting the PTY; empty
+	// means the agent's safe workdir. Container sessions ignore it.
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // TerminalOpened is the acknowledgement that the PTY exists. Root is false
@@ -44,6 +48,9 @@ type TerminalOpened struct {
 	// Target echoes the container this session is attached to, so the page can
 	// label the tab without trusting its own memory.
 	Target string `json:"target,omitempty"`
+	// Cwd is the resolved host shell directory. Empty for a container session,
+	// whose working directory belongs to the image.
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // TerminalInput and TerminalOutput carry raw bytes. JSON encodes []byte as

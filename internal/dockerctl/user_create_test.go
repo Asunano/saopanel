@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"saopanel/pkg/protocol"
 )
@@ -48,28 +50,28 @@ func TestNormalizeCreateSpecRejectsLooseValues(t *testing.T) {
 	ok = base()
 	ok.Env = []string{"TZ=Asia/Shanghai", "EMPTY_FINE="}
 	ok.Ports = []string{"8080:80"}
-	ok.Binds = []string{"data:/var/lib/x", "/srv/./app:/app:ro"}
+	ok.Binds = []string{"./data:/var/lib/x", "/srv/./app:/app:ro"}
 	ok.Restart = "unless-stopped"
 	ok.Cmd = []string{"nginx", "-g", "daemon off;"}
 	if err := NormalizeCreateSpec(ok); err != nil {
 		t.Fatalf("full spec: %v", err)
 	}
-	if ok.Binds[0] != "data:/var/lib/x" || len(ok.Ports) != 1 || ok.Ports[0] != "8080:80/tcp" {
+	if ok.Binds[0] != "./data:/var/lib/x" || len(ok.Ports) != 1 || ok.Ports[0] != "8080:80/tcp" {
 		t.Fatalf("not canonical: %+v", ok)
 	}
 
 	bad := []func(*protocol.DockerCreateSpec){
 		func(s *protocol.DockerCreateSpec) { s.Image = "../evil" },
-		func(s *protocol.DockerCreateSpec) { s.Name = "" },
 		func(s *protocol.DockerCreateSpec) { s.Name = "bad/name" },
 		func(s *protocol.DockerCreateSpec) { s.Env = []string{"NOEQUALS"} },
 		func(s *protocol.DockerCreateSpec) { s.Env = []string{"1BAD=x"} },
 		func(s *protocol.DockerCreateSpec) { s.Env = []string{"K=v\nn"} },
 		func(s *protocol.DockerCreateSpec) { s.Restart = "sometimes" },
-		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"rel/ative:/data"} },
-		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"data:data"} },
-		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"data:/../etc"} },
-		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"data:/x:sneaky"} },
+		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"../data:/data"} },
+		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"logs/../../data:/data"} },
+		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"./data:data"} },
+		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"./data:/../etc"} },
+		func(s *protocol.DockerCreateSpec) { s.Binds = []string{"./data:/x:sneaky"} },
 		func(s *protocol.DockerCreateSpec) { s.Cmd = []string{"sh", ""} },
 	}
 	for i, mutate := range bad {
@@ -78,6 +80,25 @@ func TestNormalizeCreateSpecRejectsLooseValues(t *testing.T) {
 		if err := NormalizeCreateSpec(spec); err == nil {
 			t.Fatalf("case %d must be rejected: %+v", i, spec)
 		}
+	}
+}
+
+func TestNormalizeCreateSpecGeneratesBlankName(t *testing.T) {
+	spec := protocol.DockerCreateSpec{Image: "nginx:alpine"}
+	if err := NormalizeCreateSpec(&spec); err != nil {
+		t.Fatalf("blank name: %v", err)
+	}
+	if !strings.HasPrefix(spec.Name, "sp-") || len(spec.Name) != len("sp-")+12 {
+		t.Fatalf("generated name = %q, want sp-<12 hex>", spec.Name)
+	}
+	for _, r := range spec.Name[len("sp-"):] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			t.Fatalf("generated name = %q, want lowercase hex", spec.Name)
+		}
+	}
+	other := protocol.DockerCreateSpec{Image: "nginx:alpine"}
+	if err := NormalizeCreateSpec(&other); err != nil || other.Name == spec.Name {
+		t.Fatalf("second generated name = %q err=%v", other.Name, err)
 	}
 }
 
@@ -102,7 +123,7 @@ func TestCreateUserContainerCreatesAndStarts(t *testing.T) {
 		Ports: []string{"8080:80"}, Env: []string{"TZ=UTC"},
 		Binds: []string{"data:/data"}, Restart: "always",
 		Cmd: []string{"nginx", "-g", "daemon off;"},
-	}, nil)
+	}, nil, filepath.Join(t.TempDir(), "binds", "web-1"))
 	if err != nil || out.ID != "new-id" || !out.Started || out.Name != "web-1" {
 		t.Fatalf("create = %+v err=%v", out, err)
 	}
@@ -111,8 +132,12 @@ func TestCreateUserContainerCreatesAndStarts(t *testing.T) {
 		t.Fatalf("restart = %+v", host["RestartPolicy"])
 	}
 	binds := host["Binds"].([]any)
-	if len(binds) != 1 || binds[0] != "data:/data" {
-		t.Fatalf("binds = %+v", binds)
+	wantBind := filepath.Join(out.BindRoot, "data") + ":/data"
+	if len(binds) != 1 || binds[0] != wantBind {
+		t.Fatalf("binds = %+v, want %s", binds, wantBind)
+	}
+	if len(out.CreatedDirs) != 1 || out.CreatedDirs[0] != filepath.Join(out.BindRoot, "data") {
+		t.Fatalf("created_dirs = %+v", out.CreatedDirs)
 	}
 	if env := created["Env"].([]any); len(env) != 1 || env[0] != "TZ=UTC" {
 		t.Fatalf("env = %+v", created["Env"])
@@ -140,7 +165,7 @@ func TestCreateUserContainerRollsBackStartFailure(t *testing.T) {
 	})
 	_, err := client.CreateUserContainer(context.Background(), protocol.DockerCreateSpec{
 		Image: "alpine:3.20", Name: "dead",
-	}, nil)
+	}, nil, "")
 	if err == nil || !removed {
 		t.Fatalf("start failure: err=%v removed=%v", err, removed)
 	}
@@ -168,15 +193,15 @@ func TestCreateUserContainerBindRoots(t *testing.T) {
 		}
 	})
 	spec := protocol.DockerCreateSpec{Image: "alpine:3.20", Name: "web", Binds: []string{inside + ":/srv"}}
-	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}); err != nil {
+	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}, ""); err != nil {
 		t.Fatalf("inside root: %v", err)
 	}
 	spec = protocol.DockerCreateSpec{Image: "alpine:3.20", Name: "web", Binds: []string{outside + ":/srv"}}
-	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}); CodeOf(err) != protocol.CodeDockerRequestInvalid {
+	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}, ""); CodeOf(err) != protocol.CodeDockerRequestInvalid {
 		t.Fatalf("outside root must be rejected, got %v", err)
 	}
 	spec = protocol.DockerCreateSpec{Image: "alpine:3.20", Name: "web", Binds: []string{"/etc/passwd:/etc/passwd"}}
-	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}); CodeOf(err) != protocol.CodeDockerRequestInvalid {
+	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}, ""); CodeOf(err) != protocol.CodeDockerRequestInvalid {
 		t.Fatalf("host file must be rejected, got %v", err)
 	}
 	// A symlink pointing out of the root must not tunnel through the check.
@@ -185,7 +210,7 @@ func TestCreateUserContainerBindRoots(t *testing.T) {
 		t.Skipf("symlink unsupported: %v", err)
 	}
 	spec = protocol.DockerCreateSpec{Image: "alpine:3.20", Name: "web", Binds: []string{link + ":/srv"}}
-	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}); CodeOf(err) != protocol.CodeDockerRequestInvalid {
+	if _, err := client.CreateUserContainer(context.Background(), spec, []string{root}, ""); CodeOf(err) != protocol.CodeDockerRequestInvalid {
 		t.Fatalf("symlink escape must be rejected, got %v", err)
 	}
 }
@@ -233,5 +258,70 @@ func TestRenameUserContainerReturnsNames(t *testing.T) {
 	}
 	if _, err := client.RenameUserContainer(context.Background(), "web", "bad/name"); CodeOf(err) != protocol.CodeDockerContainerInvalid {
 		t.Fatalf("bad name = %v", err)
+	}
+}
+
+// TestCreateRollbackRunsOnItsOwnBudget covers the case the rollback exists for:
+// the start failed because the caller's budget expired, so a DELETE on that
+// same context would never reach the daemon and the container would stay
+// behind holding its name.
+func TestCreateRollbackRunsOnItsOwnBudget(t *testing.T) {
+	var deleted atomic.Bool
+	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1.45/containers/create":
+			_, _ = io.WriteString(w, `{"Id":"orphan"}`)
+		case r.URL.Path == "/v1.45/containers/orphan/start":
+			time.Sleep(300 * time.Millisecond) // the caller's budget expires here
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1.45/containers/orphan":
+			if r.URL.Query().Get("force") != "1" || r.URL.Query().Get("v") != "1" {
+				t.Errorf("rollback query = %s", r.URL.RawQuery)
+			}
+			deleted.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := client.CreateUserContainer(ctx, protocol.DockerCreateSpec{
+		Image: "alpine:3.20", Name: "orphan",
+	}, nil, "")
+	if err == nil || !deleted.Load() {
+		t.Fatalf("an expired budget must still roll back: err=%v deleted=%v", err, deleted.Load())
+	}
+}
+
+// TestCreateRollbackFailureIsReported keeps the message honest: when the
+// rollback itself fails the operator has to learn the container id, not read
+// that everything was cleaned up.
+func TestCreateRollbackFailureIsReported(t *testing.T) {
+	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1.45/containers/create":
+			_, _ = io.WriteString(w, `{"Id":"c0ffee"}`)
+		case r.URL.Path == "/v1.45/containers/c0ffee/start":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"driver failed programming external connectivity"}`)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"cannot remove container"}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	_, err := client.CreateUserContainer(context.Background(), protocol.DockerCreateSpec{
+		Image: "alpine:3.20", Name: "web",
+	}, nil, "")
+	if err == nil {
+		t.Fatal("a failed start must fail the create")
+	}
+	if strings.Contains(err.Error(), "已回滚") {
+		t.Fatalf("a failed rollback must not claim it cleaned up: %v", err)
+	}
+	if !strings.Contains(err.Error(), "c0ffee") {
+		t.Fatalf("the orphan id must be named: %v", err)
 	}
 }

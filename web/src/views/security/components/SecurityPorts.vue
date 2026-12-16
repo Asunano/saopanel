@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PortListener, PortsResult } from '../../../api/security'
-import { StatusTag, UiAlert, UiCard, UiEmpty, UiTable } from '../../../components/ui'
+import { UiAlert, UiCard, UiEmpty, UiTable, UiTag } from '../../../components/ui'
+import { useNarrow } from '../../../composables/useNarrow'
 
 const props = defineProps<{ ports: PortsResult }>()
 
-const columns = [
+const desktopColumns = [
   { title: '绑定', slotName: 'bind', width: '32%' },
   { title: '协议', slotName: 'protocol', width: '16%' },
   { title: '状态', slotName: 'state', width: '12%' },
   { title: '进程', slotName: 'process', width: '40%' },
 ]
+const narrow = useNarrow()
+// A phone keeps the two answers that matter (which address, which process);
+// protocol and state are almost always TCP/LISTEN and stay on desktop.
+const mobileColumns = [
+  { title: '绑定', slotName: 'bind', width: '56%' },
+  { title: '进程', slotName: 'process', width: '44%' },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 720 }))
 
 const rows = computed(() =>
   props.ports.listeners.map((listener) => ({
@@ -32,7 +42,7 @@ function stateText(state: string): string {
 </script>
 
 <template>
-  <UiCard :bordered="false" title="本地监听端口">
+  <UiCard title="本地监听端口">
     <UiAlert v-if="!ports.available" type="warning" title="端口读取不可用">
       {{ ports.reason }}
     </UiAlert>
@@ -45,8 +55,7 @@ function stateText(state: string): string {
         :columns="columns"
         :data="rows"
         :pagination="false"
-        :bordered="false"
-        :scroll="{ x: '100%', minWidth: 720 }"
+        :scroll="scroll"
         row-key="key"
         stripe
       >
@@ -56,12 +65,10 @@ function stateText(state: string): string {
         <template #protocol="{ record }">{{ record.protocol }} / {{ record.family }}</template>
         <template #state="{ record }">{{ stateText(record.state) }}</template>
         <template #process="{ record }">
-          <StatusTag
-            v-if="record.process_known"
-            tone="success"
-            :text="`${record.process} (${record.pid})`"
-          />
-          <StatusTag v-else tone="neutral" text="未知" />
+          <UiTag v-if="record.process_known" size="small" color="green">
+            {{ `${record.process} (${record.pid})` }}
+          </UiTag>
+          <UiTag v-else size="small" color="gray">未知</UiTag>
         </template>
       </UiTable>
     </template>

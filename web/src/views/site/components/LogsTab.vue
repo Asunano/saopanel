@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiDescriptions, UiSelect, UiTag } from '../../../components/ui'
-import { getLogSummary, listLogSources, type LogSource, type LogSummary } from '../../../api/logs'
+import { UiAlert, UiButton, UiCard, UiDescriptions, UiSelect, UiTag } from '../../../components/ui'
+import { getLogSummary, listLogSources, tailUrl, type LogSource, type LogSummary } from '../../../api/logs'
 import type { Site } from '../../../api/site'
 
 const props = defineProps<{ site: Site }>()
@@ -58,7 +58,7 @@ function startTail() {
   closeStream()
   lines.value = []
   if (!selected.value) return
-  stream = new EventSource(`/api/logs/tail?source=${encodeURIComponent(selected.value)}`)
+  stream = new EventSource(tailUrl(selected.value, 0))
   stream.addEventListener('lines', async (event) => {
     try {
       const frame = JSON.parse((event as MessageEvent).data) as { lines?: string[] }
@@ -112,8 +112,8 @@ onBeforeUnmount(closeStream)
       还没有站点日志。发起请求后，nginx 会写入 {{ site.id }}.access.log / error.log。
     </UiAlert>
 
-    <div class="toolbar">
-      <span>日志源</span>
+    <div class="toolbar" role="group" aria-labelledby="site-logs-source-label">
+      <span id="site-logs-source-label">日志源</span>
       <UiSelect :model-value="selected" :options="options" :disabled="loading || !options.length" @change="chooseSource" />
       <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
       <UiTag v-if="current?.stream" size="small" color="gray">{{ current.stream }}</UiTag>
@@ -128,18 +128,18 @@ onBeforeUnmount(closeStream)
           { label: '按小时请求', value: hours.map((h) => `${h.hour} ${h.requests} / ${bytes(h.bytes)}`).join(' · ') || '—' },
         ]" />
         <div class="lists">
-          <section>
-            <h4>Top URL</h4>
+          <UiCard size="small">
+            <template #title>Top URL</template>
             <p v-for="item in topUrls" :key="item.value"><code>{{ item.value }}</code> <span>{{ item.count }}</span></p>
-          </section>
-          <section>
-            <h4>Top IP</h4>
+          </UiCard>
+          <UiCard size="small">
+            <template #title>Top IP</template>
             <p v-for="item in topIPs" :key="item.value"><code>{{ item.value }}</code> <span>{{ item.count }}</span></p>
-          </section>
-          <section>
-            <h4>User-Agent</h4>
+          </UiCard>
+          <UiCard size="small">
+            <template #title>User-Agent</template>
             <p v-for="item in agents" :key="item.value"><span>{{ item.value }}</span> <b>{{ item.count }}</b></p>
-          </section>
+          </UiCard>
         </div>
       </div>
     </template>
@@ -171,24 +171,31 @@ onBeforeUnmount(closeStream)
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
+  animation: logs-panel-in 0.18s ease both;
+}
+
+@keyframes logs-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-4));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary {
+    animation: none;
+  }
 }
 
 .lists {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: var(--sp-12);
-}
-
-.lists section {
-  min-width: 0;
-  padding: var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-}
-
-.lists h4 {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-hint);
 }
 
 .lists p {
@@ -227,8 +234,7 @@ onBeforeUnmount(closeStream)
   word-break: break-all;
 }
 
-.empty,
-.hint {
+.empty {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

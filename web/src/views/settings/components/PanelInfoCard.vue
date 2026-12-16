@@ -5,8 +5,9 @@ import { api, type Health, type ModuleInfo, type NodeView } from '../../../api'
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 
 // Health is owned by the settings page so this card never asks /api/health a
@@ -126,7 +127,7 @@ onMounted(loadAuxiliary)
     :show-footer="false"
   >
     <template #header>
-      <StatusTag :tone="healthTone" :text="healthText" dot />
+      <UiTag size="small" :color="statusColor(healthTone)">{{ healthText }}</UiTag>
     </template>
 
     <SettingsRow
@@ -161,10 +162,6 @@ onMounted(loadAuxiliary)
 </template>
 
 <style scoped>
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 .value {
   overflow-wrap: anywhere;

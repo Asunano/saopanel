@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,7 +35,16 @@ func (m *Module) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "terminal_admin_required", "administrator session required")
 		return
 	}
-	token, expires, err := m.mintTicket(r)
+	var req struct {
+		Cwd string `json:"cwd"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "terminal_ticket_invalid", "invalid terminal ticket body")
+			return
+		}
+	}
+	token, expires, err := m.mintTicket(r, req.Cwd)
 	if err != nil {
 		m.deps.Logger.Error("terminal ticket", "err", err)
 		writeError(w, http.StatusInternalServerError, "terminal_ticket_failed", "cannot create terminal ticket")
@@ -55,6 +65,21 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "terminal_ticket_invalid", "terminal ticket is invalid, expired or already used")
 		return
 	}
+	// A container ticket is checked against the docker allowlist again, here,
+	// before any node resource is reserved. A refused container never reaches
+	// the dialer, so the WebSocket cannot start a shell on it.
+	if !m.containerAllowed(r.Context(), rec.container) {
+		m.failOpen(r, "", "terminal_container_not_allowed")
+		writeError(w, http.StatusForbidden, "terminal_container_not_allowed",
+			"容器不在 docker.allowed_containers 白名单或 Docker 未启用，拒绝打开终端")
+		return
+	}
+	m.serveTicket(w, r, rec)
+}
+
+// serveTicket dials the peer a spent ticket names and upgrades the browser. It
+// runs only after the ticket's container passed the policy re-check.
+func (m *Module) serveTicket(w http.ResponseWriter, r *http.Request, rec *ticket) {
 	dialer := m.getDialer()
 	if dialer == nil {
 		m.failOpen(r, "", "terminal_agent_unavailable")
@@ -113,7 +138,7 @@ func (m *Module) dialPeer(r *http.Request, dialer Dialer, rec *ticket) (Peer, er
 	if rec.container != "" {
 		return dialer.DialContainerTerminal(r.Context(), rec.container, rec.shell)
 	}
-	return dialer.DialTerminal(r.Context())
+	return dialer.DialTerminal(r.Context(), rec.cwd)
 }
 
 func (m *Module) failOpen(r *http.Request, node, code string) {

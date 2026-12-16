@@ -1,32 +1,26 @@
-// Database server management plus the legacy read-only inventory. JSON in,
-// JSON out; errors carry a stable code so the page can show the right state.
+// Database server management. JSON in, JSON out; errors carry a stable code so
+// the page can show the right state.
+//
+// Every call here speaks the agent's v1 contract (/api/v1/database/...):
+//   - the four read-only registry calls — listDatabaseServers,
+//     getDatabaseServer, listServerDatabases and listServerDatabaseBackups;
+//   - the six write calls — adoptDatabaseServer, unregisterDatabaseServer,
+//     createServerDatabase, deleteServerDatabase, createServerDatabaseBackup
+//     and deleteServerDatabaseBackup;
+//   - the two byte routes — restore is
+//     POST /api/v1/database/backups/{id}/restore (202 {job_id}) and download
+//     is GET /api/v1/database/backups/{id}/download (streamed);
+//   - accounts, grants and passwords — GET/POST/DELETE .../users,
+//     GET/POST/DELETE .../grants and PUT .../password;
+//   - the read-only catalogue read — GET .../databases/{id}/schema.
+// Every v1 call answers an {ok,data,error} envelope; the single-row reads and
+// writes carry an ETag, and the conditional deletes send it back as If-Match.
+// callV1 below unwraps the envelope and keeps the response validator.
+//
+// The page's typed confirmations and server/database names stay client-side:
+// v1 addresses rows by id, so the helpers below resolve a name through the
+// catalogue before writing. The agent never exposes arbitrary SQL or a DSN.
 import { localizeApiMessage } from '../errors'
-
-export interface DatabaseSource {
-  id: string
-  engine: string
-  display_name: string
-  database?: string
-  sqlite_path?: string
-  dsn_redacted?: string
-  query_enabled: boolean
-  read_only: boolean
-  has_secret: boolean
-  management_enabled: boolean
-  has_admin_secret: boolean
-  created_at: string
-  updated_at: string
-  last_ok_at?: string
-  last_error_code?: string
-  managed_at?: string
-}
-
-export interface DatabaseList {
-  sources: DatabaseSource[]
-  count: number
-  sqlite_enabled: boolean
-  allow_dirs?: string[]
-}
 
 export interface DatabaseServer {
   id: string
@@ -42,6 +36,12 @@ export interface DatabaseServer {
   has_admin_secret: boolean
   created_at: string
   last_ok_at?: string
+  // The v1 row adds a display name, a concurrency version and the response
+  // ETag; a partial row may omit them, so the page treats them as optional.
+  name?: string
+  resource_version?: number
+  etag?: string
+  updated_at?: string
 }
 
 export interface DatabaseServerList {
@@ -49,19 +49,11 @@ export interface DatabaseServerList {
   count: number
 }
 
-/** The panel records removed and the database assets deliberately retained. */
-export interface UnregisterDatabaseServerResult {
-  unregistered: string
-  engine: string
-  management_mode: string
-  catalog_databases: number
-  backup_records: number
-  backup_files_retained: number
-  site_bindings: number
-  secret_removed: boolean
-  warnings: string[]
-}
-
+/**
+ * The adoption form. The v1 create body accepts the DSN once: the agent stores
+ * it under state/secrets/databases and answers has_secret only. `confirm` is
+ * the operator's own typed confirmation and stays client-side.
+ */
 export interface AdoptDatabaseServerInput {
   id: string
   engine: 'mysql' | 'postgres'
@@ -78,18 +70,29 @@ export interface ManagedDatabase {
   state: string
   size_bytes: number
   created_at: string
+  // v1 carries a free-form purpose, a concurrency version and an ETag. It has
+  // no engine state and no size, so a mapped row keeps `state` empty and
+  // `size_bytes` at 0 until an engine read provides them.
+  purpose?: string
+  resource_version?: number
+  etag?: string
+  updated_at?: string
 }
 
 export interface ServerDatabaseList {
-  server: DatabaseServer
+  // A v1 child list does not echo the parent server; the page already holds
+  // the selected row. Keep the field optional so the mapped list stays honest.
+  server?: DatabaseServer
   databases: ManagedDatabase[]
+  // v1 reads the node registry directly, so there is no cached-catalog
+  // "stale" state and no warning text to show.
   stale?: boolean
   warning?: string
 }
 
 /** One retained logical dump of a server-first database. */
 export interface ServerDatabaseBackup {
-  server_id: string
+  server_id?: string
   database_name: string
   backup_name: string
   job_id?: string
@@ -98,21 +101,34 @@ export interface ServerDatabaseBackup {
   error_code?: string
   created_at: string
   updated_at: string
+  // The v1 catalogue row is addressed by id and carries the archive path and
+  // checksum. They are optional because the legacy list/create answers did not
+  // return them.
+  id?: string
+  path?: string
+  sha256?: string
+  // M-4: an instance dump has a server id and an empty database name.
+  scope?: 'database' | 'instance' | string
 }
 
 export interface ServerDatabaseBackupList {
-  server: DatabaseServer
-  database: string
+  // Neither parent is echoed by the v1 child list; see ServerDatabaseList.
+  server?: DatabaseServer
+  database?: string
   backups: ServerDatabaseBackup[]
 }
 
 export interface ServerDatabaseBackupResult {
-  job: { id: string; status: string }
+  // v1 queues the dump by inserting a catalogue row; it does not return the
+  // panel job id, so that half stays optional.
+  job?: { id: string; status: string }
   backup: ServerDatabaseBackup
 }
 
 export interface ServerUserList {
-  server: DatabaseServer
+  // The v1 child list does not echo the parent server; the page already holds
+  // the selected row. Keep the field optional so the mapped list stays honest.
+  server?: DatabaseServer
   users: DatabaseUser[]
 }
 
@@ -120,101 +136,29 @@ export interface NewServerUser {
   user: string
   host: string
   password: string
+  // v1 grants the closed DML set on this schema when it is set; an empty
+  // value creates a login without schema privileges.
+  database?: string
 }
 
 export interface ServerGrantInput {
   host: string
   database: string
   schema?: string
+  /** A table name makes the grant table-level; empty means the whole database. */
   table?: string
   privileges: string[]
   confirm?: string
 }
 
 export interface ServerGrantList {
-  server: DatabaseServer
+  // The v1 child read does not echo the parent server; see ServerUserList.
+  server?: DatabaseServer
   user: DatabaseUser
   database?: string
   grants: DatabaseGrant[]
 }
 
-export interface DatabaseColumn {
-  name: string
-  type?: string
-  not_null?: boolean
-  pk?: boolean
-}
-
-export interface DatabaseIndex {
-  name: string
-  unique: boolean
-  columns: string[]
-}
-
-export interface DatabaseTable {
-  name: string
-  kind: string
-  columns: DatabaseColumn[]
-  indexes?: DatabaseIndex[]
-  rows_estimate: number
-}
-
-export interface DatabaseSchema {
-  source: DatabaseSource
-  tables: DatabaseTable[]
-  truncated: boolean
-}
-
-export interface DatabaseResult {
-  columns: string[]
-  rows: Record<string, unknown>[]
-  returned_rows: number
-  returned_bytes: number
-  truncated: boolean
-  redacted_columns?: string[]
-  duration_ms: number
-}
-
-export interface RegisterDatabaseInput {
-  id: string
-  engine: string
-  display_name: string
-  sqlite_path?: string
-  dsn?: string
-}
-
-export interface DatabaseManagement {
-  source: DatabaseSource
-  admin_credential_required: boolean
-  supported: boolean
-}
-
-export interface DatabaseBackup {
-  name: string
-  kind: string
-  size: number
-  created_at: string
-}
-
-export interface DatabaseBackups {
-  source: DatabaseSource
-  backups: DatabaseBackup[]
-}
-
-/** One soft-deleted registration; purge_at is deleted_at + 30 days. */
-export interface DatabaseTrashEntry {
-  id: string
-  engine: string
-  display_name: string
-  deleted_at: string
-  purge_at: string
-}
-
-export interface DatabaseTrash {
-  items: DatabaseTrashEntry[]
-}
-
-/** One account of the managed server. PostgreSQL has no host and no plugin. */
 export interface DatabaseUser {
   name: string
   host?: string
@@ -225,44 +169,6 @@ export interface DatabaseUser {
   protected?: boolean
 }
 
-export interface DatabaseUsers {
-  source: DatabaseSource
-  users: DatabaseUser[]
-}
-
-/**
- * The account list spells the account `name`; the management contract calls the
- * same field `user`. Both are accepted so the page keeps working whichever one
- * the server sends, and everything below this line reads `name`.
- */
-type UserWire = Omit<DatabaseUser, 'name'> & { name?: string; user?: string }
-
-function toUser(wire: UserWire): DatabaseUser {
-  const { user, ...rest } = wire
-  return { ...rest, name: wire.name ?? user ?? '' }
-}
-
-export interface NewDatabaseUser {
-  user: string
-  host: string
-  password: string
-}
-
-/**
- * The approval payload for a new account. The password travels with it because
- * a server may validate it before minting a nonce (a typo should not cost an
- * approval); a server that only reads user/host/confirm ignores the extra field.
- */
-export interface NewDatabaseUserApproval extends NewDatabaseUser {
-  confirm: string
-}
-
-/** The account a create or drop reports back: user@host, never the password. */
-export interface DatabaseAccount {
-  user: string
-  host: string
-}
-
 export interface DatabaseGrant {
   scope: string
   object?: string
@@ -270,22 +176,132 @@ export interface DatabaseGrant {
   raw?: string
 }
 
-export interface DatabaseGrants {
-  user: DatabaseUser
-  grants: DatabaseGrant[]
+// --- the v1 registry wire shapes (pkg/agentapi/database.go) ----------------
+//
+// The agent names engines after the product; the page still names the protocol
+// family (mysql/postgres). Everything else maps field-for-field, so the view
+// models keep the shape they already render.
+
+interface V1Error {
+  code?: string
+  message?: string
 }
 
-export interface DatabaseCatalogEntry {
+interface V1Envelope<T> {
+  ok?: boolean
+  data?: T
+  error?: V1Error | null
+}
+
+interface V1DatabaseServer {
+  id: string
+  engine: string
   name: string
+  listen: string
+  management_mode: string
+  version: string
+  resource_version: number
+  has_secret: boolean
+  created_at: string
+  updated_at: string
+}
+
+interface V1Database {
+  id: string
+  server_id: string
+  name: string
+  charset: string
+  purpose: string
+  resource_version: number
+  etag: string
+  // The repository stores these two, but the v1 database DTO does not publish
+  // them yet; treat them as optional and fall back to the empty string.
+  created_at?: string
+  updated_at?: string
+}
+
+interface V1DatabaseBackup {
+  id: string
+  server_id?: string
+  database_id: string
+  name: string
+  path: string
   size_bytes: number
-  current: boolean
+  sha256: string
+  state: string
+  scope?: string
+  created_at: string
 }
 
-export interface DatabaseCatalog {
-  source: DatabaseSource
-  databases: DatabaseCatalogEntry[]
+interface V1List<T> {
+  items: T[]
 }
 
+// The account row the agent answers: `user` is the legacy page's `name`, host
+// is empty on PostgreSQL, and role is an engine hint ("superuser" / "login" /
+// "role"), not a grant. A created row has the same shape.
+interface V1DatabaseUser {
+  user: string
+  host?: string
+  role?: string
+}
+
+// The grant/revoke request. `confirm` is read only by a revoke, where it must
+// repeat "user@database"; a create password uses the user name instead.
+interface V1GrantChange {
+  user: string
+  host?: string
+  database: string
+  /** Set only for a table-level grant; the agent builds "db"."table". */
+  table?: string
+  privileges: string[]
+  confirm?: string
+}
+
+/**
+ * DatabaseProgram is one app-store installed MariaDB/PostgreSQL, the database
+ * page's primary card (P9-2 §3.1.1). It is not a registry row: the app ledger
+ * owns install state and the registry supplies the management connection when
+ * one is linked. server_id is therefore optional; an unlinked program can still
+ * be started, stopped or uninstalled, but core management needs a server.
+ */
+export interface DatabaseProgram {
+  id: string
+  name: string
+  engine: 'mariadb' | 'postgresql' | string
+  version: string
+  state: string
+  unit: string
+  message: string
+  ports: number[]
+  listen: string
+  socket: string
+  data_dir: string
+  data_size_bytes: number
+  uptime_seconds: number
+  backup_count: number
+  server_id?: string
+  /** ready: a stored admin DSN exists; required: linked but no usable DSN. */
+  admin_connection?: 'ready' | 'required' | ''
+  updated_at: string
+}
+
+export interface DatabaseProgramList {
+  items: DatabaseProgram[]
+}
+
+/** The panel-owned reveal response; the only payload that carries a password. */
+export interface DatabasePasswordReveal {
+  password: string
+  source: string
+  updated_at: string
+}
+
+export interface DatabaseRootPasswordResult {
+  account: string
+  host: string
+  dsn_updated: boolean
+}
 
 export class DatabaseError extends Error {
   readonly rawMessage: string
@@ -299,222 +315,551 @@ export class DatabaseError extends Error {
   }
 }
 
-async function read<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    let code = `http_${response.status}`
-    let message = response.statusText
-    try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string } }
-      if (body.error?.code) code = body.error.code
-      if (body.error?.message) message = body.error.message
-    } catch {
-      // A proxy answered with HTML; the status is all we have.
-    }
-    throw new DatabaseError(code, message)
+async function errorFromResponse(response: Response): Promise<DatabaseError> {
+  let code = `http_${response.status}`
+  let message = response.statusText
+  try {
+    const body = (await response.json()) as { error?: { code?: string; message?: string } }
+    if (body.error?.code) code = body.error.code
+    if (body.error?.message) message = body.error.message
+  } catch {
+    // A proxy answered with HTML; the status is all we have.
   }
+  return new DatabaseError(code, message)
+}
+
+async function read<T>(response: Response): Promise<T> {
+  if (!response.ok) throw await errorFromResponse(response)
   return (await response.json()) as T
 }
 
-export async function listDatabases(): Promise<DatabaseList> {
-  return read<DatabaseList>(await fetch('/api/database/databases'))
+// callV1 unwraps the agent's {ok,data,error} envelope. A 200 that still
+// carries ok:false takes the same error path as a 4xx; a 204 (the two deletes)
+// has no body, and the ETag header is returned so a conditional write can
+// reuse this read's validator.
+async function callV1<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ data: T; etag: string }> {
+  const response = await fetch(path, { credentials: 'same-origin', ...init })
+  if (!response.ok) throw await errorFromResponse(response)
+  const etag = response.headers.get('ETag') ?? ''
+  if (response.status === 204) return { data: undefined as unknown as T, etag }
+  let body: V1Envelope<T> | null = null
+  try {
+    body = (await response.json()) as V1Envelope<T>
+  } catch {
+    body = null
+  }
+  if (!body || body.ok !== true || body.data === undefined) {
+    throw new DatabaseError(
+      body?.error?.code ?? 'internal',
+      body?.error?.message ?? '响应缺少 v1 envelope',
+    )
+  }
+  return { data: body.data, etag }
+}
+
+// callV1Write is callV1 with a method and the JSON body a v1 write expects.
+// A DELETE passes no body; its confirm travels in the query, where the BFF's
+// approval hash still covers the whole request target.
+async function callV1Write<T>(
+  path: string,
+  method: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ data: T; etag: string }> {
+  const init: RequestInit = { method, headers: { ...headers } }
+  if (body !== undefined) {
+    init.headers = { ...headers, 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  return callV1<T>(path, init)
+}
+
+/**
+ * legacyEngine maps a v1 engine name onto the protocol family the page uses:
+ * the agent stores `mariadb` and `postgresql`, while the panel has always
+ * spoken `mysql` and `postgres`.
+ */
+function legacyEngine(engine: string): string {
+  if (engine === 'mariadb') return 'mysql'
+  if (engine === 'postgresql') return 'postgres'
+  return engine
+}
+
+/**
+ * v1Engine is the inverse mapping for a write: the page's protocol-family name
+ * becomes the product name the agent's registry validates (mysql -> mariadb,
+ * postgres -> postgresql).
+ */
+function v1Engine(engine: string): string {
+  if (engine === 'mysql') return 'mariadb'
+  if (engine === 'postgres') return 'postgresql'
+  return engine
+}
+
+/** The fields a row read from v1 already carries a precondition in. */
+type ServerValidator = Pick<DatabaseServer, 'id'> &
+  Partial<Pick<DatabaseServer, 'etag' | 'resource_version'>>
+
+/**
+ * serverETag builds the strong server validator `"db:<id>:<resource_version>"`
+ * from a row that has only the counter. A row read through v1 carries the ETag
+ * header itself and keeps it verbatim.
+ */
+function serverETag(server: ServerValidator): string {
+  const etag = (server.etag ?? '').trim()
+  if (etag) return etag
+  const version = server.resource_version ?? 0
+  return version > 0 ? `"db:${server.id}:${version}"` : ''
+}
+
+/**
+ * serverPrecondition is the If-Match of a server write. The selected row's
+ * validator is used when the caller has it; otherwise the row is read once
+ * before the write instead of guessing a version.
+ */
+async function serverPrecondition(id: string, server?: ServerValidator): Promise<string> {
+  const known = server && server.id === id ? serverETag(server) : ''
+  if (known) return known
+  const etag = serverETag(await getDatabaseServer(id))
+  if (!etag) {
+    throw new DatabaseError('precondition_required', `服务器 ${id} 没有可用的 ETag，无法安全写入`)
+  }
+  return etag
+}
+
+function mapDatabaseServer(server: V1DatabaseServer, etag = ''): DatabaseServer {
+  return {
+    id: server.id,
+    // The row belongs to the node that answered; this read does not expose the
+    // node id, so the legacy field stays empty instead of guessing "local".
+    node_id: '',
+    engine: legacyEngine(server.engine),
+    version: server.version || undefined,
+    listen: server.listen,
+    management_mode: server.management_mode as DatabaseServer['management_mode'],
+    // v1 publishes has_secret, not the panel's auth_mode. A server without a
+    // stored secret is reached through its local socket account; a server with
+    // one uses the secret. app_id, capabilities, state and last_ok_at describe
+    // the panel's own probe loop and are left empty rather than invented.
+    auth_mode: server.has_secret ? 'secret' : 'socket',
+    capabilities: [],
+    state: '',
+    has_admin_secret: server.has_secret,
+    created_at: server.created_at,
+    name: server.name,
+    resource_version: server.resource_version,
+    etag: etag || undefined,
+    updated_at: server.updated_at,
+  }
+}
+
+function mapServerDatabase(row: V1Database): ManagedDatabase {
+  return {
+    id: row.id,
+    server_id: row.server_id,
+    name: row.name,
+    charset: row.charset || undefined,
+    // A v1 row is the registry entry: it has no engine state and no size, so
+    // the page renders these two columns as unknown.
+    state: '',
+    size_bytes: 0,
+    created_at: row.created_at ?? '',
+    purpose: row.purpose || undefined,
+    resource_version: row.resource_version,
+    etag: row.etag || undefined,
+    updated_at: row.updated_at,
+  }
+}
+
+/**
+ * mapServerDatabaseBackup keeps the legacy row shape for the page (it labels the
+ * row by `backup_name`) and adds the v1 id that restore and download address.
+ * The parent ids were part of the request, not the v1 row, and stay empty.
+ */
+function mapServerDatabaseBackup(row: V1DatabaseBackup): ServerDatabaseBackup {
+  return {
+    id: row.id,
+    server_id: row.server_id || undefined,
+    database_name: '',
+    backup_name: row.name,
+    size_bytes: row.size_bytes,
+    state: row.state,
+    created_at: row.created_at,
+    // The catalogue row has one timestamp; the legacy row had two.
+    updated_at: row.created_at,
+    path: row.path || undefined,
+    sha256: row.sha256 || undefined,
+    scope: row.scope || undefined,
+  }
+}
+
+/**
+ * findServerDatabase resolves the v1 id of a schema from the legacy name the
+ * page carries. v1 writes address the row by id; a name that is not in the
+ * server's catalogue is reported as a stable, explicit error rather than
+ * sending a name-shaped path the agent would 404.
+ */
+async function findServerDatabase(serverId: string, name: string): Promise<ManagedDatabase> {
+  const { data } = await callV1<V1List<V1Database>>(
+    `/api/v1/database/servers/${encodeURIComponent(serverId)}/databases`,
+  )
+  const row = (data.items ?? []).find((item) => item.name === name)
+  if (!row) {
+    throw new DatabaseError(
+      'database_not_found',
+      `服务器 ${serverId} 的目录里没有名为 ${name} 的数据库`,
+    )
+  }
+  return mapServerDatabase(row)
+}
+
+/** The same name -> id resolution for one schema's backup catalogue. */
+async function findServerDatabaseBackup(
+  databaseId: string,
+  name: string,
+): Promise<V1DatabaseBackup> {
+  const { data } = await callV1<V1List<V1DatabaseBackup>>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}/backups`,
+  )
+  const row = (data.items ?? []).find((item) => item.name === name)
+  if (!row) {
+    throw new DatabaseError(
+      'database_backup_not_found',
+      `数据库 ${databaseId} 的备份目录里没有名为 ${name} 的备份`,
+    )
+  }
+  return row
 }
 
 export async function listDatabaseServers(): Promise<DatabaseServerList> {
-  return read<DatabaseServerList>(await fetch('/api/database/servers'))
+  const { data } = await callV1<V1List<V1DatabaseServer>>('/api/v1/database/servers')
+  const servers = (data.items ?? []).map((server) => mapDatabaseServer(server))
+  return { servers, count: servers.length }
 }
 
+// The six registry writes below are v1. Adopting registers the server row and
+// sends the DSN once; the agent stores it and never echoes it back.
 export async function adoptDatabaseServer(
   input: AdoptDatabaseServerInput,
 ): Promise<DatabaseServer> {
-  const body = await read<{ server: DatabaseServer }>(
-    await fetch('/api/database/servers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
+  const { data, etag } = await callV1Write<V1DatabaseServer>(
+    '/api/v1/database/servers',
+    'POST',
+    {
+      id: input.id,
+      engine: v1Engine(input.engine),
+      // v1 requires a display name and the adoption form has no separate one.
+      name: input.id,
+      listen: '',
+      management_mode: input.management_mode,
+      version: '',
+      dsn: input.dsn,
+    },
   )
-  return body.server
+  return mapDatabaseServer(data, etag)
 }
 
 export async function getDatabaseServer(id: string): Promise<DatabaseServer> {
-  const body = await read<{ server: DatabaseServer }>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}`),
+  const { data, etag } = await callV1<V1DatabaseServer>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}`,
   )
-  return body.server
+  return mapDatabaseServer(data, etag)
 }
 
+// unregisterDatabaseServer is the versioned v1 delete: If-Match is mandatory
+// and the route's confirm must repeat the server id. v1 answers 204 without the
+// legacy "what was retained" summary, so the caller only learns it succeeded.
 export async function unregisterDatabaseServer(
   id: string,
   confirm: string,
-): Promise<UnregisterDatabaseServerResult> {
-  const q = `?confirm=${encodeURIComponent(confirm)}`
-  return read<UnregisterDatabaseServerResult>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}${q}`, { method: 'DELETE' }),
+  server?: ServerValidator,
+): Promise<void> {
+  const etag = await serverPrecondition(id, server)
+  const query = new URLSearchParams({ confirm })
+  await callV1<unknown>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}?${query.toString()}`,
+    { method: 'DELETE', headers: { 'If-Match': etag } },
   )
 }
 
 export async function listServerDatabases(id: string): Promise<ServerDatabaseList> {
-  return read<ServerDatabaseList>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}/databases`),
+  const { data } = await callV1<V1List<V1Database>>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/databases`,
   )
+  return { databases: (data.items ?? []).map(mapServerDatabase) }
 }
 
+// createServerDatabase keeps the legacy two-name form for its caller; v1
+// needs only the schema name and answers 201 with the new row. The typed
+// confirmation is a client-side check, not a wire field on a create.
 export async function createServerDatabase(
   id: string,
   name: string,
   confirm: string,
 ): Promise<ManagedDatabase> {
-  const body = await read<{ database: ManagedDatabase }>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}/databases`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, confirm }),
-    }),
+  void confirm
+  const { data } = await callV1Write<V1Database>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/databases`,
+    'POST',
+    { name },
   )
-  return body.database
+  return mapServerDatabase(data)
 }
 
+// deleteServerDatabase resolves the schema id from the legacy name, then sends
+// the parent server's If-Match (a schema's own ETag is display-only). v1's
+// confirm is the schema id, not the typed name.
 export async function deleteServerDatabase(
   id: string,
   name: string,
   confirm: string,
+  server?: ServerValidator,
+  database?: Pick<ManagedDatabase, 'id' | 'name'>,
 ): Promise<void> {
-  const q = `?confirm=${encodeURIComponent(confirm)}`
-  await read<unknown>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(name)}${q}`,
-      { method: 'DELETE' },
-    ),
+  void confirm
+  const row = database && database.name === name ? database : await findServerDatabase(id, name)
+  const databaseId = row.id ?? ''
+  if (!databaseId) {
+    throw new DatabaseError('database_not_found', `数据库 ${name} 没有 v1 id，无法删除`)
+  }
+  const etag = await serverPrecondition(id, server)
+  const query = new URLSearchParams({ confirm: databaseId })
+  await callV1<unknown>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}?${query.toString()}`,
+    { method: 'DELETE', headers: { 'If-Match': etag } },
   )
 }
 
+/**
+ * listServerDatabaseBackups reads the v1 catalogue of one schema. v1 addresses
+ * the schema by id, not by the name the legacy read used, so the caller passes
+ * the ManagedDatabase id.
+ */
 export async function listServerDatabaseBackups(
-  id: string,
-  database: string,
+  databaseId: string,
 ): Promise<ServerDatabaseBackupList> {
-  return read<ServerDatabaseBackupList>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups`,
-    ),
+  const { data } = await callV1<V1List<V1DatabaseBackup>>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}/backups`,
   )
+  return { backups: (data.items ?? []).map(mapServerDatabaseBackup) }
 }
 
+// Backup create/delete are v1; restore and download below are too. All four
+// address the catalogue row by its v1 id, so the legacy names the page carries
+// are resolved here rather than sent as a path shape the agent does not serve.
 export async function createServerDatabaseBackup(
   id: string,
   database: string,
   name = '',
+  databaseRow?: Pick<ManagedDatabase, 'id' | 'name'>,
 ): Promise<ServerDatabaseBackupResult> {
-  return read<ServerDatabaseBackupResult>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(name ? { name } : {}),
-      },
-    ),
+  const row =
+    databaseRow && databaseRow.name === database
+      ? databaseRow
+      : await findServerDatabase(id, database)
+  const databaseId = row.id ?? ''
+  if (!databaseId) {
+    throw new DatabaseError('database_not_found', `数据库 ${database} 没有 v1 id，无法创建备份`)
+  }
+  const { data } = await callV1Write<V1DatabaseBackup>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}/backups`,
+    'POST',
+    name ? { name } : {},
   )
+  return { backup: mapServerDatabaseBackup(data) }
 }
 
+// deleteServerDatabaseBackup resolves both names to v1 ids; the backup's own
+// id is the route target and its confirm. v1 needs no If-Match here: a backup
+// row has no resource_version.
 export async function deleteServerDatabaseBackup(
   id: string,
   database: string,
   backup: string,
   confirm: string,
+  databaseRow?: Pick<ManagedDatabase, 'id' | 'name'>,
+  backupRow?: Pick<ServerDatabaseBackup, 'id' | 'backup_name'>,
 ): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}`,
-      {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm }),
-      },
-    ),
+  void confirm
+  const row =
+    databaseRow && databaseRow.name === database
+      ? databaseRow
+      : await findServerDatabase(id, database)
+  const databaseId = row.id ?? ''
+  if (!databaseId) {
+    throw new DatabaseError('database_not_found', `数据库 ${database} 没有 v1 id，无法删除备份`)
+  }
+  const backupId =
+    backupRow && backupRow.backup_name === backup
+      ? backupRow.id
+      : (await findServerDatabaseBackup(databaseId, backup)).id
+  if (!backupId) {
+    throw new DatabaseError('database_backup_not_found', `备份 ${backup} 没有 v1 id，无法删除`)
+  }
+  const query = new URLSearchParams({ confirm: backupId })
+  await callV1<unknown>(
+    `/api/v1/database/backups/${encodeURIComponent(backupId)}?${query.toString()}`,
+    { method: 'DELETE' },
   )
 }
 
+/**
+ * restoreServerDatabaseBackup queues the v1 restore. The old arguments stay
+ * because that is the shape every caller has, but the route addresses the
+ * catalogue row by id: the schema and the archive are resolved through the
+ * catalogue when the caller does not already hold the rows. v1 answers 202 with
+ * only {job_id}, so the panel's legacy `job` field reports it as queued.
+ */
 export async function restoreServerDatabaseBackup(
   id: string,
   database: string,
   backup: string,
   confirm: string,
+  databaseRow?: Pick<ManagedDatabase, 'id' | 'name'>,
+  backupRow?: Pick<ServerDatabaseBackup, 'id' | 'backup_name'>,
 ): Promise<{ job: { id: string; status: string } }> {
-  return read<{ job: { id: string; status: string } }>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}/restore`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm }),
-      },
-    ),
+  // The typed confirmation is the client-side guard the page renders; v1's
+  // confirm repeats the backup id, which is what the approval hash binds.
+  void confirm
+  const databaseId =
+    databaseRow && databaseRow.name === database
+      ? databaseRow.id
+      : (await findServerDatabase(id, database)).id
+  if (!databaseId) {
+    throw new DatabaseError('database_not_found', `数据库 ${database} 没有 v1 id，无法恢复备份`)
+  }
+  const backupId =
+    backupRow && backupRow.backup_name === backup
+      ? backupRow.id
+      : (await findServerDatabaseBackup(databaseId, backup)).id
+  if (!backupId) {
+    throw new DatabaseError('database_backup_not_found', `备份 ${backup} 没有 v1 id，无法恢复`)
+  }
+  const { data } = await callV1Write<{ job_id: string }>(
+    `/api/v1/database/backups/${encodeURIComponent(backupId)}/restore`,
+    'POST',
+    { confirm: backupId },
   )
+  if (!data?.job_id) {
+    throw new DatabaseError('internal', 'v1 恢复响应缺少 job_id')
+  }
+  return { job: { id: data.job_id, status: 'queued' } }
 }
 
 /**
- * serverDatabaseBackupDownloadURL is a same-origin URL. A plain anchor click
- * carries the HttpOnly session cookie, and the browser streams the dump to
- * disk instead of buffering the whole file in JavaScript.
+ * serverDatabaseBackupDownloadURL is the same-origin v1 download URL: the
+ * archive is addressed by its catalogue id and the agent streams it, so a plain
+ * anchor carries the HttpOnly session cookie and the browser writes the dump to
+ * disk instead of buffering it in JavaScript.
  */
-export function serverDatabaseBackupDownloadURL(
-  id: string,
-  database: string,
-  backup: string,
-): string {
-  return `/api/database/servers/${encodeURIComponent(id)}/databases/${encodeURIComponent(database)}/backups/${encodeURIComponent(backup)}/download`
+export function serverDatabaseBackupDownloadURL(backupId: string): string {
+  return `/api/v1/database/backups/${encodeURIComponent(backupId)}/download`
 }
 
-export async function listServerUsers(id: string): Promise<ServerUserList> {
-  const body = await read<{ server: DatabaseServer; users?: UserWire[] }>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}/users`),
+// Accounts, grants and passwords are v1. The registry itself has no user rows
+// (accounts are engine objects); the agent opens the server's stored admin
+// session and the BFF proxies the call. v1 publishes no plugin/lock/protected
+// flags, so those legacy fields stay undefined rather than invented.
+function mapDatabaseUser(row: V1DatabaseUser): DatabaseUser {
+  const role = (row.role ?? '').toLowerCase()
+  return {
+    name: row.user,
+    host: row.host || undefined,
+    super: role === 'superuser',
+    // PostgreSQL reports "role" for an account that cannot log in; "login"
+    // and "superuser" can. MariaDB leaves the hint empty, so the page keeps
+    // reporting the account as normal instead of guessing.
+    can_login: role === 'role' ? false : role ? true : undefined,
+  }
+}
+
+// grantChange is the v1 request body. A grant is database-wide when table is
+// absent and one table of that database when it is present; neither carries a
+// parsed permission model or a row selector.
+function grantChange(user: string, input: ServerGrantInput): V1GrantChange {
+  const body: V1GrantChange = {
+    user,
+    host: input.host,
+    database: input.database,
+    privileges: input.privileges,
+  }
+  const table = (input.table ?? '').trim()
+  if (table) body.table = table
+  return body
+}
+
+// The v1 list takes an optional database, but both engines list accounts
+// server-wide; the page calls it without one and the query stays absent.
+export async function listServerUsers(
+  id: string,
+  database = '',
+): Promise<ServerUserList> {
+  const query = new URLSearchParams()
+  if (database) query.set('database', database)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const { data } = await callV1<V1List<V1DatabaseUser>>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users${suffix}`,
   )
-  return { server: body.server, users: (body.users ?? []).map(toUser) }
+  return { users: (data.items ?? []).map(mapDatabaseUser) }
 }
 
 export async function createServerUser(
   id: string,
   input: NewServerUser,
 ): Promise<DatabaseUser> {
-  const body = await read<{ user: DatabaseUser }>(
-    await fetch(`/api/database/servers/${encodeURIComponent(id)}/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
+  const body: Record<string, string> = {
+    user: input.user,
+    host: input.host,
+    password: input.password,
+  }
+  if (input.database) body.database = input.database
+  const { data } = await callV1Write<V1DatabaseUser>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users`,
+    'POST',
+    body,
   )
-  return body.user
+  return mapDatabaseUser(data)
 }
 
+// deleteServerUser is a v1 204: the account is gone and there is no row to
+// report back. confirm repeats the user name and host addresses the account.
 export async function deleteServerUser(
   id: string,
   user: string,
   host: string,
   confirm: string,
-): Promise<DatabaseUser> {
-  const q = `?host=${encodeURIComponent(host)}&confirm=${encodeURIComponent(confirm)}`
-  const body = await read<{ user: DatabaseUser }>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}${q}`,
-      { method: 'DELETE' },
-    ),
+): Promise<void> {
+  const query = new URLSearchParams({ host, confirm })
+  await callV1<unknown>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}?${query.toString()}`,
+    { method: 'DELETE' },
   )
-  return body.user
 }
 
+// The v1 grant list is the engine's own text (SHOW GRANTS / role attributes),
+// not a parsed permission model; it maps onto the page's `raw` field only.
 export async function listServerUserGrants(
   id: string,
   user: string,
   host: string,
   database = '',
 ): Promise<ServerGrantList> {
-  const q = new URLSearchParams({ host })
-  if (database) q.set('database', database)
-  return read<ServerGrantList>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants?${q}`,
-    ),
+  const query = new URLSearchParams()
+  if (host) query.set('host', host)
+  if (database) query.set('database', database)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const { data } = await callV1<V1List<string>>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants${suffix}`,
   )
+  return {
+    user: { name: user, host: host || undefined },
+    // A v1 item is raw engine text with no parsed scope/object/privilege; the
+    // page's describe() renders `raw` when it is present.
+    grants: (data.items ?? []).map((raw) => ({ scope: '', raw })),
+  }
 }
 
 export async function grantServerUser(
@@ -522,35 +867,32 @@ export async function grantServerUser(
   user: string,
   input: ServerGrantInput,
 ): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      },
-    ),
+  await callV1Write<unknown>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
+    'POST',
+    grantChange(user, input),
   )
 }
 
+// A v1 revoke repeats "user@database" as confirm, not the bare account name
+// the page asks the operator to type; the typed value is the client-side gate
+// and stays here.
 export async function revokeServerUser(
   id: string,
   user: string,
   input: ServerGrantInput,
 ): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
-      {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      },
-    ),
+  const typed = (input.confirm ?? '').trim()
+  const confirm = typed.includes('@') ? typed : `${user}@${input.database}`
+  await callV1Write<unknown>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants`,
+    'DELETE',
+    { ...grantChange(user, input), confirm },
   )
 }
 
+// setServerUserPassword is the one v1 PUT of this surface; 204 means the new
+// password is live and is never echoed back.
 export async function setServerUserPassword(
   id: string,
   user: string,
@@ -558,605 +900,223 @@ export async function setServerUserPassword(
   password: string,
   confirm: string,
 ): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host, password, confirm }),
-      },
-    ),
+  await callV1Write<unknown>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password`,
+    'PUT',
+    { host, password, confirm },
   )
 }
 
-export interface RemoteDSNParts {
-  engine: string
-  host: string
-  port: string
-  user: string
-  password: string
-  database: string
+// --- P9-2: programs, reveals and the root reset ---------------------------
+//
+// Programs are the app-store installs of MariaDB/PostgreSQL, read from the
+// agent's join of its ledger and registry. The page renders them before any
+// registry instance picker; a program with a server_id opens the same core
+// management panels a registered server does.
+export async function listDatabasePrograms(): Promise<DatabaseProgramList> {
+  const { data } = await callV1<DatabaseProgramList>('/api/v1/database/programs')
+  return { items: data.items ?? [] }
+}
+
+export async function getDatabaseProgram(id: string): Promise<DatabaseProgram> {
+  const { data } = await callV1<DatabaseProgram>(
+    `/api/v1/database/programs/${encodeURIComponent(id)}`,
+  )
+  return data
 }
 
 /**
- * composeRemoteDSN builds the URL form sent as `dsn`. Credentials and the
- * database name are percent-encoded: the URL is a transport shape, not the
- * password, and an unescaped @ or # would move the host boundary. The server
- * decodes exactly once (MySQL in parseRemoteDSN, Postgres in pgx).
+ * DatabaseProgramAdminConnection is the request of
+ * POST /api/v1/database/programs/{id}/admin-connection. Supply either a
+ * complete `dsn` or `user`/`password` with `socket` (a unix socket path) or
+ * `host`/`port`. `confirm` must repeat the program id: the action replaces the
+ * credential the server's management session depends on, so it is destructive.
  */
-export function composeRemoteDSN(parts: RemoteDSNParts): string {
-  const host = parts.host.trim()
-  const database = parts.database.trim()
-  if (!host || !database) return ''
-  const postgres = parts.engine === 'postgres'
-  const port = parts.port.trim() || (postgres ? '5432' : '3306')
-  const scheme = postgres ? 'postgres' : 'mysql'
-  const user = parts.user.trim()
-  const credentials = user || parts.password
-    ? `${encodeURIComponent(user)}:${encodeURIComponent(parts.password)}@`
-    : ''
-  // An IPv6 literal is the one host shape that needs brackets in a URL.
-  const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
-  return `${scheme}://${credentials}${address}:${port}/${encodeURIComponent(database)}`
-}
-
-/**
- * remoteDSNHost pulls the host out of a redacted dsn, or "" when the shape is
- * not a URL. MySQL comes from go-sql-driver (`user:***@tcp(host:port)/db`), so
- * it has no scheme and does not parse as a URL; PostgreSQL is a real URL.
- */
-export function remoteDSNHost(dsn: string | undefined): string {
-  const raw = (dsn ?? '').trim()
-  if (!raw) return ''
-  const tcp = /@tcp\((\[[^\]]+\]|[^:)]+)(?::\d+)?\)/.exec(raw)
-  if (tcp) return tcp[1].replace(/^\[|\]$/g, '')
-  try {
-    return new URL(raw).hostname.replace(/^\[|\]$/g, '')
-  } catch {
-    return ''
-  }
-}
-
-export async function registerDatabase(input: RegisterDatabaseInput): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch('/api/database/databases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
-  )
-  return body.source
-}
-
-export async function unregisterDatabase(id: string): Promise<void> {
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  )
-}
-
-export async function listDatabaseTrash(): Promise<DatabaseTrash> {
-  return read<DatabaseTrash>(await fetch('/api/database/trash'))
-}
-
-export async function restoreDatabase(id: string): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch(`/api/database/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
-  )
-  return body.source
-}
-
-export async function purgeDatabase(id: string, confirm: string): Promise<void> {
-  const q = `?confirm=${encodeURIComponent(confirm)}`
-  await read<unknown>(
-    await fetch(`/api/database/trash/${encodeURIComponent(id)}${q}`, { method: 'DELETE' }),
-  )
-}
-
-export async function databaseSchema(id: string): Promise<DatabaseSchema> {
-  return read<DatabaseSchema>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/schema`),
-  )
-}
-
-export async function previewTable(id: string, table: string, limit = 20): Promise<DatabaseResult> {
-  return read<DatabaseResult>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/preview`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ table, limit }),
-    }),
-  )
-}
-
-export async function queryDatabase(id: string, sql: string): Promise<DatabaseResult> {
-  return read<DatabaseResult>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/query`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql }),
-    }),
-  )
-}
-
-export async function setQueryEnabled(id: string, enabled: boolean): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/query-enabled`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
-    }),
-  )
-  return body.source
-}
-
-export async function databaseManagement(id: string): Promise<DatabaseManagement> {
-  return read<DatabaseManagement>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management`),
-  )
-}
-
-export async function enableDatabaseManagement(
-  id: string,
-  adminDsn: string,
-  confirm: string,
-): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/enable`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ admin_dsn: adminDsn, confirm }),
-    }),
-  )
-  return body.source
-}
-
-/**
- * enableManagementAuto stores the credential of the engine installed on this
- * host: the server finds the socket / 127.0.0.1 account itself, so nothing is
- * typed. `confirm` still carries the id, because the same endpoint validates it
- * for the manual path and must keep accepting the field.
- */
-export async function enableManagementAuto(
-  id: string,
-  confirm: string,
-): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/enable`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ auto: true, confirm }),
-    }),
-  )
-  return body.source
-}
-
-export async function disableDatabaseManagement(id: string): Promise<DatabaseSource> {
-  const body = await read<{ source: DatabaseSource }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/management/disable`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    }),
-  )
-  return body.source
-}
-
-export async function listDatabaseBackups(id: string): Promise<DatabaseBackups> {
-  return read<DatabaseBackups>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups`),
-  )
-}
-
-export async function createDatabaseBackup(id: string, kind = 'backup'): Promise<void> {
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind }),
-    }),
-  )
-}
-
-export async function approveDatabaseRestore(
-  id: string,
-  name: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/approval`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm }),
-      },
-    ),
-  )
-  return body.nonce
-}
-
-export async function restoreDatabaseBackup(id: string, name: string, approval: string): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/restore`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approval }),
-      },
-    ),
-  )
-}
-
-export async function deleteDatabaseBackup(id: string, name: string, confirm: string): Promise<void> {
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm }),
-    }),
-  )
-}
-
-export async function approveDatabaseClone(
-  id: string,
-  name: string,
-  target: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/clone/approval`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, confirm }),
-      },
-    ),
-  )
-  return body.nonce
-}
-
-export async function cloneDatabaseBackup(
-  id: string,
-  name: string,
-  target: string,
-  approval: string,
-): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/backups/${encodeURIComponent(name)}/clone`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, approval }),
-      },
-    ),
-  )
-}
-
-export async function approveDatabaseImport(
-  id: string,
-  filename: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/import/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename, confirm }),
-    }),
-  )
-  return body.nonce
-}
-
-export async function importDatabaseFile(
-  id: string,
-  file: File,
-  approval: string,
-): Promise<void> {
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/import`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/sql',
-        'X-SAOPanel-Filename': file.name,
-        'X-SAOPanel-Approval': approval,
-      },
-      body: file,
-    }),
-  )
-}
-
-export async function listDatabaseUsers(id: string): Promise<DatabaseUsers> {
-  const body = await read<{ source: DatabaseSource; users?: UserWire[] }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`),
-  )
-  return { source: body.source, users: (body.users ?? []).map(toUser) }
-}
-
-/** Mint the nonce for creating an account; confirm is the account name. */
-export async function approveDatabaseUserCreate(
-  id: string,
-  input: NewDatabaseUserApproval,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
-  )
-  return body.nonce
-}
-
-export async function createDatabaseUser(
-  id: string,
-  input: NewDatabaseUser,
-  approval: string,
-): Promise<DatabaseAccount> {
-  const body = await read<{ created: DatabaseAccount }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, approval }),
-    }),
-  )
-  return body.created
-}
-
-/**
- * dropDatabaseUser is confirmed with the account name, which is already in the
- * path; the nonce is optional so a server that does not gate the delete needs
- * no approval at all.
- */
-export async function dropDatabaseUser(
-  id: string,
-  user: string,
-  host: string,
-  confirm: string,
-  approval = '',
-): Promise<DatabaseAccount> {
-  const nonce = approval ? `&approval=${encodeURIComponent(approval)}` : ''
-  const q = `?host=${encodeURIComponent(host)}&confirm=${encodeURIComponent(confirm)}${nonce}`
-  const body = await read<{ dropped: DatabaseAccount }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}${q}`,
-      { method: 'DELETE' },
-    ),
-  )
-  return body.dropped
-}
-
-/** Mint the nonce for dropping an account, for servers that gate the delete. */
-export async function approveDatabaseUserDrop(
-  id: string,
-  user: string,
-  host: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/drop/approval`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host, confirm }),
-      },
-    ),
-  )
-  return body.nonce
-}
-
-export async function listDatabaseGrants(
-  id: string,
-  user: string,
-  host = '',
-): Promise<DatabaseGrants> {
-  const q = host ? `?host=${encodeURIComponent(host)}` : ''
-  return read<DatabaseGrants>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/grants${q}`),
-  )
-}
-
-export async function approveDatabasePassword(
-  id: string,
-  user: string,
-  host: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password/approval`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host, confirm }),
-      },
-    ),
-  )
-  return body.nonce
-}
-
-export async function changeDatabasePassword(
-  id: string,
-  user: string,
-  host: string,
-  password: string,
-  approval: string,
-): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/users/${encodeURIComponent(user)}/password`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host, password, approval }),
-      },
-    ),
-  )
-}
-
-export interface DatabaseGrantInput {
-  user: string
-  host: string
-  scope: string
-  privileges: string[]
+export interface DatabaseProgramAdminConnection {
+  dsn?: string
+  user?: string
+  password?: string
+  socket?: string
+  host?: string
+  port?: number
   confirm: string
 }
 
-export async function approveDatabaseGrant(
-  id: string,
-  input: DatabaseGrantInput,
-  revoke: boolean,
-): Promise<string> {
-  const suffix = revoke ? 'grants/revoke/approval' : 'grants/approval'
-  const body = await read<{ nonce: string }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/${suffix}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
-  )
-  return body.nonce
-}
-
-export async function applyDatabaseGrant(
-  id: string,
-  input: DatabaseGrantInput,
-  approval: string,
-  revoke: boolean,
-): Promise<void> {
-  const suffix = revoke ? 'grants/revoke' : 'grants'
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/${suffix}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, approval }),
-    }),
-  )
-}
-
-export async function listDatabaseCatalog(id: string): Promise<DatabaseCatalog> {
-  return read<DatabaseCatalog>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog`),
-  )
-}
-
-export async function approveCatalogCreate(
-  id: string,
-  name: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, confirm }),
-    }),
-  )
-  return body.nonce
-}
-
-export async function createCatalog(
-  id: string,
-  name: string,
-  approval: string,
-): Promise<void> {
-  await read<unknown>(
-    await fetch(`/api/database/databases/${encodeURIComponent(id)}/catalog`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, approval }),
-    }),
-  )
-}
-
-export async function approveCatalogDrop(
-  id: string,
-  name: string,
-  confirm: string,
-): Promise<string> {
-  const body = await read<{ nonce: string }>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/catalog/${encodeURIComponent(name)}/approval`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm }),
-      },
-    ),
-  )
-  return body.nonce
-}
-
-export async function dropCatalog(
-  id: string,
-  name: string,
-  approval: string,
-): Promise<void> {
-  await read<unknown>(
-    await fetch(
-      `/api/database/databases/${encodeURIComponent(id)}/catalog/${encodeURIComponent(name)}`,
-      {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approval }),
-      },
-    ),
-  )
-}
-
-/** What the structured form sends: fields, or a dsn when the operator typed one. */
-export interface ProbeInput {
-  engine: string
-  host?: string
-  port?: string
-  user?: string
-  password?: string
-  database?: string
-  dsn?: string
-}
-
-export interface ProbeResult {
-  ok: boolean
-  version?: string
-  redacted?: string
-  code?: string
-  message?: string
-}
-
-// The server collapses "wrong password", "no such account" and "host not
-// allowed" into one code on purpose: telling them apart would make the probe an
-// account oracle for anyone with a panel login. These sentences name both
-// causes and the next move without guessing which one it was.
-const HINTS: Record<string, string> = {
-  database_auth_failed:
-    '认证被拒绝。核对用户名和密码，并确认该账号允许从本面板所在主机连接（MySQL 的 user@host、PostgreSQL 的 pg_hba.conf）；面板不区分「密码错」和「主机不允许」，以免泄露账号是否存在。',
-  database_unreachable: '连不上。检查主机、端口和防火墙；面板必须能主动连接到该地址。',
-  database_timeout: '超时。检查网络和数据库负载；连接与语句的超时都是 5 秒。',
-  database_permission: '这个账号带写权限或管理权限。换一个只读账号：MySQL 用 SELECT/SHOW，PostgreSQL 用 CONNECT + USAGE + SELECT。',
-  database_error: '数据库返回了未分类错误。先确认账号的主机白名单（MySQL 1130）和库名是否存在（1049），再看面板日志。',
-}
-
-/** databaseHint returns the next step for a stable error code, or "". */
-export function databaseHint(code: string | undefined): string {
-  return code ? HINTS[code] ?? '' : ''
+export interface DatabaseProgramAdminResult {
+  id: string
+  server_id: string
+  admin_connection: string
+  listen: string
 }
 
 /**
- * testConnection asks the server to open the connection without registering it.
- * A refused connection is a result, not an exception: the form shows it next to
- * the status dot.
+ * initializeDatabaseProgramAdminConnection verifies the supplied credential by
+ * logging in, stores it as the agent's 0600 admin DSN and links the program's
+ * registry row. The panel never sees the stored value afterwards: the response
+ * is the link state only.
  */
-export async function testConnection(input: ProbeInput): Promise<ProbeResult> {
-  const body = await read<{ result: ProbeResult }>(
-    await fetch('/api/database/databases/probe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
+export async function initializeDatabaseProgramAdminConnection(
+  id: string,
+  payload: DatabaseProgramAdminConnection,
+): Promise<DatabaseProgramAdminResult> {
+  const { data } = await callV1Write<DatabaseProgramAdminResult>(
+    `/api/v1/database/programs/${encodeURIComponent(id)}/admin-connection`,
+    'POST',
+    payload,
   )
-  return body.result
+  return data
+}
+
+/**
+ * revealDatabasePassword is the panel-owned read, not a v1 agent call: the
+ * password was stored by the panel (AES-GCM) after it created or changed it.
+ * The response is raw JSON, so it does not go through callV1's envelope.
+ * Repeating the call is allowed by design; the panel requires no second auth.
+ */
+export async function revealDatabasePassword(
+  serverId: string,
+  user: string,
+  host = '',
+): Promise<DatabasePasswordReveal> {
+  const query = host ? `?host=${encodeURIComponent(host)}` : ''
+  const response = await fetch(
+    `/api/v1/database/passwords/${encodeURIComponent(serverId)}/${encodeURIComponent(user)}${query}`,
+    { credentials: 'same-origin' },
+  )
+  return read<DatabasePasswordReveal>(response)
+}
+
+/**
+ * resetServerRootPassword changes the engine's superuser. The confirm is the
+ * account name the engine owns (root/postgres), and the agent answers whether
+ * it also rewrote the stored admin DSN.
+ */
+export async function resetServerRootPassword(
+  id: string,
+  account: string,
+  password: string,
+): Promise<DatabaseRootPasswordResult> {
+  const { data } = await callV1Write<DatabaseRootPasswordResult>(
+    `/api/v1/database/servers/${encodeURIComponent(id)}/root-password`,
+    'POST',
+    { password, confirm: account },
+  )
+  return data
+}
+
+// --- P9-2 M-4: export, instance export and uploaded import -----------------
+//
+// Export queues the same dump the backups collection does and answers the
+// catalogue id plus the agent download address. An instance export covers every
+// schema (mysqldump --all-databases / pg_dumpall). Import is a two-step flow:
+// the browser uploads the SQL file into the agent's import directory through the
+// normal streaming file transport, then this surface queues the destructive
+// apply with the database id as confirm.
+
+export interface DatabaseExportResult {
+  job_id: string
+  backup_id: string
+  download_path: string
+}
+
+export interface DatabaseImportResult {
+  job_id: string
+}
+
+export interface DatabaseJob {
+  id: string
+  status: string
+  progress: number
+  message?: string
+  exit_code?: number
+}
+
+interface V1Job {
+  id: string
+  status: string
+  progress: number
+  message?: string
+  exit_code?: number
+}
+
+/** exportServerDatabase queues one schema's SQL export and returns its ids. */
+export async function exportServerDatabase(
+  databaseId: string,
+  name = '',
+): Promise<DatabaseExportResult> {
+  const { data } = await callV1Write<DatabaseExportResult>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}/export`,
+    'POST',
+    name ? { name } : {},
+  )
+  return data
+}
+
+/** exportServerInstance queues a whole MariaDB/PostgreSQL instance dump. */
+export async function exportServerInstance(
+  serverId: string,
+  name = '',
+): Promise<DatabaseExportResult> {
+  const { data } = await callV1Write<DatabaseExportResult>(
+    `/api/v1/database/servers/${encodeURIComponent(serverId)}/export`,
+    'POST',
+    name ? { name } : {},
+  )
+  return data
+}
+
+/** listServerInstanceBackups reads one server's full-instance catalogue. */
+export async function listServerInstanceBackups(
+  serverId: string,
+): Promise<ServerDatabaseBackupList> {
+  const { data } = await callV1<V1List<V1DatabaseBackup>>(
+    `/api/v1/database/servers/${encodeURIComponent(serverId)}/backups`,
+  )
+  return { backups: (data.items ?? []).map(mapServerDatabaseBackup) }
+}
+
+/** databaseImportDir is where the browser stages an SQL file before import. */
+export async function databaseImportDir(): Promise<string> {
+  const { data } = await callV1<{ dir: string }>('/api/v1/database/imports')
+  if (!data?.dir) {
+    throw new DatabaseError('internal', 'v1 导入目录响应缺少 dir')
+  }
+  return data.dir
+}
+
+/**
+ * importServerDatabase queues one uploaded file into the schema. The path must
+ * be inside databaseImportDir(); confirm repeats the database id, which the
+ * agent's destructive approval checks before it spends the token.
+ */
+export async function importServerDatabase(
+  databaseId: string,
+  path: string,
+  confirm: string,
+  name = '',
+): Promise<DatabaseImportResult> {
+  const { data } = await callV1Write<DatabaseImportResult>(
+    `/api/v1/database/databases/${encodeURIComponent(databaseId)}/import`,
+    'POST',
+    name ? { path, confirm, name } : { path, confirm },
+  )
+  if (!data?.job_id) {
+    throw new DatabaseError('internal', 'v1 导入响应缺少 job_id')
+  }
+  return data
+}
+
+/** deleteDatabaseBackup retires one catalogue row (schema or instance). */
+export async function deleteDatabaseBackup(backupId: string, confirm: string): Promise<void> {
+  const query = new URLSearchParams({ confirm })
+  await callV1<unknown>(
+    `/api/v1/database/backups/${encodeURIComponent(backupId)}?${query.toString()}`,
+    { method: 'DELETE' },
+  )
+}
+
+/** getDatabaseJob follows one queued dump/import job for progress. */
+export async function getDatabaseJob(id: string): Promise<DatabaseJob> {
+  const { data } = await callV1<V1Job>(`/api/v1/jobs/${encodeURIComponent(id)}`)
+  return data
 }

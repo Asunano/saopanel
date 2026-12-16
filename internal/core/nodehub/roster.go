@@ -3,6 +3,7 @@ package nodehub
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"saopanel/internal/core/rt"
@@ -12,7 +13,22 @@ import (
 // This file owns the node table: who is connected, how fresh their last frame
 // is, and what history the panel keeps in memory.
 
-func (h *Hub) attach(hello *protocol.Hello, sess *session) *node {
+func (h *Hub) attach(hello *protocol.Hello, sess *session, remoteIP string) (*node, error) {
+	persistAt := h.now()
+	if h.registry != nil {
+		// The durable row is written before the node becomes visible in memory.
+		// A retired/revoked row must reject the connection outright: closing the
+		// socket is not enough because the agent reconnects automatically.
+		rec, err := h.registry.AttachHello(context.Background(), hello, remoteIP)
+		if err != nil {
+			return nil, err
+		}
+		// A reconnect inside the 10s budget kept the old DB timestamp; the next
+		// heartbeat must count from that timestamp, not from this Hello.
+		if t := rec.LastSeenTime(); !t.IsZero() && t.Before(persistAt) {
+			persistAt = t
+		}
+	}
 	now := h.now()
 	h.mu.Lock()
 	n := h.nodes[hello.NodeID]
@@ -33,26 +49,54 @@ func (h *Hub) attach(hello *protocol.Hello, sess *session) *node {
 	n.protocol = hello.Protocol
 	n.connectedAt = now
 	n.lastSeen = now
+	n.lastSeenPersist = persistAt
 	n.sess = sess
+	if addr, ok := NormalizeAPIAddr(hello.APIAddr); ok {
+		h.apiAddrs[hello.NodeID] = addr
+		h.persistAPIAddr(hello.NodeID, addr)
+	} else {
+		if strings.TrimSpace(hello.APIAddr) != "" {
+			h.log.Warn("ignored invalid agent api address",
+				"node", hello.NodeID, "api_addr", hello.APIAddr)
+		}
+		delete(h.apiAddrs, hello.NodeID)
+	}
 	h.mu.Unlock()
-	return n
+
+	// Single-node deployments need a home without an operator step; the
+	// registry only acts when exactly one non-retired row exists.
+	if h.registry != nil {
+		h.registry.MaybeAutoHome(context.Background(), hello.NodeID)
+	}
+	return n, nil
 }
 
 func (h *Hub) detach(id string, sess *session) {
 	h.mu.Lock()
 	if n := h.nodes[id]; n != nil && n.sess == sess {
 		n.sess = nil
+		delete(h.apiAddrs, id)
 	}
 	h.mu.Unlock()
 }
 
 func (h *Hub) touch(id string, sess *session) {
 	now := h.now()
+	persist := false
 	h.mu.Lock()
 	if n := h.nodes[id]; n != nil && n.sess == sess {
 		n.lastSeen = now
+		if h.registry != nil && now.Sub(n.lastSeenPersist) >= lastSeenWriteEvery {
+			n.lastSeenPersist = now
+			persist = true
+		}
 	}
 	h.mu.Unlock()
+	if persist {
+		if err := h.registry.TouchLastSeen(context.Background(), id, now); err != nil {
+			h.log.Warn("persist node last_seen failed", "node", id, "err", err)
+		}
+	}
 }
 
 func (h *Hub) store(id string, sess *session, snap protocol.Snapshot) {
@@ -83,39 +127,97 @@ func (h *Hub) statusLocked(n *node) string {
 }
 
 // NodeView is one row of GET /api/nodes.
+//
+// status/presence are both the live online|offline verdict; status is kept for
+// web/monitor/AI clients written before P1, presence is the name new code uses.
+// lifecycle is the durable row status (pending|active|retired|...). This split
+// is a deliberate P1 compatibility deviation (P1-5 risks, docs/plan/13).
 type NodeView struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Status       string             `json:"status"`
-	OS           string             `json:"os"`
-	Arch         string             `json:"arch"`
-	AgentVersion string             `json:"agent_version"`
-	Protocol     int                `json:"protocol"`
-	ConnectedAt  time.Time          `json:"connected_at"`
-	LastSeen     time.Time          `json:"last_seen"`
-	LastSeenSec  float64            `json:"last_seen_sec"`
-	Snapshot     *protocol.Snapshot `json:"snapshot,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Presence     string `json:"presence"`
+	Lifecycle    string `json:"lifecycle"`
+	Hostname     string `json:"hostname"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	AgentVersion string `json:"agent_version"`
+	Protocol     int    `json:"protocol"`
+	Mode         string `json:"mode,omitempty"`
+	Transport    string `json:"transport,omitempty"`
+	// P8 routing metadata. Transport above is the legacy 0041 value; these are
+	// additive read fields, not an entry-mode switch (P8-4b owns routing).
+	APITransport string `json:"api_transport,omitempty"`
+	// entry_mode/public_url are always present so a client can render the
+	// entry choice without guessing an omitted default. transport above stays
+	// the legacy 0041 field.
+	EntryMode string `json:"entry_mode"`
+	PublicURL string `json:"public_url"`
+	// RelayHost is the independent Host a Relay-Panel is served on. It is
+	// always present (empty for Relay-Agent/direct) so a client never has to
+	// guess whether a missing key means "not configured".
+	RelayHost      string `json:"relay_host"`
+	ControlPanelID string `json:"control_panel_id,omitempty"`
+	// WriterLease is the P8-4 single-writer owner as displayed on the node
+	// card. Omitted when the node has never been leased; an expired row stays
+	// visible with expired=true so the operator sees who wrote it last.
+	WriterLease *NodeWriterLeaseView `json:"writer_lease,omitempty"`
+	ConnectedAt time.Time            `json:"connected_at"`
+	LastSeen    time.Time            `json:"last_seen"`
+	LastSeenSec float64              `json:"last_seen_sec"`
+	Snapshot    *protocol.Snapshot   `json:"snapshot,omitempty"`
+	// Identity metadata. credential_prefix/epoch are safe to display; the hash
+	// and any token never leave the registry.
+	CredentialPrefix string `json:"credential_prefix,omitempty"`
+	CredentialEpoch  int    `json:"credential_epoch"`
+	EnrolledAt       string `json:"enrolled_at,omitempty"`
+	RevokedAt        string `json:"revoked_at,omitempty"`
+	Home             bool   `json:"home"`
+	HasAgentAPI      bool   `json:"has_agent_api"`
 }
 
-// List returns every known node, ordered by name then id.
+// List merges the durable rows with live presence. The DB is the source of
+// truth for identity and lifecycle; the in-memory node adds last_seen,
+// snapshot and the online verdict. A node present only in memory (registry
+// disabled, or a row write that failed) is still listed so GET never hides a
+// connected agent.
 func (h *Hub) List() []NodeView {
 	now := h.now()
+	var records []NodeRecord
+	home := ""
+	if h.registry != nil {
+		records = h.registry.List()
+		if id, ok := h.registry.HomeID(); ok {
+			home = id
+		}
+	}
+
+	// One lease query serves the whole roster. It runs before the hub lock so a
+	// slow database never blocks a WebSocket reader behind the list snapshot.
+	leases := h.writerLeaseViews(now)
+
 	h.mu.RLock()
-	out := make([]NodeView, 0, len(h.nodes))
-	for _, n := range h.nodes {
-		out = append(out, NodeView{
-			ID:           n.id,
-			Name:         n.name,
-			Status:       h.statusLocked(n),
-			OS:           n.os,
-			Arch:         n.arch,
-			AgentVersion: n.version,
-			Protocol:     n.protocol,
-			ConnectedAt:  n.connectedAt,
-			LastSeen:     n.lastSeen,
-			LastSeenSec:  now.Sub(n.lastSeen).Seconds(),
-			Snapshot:     snapshotOf(n),
-		})
+	views := make(map[string]NodeView, len(records)+len(h.nodes))
+	for _, rec := range records {
+		var lease *NodeWriterLeaseView
+		if lv, ok := leases[rec.NodeID]; ok {
+			lease = leaseViewPtr(lv)
+		}
+		views[rec.NodeID] = recordView(rec, home, now, lease)
+	}
+	for id, n := range h.nodes {
+		v, ok := views[id]
+		if !ok {
+			v = memoryView(n, now)
+		}
+		overlayLive(&v, n, h.statusLocked(n), now)
+		_, hasAddr := h.apiAddrs[id]
+		v.HasAgentAPI = hasAddr && v.Presence == "online"
+		views[id] = v
+	}
+	out := make([]NodeView, 0, len(views))
+	for _, v := range views {
+		out = append(out, v)
 	}
 	h.mu.RUnlock()
 
@@ -126,6 +228,85 @@ func (h *Hub) List() []NodeView {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+func recordView(rec NodeRecord, home string, now time.Time, lease *NodeWriterLeaseView) NodeView {
+	lastSeen := rec.LastSeenTime()
+	v := NodeView{
+		ID:               rec.NodeID,
+		Name:             rec.Name,
+		Status:           "offline",
+		Presence:         "offline",
+		Lifecycle:        rec.Status,
+		Hostname:         rec.Hostname,
+		OS:               rec.OS,
+		Arch:             rec.Arch,
+		AgentVersion:     rec.AgentVersion,
+		Protocol:         rec.ProtocolVersion,
+		Mode:             rec.Mode,
+		Transport:        rec.Transport,
+		APITransport:     rec.APITransport,
+		EntryMode:        rec.EntryMode,
+		PublicURL:        rec.PublicURL,
+		RelayHost:        rec.RelayHost,
+		ControlPanelID:   rec.ControlPanelID,
+		WriterLease:      lease,
+		LastSeen:         lastSeen,
+		CredentialPrefix: rec.CredentialPrefix,
+		CredentialEpoch:  rec.CredentialEpoch,
+		EnrolledAt:       rec.EnrolledAt,
+		RevokedAt:        rec.RevokedAt,
+		Home:             home != "" && home == rec.NodeID,
+	}
+	if !lastSeen.IsZero() {
+		v.LastSeenSec = now.Sub(lastSeen).Seconds()
+	}
+	return v
+}
+
+// memoryView is the pre-registry projection, kept for nil-registry hubs and
+// the API transport tests.
+func memoryView(n *node, now time.Time) NodeView {
+	return NodeView{
+		ID:           n.id,
+		Name:         n.name,
+		OS:           n.os,
+		Arch:         n.arch,
+		AgentVersion: n.version,
+		Protocol:     n.protocol,
+		APITransport: APITransportLoopback,
+		EntryMode:    EntryModeRelay,
+		ConnectedAt:  n.connectedAt,
+		LastSeen:     n.lastSeen,
+		LastSeenSec:  now.Sub(n.lastSeen).Seconds(),
+	}
+}
+
+// overlayLive copies the live half of a node onto a durable row. Agent-reported
+// machine facts win only while the session exists; the panel-owned fields
+// (name, mode, lifecycle) stay from the row.
+func overlayLive(v *NodeView, n *node, presence string, now time.Time) {
+	v.Presence = presence
+	v.Status = presence
+	v.ConnectedAt = n.connectedAt
+	v.LastSeen = n.lastSeen
+	v.LastSeenSec = now.Sub(n.lastSeen).Seconds()
+	if n.os != "" {
+		v.OS = n.os
+	}
+	if n.arch != "" {
+		v.Arch = n.arch
+	}
+	if n.version != "" {
+		v.AgentVersion = n.version
+	}
+	if n.protocol != 0 {
+		v.Protocol = n.protocol
+	}
+	if v.Name == "" {
+		v.Name = n.name
+	}
+	v.Snapshot = snapshotOf(n)
 }
 
 func snapshotOf(n *node) *protocol.Snapshot {
@@ -179,6 +360,7 @@ func (h *Hub) Sweep() {
 		if n.sess != nil && now.Sub(n.lastSeen) > limit {
 			stale = append(stale, n.sess)
 			n.sess = nil
+			delete(h.apiAddrs, n.id)
 		}
 	}
 	h.mu.Unlock()

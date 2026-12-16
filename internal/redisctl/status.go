@@ -2,15 +2,16 @@ package redisctl
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 
 	"saopanel/pkg/protocol"
 )
 
-// Status gathers the small INFO subset plus DBSIZE, four CONFIG GET values
-// and SLOWLOG LEN. Each CONFIG GET is separate because older Redis versions
-// accept only one parameter per call.
+// Status gathers the INFO subset the overview needs plus DBSIZE. It runs no
+// CONFIG or SLOWLOG command: the page reports the program, not its settings —
+// configuration stays in redis.conf / redis-cli.
 func (c *Client) Status(ctx context.Context) (protocol.RedisStatus, error) {
 	var status protocol.RedisStatus
 	info, err := c.Run(ctx, "INFO")
@@ -19,6 +20,7 @@ func (c *Client) Status(ctx context.Context) (protocol.RedisStatus, error) {
 	}
 	fields := ParseInfo(info)
 	status.Version = fields["redis_version"]
+	status.Port = parseInt(fields["tcp_port"])
 	status.UptimeSeconds = parseInt(fields["uptime_in_seconds"])
 	status.ConnectedClients = parseInt(fields["connected_clients"])
 	status.UsedMemory = parseInt(fields["used_memory"])
@@ -29,59 +31,60 @@ func (c *Client) Status(ctx context.Context) (protocol.RedisStatus, error) {
 	status.KeyspaceMisses = parseInt(fields["keyspace_misses"])
 	status.RDBLastSaveTime = parseInt(fields["rdb_last_save_time"])
 	status.AOFEnabled = fields["aof_enabled"] == "1"
+	status.DBs = parseKeyspace(fields)
 
 	if status.DBSize, err = c.intCommand(ctx, "DBSIZE"); err != nil {
-		return status, err
-	}
-	if status.Config, err = c.config(ctx); err != nil {
-		return status, err
-	}
-	if status.SlowlogLen, err = c.intCommand(ctx, "SLOWLOG", "LEN"); err != nil {
 		return status, err
 	}
 	return status, nil
 }
 
-func (c *Client) config(ctx context.Context) (protocol.RedisConfig, error) {
-	var cfg protocol.RedisConfig
-	keys := []struct {
-		name string
-		dst  *string
-	}{
-		{"maxmemory", &cfg.MaxMemory},
-		{"maxmemory-policy", &cfg.MaxMemoryPolicy},
-		{"appendonly", &cfg.AppendOnly},
-		{"save", &cfg.Save},
-	}
-	for _, key := range keys {
-		out, err := c.Run(ctx, "CONFIG", "GET", key.name)
-		if err != nil {
-			return cfg, err
+// parseKeyspace turns INFO's dbN lines into one row per database:
+//
+//	db0:keys=12,expires=3,avg_ttl=0
+//
+// The rows are ordered by index so the page shows db0, db1, … rather than the
+// map's iteration order. A Redis with no keys has no dbN line at all, which is
+// an empty slice, not null.
+func parseKeyspace(fields map[string]string) []protocol.RedisDB {
+	dbs := make([]protocol.RedisDB, 0, 4)
+	for name, value := range fields {
+		index, ok := keyspaceIndex(name)
+		if !ok {
+			continue
 		}
-		value, err := configValue(out, key.name)
-		if err != nil {
-			return cfg, err
+		db := protocol.RedisDB{Index: index}
+		for _, part := range strings.Split(value, ",") {
+			key, raw, ok := strings.Cut(part, "=")
+			if !ok {
+				continue
+			}
+			switch strings.TrimSpace(key) {
+			case "keys":
+				db.Keys = parseInt(raw)
+			case "expires":
+				db.Expires = parseInt(raw)
+			case "avg_ttl":
+				db.AvgTTL = parseInt(raw)
+			}
 		}
-		*key.dst = value
+		dbs = append(dbs, db)
 	}
-	return cfg, nil
+	sort.Slice(dbs, func(i, j int) bool { return dbs[i].Index < dbs[j].Index })
+	return dbs
 }
 
-// configValue reads the second line of a real `redis-cli --raw CONFIG GET`
-// reply: first the requested parameter name, then its value. The value is kept
-// verbatim apart from the CLI's trailing newline, because `save` is a list
-// (`3600 1 300 100`) and an empty value is legitimate.
-func configValue(raw []byte, name string) (string, error) {
-	lines := splitRawLines(raw)
-	if len(lines) < 2 {
-		return "", Coded(protocol.CodeRedisError, "Redis CONFIG GET 返回格式无效")
+// keyspaceIndex accepts exactly "db" followed by decimal digits. INFO has one
+// such field per non-empty database; any other field name is not a keyspace.
+func keyspaceIndex(name string) (int, bool) {
+	if !strings.HasPrefix(name, "db") || len(name) == 2 {
+		return 0, false
 	}
-	for i := 0; i+1 < len(lines); i += 2 {
-		if strings.TrimSuffix(lines[i], "\r") == name {
-			return strings.TrimSuffix(lines[i+1], "\r"), nil
-		}
+	n, err := strconv.Atoi(name[2:])
+	if err != nil || n < 0 {
+		return 0, false
 	}
-	return strings.TrimSuffix(lines[1], "\r"), nil
+	return n, true
 }
 
 func (c *Client) intCommand(ctx context.Context, args ...string) (int64, error) {

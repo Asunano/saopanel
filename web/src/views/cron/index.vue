@@ -4,12 +4,13 @@ import {
   EmptyState,
   ListPage,
   RowActions,
-  StatusTag,
   Toolbar,
   UiButton,
   UiInput,
   UiSwitch,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
 } from '../../components/ui'
 import {
   columns as desktopColumns,
@@ -153,8 +154,10 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
       <div class="task">
         <strong>{{ record.name || record.id }}</strong>
         <div v-if="compact" class="mobile-tags">
-          <StatusTag :tone="typeTone(record.type)" :text="typeLabel(record.type)" />
-          <StatusTag v-if="record.run_as === 'root'" tone="danger" text="root" />
+          <UiTag size="small" :color="statusColor(typeTone(record.type))">
+            {{ typeLabel(record.type) }}
+          </UiTag>
+          <UiTag v-if="record.run_as === 'root'" size="small" color="red">root</UiTag>
         </div>
         <code class="cmd" :title="taskSummary(record)">{{ taskSummary(record) }}</code>
       </div>
@@ -162,8 +165,10 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 
     <template #type="{ record }">
       <div class="type-cell">
-        <StatusTag :tone="typeTone(record.type)" :text="typeLabel(record.type)" />
-        <StatusTag v-if="record.run_as === 'root'" tone="danger" text="root" />
+        <UiTag size="small" :color="statusColor(typeTone(record.type))">
+          {{ typeLabel(record.type) }}
+        </UiTag>
+        <UiTag v-if="record.run_as === 'root'" size="small" color="red">root</UiTag>
       </div>
     </template>
 
@@ -173,25 +178,24 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 
     <template #last="{ record }">
       <div class="result">
-        <StatusTag
-          v-if="record.last_status"
-          :tone="statusTone(record.last_status)"
-          :text="compact ? statusShort(record.last_status) : statusText[record.last_status] ?? record.last_status"
-          dot
-        />
+        <UiTag v-if="record.last_status" size="small" :color="statusColor(statusTone(record.last_status))">
+          {{ compact ? statusShort(record.last_status) : statusText[record.last_status] ?? record.last_status }}
+        </UiTag>
         <span v-else>—</span>
         <span v-if="record.last_duration_ms && !compact" class="duration">
           {{ durationText(record.last_duration_ms) }}
         </span>
-        <button
+        <UiButton
           v-if="record.last_error"
-          type="button"
-          class="error-text"
+          class="error-link"
+          size="mini"
+          type="text"
+          status="danger"
           :title="record.last_error"
           @click="historyTask = record"
         >
           错误详情
-        </button>
+        </UiButton>
       </div>
     </template>
 
@@ -212,7 +216,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
         :model-value="record.enabled"
         :loading="busy === record.id"
         size="small"
-        @change="(v: boolean) => toggle(record, v)"
+        @change="(v) => toggle(record, Boolean(v))"
       />
     </template>
 
@@ -307,19 +311,9 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
   font-size: var(--fs-hint);
 }
 
-.error-text {
+/* The link sits in a column, so it opts out of the row's stretch. */
+.error-link {
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: rgb(var(--danger-6));
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-hint);
-}
-
-.error-text:hover {
-  text-decoration: underline;
 }
 
 .actions {

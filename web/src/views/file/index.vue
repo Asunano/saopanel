@@ -1,377 +1,232 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import type { FileEntry } from '../../api/file'
-import { EmptyState, PageHeader, PageShell, UiAlert, UiButton, toast } from '../../components/ui'
-import { session } from '../../state'
+// P9-5 file manager: the full server as a Windows Explorer-shaped page. The
+// tree/table/dialogs are components and useExplorerPage owns behavior, so this
+// SFC stays a thin binding layer.
+import { PageShell, UiAlert, UiButton, UiCard, UiProgress, UiSelect } from '../../components/ui'
+import { EmptyState } from '../../components/ui'
+import { nodeState } from '../../composables/useNodeContext'
 import FileCompressModal from './components/FileCompressModal.vue'
-import FileDeleteModal from './components/FileDeleteModal.vue'
 import FileEditorModal from './components/FileEditorModal.vue'
 import FileExtractModal from './components/FileExtractModal.vue'
 import FilePermissionModal from './components/FilePermissionModal.vue'
-import FileRootsNotice from './components/FileRootsNotice.vue'
-import FileSearchBar from './components/FileSearchBar.vue'
 import FileSearchResults from './components/FileSearchResults.vue'
-import FileTable from './components/FileTable.vue'
-import FileToolbar from './components/FileToolbar.vue'
-import FileTreePane from './components/FileTreePane.vue'
 import FileTrashModal from './components/FileTrashModal.vue'
-import FileWorkspaceTabs from './components/FileWorkspaceTabs.vue'
-import PathDialog from './components/PathDialog.vue'
-import { useFileBrowser, type PathDialogKind } from './useFileBrowser'
-import { useFileTrash } from './useFileTrash'
-import { useFileWorkspaceTabs } from './useFileWorkspaceTabs'
-import './index.css'
+import ExplorerConflictDialog from './components/ExplorerConflictDialog.vue'
+import ExplorerContextMenu from './components/ExplorerContextMenu.vue'
+import ExplorerDeleteDialog from './components/ExplorerDeleteDialog.vue'
+import ExplorerList from './components/ExplorerList.vue'
+import ExplorerNameDialog from './components/ExplorerNameDialog.vue'
+import ExplorerPropertiesDialog from './components/ExplorerPropertiesDialog.vue'
+import ExplorerToolbar from './components/ExplorerToolbar.vue'
+import ExplorerTree from './components/ExplorerTree.vue'
+import { useExplorerPage } from './useExplorerPage'
 
-const isAdmin = computed(() => session.user?.role === 'admin')
-const browser = useFileBrowser()
-const route = useRoute()
-const router = useRouter()
-const initialPath = typeof route.query.path === 'string' ? route.query.path : ''
-let initialSync = true
 const {
-  roots,
-  rootsLoaded,
-  rootsError,
-  currentDir,
-  pathInput,
-  entries,
-  loading,
-  error,
-  busy,
-  writable,
-  breadcrumbs,
-  currentRoot,
-  uploadProgress,
-  uploadName,
-  uploadIndex,
-  uploadCount,
-  searchRoot,
-  searchQuery,
-  searchResult,
-  searchLoading,
-  searchError,
-  editing,
-  dialog,
-  deleting,
-  selected,
-} = browser
-const trash = useFileTrash(() => browser.refresh())
-const workspaceTabs = useFileWorkspaceTabs(currentDir, roots, currentRoot, navigateTo)
-const dialogOpen = ref(false)
-const editorOpen = ref(false)
-const deleteOpen = ref(false)
-const permissionOpen = ref(false)
-const permissionEntry = ref<FileEntry | null>(null)
-const compressOpen = ref(false)
-const extractOpen = ref(false)
-const extractTarget = ref<FileEntry | null>(null)
-const trashOpen = ref(false)
-const fileView = ref<'list' | 'grid'>('list')
-const treeOpen = ref(false)
-const emptyUpload = ref<HTMLInputElement | null>(null)
-const editingWritable = computed(() => !!editing.value && browser.writableAt(editing.value.path))
-onMounted(() => {
-  if (!isAdmin.value) return
-  void browser.start(initialPath).finally(() => {
-    initialSync = false
-  })
-})
-watch(currentDir, (dir) => {
-  if (!dir) return
-  searchRoot.value = dir
-  if (route.query.path === dir) return
-  const update = { query: { ...route.query, path: dir } }
-  void (initialSync ? router.replace(update) : router.push(update))
-})
-watch(
-  () => route.query.path,
-  (value) => {
-    if (!isAdmin.value) return
-    const path = typeof value === 'string' ? value : ''
-    if (!path) {
-      const root = roots.value.find((item) => item.write) ?? roots.value[0]
-      if (root && root.path !== currentDir.value) void browser.load(root.path)
-      return
-    }
-    if (path === currentDir.value) return
-    void browser.load(path)
-  },
-)
-function navigateTo(path: string) {
-  treeOpen.value = false
-  if (path === currentDir.value && route.query.path === path) return
-  void browser.load(path)
-}
-
-function dropFiles(files: File[]) {
-  if (writable.value) void browser.uploadMany(files)
-}
-function uploadFiles(files: File[]) {
-  if (writable.value) void browser.uploadMany(files)
-}
-function requestUpload() {
-  if (writable.value) emptyUpload.value?.click()
-}
-function onEmptyUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  uploadFiles(Array.from(input.files ?? []))
-  input.value = ''
-}
-
-function navigate() {
-  navigateTo(pathInput.value)
-}
-function openEntry(entry: FileEntry) {
-  if (entry.dir) {
-    navigateTo(entry.path)
-    return
-  }
-  editing.value = entry
-  editorOpen.value = true
-}
-
-function openDialog(kind: PathDialogKind, entry: FileEntry | null) {
-  browser.openDialog(kind, entry)
-  dialogOpen.value = true
-}
-
-function startDelete(entry: FileEntry) {
-  deleting.value = entry
-  deleteOpen.value = true
-}
-function openPermission(entry: FileEntry) {
-  permissionEntry.value = entry
-  permissionOpen.value = true
-}
-
-function openExtract(entry: FileEntry) {
-  extractTarget.value = entry
-  extractOpen.value = true
-}
-
-async function submitPermission(value: { mode: string; user: string; group: string }) {
-  const entry = permissionEntry.value
-  if (!entry) return
-  if (!(await browser.chmod(entry, value.mode))) return
-  if (value.user || value.group) {
-    if (!(await browser.chown(entry, value.user, value.group))) return
-  }
-  permissionOpen.value = false
-}
-
-async function submitCompress(value: { dest: string; format: string }) {
-  if (!(await browser.compressSelected(value.dest, value.format))) return
-  compressOpen.value = false
-  browser.clearSelection()
-}
-
-async function submitExtract(dest: string) {
-  const entry = extractTarget.value
-  if (!entry || !(await browser.extract(entry, dest))) return
-  extractOpen.value = false
-  extractTarget.value = null
-}
-
-async function submitDialog(value: string) {
-  const { kind, entry } = dialog.value
-  let ok = false
-  if (kind === 'mkdir') ok = await browser.mkdir(value)
-  else if (kind === 'rename' && entry) ok = await browser.rename(entry, value)
-  else if (kind === 'copy' && entry) ok = await browser.copy(entry, value)
-  else if (kind === 'move' && entry) ok = await browser.move(entry, value)
-  if (ok) dialogOpen.value = false
-}
-
-async function submitDelete() {
-  if (deleting.value && (await browser.remove(deleting.value))) deleteOpen.value = false
-}
-
-function closeEditor() {
-  editorOpen.value = false
-  editing.value = null
-}
-
-function onSaved() {
-  toast.success('保存成功')
-  closeEditor()
-  void browser.refresh()
-}
+  browser, trash, isAdmin,
+  editorOpen, editing, nameOpen, deleteOpen, deleteTargets, permissionOpen, permissionEntry,
+  compressOpen, extractOpen, extractTarget, propertiesOpen, conflictOpen, conflictNames,
+  trashOpen, contextOpen, contextX, contextY, contextEntry, contextSheet, uploadInput,
+  nameMeta, nodeOptions, statusLine, editWritable,
+  onNodeChange, openEntry, startNew, startRename, submitName, requestDelete, submitDelete,
+  requestProperties, requestPermissions, submitPermission, requestCompress, submitCompress,
+  requestExtract, submitExtract, askPaste, chooseConflict, copySelection, onContext, openRowMenu,
+  withContext,
+  upload, requestUpload, onUploadChange, onDropPaths, onDropFiles,
+} = useExplorerPage()
 </script>
 
 <template>
   <PageShell fill>
-    <PageHeader compact title="文件" description="浏览、预览、编辑面板允许范围内的文件；写操作经审批与快照，可审计、可回溯。" />
-
     <UiAlert v-if="!isAdmin" type="warning" title="仅管理员可用">
-      文件管理只对管理员开放；当前账号不会发起任何文件请求。
+      文件管理是完整 root 能力，只对管理员开放；当前账号不会发起任何文件请求。
     </UiAlert>
-
     <template v-else>
-      <FileWorkspaceTabs v-if="workspaceTabs.tabs.value.length" :tabs="workspaceTabs.tabs.value" :active="currentDir"
-        @select="navigateTo" @close="workspaceTabs.close" @add="workspaceTabs.openRoot" />
-      <section class="file-workbench">
-        <FileTreePane
-          :roots="roots"
-          :current-dir="currentDir"
-          :open="treeOpen"
-          @select="navigateTo"
-          @close="treeOpen = false"
-        />
-
-        <div class="file-main">
-          <section class="file-toolbar-panel" aria-label="文件工具栏">
-            <FileToolbar
-              v-model:path="pathInput"
-              :roots="roots"
-              :current-dir="currentDir"
-              :root-path="currentRoot?.path ?? ''"
-              :breadcrumbs="breadcrumbs"
-              :writable="writable"
-              :loading="loading"
-              :busy="busy"
-              :upload-progress="uploadProgress"
-              :upload-name="uploadName"
-              :upload-index="uploadIndex"
-              :upload-count="uploadCount"
-              :selected-count="selected.length"
-              :view="fileView"
-              :tree-open="treeOpen"
-              @navigate="navigate"
-              @up="browser.goUp()"
-              @refresh="browser.refresh()"
-              @mkdir="openDialog('mkdir', null)"
-              @upload="uploadFiles"
-              @root="navigateTo($event)"
-              @crumb="navigateTo($event)"
-              @compress="compressOpen = true"
-              @trash="trashOpen = true"
-              @view="fileView = $event"
-              @toggle-tree="treeOpen = !treeOpen"
-            >
-              <template #search>
-                <FileSearchBar
-                  v-model:root="searchRoot"
-                  v-model:query="searchQuery"
-                  :loading="searchLoading"
-                  @search="browser.search()"
-                  @clear="browser.clearSearch()"
-                  @use-current="searchRoot = currentDir"
-                />
-              </template>
-            </FileToolbar>
-          </section>
-
-          <FileRootsNotice
-            :error="rootsError"
-            :loaded="rootsLoaded"
-            :root-count="roots.length"
-            @retry="browser.retryRoots()"
+      <div class="nodebar">
+        <span id="file-node-label" class="hint node-label">节点</span>
+        <span class="node-select" role="group" aria-labelledby="file-node-label">
+          <UiSelect
+            :model-value="nodeState.nodeId"
+            :options="nodeOptions"
+            size="small"
+            @change="onNodeChange"
           />
-
-          <section class="file-list-panel" :aria-label="searchResult || searchError ? '搜索结果' : '文件列表'">
-            <header v-if="searchResult || searchError" class="file-list-head">
-              <h2 class="file-list-title">搜索结果</h2>
-            </header>
-            <div class="file-list-body">
-              <UiAlert v-if="searchError" type="error">{{ searchError }}</UiAlert>
-              <FileSearchResults
-                v-else-if="searchResult"
-                :result="searchResult"
-                @open="openEntry"
-                @clear="browser.clearSearch()"
+        </span>
+        <span v-if="browser.rootsError.value" class="hint error">{{ browser.rootsError.value }}</span>
+        <span class="hint node-hint">管理员可读写任意路径，敏感文件带红色标记。</span>
+      </div>
+      <UiCard class="explorer-card" flush fill>
+        <section class="explorer">
+          <ExplorerTree
+            :current-dir="browser.currentDir.value"
+            :hidden="browser.hidden.value"
+            @navigate="browser.load"
+            @trash="trashOpen = true"
+            @drop-paths="onDropPaths"
+            @drop-files="onDropFiles"
+          />
+          <div class="main">
+            <ExplorerToolbar
+              :current-dir="browser.currentDir.value"
+              :breadcrumbs="browser.breadcrumbs.value"
+              :can-back="browser.canBack.value"
+              :can-forward="browser.canForward.value"
+              :can-up="browser.canUp.value"
+              :loading="browser.loading.value"
+              :busy="browser.busy.value"
+              :selected-count="browser.selectedCount.value"
+              :hidden="browser.hidden.value"
+              :view="browser.view.value"
+              :can-paste="!!browser.clipboard.value"
+              :clipboard-mode="browser.clipboard.value?.mode ?? null"
+              :search-loading="browser.searchLoading.value"
+              :search-query="browser.searchQuery.value"
+              @back="browser.goBack"
+              @forward="browser.goForward"
+              @up="browser.goUp"
+              @refresh="browser.refresh"
+              @navigate="browser.load"
+              @new-folder="startNew('folder')"
+              @new-file="startNew('file')"
+              @upload="requestUpload"
+              @download="browser.downloadSelection"
+              @copy="copySelection('copy')"
+              @cut="copySelection('cut')"
+              @paste="askPaste"
+              @rename="startRename"
+              @delete="requestDelete"
+              @properties="requestProperties()"
+              @permissions="requestPermissions()"
+              @compress="requestCompress"
+              @extract="requestExtract()"
+              @trash="trashOpen = true"
+              @toggle-hidden="browser.toggleHidden"
+              @view="browser.view.value = $event"
+              @search="browser.search"
+              @clear-search="browser.clearSearch"
+              @update:search-query="browser.searchQuery.value = $event"
+            />
+            <div v-if="browser.transfer.value" class="transfer">
+              <span class="hint">{{ browser.transfer.value.label }}</span>
+              <!-- Arco's percent is a 0–1 ratio; transfer.percent is 0–99. -->
+              <UiProgress
+                :percent="Math.min(1, Math.max(0, browser.transfer.value.percent / 100))"
+                size="small"
               />
-              <template v-else>
-                <UiAlert v-if="error && entries.length" type="error" title="读取目录失败">
-                  {{ error }}
-                </UiAlert>
-                <EmptyState
-                  v-else-if="error"
-                  kind="error"
-                  title="读取目录失败"
-                  :reason="error"
-                  next="检查目录是否存在以及面板进程是否有权限，然后重试。"
-                >
-                  <template #actions>
-                    <UiButton type="primary" @click="browser.refresh()">重试</UiButton>
-                  </template>
-                </EmptyState>
-                <FileTable
-                  v-else
-                  :entries="entries"
-                  :unavailable="!!rootsError || (rootsLoaded && roots.length === 0)"
-                  :loading="loading"
-                  :writable="writable"
-                  :busy="busy"
-                  :view="fileView"
-                  v-model:selected="selected"
-                  @open="openEntry"
-                  @drop="dropFiles"
-                  @edit="openEntry"
-                  @rename="openDialog('rename', $event)"
-                  @copy="openDialog('copy', $event)"
-                  @move="openDialog('move', $event)"
-                  @delete="startDelete"
-                  @permission="openPermission"
-                  @extract="openExtract"
-                  @upload-request="requestUpload"
-                  @mkdir-request="openDialog('mkdir', null)"
-                  @compress="compressOpen = true"
-                />
-              </template>
+              <UiButton size="small" @click="browser.cancelUpload">取消</UiButton>
             </div>
-          </section>
-        </div>
-      </section>
+            <UiAlert v-if="browser.error.value && browser.entries.value.length" type="error" title="读取目录失败">
+              {{ browser.error.value }}
+            </UiAlert>
+            <div class="body">
+              <div v-if="browser.searchError.value" class="state">
+                <UiAlert type="error">{{ browser.searchError.value }}</UiAlert>
+              </div>
+              <FileSearchResults
+                v-else-if="browser.searchResult.value"
+                :result="browser.searchResult.value"
+                @open="openEntry"
+                @clear="browser.clearSearch"
+              />
+              <EmptyState
+                v-else-if="browser.error.value"
+                kind="error"
+                title="读取目录失败"
+                :reason="browser.error.value"
+                next="检查路径是否存在以及节点 agent 是否有权限，然后重试。"
+              >
+                <template #actions>
+                  <UiButton type="primary" @click="browser.refresh">重试</UiButton>
+                </template>
+              </EmptyState>
+              <ExplorerList
+                v-else
+                :entries="browser.sortedEntries.value"
+                :selected="browser.selection.value"
+                :loading="browser.loading.value"
+                :loading-more="browser.loadingMore.value"
+                :busy="browser.busy.value"
+                :view="browser.view.value"
+                :has-more="browser.hasMore.value"
+                :total="browser.total.value"
+                :current-dir="browser.currentDir.value"
+                :sort-key="browser.sortKey.value"
+                :sort-dir="browser.sortDir.value"
+                @select="browser.select"
+                @toggle="browser.select($event, { ctrlKey: true } as MouseEvent)"
+                @open="openEntry"
+                @context="onContext"
+                @sort="browser.sortBy"
+                @menu="openRowMenu"
+                @load-more="browser.loadMore"
+                @upload-files="upload"
+                @move-paths="onDropPaths"
+                @select-all="browser.selectAll"
+              />
+            </div>
+            <footer class="status">
+              <span>{{ statusLine }}</span>
+              <span v-if="browser.selectedCount.value">已选择 {{ browser.selectedCount.value }} 项</span>
+              <span v-if="browser.sortedEntries.value.some((entry) => entry.sensitive)" class="sensitive">
+                当前目录含敏感文件（仅标记，允许访问）
+              </span>
+            </footer>
+          </div>
+        </section>
+      </UiCard>
 
-      <input
-        ref="emptyUpload"
-        type="file"
-        class="hidden-input"
-        multiple
-        @change="onEmptyUpload"
+      <input ref="uploadInput" type="file" multiple class="hidden-input" @change="onUploadChange" />
+      <ExplorerNameDialog
+        v-model:visible="nameOpen"
+        :title="nameMeta.title"
+        :label="nameMeta.label"
+        :hint="nameMeta.hint"
+        :initial="nameMeta.initial"
+        :busy="browser.busy.value"
+        @submit="submitName"
       />
-
-      <PathDialog
-        v-model:visible="dialogOpen"
-        :kind="dialog.kind"
-        :entry="dialog.entry"
-        :current-dir="currentDir"
-        :busy="busy"
-        @submit="submitDialog"
-      />
-      <FileDeleteModal
+      <ExplorerDeleteDialog
         v-model:visible="deleteOpen"
-        :entry="deleting"
-        :busy="busy"
+        :entries="deleteTargets"
+        :busy="browser.busy.value"
         @confirm="submitDelete"
+      />
+      <ExplorerPropertiesDialog
+        v-model:visible="propertiesOpen"
+        :entry="browser.properties.value"
+        @permissions="requestPermissions"
+      />
+      <ExplorerConflictDialog
+        v-model:visible="conflictOpen"
+        :names="conflictNames"
+        :busy="browser.busy.value"
+        @choose="chooseConflict"
       />
       <FileEditorModal
         v-model:visible="editorOpen"
         :entry="editing"
-        :busy="busy"
-        :writable="editingWritable"
-        @saved="onSaved"
-        @cancel="closeEditor"
+        :busy="browser.busy.value"
+        :writable="editWritable"
+        @saved="editorOpen = false; browser.refresh()"
+        @cancel="editorOpen = false; editing = null"
       />
       <FilePermissionModal
         v-model:visible="permissionOpen"
         :entry="permissionEntry"
-        :busy="busy"
+        :busy="browser.busy.value"
         @submit="submitPermission"
       />
       <FileCompressModal
         v-model:visible="compressOpen"
-        :current-dir="currentDir"
-        :count="selected.length"
-        :busy="busy"
+        :current-dir="browser.currentDir.value"
+        :count="browser.selectedCount.value"
+        :busy="browser.busy.value"
         @submit="submitCompress"
       />
       <FileExtractModal
         v-model:visible="extractOpen"
         :entry="extractTarget"
-        :current-dir="currentDir"
-        :busy="busy"
+        :current-dir="browser.currentDir.value"
+        :busy="browser.busy.value"
         @submit="submitExtract"
       />
       <FileTrashModal
@@ -382,12 +237,77 @@ function onSaved() {
         :loading="trash.loading.value"
         :busy="trash.busy.value"
         :error="trash.error.value"
-        @refresh="trash.load()"
-        @restore="trash.restore($event)"
-        @purge="trash.purge($event)"
-        @clear="trash.clearAll()"
+        @refresh="trash.load"
+        @restore="trash.restore"
+        @purge="trash.purge"
+        @clear="trash.clearAll"
+      />
+      <ExplorerContextMenu
+        v-model:visible="contextOpen"
+        :sheet="contextSheet"
+        :x="contextX"
+        :y="contextY"
+        :entry="contextEntry"
+        :selected-count="browser.selectedCount.value"
+        :can-paste="!!browser.clipboard.value"
+        :clipboard-mode="browser.clipboard.value?.mode ?? null"
+        @open="withContext(openEntry)"
+        @edit="withContext(openEntry)"
+        @download="withContext(() => browser.downloadSelection())"
+        @rename="startRename"
+        @copy="copySelection('copy')"
+        @cut="copySelection('cut')"
+        @paste="askPaste"
+        @delete="requestDelete"
+        @permanent-delete="requestDelete"
+        @properties="requestProperties(contextEntry)"
+        @permissions="requestPermissions(contextEntry)"
+        @compress="requestCompress"
+        @extract="requestExtract(contextEntry)"
+        @new-folder="startNew('folder')"
+        @new-file="startNew('file')"
+        @upload="requestUpload"
+        @refresh="browser.refresh"
       />
     </template>
   </PageShell>
 </template>
 
+<style scoped>
+.nodebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); padding: 0 var(--sp-4) var(--sp-8); }
+.node-label { flex: 0 0 auto; white-space: nowrap; }
+.node-select { display: inline-flex; width: 240px; max-width: 100%; }
+.node-select > * { width: 100%; min-width: 0; }
+.error { color: rgb(var(--danger-6)); }
+
+/* Geometry only: the card supplies the surface, its border and its radius, so
+   the workbench no longer draws a second one inside the page canvas. */
+.explorer-card { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
+/* A card body is painted in text-2, which is right for prose and wrong for a
+   file listing: a name is the row's primary content, and Arco's own table
+   cells render it in text-1. The pane restores that before the table inherits. */
+.explorer { display: flex; min-width: 0; min-height: 0; flex: 1 1 auto; overflow: hidden; color: var(--color-text-1); }
+.main { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
+.body { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
+.state { padding: var(--sp-12); }
+.transfer { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-8) var(--sp-12); border-bottom: 1px solid var(--color-border-2); }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-16); padding: var(--sp-8) var(--sp-12); border-top: 1px solid var(--color-border-2); color: var(--color-text-3); font-size: var(--fs-hint); }
+.status .sensitive { color: rgb(var(--danger-6)); }
+.hidden-input { display: none; }
+@media (max-width: 900px) {
+  /* The tree stacks above the listing and owns its own responsive width. */
+  .explorer { flex-direction: column; }
+
+  /* The standing explanation gets its own line before the select can be
+     squeezed by it. */
+  .node-hint { flex: 1 1 100%; }
+}
+
+@media (max-width: 720px) {
+  /* On a phone the node picker is one row and the standing explanation moves
+     to the page description; the long line used to wrap into three rows. */
+  /* The topbar already has the node chip; a second selector costs a whole
+     row on a phone and the two controls write the same state. */
+  .nodebar { display: none; }
+}
+</style>

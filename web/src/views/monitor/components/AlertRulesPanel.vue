@@ -16,7 +16,6 @@ import {
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
@@ -24,14 +23,20 @@ import {
   UiCard,
   UiInput,
   UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
   type RowActionItem,
   type StatusTone,
 } from '../../../components/ui'
 import AlertRuleModal from './AlertRuleModal.vue'
+import { useNarrow } from '../../../composables/useNarrow'
+import { metricLabels, operatorLabels, severityLabels } from '../labels'
 
 const props = defineProps<{ refreshKey: number }>()
+// Three roots, so fallthrough attributes need an explicit target (see UiCard).
+defineOptions({ inheritAttrs: false })
 const rules = ref<AlertRule[]>([])
 const nodes = ref<NodeView[]>([])
 const channels = ref<NotificationChannel[]>([])
@@ -49,7 +54,7 @@ const removeOpen = ref(false)
 const removing = ref(false)
 const removeError = ref('')
 
-const columns = [
+const desktopColumns = [
   { title: '规则', dataIndex: 'name', slotName: 'name' },
   { title: '条件', dataIndex: 'threshold', slotName: 'condition' },
   { title: '持续', dataIndex: 'duration_sec', slotName: 'duration', width: 110 },
@@ -58,16 +63,16 @@ const columns = [
   { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 90 },
   { title: '操作', slotName: 'actions', width: 100 },
 ]
-const metricLabels: Record<string, string> = {
-  cpu: 'CPU',
-  mem: '内存',
-  disk: '根盘',
-  load1: '负载 1m',
-  load5: '负载 5m',
-  load15: '负载 15m',
-}
-const operatorLabels: Record<string, string> = { gt: '>', gte: '>=', lt: '<', lte: '<=' }
-const severityLabels: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' }
+const narrow = useNarrow()
+// Phone: the rule name, its severity and whether it fires, plus the menu.
+const mobileColumns = [
+  { title: '规则', dataIndex: 'name', slotName: 'name' },
+  { title: '级别', dataIndex: 'severity', slotName: 'severity', width: 80 },
+  { title: '启用', dataIndex: 'enabled', slotName: 'enabled', width: 64 },
+  { title: '操作', slotName: 'actions', width: 64 },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 900 }))
 const channelNames = computed(() => {
   const map = new Map<string, string>()
   for (const channel of channels.value) map.set(channel.id, channel.name)
@@ -197,7 +202,11 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="阈值告警规则">
+  <!-- The card, the rule dialog and the typed confirm are three roots, so Vue
+       drops fallthrough attributes on a fragment: the tab panel's id, role and
+       aria-labelledby (MonitorAlertsTab) used to reach nothing and the tab's
+       aria-controls pointed at an element that did not exist. -->
+  <UiCard v-bind="$attrs" title="阈值告警规则">
     <Toolbar>
       <template #start>
         <UiButton type="primary" size="small" @click="openCreate">新建规则</UiButton>
@@ -223,9 +232,10 @@ watch(() => props.refreshKey, load)
         :data="pagedRules"
         :columns="columns"
         :pagination="false"
-        :scroll="{ x: '100%', minWidth: 900 }"
+        :scroll="scroll"
         row-key="id"
         :loading="loading"
+        stripe
       >
         <template #name="{ record }">
           <div class="cell">
@@ -243,10 +253,14 @@ watch(() => props.refreshKey, load)
           </span>
         </template>
         <template #severity="{ record }">
-          <StatusTag :tone="severityTone(record.severity)" :text="severityLabels[record.severity] ?? record.severity" />
+          <UiTag size="small" :color="statusColor(severityTone(record.severity))">
+            {{ severityLabels[record.severity] ?? record.severity }}
+          </UiTag>
         </template>
         <template #enabled="{ record }">
-          <StatusTag :tone="record.enabled ? 'success' : 'neutral'" :text="record.enabled ? '启用' : '停用'" />
+          <UiTag size="small" :color="statusColor(record.enabled ? 'success' : 'neutral')">
+            {{ record.enabled ? '启用' : '停用' }}
+          </UiTag>
         </template>
         <template #actions="{ record }">
           <RowActions :actions="rowActions(record)" :max-visible="1" @action="act(record, $event)" />
@@ -314,14 +328,7 @@ watch(() => props.refreshKey, load)
   gap: var(--sp-4);
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 720px) {
   .rule-search {

@@ -77,9 +77,15 @@ func newAgentLink(t *testing.T, o Options) *agentLink {
 
 // welcome answers the hello so the agent leaves its handshake state.
 func (l *agentLink) welcome(heartbeatSec, sampleSec int) {
+	l.welcomeWith(heartbeatSec, sampleSec, "")
+}
+
+// welcomeWith also carries the one-time credential the enrollment path issues.
+func (l *agentLink) welcomeWith(heartbeatSec, sampleSec int, credential string) {
 	l.t.Helper()
 	if err := l.conn.WriteJSON(protocol.Frame{Type: protocol.TypeWelcome, Welcome: &protocol.Welcome{
 		NodeID: l.hello.Hello.NodeID, HeartbeatSec: heartbeatSec, SampleSec: sampleSec,
+		Credential: credential,
 	}}); err != nil {
 		l.t.Fatal(err)
 	}

@@ -10,14 +10,16 @@
 #
 # Precedence: defaults < flags < this file < environment.
 # Environment: SAOPANEL_DATA, SAOPANEL_LISTEN, SAOPANEL_LOG_LEVEL,
+#              SAOPANEL_PANEL_ID,
 #              SAOPANEL_PANEL_TLS_ENABLED, SAOPANEL_PANEL_TLS_LISTEN,
 #              SAOPANEL_PANEL_TLS_CERT_FILE, SAOPANEL_PANEL_TLS_KEY_FILE,
 #              SAOPANEL_PANEL_TLS_SELF_SIGNED,
+#              SAOPANEL_NODE_MTLS_CERT_FILE, SAOPANEL_NODE_MTLS_KEY_FILE,
+#              SAOPANEL_NODE_MTLS_CA_FILE,
 #              SAOPANEL_ENTRANCE_PATH, SAOPANEL_ENTRANCE_TTL, SAOPANEL_ENTRANCE,
 #              SAOPANEL_ACME_EMAIL, SAOPANEL_ACME_DIRECTORY,
 #              SAOPANEL_DOCKER_ENABLED, SAOPANEL_DOCKER_SOCKET,
 #              SAOPANEL_DOCKER_ALLOW_ALL,
-#              SAOPANEL_FILE_TRASH_DIR, SAOPANEL_FILE_TRASH_KEEP_DAYS,
 #              SAOPANEL_LOG_LIFECYCLE_ENABLED, SAOPANEL_LOG_LIFECYCLE_SCHEDULE,
 #              SAOPANEL_LOG_LIFECYCLE_MAX_SIZE_MB, SAOPANEL_LOG_LIFECYCLE_MAX_AGE_DAYS,
 #              SAOPANEL_LOG_LIFECYCLE_KEEP_FILES, SAOPANEL_LOG_LIFECYCLE_COMPRESS,
@@ -35,6 +37,36 @@
 # configs, backups, job scratch), log/, www/, apps/ and data/.
 data_dir: /opt/saopanel
 log_level: info
+
+# Stable identity of this panel in the node-level single-writer lease (P8-4).
+# A node has at most one writing panel; this value is stored as
+# holder_panel_id, never a node id. Empty means the machine hostname, which is
+# the right default on a fixed host. Set it explicitly in containers (the
+# hostname is often random per recreate) and keep it identical across restarts;
+# a changed id looks like a different panel and must wait for the old lease to
+# expire (90s) or be taken over with force.
+#
+# Only letters, digits, '.', '-' and '_' are accepted, up to 128 bytes.
+# SAOPANEL_PANEL_ID overrides this key.
+panel:
+  id: ""
+
+# P8-5 backup data plane: panel -> agent over mTLS.
+# Routing is per node (nodes.api_transport = loopback|tunnel|mtls in the panel
+# database). This block only supplies the panel's client identity for nodes
+# whose api_transport is mtls. Set all three files or none: the certificate is
+# read on the first call to an mTLS node, so a panel with no mTLS nodes needs no
+# client key. Replacing any of the three files is noticed by the next mTLS call
+# (mtime/size), and SIGHUP forces the read (`sp reload` or
+# `systemctl reload saopanel`). A bad replacement fails that mTLS call (the
+# next call or SIGHUP retries it once the three files parse together); it never
+# falls back to plaintext. Issuance and revocation remain deployment work.
+#
+# nodes:
+#   mtls:
+#     cert_file: /opt/saopanel/state/secrets/panel-mtls.crt
+#     key_file: /opt/saopanel/state/secrets/panel-mtls.key
+#     ca_file: /opt/saopanel/state/secrets/agent-ca.crt
 
 # http.port is what install.sh persists; the panel then listens on all
 # interfaces. `listen` still works and wins when both are present.
@@ -82,9 +114,17 @@ security:
 
 # Modules are compiled in; this list only hides them at deployment time.
 # A name that does not exist fails startup, so a typo cannot leave a module
-# running that you believe is off.
+# running that you believe is off. Only the seven panel modules are named here:
+# ai, dashboard, docker, monitor, security, settings, terminal.
 # disabled_modules:
-#   - logs
+#   - ai
+
+# AI command execution whitelist (ai.exec.allow, default empty): empty keeps
+# cmd.run off; each entry must be a clean absolute binary path. cmd.run never
+# joins a plan grant and always needs a per-call approval in full mode.
+# ai:
+#   exec:
+#     allow: ["/usr/bin/stat"]
 
 # Node token. Leave it empty on the panel: the panel generates
 # <data_dir>/node.token and prints it nowhere. The agent reads its copy from
@@ -92,13 +132,9 @@ security:
 # user cannot read either file.
 # token: ""
 
-# M4-A read-only database inventory. MySQL/Postgres use an operator-supplied
-# read-only DSN and a 0600 secret file. Empty here means SQLite registration is
-# disabled. Every SQLite path must resolve under one of these directories;
-# symlink escapes, the panel's own saopanel.db and app-internal databases are
-# rejected even when they appear below an allowed directory.
-database:
-  sqlite_allow_dirs: []
+# The M4-A read-only database inventory block went away with the panel's
+# database module in P7-3: servers, DSNs and backups are agent state now, not
+# panel.yaml. Do not re-add the old block; the key no longer parses.
 
 # Host Docker management is off by default: the Docker socket is effectively
 # root. The agent process opens this socket; the panel never mounts it. Enable
@@ -130,7 +166,7 @@ docker:
 # set together; setting only one is shown as a configuration error and leaves
 # the local share/manifests usable. With neither set, the store stays local.
 #
-# Cache: <state>/appstore/manifests (paths.State()/appstore/manifests). A
+# Cache: <state>/appstore/index (verified generations + current.json). A
 # refresh downloads and verifies the index, verifies every manifest sha256, and
 # atomically switches `current.json`. A failed refresh keeps the previous
 # generation and the previous ManifestDir; it never serves a half-written
@@ -138,7 +174,7 @@ docker:
 # SAOPANEL_APPSTORE_INDEX_URL=https://apps.example.com/index.json
 # SAOPANEL_APPSTORE_INDEX_PUBKEY=<base64-ed25519-public-key>
 
-# Log lifecycle. The panel rotates in-process, so this works in a container
+# Log lifecycle. The agent rotates in-process, so this works in a container
 # without systemd or the host's logrotate. install.sh additionally writes
 # /etc/logrotate.d/saopanel as a system fallback (copytruncate).
 #

@@ -99,7 +99,8 @@ func (m *Module) containerAction(ctx context.Context, action, id string) (protoc
 	return out, err
 }
 
-func (m *Module) removeContainer(ctx context.Context, id, confirm string, force bool) (protocol.DockerRemoveResult, error) {
+func (m *Module) removeContainer(ctx context.Context, id, confirm string, force,
+	removeVolumes bool) (protocol.DockerRemoveResult, error) {
 	detail, err := m.managedContainer(ctx, id)
 	if err != nil {
 		return protocol.DockerRemoveResult{}, err
@@ -110,7 +111,7 @@ func (m *Module) removeContainer(ctx context.Context, id, confirm string, force 
 	}
 	raw, err := m.callTyped(ctx, protocol.DockerManageRequest{
 		Action: protocol.DockerActionRemove, ID: detail.ID,
-		Confirm: detail.Name, Force: force,
+		Confirm: detail.Name, Force: force, RemoveVolumes: removeVolumes,
 	})
 	if err != nil {
 		return protocol.DockerRemoveResult{}, err
@@ -119,6 +120,7 @@ func (m *Module) removeContainer(ctx context.Context, id, confirm string, force 
 	if err == nil {
 		dockerAudit(ctx, "docker.container.remove", map[string]any{
 			"container": out.Name, "container_id": out.ID, "force": force,
+			"remove_volumes": removeVolumes,
 		})
 	}
 	return out, err
@@ -135,13 +137,13 @@ func (m *Module) managedContainer(ctx context.Context, id string) (protocol.Dock
 	return detail, nil
 }
 
-func (m *Module) logs(ctx context.Context, id string, tail int) (protocol.DockerLogs, error) {
+func (m *Module) logs(ctx context.Context, id string, tail int, timestamps bool) (protocol.DockerLogs, error) {
 	detail, err := m.managedContainer(ctx, id)
 	if err != nil {
 		return protocol.DockerLogs{}, err
 	}
 	raw, err := m.callTyped(ctx, protocol.DockerManageRequest{
-		Action: protocol.DockerActionLogs, ID: detail.ID, Tail: tail,
+		Action: protocol.DockerActionLogs, ID: detail.ID, Tail: tail, Timestamps: timestamps,
 	})
 	if err != nil {
 		return protocol.DockerLogs{}, err
@@ -307,7 +309,10 @@ func (m *Module) executeRequest(ctx context.Context, req protocol.DockerManageRe
 	case protocol.DockerActionPS:
 		return m.listContainers(ctx, req.All, req.Query, req.State, req.Limit, req.Offset)
 	case protocol.DockerActionInspect:
-		return m.inspectContainer(ctx, req.ID)
+		// Same allowlist gate as the HTTP route: an inspect answers a
+		// container's detail, so the tool path resolves through
+		// managedContainer too and one caller cannot skip the check.
+		return m.managedContainer(ctx, req.ID)
 	case protocol.DockerActionCreate:
 		return m.createContainer(ctx, req.Spec)
 	case protocol.DockerActionRename:
@@ -315,9 +320,9 @@ func (m *Module) executeRequest(ctx context.Context, req protocol.DockerManageRe
 	case protocol.DockerActionStart, protocol.DockerActionStop, protocol.DockerActionRestart:
 		return m.containerAction(ctx, req.Action, req.ID)
 	case protocol.DockerActionRemove:
-		return m.removeContainer(ctx, req.ID, req.Confirm, req.Force)
+		return m.removeContainer(ctx, req.ID, req.Confirm, req.Force, req.RemoveVolumes)
 	case protocol.DockerActionLogs:
-		return m.logs(ctx, req.ID, req.Tail)
+		return m.logs(ctx, req.ID, req.Tail, req.Timestamps)
 	case protocol.DockerActionStats:
 		return m.stats(ctx, req.ID)
 	case protocol.DockerActionImages:
@@ -330,8 +335,20 @@ func (m *Module) executeRequest(ctx context.Context, req protocol.DockerManageRe
 		return m.prune(ctx, req.Confirm)
 	case protocol.DockerActionNetworks:
 		return m.networks(ctx, req.Query, req.Limit, req.Offset)
+	case protocol.DockerActionVolumes:
+		return m.volumes(ctx, req.Query, req.Limit, req.Offset)
+	case protocol.DockerActionVolumeCreate:
+		return m.createVolume(ctx, req.Name)
+	case protocol.DockerActionVolumeRemove:
+		return m.removeVolume(ctx, req.ID, req.Confirm, req.Force)
+	case protocol.DockerActionNetworkCreate:
+		return m.createNetwork(ctx, req.Name, req.Driver)
+	case protocol.DockerActionNetworkRemove:
+		return m.removeNetwork(ctx, req.ID, req.Confirm)
 	case protocol.DockerActionCompose:
 		return m.composeProjects(ctx)
+	case protocol.DockerActionComposeStorage:
+		return m.composeStorage(ctx)
 	case protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:
 		return m.composeAction(ctx, req.Action, req.Project, req.Confirm)
 	default:

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// Five scenarios, one switch each. The switches are the operator's tool-noise
-// control: a disabled scenario removes the tools no enabled scenario also uses.
+// The scenarios, one switch each. The switches are the operator's tool-noise
+// control: a disabled scenario removes its tools from the model's catalogue, and
+// the loop refuses a name outside that catalogue (P9-6). The card also shows the
+// executable skill's last call/failure, which is what tells an operator whether
+// "建站" has ever run or why it fails.
 import { computed, onMounted, ref } from 'vue'
 import { describeApiError } from '../../../errors'
 import {
-  UiAlert, UiButton, UiCard, UiSkeleton, UiSwitch, UiTag, reportError, toast,
+  UiAlert, UiButton, UiCard, UiCollapse, UiCollapseItem, UiSkeleton, UiSwitch, UiTag, reportError, toast,
 } from '../../../components/ui'
 import { listSkills, saveSkills, type Skill } from '../../../api/aiAdmin'
 
@@ -14,6 +17,13 @@ const saving = ref('')
 const error = ref('')
 
 const enabledCount = computed(() => skills.value.filter((skill) => skill.enabled).length)
+
+// formatTime renders a unix-millisecond counter as a local date-time; an empty
+// counter is "never", not the epoch.
+function formatTime(ms: number): string {
+  if (!ms) return '—'
+  return new Date(ms).toLocaleString()
+}
 
 async function load() {
   loading.value = true
@@ -51,7 +61,7 @@ onMounted(load)
       <h2 class="section-title">技能包</h2>
       <p class="hint">
         已启用 {{ enabledCount }} / {{ skills.length }}。技能决定系统提示、检查清单和可见工具；
-        关闭“部署上线”等场景后，其独占工具不会再进入模型上下文。
+        关闭某个技能后，它的工具不会再进入模型上下文，也不能被调用。写操作仍然逐次审批。
       </p>
     </div>
     <UiButton :loading="loading" @click="load">刷新</UiButton>
@@ -86,17 +96,35 @@ onMounted(load)
       <p class="skill-desc">{{ skill.description }}</p>
 
       <div class="tool-chips">
-        <code v-for="tool in skill.tools" :key="tool" class="tool-chip">{{ tool }}</code>
+        <UiTag v-for="tool in skill.tools" :key="tool" size="small" color="gray">
+          <span class="mono">{{ tool }}</span>
+        </UiTag>
       </div>
 
-      <details class="skill-detail">
-        <summary>检查清单与输出格式</summary>
-        <ul class="checklist">
-          <li v-for="item in skill.checklist" :key="item">{{ item }}</li>
-        </ul>
-        <p class="prompt">{{ skill.system_prompt }}</p>
-        <pre class="template">{{ skill.output_template }}</pre>
-      </details>
+      <p class="skill-runtime">
+        <template v-if="skill.call_count > 0">
+          最近调用 {{ formatTime(skill.last_call_at) }}，失败 {{ skill.failure_count }} 次
+          <template v-if="skill.last_failure_at">
+            （最近失败 {{ formatTime(skill.last_failure_at) }}：<span class="skill-error">{{ skill.last_error }}</span>）
+          </template>
+        </template>
+        <template v-else>还没有调用记录</template>
+      </p>
+
+      <!-- The checklist is a disclosure. Arco's collapse replaces the native details element:
+           UiCollapseItem gives its header the Enter/Space a native summary answered and ties the header to
+           its region. The body keeps the small muted type Arco's content box would not give it. -->
+      <UiCollapse class="skill-detail" :bordered="false">
+        <UiCollapseItem value="detail" header="检查清单与输出格式">
+          <div class="skill-detail-body">
+            <ul class="checklist">
+              <li v-for="item in skill.checklist" :key="item">{{ item }}</li>
+            </ul>
+            <p class="prompt">{{ skill.system_prompt }}</p>
+            <pre class="template">{{ skill.output_template }}</pre>
+          </div>
+        </UiCollapseItem>
+      </UiCollapse>
     </UiCard>
   </div>
 </template>
@@ -165,23 +193,25 @@ onMounted(load)
   gap: var(--sp-4);
 }
 
-.tool-chip {
-  padding: var(--sp-4) var(--sp-8);
-  border-radius: var(--border-radius-small);
-  background: var(--color-fill-2);
-  color: var(--color-text-2);
+.skill-runtime {
+  margin: var(--sp-8) 0 0;
+  color: var(--color-text-3);
   font-size: var(--fs-hint);
+  line-height: 1.6;
+}
+
+.skill-error {
+  color: rgb(var(--danger-6));
 }
 
 .skill-detail {
   margin-top: var(--sp-12);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
 }
 
-.skill-detail summary {
-  cursor: pointer;
+/* The header's surface and type are Arco's; only the body keeps the hint size it had. */
+.skill-detail-body {
   color: var(--color-text-2);
+  font-size: var(--fs-hint);
 }
 
 .checklist {

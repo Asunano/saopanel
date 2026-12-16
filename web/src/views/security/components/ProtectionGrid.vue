@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SecurityBaseline } from '../../../api/security'
-import { StatusTag, UiButton, UiCard, UiIcon, type StatusTone } from '../../../components/ui'
+import {
+  UiButton,
+  UiCard,
+  UiIcon,
+  UiTag,
+  statusColor,
+  type StatusTone,
+} from '../../../components/ui'
 
 const props = defineProps<{ baseline: SecurityBaseline }>()
 const emit = defineEmits<{ (e: 'open-tab', key: string): void }>()
@@ -96,7 +103,7 @@ const items = computed<ProtectionItem[]>(() => {
             : exposure === 'specific'
               ? 'info'
               : 'neutral',
-      hint: `${props.baseline.panel.listen} · 门禁在入口页管理`,
+      hint: `监听 ${props.baseline.panel.listen} · 门禁在入口页管理`,
       tab: 'entrance',
     },
   ]
@@ -106,12 +113,11 @@ const healthy = computed(() => items.value.filter((item) => item.tone === 'succe
 </script>
 
 <template>
-  <UiCard class="protection-card" :bordered="false" title="防护状态">
+  <UiCard class="protection-card" title="防护状态">
     <template #extra>
-      <StatusTag
-        :tone="healthy === items.length ? 'success' : healthy ? 'warning' : 'neutral'"
-        :text="`${healthy}/${items.length} 项正常`"
-      />
+      <UiTag size="small" :color="statusColor(healthy === items.length ? 'success' : healthy ? 'warning' : 'neutral')">
+        {{ `${healthy}/${items.length} 项正常` }}
+      </UiTag>
     </template>
     <div class="protection-grid">
       <article v-for="item in items" :key="item.key" class="protection-item">
@@ -127,7 +133,7 @@ const healthy = computed(() => items.value.filter((item) => item.tone === 'succe
           </UiButton>
         </div>
         <div class="item-state">
-          <StatusTag :tone="item.tone" :text="item.status" dot />
+          <UiTag size="small" :color="statusColor(item.tone)">{{ item.status }}</UiTag>
           <span class="hint" :title="item.hint">{{ item.hint }}</span>
         </div>
       </article>
@@ -143,18 +149,14 @@ const healthy = computed(() => items.value.filter((item) => item.tone === 'succe
 .protection-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-8);
+  gap: var(--sp-8) var(--sp-16);
 }
 
 .protection-item {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--sp-8);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  gap: var(--sp-4);
 }
 
 .item-head {
@@ -179,7 +181,7 @@ const healthy = computed(() => items.value.filter((item) => item.tone === 'succe
 
 .hint {
   min-width: 0;
-  flex: 1 1 120px;
+  flex: 1 1 var(--size-120);
   overflow: hidden;
   color: var(--color-text-3);
   font-size: var(--fs-hint);

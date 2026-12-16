@@ -11,12 +11,14 @@ import {
 import {
   ChartCard,
   EmptyState,
-  StatusTag,
   UiAlert,
   UiButton,
   UiCard,
   UiDescriptions,
   UiEmpty,
+  UiTable,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 import SnapshotMetrics from './SnapshotMetrics.vue'
 import MetricChart, { type MetricSeries } from './MetricChart.vue'
@@ -58,6 +60,25 @@ const summary = computed(() => [
 function nodeCPU(node: NodeView): string {
   if (!node.snapshot) return '—'
   return node.snapshot.cpu.warming_up ? '—' : percent(node.snapshot.cpu.usage_pct)
+}
+
+function nodeMem(node: NodeView): string {
+  return node.snapshot ? percent(node.snapshot.mem.used_pct) : '—'
+}
+
+// The roster is a table because it is a homogeneous list of nodes with four
+// comparable columns. Arco paints the surface, dividers and hover; the page
+// only marks which row the panels below are describing.
+const nodeColumns = [
+  { title: '节点', dataIndex: 'name', slotName: 'name' },
+  { title: '状态', dataIndex: 'status', slotName: 'status', width: 90 },
+  { title: 'CPU', slotName: 'cpu', width: 90 },
+  { title: '内存', slotName: 'mem', width: 90 },
+  { title: '心跳', dataIndex: 'last_seen_sec', slotName: 'seen', width: 110 },
+]
+
+function nodeRowClass(record: NodeView): string {
+  return record.id === selected.value?.id ? 'node-row-active' : ''
 }
 
 function stopTimer() {
@@ -159,39 +180,47 @@ watch(selectedID, () => void loadHistory())
         </template>
       </UiAlert>
 
-      <UiCard :bordered="false">
+      <UiCard>
         <UiDescriptions :data="summary" :column="{ xs: 2, sm: 2, md: 3, lg: 3, xl: 6, xxl: 6 }" />
       </UiCard>
 
-      <div v-if="nodes.length" class="node-switcher" role="list" aria-label="节点">
-        <span class="switcher-label">节点</span>
-        <button
-          v-for="node in nodes"
-          :key="node.id"
-          type="button"
-          role="listitem"
-          class="node-chip"
-          :class="{ active: selected?.id === node.id }"
-          @click="selectedID = node.id"
+      <div v-if="nodes.length" role="region" aria-label="'节点'">
+        <UiTable
+          class="node-table"
+          :data="nodes"
+          :columns="nodeColumns"
+          :pagination="false"
+          :loading="loading"
+          :scroll="{ x: 560 }"
+          :row-class="nodeRowClass"
+          row-key="id"
+          stripe
+          @row-click="selectedID = $event.id"
         >
-          <strong>{{ node.name }}</strong>
-          <StatusTag
-            :tone="node.status === 'online' ? 'success' : 'neutral'"
-            :text="node.status === 'online' ? '在线' : '离线'"
-            dot
-          />
-          <span class="hint">CPU {{ nodeCPU(node) }}</span>
-          <span class="hint">内存 {{ node.snapshot ? percent(node.snapshot.mem.used_pct) : '—' }}</span>
-          <span class="hint">心跳 {{ ago(node.last_seen_sec) }}</span>
-        </button>
+          <template #name="{ record }">
+            <button type="button" class="node-pick" @click.stop="selectedID = record.id">
+              <strong>{{ record.name }}</strong>
+            </button>
+          </template>
+          <template #status="{ record }">
+            <UiTag size="small" :color="statusColor(record.status === 'online' ? 'success' : 'neutral')">
+              {{ record.status === 'online' ? '在线' : '离线' }}
+            </UiTag>
+          </template>
+          <template #cpu="{ record }">{{ nodeCPU(record) }}</template>
+          <template #mem="{ record }">{{ nodeMem(record) }}</template>
+          <template #seen="{ record }">
+            <span class="hint">{{ ago(record.last_seen_sec) }}</span>
+          </template>
+        </UiTable>
       </div>
-      <UiCard v-else-if="!loading" :bordered="false">
+      <UiCard v-else-if="!loading">
         <UiEmpty description="还没有节点接入">
           agent 启动后主动连接面板，节点出现后这里会显示实时指标。
         </UiEmpty>
       </UiCard>
 
-      <UiCard v-if="selected" class="snapshot-card" :bordered="false" title="节点快照">
+      <UiCard v-if="selected" class="snapshot-card" title="节点快照">
         <SnapshotMetrics :node="selected" :loading="loading" />
       </UiCard>
 
@@ -211,7 +240,7 @@ watch(selectedID, () => void loadHistory())
         <MetricChart
           :points="history?.points ?? []"
           :series="loadSeries"
-          aria-label="最近一小时平均负载"
+          :ariaLabel="'最近一小时平均负载'"
         />
       </ChartCard>
     </template>
@@ -243,47 +272,28 @@ watch(selectedID, () => void loadHistory())
   justify-content: center;
 }
 
-.node-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-  padding: 0 var(--sp-4);
-}
-
-.switcher-label {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.node-chip {
-  display: inline-flex;
-  min-height: var(--control-height);
+.node-table {
   min-width: 0;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-4) var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-bg-2);
-  color: var(--color-text-1);
+}
+
+/* Arco paints a row's background on each cell, not on the tr, and its only
+   hook is the class name already passed through :row-class. */
+:deep(.node-row-active > td) {
+  background: var(--color-fill-1);
+}
+
+.node-pick {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.node-chip:hover,
-.node-chip.active {
-  border-color: rgb(var(--primary-6));
-}
-
-.node-chip.active {
-  background: var(--color-fill-1);
-}
-
-.node-chip strong {
-  font-size: var(--fs-body);
+.node-pick:hover {
+  color: rgb(var(--primary-6));
 }
 
 .overview-trend {
@@ -291,10 +301,6 @@ watch(selectedID, () => void loadHistory())
   min-height: var(--size-260);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 1500px) {
   .monitor-overview {

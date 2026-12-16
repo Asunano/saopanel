@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import type { NodeView } from '../../../api'
 import type {
   AlertRule,
@@ -40,6 +40,11 @@ const severity = ref<Severity>('warning')
 const channelIDs = ref<string[]>([])
 const enabled = ref(true)
 const localError = ref('')
+
+// a-form requires a model. The fields are bound one by one, so the model is the object holding the
+// same refs: no form item declares a `field`, so Arco never reads a value from it (it would only
+// look one up by path), and the v-model bindings keep writing to the refs they always wrote to.
+const form = reactive({ name, nodeID, metric, operator, threshold, duration, severity, channelIDs, enabled })
 
 const metricOptions = [
   { label: 'CPU 使用率 (%)', value: 'cpu' },
@@ -130,7 +135,7 @@ function submit() {
     <UiAlert type="info">
       条件必须持续满足 duration_sec 才触发一次事件；恢复后自动标记 resolved。
     </UiAlert>
-    <UiForm layout="vertical">
+    <UiForm :model="form" layout="vertical">
       <UiFormItem label="规则名称" required>
         <UiInput v-model="name" placeholder="例如：CPU 持续高负载" :max-length="80" />
       </UiFormItem>

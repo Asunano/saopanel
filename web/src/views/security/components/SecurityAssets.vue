@@ -4,11 +4,12 @@ import { RouterLink } from 'vue-router'
 import type { SecurityBaseline } from '../../../api/security'
 import {
   EmptyState,
-  StatusTag,
   UiAlert,
   UiCard,
   UiDescriptions,
   UiProgress,
+  UiTag,
+  statusColor,
   type StatusTone,
 } from '../../../components/ui'
 
@@ -59,7 +60,6 @@ function formatDate(value?: string): string {
 
 <template>
   <UiCard
-    :bordered="false"
     :title="section === 'certs' ? '证书' : section === 'resources' ? '磁盘与资源' : '证书与资源'"
   >
     <div class="asset-stack">
@@ -80,7 +80,9 @@ function formatDate(value?: string): string {
         <div v-else class="cert-list">
           <div v-for="item in baseline.certificates.items" :key="item.site_id" class="cert-row">
             <span class="mono cert-domain">{{ item.domain }}</span>
-            <StatusTag :tone="severityTone(item.severity)" :text="`${item.days_left} 天`" dot />
+            <UiTag size="small" :color="statusColor(severityTone(item.severity))">
+              {{ `${item.days_left} 天` }}
+            </UiTag>
             <span class="hint">{{ formatDate(item.not_after) }}</span>
           </div>
         </div>
@@ -89,11 +91,9 @@ function formatDate(value?: string): string {
       <section v-if="showResources">
         <div class="section-head">
           <h3>磁盘水位</h3>
-          <StatusTag
-            v-if="baseline.disk.available"
-            :tone="severityTone(baseline.disk.severity)"
-            :text="`${baseline.disk.used_pct.toFixed(1)}%`"
-          />
+          <UiTag v-if="baseline.disk.available" size="small" :color="statusColor(severityTone(baseline.disk.severity))">
+            {{ `${baseline.disk.used_pct.toFixed(1)}%` }}
+          </UiTag>
         </div>
         <UiAlert v-if="!baseline.disk.available" type="warning">
           {{ baseline.disk.reason }}
@@ -102,7 +102,9 @@ function formatDate(value?: string): string {
           <UiProgress :percent="baseline.disk.used_pct / 100" :show-text="false" />
           <div class="disk-head">
             <strong>{{ baseline.disk.used_pct.toFixed(1) }}%</strong>
-            <StatusTag :tone="severityTone(baseline.disk.severity)" :text="baseline.disk.severity" />
+            <UiTag size="small" :color="statusColor(severityTone(baseline.disk.severity))">
+              {{ baseline.disk.severity }}
+            </UiTag>
           </div>
           <UiDescriptions :data="diskRows" :column="{ xs: 1, sm: 1, md: 1, lg: 1, xl: 1, xxl: 1 }" />
         </template>
@@ -145,10 +147,13 @@ function formatDate(value?: string): string {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.cert-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .cert-domain {
@@ -173,12 +178,4 @@ function formatDate(value?: string): string {
   text-decoration: underline;
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

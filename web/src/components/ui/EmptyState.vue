@@ -1,8 +1,13 @@
 <script setup lang="ts">
 // Empty, filtered-out and failed are different answers. Each gets its own
 // default title, but every one shows a reason, the next step and a CTA.
+//
+// The mark is an icon name for UiIcon, never a font glyph: the filtered mark
+// used to be `⌕` (U+2315), which a minimal Linux image has no font coverage for
+// and drew as a tofu box. An icon is drawn by the same set as everything else.
 import { computed } from 'vue'
 import UiButton from './UiButton.vue'
+import UiIcon from './UiIcon.vue'
 
 export type EmptyStateKind = 'empty' | 'filtered' | 'error'
 
@@ -32,19 +37,19 @@ const defaults = {
     title: '暂无数据',
     reason: '当前还没有可展示的记录。',
     next: '创建第一条记录后，这里会显示实时状态。',
-    mark: '—',
+    mark: 'search',
   },
   filtered: {
     title: '没有匹配结果',
     reason: '当前筛选条件下没有记录。',
     next: '调整筛选条件或清除搜索后再试。',
-    mark: '⌕',
+    mark: 'search',
   },
   error: {
     title: '加载失败',
     reason: '暂时无法读取这项数据。',
     next: '检查网络或权限后重试，已有数据不会被清空。',
-    mark: '!',
+    mark: 'alert',
   },
 } as const
 
@@ -57,7 +62,9 @@ const view = computed(() => defaults[props.kind])
     :class="`is-${kind}`"
     :role="kind === 'error' ? 'alert' : 'status'"
   >
-    <span class="ui-empty-mark" aria-hidden="true">{{ view.mark }}</span>
+    <!-- 16 is the glyph size the mark had (--fs-section); the badge keeps its
+         32px circle and its per-kind colours from the stylesheet. -->
+    <span class="ui-empty-mark" aria-hidden="true"><UiIcon :name="view.mark" :size="16" /></span>
     <h3 class="ui-empty-title">
       <slot name="title">{{ title || view.title }}</slot>
     </h3>

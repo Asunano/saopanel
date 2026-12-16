@@ -63,13 +63,45 @@ export const router = createRouter({
       meta: { public: true },
     },
     {
+      // A forced password change is a full-page detour, not a settings tab:
+      // the server rejects every other API until the flag is cleared.
+      path: '/change-password',
+      name: 'change-password',
+      component: () => import('./views/ChangePasswordView.vue'),
+    },
+    {
       path: '/',
       component: () => import('./components/AppShell.vue'),
       children: [
         { path: '', name: 'home', component: () => import('./views/HomeView.vue') },
+        {
+          // Redis is rendered as the third engine of the database page now.
+          path: 'redis',
+          redirect: (to) => ({
+            path: '/database',
+            query: { ...to.query, engine: 'redis' },
+          }),
+        },
         { path: ':module', name: 'module', component: () => import('./views/ModuleView.vue') },
       ],
     },
+    // A native-Arco comparison page: no shell, no custom surface wrappers.
+    // Public so it can be checked before login; allowAuthedPublic keeps the
+    // guard from bouncing an already signed-in operator to home.
+    //
+    // Dev only. It is a design aid, not a panel page: a production build folds
+    // this branch away, so the release ships neither the chunk, its styles nor
+    // an entry point to it, and /design/arco falls through to the catch-all.
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: '/design/arco',
+            name: 'arco-preview',
+            component: () => import('./views/design/ArcoPreview.vue'),
+            meta: { public: true, allowAuthedPublic: true },
+          },
+        ]
+      : []),
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -99,7 +131,13 @@ router.beforeEach(async (to) => {
   if (!session.authenticated && !to.meta.public) {
     return { name: 'login', query: { next: to.fullPath } }
   }
-  if (session.authenticated && to.meta.public) {
+  // A must-change session may only reach its own password screen; loading the
+  // module registry first would just collect 403s.
+  if (session.authenticated && session.mustChangePassword) {
+    if (to.name === 'change-password') return true
+    return { name: 'change-password', query: { next: to.fullPath } }
+  }
+  if (session.authenticated && to.meta.public && !to.meta.allowAuthedPublic) {
     return session.twoFactorSetupRequired ? { path: '/settings' } : { name: 'home' }
   }
   // A restricted session may only use the 2FA setup endpoints, so every other

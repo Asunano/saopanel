@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saopanel · AI 助手三套 UI 方案</title>
+<style>
+  :root {
+    --primary: #165dff;
+    --primary-1: rgba(22, 93, 255, .1);
+    --success: #00b42a;
+    --warning: #ff7d00;
+    --danger: #f53f3f;
+    --text: #1d2129;
+    --text-2: #4e5969;
+    --text-3: #86909c;
+    --border: #e5e6eb;
+    --border-2: #c9cdd4;
+    --bg: #f2f3f5;
+    --card: #fff;
+    --fill: #f7f8fa;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+    --shadow-float: 0 8px 24px rgba(16,24,40,.08), 0 1px 3px rgba(16,24,40,.05);
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: #e9ebef; color: var(--text); font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  h1,h2,h3,h4,p { margin: 0; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  a { color: var(--primary); text-decoration: none; }
+
+  .doc-head {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 16px; max-width: 1440px; margin: 0 auto; padding: 26px 24px 14px;
+  }
+  .doc-head h1 { font-size: 20px; font-weight: 650; }
+  .doc-head p { margin-top: 4px; color: var(--text-3); font-size: 12px; }
+  .doc-head code { font-family: var(--mono); font-size: 11px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .doc-label { color: var(--text-3); font-size: 12px; }
+  .seg { display: inline-flex; overflow: hidden; border: 1px solid var(--border-2); border-radius: 999px; background: #fff; }
+  .seg button {
+    min-height: 32px; padding: 0 14px; border: 0; border-right: 1px solid var(--border);
+    background: transparent; color: var(--text-2); font-size: 13px;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-selected="true"] { background: var(--primary); color: #fff; }
+  .seg button:hover:not([aria-selected="true"]) { background: var(--fill); }
+
+  .page-view { display: none; }
+  .page-view.is-active { display: block; }
+  .stage { max-width: 1360px; margin: 0 auto; padding: 0 24px 12px; }
+  .frame {
+    container-type: inline-size; overflow: hidden; border-radius: 16px; background: #fff;
+    box-shadow: 0 18px 60px rgba(16,24,40,.14); border: 1px solid var(--border);
+  }
+  .frame.phone { width: 390px; margin: 0 auto; }
+
+  .app { display: flex; min-height: 760px; }
+  .rail {
+    display: flex; width: 56px; flex: 0 0 56px; flex-direction: column; align-items: center;
+    gap: 6px; padding: 14px 0; border-right: 1px solid var(--border); background: #fff;
+  }
+  .rail-mark {
+    display: grid; width: 28px; height: 28px; margin-bottom: 8px; place-items: center;
+    border-radius: 8px; background: var(--primary); color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .rail-item { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 8px; color: var(--text-3); }
+  .rail-item.on { background: var(--primary-1); color: var(--primary); }
+  .rail-dot { width: 14px; height: 14px; border: 2px solid currentColor; border-radius: 4px; }
+  .main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+  .topbar {
+    display: flex; flex: 0 0 56px; align-items: center; gap: 12px; padding: 0 20px;
+    border-bottom: 1px solid var(--border); background: #fff;
+  }
+  .icon-btn { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); }
+  .icon-btn:hover { background: var(--fill); }
+  .search {
+    display: flex; width: 220px; height: 30px; align-items: center; gap: 6px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 8px; color: var(--text-3); font-size: 12px;
+  }
+  .node-chip {
+    display: inline-flex; height: 30px; align-items: center; gap: 6px; padding: 0 10px;
+    border: 1px solid var(--border-2); border-radius: 999px; color: var(--text-2); font-size: 12px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+  .dot.warn { background: var(--warning); }
+  .dot.bad { background: var(--danger); }
+  .dot.blue { background: var(--primary); }
+  .topbar-spacer { flex: 1; }
+  .content { min-width: 0; flex: 1; overflow: auto; padding: 18px 22px 24px; }
+
+  /* workspace bar */
+  .workspace {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px 16px; margin-bottom: 14px;
+  }
+  .workspace-title { display: flex; align-items: center; gap: 10px; }
+  .workspace-title h2 { font-size: 19px; font-weight: 650; }
+  .workspace-sub { color: var(--text-3); font-size: 12px; }
+  .workspace-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg-tabs {
+    display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--border);
+    border-radius: 9px; background: var(--fill);
+  }
+  .seg-tabs button {
+    min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--text-2); font-size: 12px;
+  }
+  .seg-tabs button.on { background: #fff; color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
+  .btn {
+    display: inline-flex; min-height: 30px; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 12px; border: 1px solid var(--border-2); border-radius: 7px; background: #fff;
+    color: var(--text); font-size: 12px; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn.primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .btn.small { min-height: 26px; padding: 0 9px; }
+  .tag {
+    display: inline-flex; min-height: 20px; align-items: center; gap: 4px; padding: 0 7px;
+    border: 1px solid var(--border-2); border-radius: 999px; color: var(--text-2); font-size: 11px; white-space: nowrap;
+  }
+  .tag.success { border-color: rgba(0,180,42,.25); background: rgba(0,180,42,.1); color: var(--success); }
+  .tag.warning { border-color: rgba(255,125,0,.25); background: rgba(255,125,0,.1); color: var(--warning); }
+  .tag.danger { border-color: rgba(245,63,63,.25); background: rgba(245,63,63,.1); color: var(--danger); }
+  .tag.info { border-color: rgba(22,93,255,.22); background: var(--primary-1); color: var(--primary); }
+  .tag.neutral { background: var(--fill); }
+  .muted { color: var(--text-3); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+
+  /* layout variants */
+  .ai-grid { display: grid; gap: 14px; min-height: 620px; }
+  .ai-grid.a { grid-template-columns: 240px minmax(0, 1fr); }
+  .ai-grid.b { grid-template-columns: 260px minmax(0, 1fr) 300px; }
+  .ai-grid.c { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+  .pane { min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
+  .pane.flat { border: 0; box-shadow: none; background: transparent; }
+  .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .pane-head h3 { font-size: 13px; font-weight: 620; }
+  .pane-body { padding: 12px 14px; }
+
+  /* sessions */
+  .session-search { display: flex; height: 30px; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-3); font-size: 12px; }
+  .session-group { margin-top: 12px; color: var(--text-3); font-size: 11px; font-weight: 500; }
+  .session {
+    position: relative; display: flex; align-items: flex-start; gap: 8px; margin-top: 4px;
+    padding: 9px 8px 9px 10px; border-radius: 7px; color: var(--text-2); font-size: 12px;
+  }
+  .session:hover { background: var(--fill); }
+  .session.on { background: var(--primary-1); color: var(--text); }
+  .session.on::before { position: absolute; top: 8px; bottom: 8px; left: 0; width: 2px; border-radius: 2px; background: var(--primary); content: ""; }
+  .session-main { min-width: 0; flex: 1; }
+  .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .session-meta { margin-top: 2px; overflow: hidden; color: var(--text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .session-del { color: var(--danger); font-size: 11px; }
+  .new-chat { width: 100%; margin-bottom: 10px; }
+
+  /* chat */
+  .chat { display: flex; min-width: 0; flex-direction: column; }
+  .chat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .chat-head-left, .chat-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .model-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; }
+  .model-mark { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 6px; background: var(--primary-1); color: var(--primary); font-size: 10px; font-weight: 700; }
+  .chat-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+  .thread { display: flex; flex-direction: column; gap: 16px; max-width: 760px; margin: 0 auto; }
+  .msg { display: flex; gap: 8px; }
+  .msg.user { justify-content: flex-end; }
+  .msg.assistant { align-items: flex-start; }
+  .avatar { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border-radius: 50%; background: var(--primary-1); color: var(--primary); font-size: 9px; font-weight: 700; }
+  .msg-body { min-width: 0; }
+  .msg.user .msg-body { max-width: 72%; }
+  .msg.assistant .msg-body { flex: 1; max-width: 720px; }
+  .bubble { font-size: 14px; line-height: 1.75; }
+  .msg.user .bubble { padding: 9px 13px; border-radius: 14px; background: var(--fill); }
+  .msg.assistant .bubble { padding-top: 1px; }
+  .msg-foot { margin-top: 2px; }
+  .tool-run { max-width: 720px; border: 1px solid var(--border); border-radius: 8px; background: var(--fill); }
+  .tool-run-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: var(--text-2); font-size: 12px; }
+  .tool-run-head strong { color: var(--text); }
+  .tool-run-head .spin { margin-left: auto; color: var(--primary); font-size: 11px; }
+  .tool-line { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--border); font-size: 12px; }
+  .tool-name { font-family: var(--mono); font-size: 11px; }
+  .typing { display: inline-flex; gap: 3px; padding: 4px 0; }
+  .typing i { width: 4px; height: 4px; border-radius: 50%; background: var(--primary); animation: pulse 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; }
+  .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%,60%,100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+
+  /* composer */
+  .composer-wrap { padding: 0 14px 14px; }
+  .composer {
+    padding: 10px 12px 8px; border: 1px solid var(--border-2); border-radius: 14px; background: #fff;
+    box-shadow: var(--shadow-float);
+  }
+  .composer:focus-within { border-color: rgba(22,93,255,.45); box-shadow: 0 8px 24px rgba(16,24,40,.1); }
+  .composer-input { min-height: 44px; color: var(--text-3); font-size: 14px; }
+  .composer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .pill { display: inline-flex; min-height: 24px; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-2); font-size: 11px; background: #fff; }
+  .pill.on { border-color: rgba(22,93,255,.3); background: var(--primary-1); color: var(--primary); }
+  .composer-spacer { flex: 1; }
+  .send { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; }
+  .composer-hint { margin-top: 6px; color: var(--text-3); font-size: 11px; }
+
+  /* execution panel */
+  .exec-block { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .exec-block:last-child { border-bottom: 0; }
+  .exec-label { color: var(--text-3); font-size: 11px; }
+  .exec-value { margin-top: 3px; font-size: 13px; font-weight: 600; }
+  .exec-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 12px; }
+  .exec-row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meter { height: 5px; margin-top: 6px; overflow: hidden; border-radius: 99px; background: var(--fill); }
+  .meter > span { display: block; height: 100%; border-radius: 99px; background: var(--primary); }
+  .approval-card { margin: 12px 14px; padding: 12px; border: 1px solid rgba(255,125,0,.35); border-radius: 9px; background: rgba(255,125,0,.06); }
+  .approval-card h4 { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .approval-actions { display: flex; gap: 6px; margin-top: 10px; }
+
+  /* task board */
+  .board-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .board-col { padding: 12px 14px; }
+  .task { display: flex; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .task:last-child { border-bottom: 0; }
+  .task-status { width: 7px; height: 7px; margin-top: 6px; flex: none; border-radius: 50%; background: var(--text-3); }
+  .task-status.run { background: var(--primary); }
+  .task-status.done { background: var(--success); }
+  .task-status.wait { background: var(--warning); }
+  .task-main { min-width: 0; flex: 1; }
+  .task-title { font-size: 12px; font-weight: 550; }
+  .task-meta { margin-top: 2px; color: var(--text-3); font-size: 11px; }
+  .timeline { margin-top: 10px; padding-left: 12px; border-left: 1px solid var(--border); }
+  .timeline-item { position: relative; padding: 0 0 12px 10px; font-size: 11px; color: var(--text-2); }
+  .timeline-item::before { position: absolute; top: 4px; left: -15px; width: 6px; height: 6px; border: 2px solid #fff; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 1px var(--primary); content: ""; }
+
+  /* annotations */
+  .num { display: inline-grid; width: 17px; height: 17px; margin-left: 6px; place-items: center; border-radius: 50%; background: var(--primary); color: #fff; font-size: 10px; font-weight: 700; vertical-align: 2px; }
+  .stage-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 24px 0; }
+  .change { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; }
+  .change.new { background: rgba(0,180,42,.1); color: var(--success); }
+  .change.merge { background: rgba(22,93,255,.1); color: var(--primary); }
+  .change.remove { background: rgba(245,63,63,.1); color: var(--danger); }
+  .change.move { background: rgba(255,125,0,.12); color: var(--warning); }
+  .notes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 24px; max-width: 1360px; margin: 14px auto 0; padding: 0 24px 28px; }
+  .note { display: flex; gap: 9px; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+  .note b { display: grid; width: 18px; height: 18px; flex: 0 0 18px; margin-top: 1px; place-items: center; border-radius: 50%; background: var(--primary); color: #fff; font-size: 10px; }
+
+  @container (max-width: 900px) {
+    .rail { display: none; }
+    .topbar { padding: 0 12px; gap: 6px; }
+    .search { display: none; }
+    .content { padding: 12px 12px 18px; }
+    .ai-grid.a, .ai-grid.b, .ai-grid.c { grid-template-columns: minmax(0,1fr); min-height: 0; }
+    .history-pane, .exec-pane, .board-pane { display: none; }
+    .workspace { gap: 8px; }
+    .workspace-title h2 { font-size: 18px; }
+    .workspace-sub { display: none; }
+    .seg-tabs { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+    .msg.user .msg-body { max-width: 86%; }
+    .notes { grid-template-columns: minmax(0,1fr); padding: 0 16px 22px; }
+    .stage-tags { margin: 10px 16px 0; }
+    .stage { padding: 0 10px 8px; }
+    .frame { border-radius: 12px; }
+  }
+  @media (max-width: 900px) {
+    .doc-head { padding: 18px 16px 12px; }
+    .notes { grid-template-columns: minmax(0,1fr); padding: 0 16px 22px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="doc-head">
+  <div>
+    <h1>saopanel · AI 助手三套 UI 方案</h1>
+    <p>静态提案；审查见 <code>docs/design/ai-assistant-ui-review.md</code>。三套共用消息/工具/输入组件，只换外壳。</p>
+  </div>
+  <div class="controls">
+    <span class="doc-label">方案</span>
+    <div class="seg" id="scheme-switch" role="tablist" aria-label="方案">
+      <button type="button" role="tab" aria-selected="true" data-scheme="a">A 专注</button>
+      <button type="button" role="tab" aria-selected="false" data-scheme="b">B 工作台</button>
+      <button type="button" role="tab" aria-selected="false" data-scheme="c">C 指挥台</button>
+    </div>
+    <span class="doc-label">宽度</span>
+    <div class="seg" id="view-switch" role="group" aria-label="视口">
+      <button type="button" aria-pressed="true" data-view="desktop">桌面</button>
+      <button type="button" aria-pressed="false" data-view="phone">手机</button>
+    </div>
+  </div>
+</header>
+
+<!-- ============================ A ============================ -->
+<section class="page-view is-active" data-view="a">
+  <div class="stage-tags">
+    <span class="change merge">收窄阅读列到 760</span>
+    <span class="change merge">头部入口合并</span>
+    <span class="change new">悬浮输入卡</span>
+    <span class="change remove">保留单列</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item on"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div></aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button><div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button><button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="workspace">
+              <div class="workspace-title"><h2>AI 助手</h2><span class="workspace-sub">查、改、确认</span></div>
+              <div class="workspace-tools">
+                <div class="seg-tabs"><button class="on">对话</button><button>任务看板</button><button>技能</button><button>观测</button><button>自动化</button><button>模型</button></div>
+                <span class="tag success">回答中</span>
+              </div>
+            </div>
+            <div class="ai-grid a">
+              <aside class="pane history-pane">
+                <div class="pane-head"><h3>历史对话 <span class="num">1</span></h3><button class="btn small" aria-label="更多">⋯</button></div>
+                <div class="pane-body">
+                  <button class="btn primary new-chat">＋ 新对话</button>
+                  <div class="session-search">⌕ 搜索会话</div>
+                  <div class="session-group">今天</div>
+                  <div class="session on"><div class="session-main"><div class="session-title">检查面板 Nginx 配置</div><div class="session-meta">2 分钟前 · 12 条</div></div><span class="session-del">删除</span></div>
+                  <div class="session"><div class="session-main"><div class="session-title">创建 saopanel.losn.cc 站点</div><div class="session-meta">1 小时前 · 8 条</div></div></div>
+                  <div class="session"><div class="session-main"><div class="session-title">磁盘占用排查</div><div class="session-meta">昨天 · 21 条</div></div></div>
+                </div>
+              </aside>
+              <section class="pane chat">
+                <div class="chat-head">
+                  <div class="chat-head-left"><span class="model-chip"><span class="model-mark">AI</span>deepseek-v4.1 · 高</span><span class="muted">节点 debian-server</span><span class="tag info">回答中</span></div>
+                  <div class="chat-head-right"><button class="btn small ghost">历史</button><button class="btn small primary">新对话</button><button class="btn small">⋯</button></div>
+                </div>
+                <div class="chat-scroll">
+                  <div class="thread">
+                    <div class="msg user"><div class="msg-body"><div class="bubble">检查一下服务器上 nginx 的配置，看看 80 端口是谁在监听。</div></div></div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">80 端口由 <code>nginx.service</code> 监听，当前有 3 个 server 配置，其中 <code>saopanel.losn.cc</code> 指向面板反向代理。</div><div class="msg-foot"><button class="btn small ghost">复制</button></div></div></div>
+                    <div class="tool-run">
+                      <div class="tool-run-head"><strong>执行过程</strong><span>3 个工具</span><span class="spin">进行中</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">read_file</span><span class="muted">/etc/nginx/nginx.conf</span><span class="tag success">完成</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">shell.exec</span><span class="muted">ss -lntp | grep :80</span><span class="tag success">完成</span></div>
+                    </div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">建议先确认 <code>saopanel.losn.cc</code> 的 upstream 是否仍指向 127.0.0.1:29872；如果面板端口改过，这里会 502。</div><div class="typing"><i></i><i></i><i></i></div></div></div>
+                  </div>
+                </div>
+                <div class="composer-wrap">
+                  <div class="composer">
+                    <div class="composer-input">描述问题，或让 AI 去查…</div>
+                    <div class="composer-tools"><span class="pill on">深度思考</span><span class="pill">强度 高</span><span class="pill">＋ 附件</span><span class="composer-spacer"></span><button class="send">↑</button></div>
+                  </div>
+                  <p class="composer-hint">Enter 发送 · Shift+Enter 换行 · 写操作会先请求确认</p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>历史栏留在左</strong>：240px，搜索 + 今天/昨天分组；当前会话淡蓝 + 左侧 2px 指示条。</span></div>
+    <div class="note"><b>2</b><span><strong>阅读列 760</strong>：助手正文最大 720，用户气泡 72%，比现在的 880 更舒适。</span></div>
+    <div class="note"><b>3</b><span><strong>头部只留一次入口</strong>：模型/节点/状态在左，历史/新对话/更多在右，去掉重复的历史按钮和菜单项。</span></div>
+    <div class="note"><b>4</b><span><strong>悬浮输入卡</strong>：白底、14px 圆角、聚焦时阴影加强；模型/思考/强度/附件在底部一行。</span></div>
+    <div class="note"><b>5</b><span><strong>页签弱化</strong>：6 个能力改为顶部 segmented，不再占整条 52px。</span></div>
+    <div class="note"><b>6</b><span><strong>取舍</strong>：改动最小、最像现在；宽屏右侧仍空，执行上下文仍需抽屉。</span></div>
+  </div>
+</section>
+
+<!-- ============================ B ============================ -->
+<section class="page-view" data-view="b">
+  <div class="stage-tags">
+    <span class="change new">右侧常驻执行面板</span>
+    <span class="change merge">历史/新对话移到左栏</span>
+    <span class="change new">审批优先在右栏</span>
+    <span class="change merge">760 阅读列</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item on"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div></aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button><div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button><button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="workspace">
+              <div class="workspace-title"><h2>AI 助手</h2><span class="workspace-sub">执行、确认、追踪</span></div>
+              <div class="workspace-tools"><div class="seg-tabs"><button class="on">对话</button><button>任务看板</button><button>技能</button><button>观测</button><button>自动化</button><button>模型</button></div></div>
+            </div>
+            <div class="ai-grid b">
+              <aside class="pane history-pane">
+                <div class="pane-head"><h3>会话</h3><button class="btn small" aria-label="更多">⋯</button></div>
+                <div class="pane-body">
+                  <button class="btn primary new-chat">＋ 新对话</button>
+                  <div class="session-search">⌕ 搜索会话</div>
+                  <div class="session-group">今天</div>
+                  <div class="session on"><div class="session-main"><div class="session-title">检查面板 Nginx 配置</div><div class="session-meta">2 分钟前 · 12 条</div></div><span class="session-del">删除</span></div>
+                  <div class="session"><div class="session-main"><div class="session-title">创建 saopanel.losn.cc 站点</div><div class="session-meta">1 小时前 · 8 条</div></div></div>
+                  <div class="session-group">昨天</div>
+                  <div class="session"><div class="session-main"><div class="session-title">磁盘占用排查</div><div class="session-meta">21 条</div></div></div>
+                </div>
+              </aside>
+
+              <section class="pane chat">
+                <div class="chat-head">
+                  <div class="chat-head-left"><span class="model-chip"><span class="model-mark">AI</span>deepseek-v4.1</span><span class="muted">debian-server</span><span class="tag info">回答中</span></div>
+                  <div class="chat-head-right"><button class="btn small primary">新对话</button><button class="btn small">⋯</button></div>
+                </div>
+                <div class="chat-scroll">
+                  <div class="thread">
+                    <div class="msg user"><div class="msg-body"><div class="bubble">检查一下服务器上 nginx 的配置，看看 80 端口是谁在监听。</div></div></div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">80 端口由 <code>nginx.service</code> 监听，当前有 3 个 server 配置，其中 <code>saopanel.losn.cc</code> 指向面板反向代理。</div><div class="msg-foot"><button class="btn small ghost">复制</button></div></div></div>
+                    <div class="tool-run">
+                      <div class="tool-run-head"><strong>执行过程</strong><span>3 个工具</span><span class="spin">进行中</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">read_file</span><span class="muted">/etc/nginx/nginx.conf</span><span class="tag success">完成</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">shell.exec</span><span class="muted">ss -lntp | grep :80</span><span class="tag success">完成</span></div>
+                    </div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">建议先确认 <code>saopanel.losn.cc</code> 的 upstream 是否仍指向 127.0.0.1:29872；如果面板端口改过，这里会 502。</div><div class="typing"><i></i><i></i><i></i></div></div></div>
+                  </div>
+                </div>
+                <div class="composer-wrap">
+                  <div class="composer">
+                    <div class="composer-input">描述问题，或让 AI 去查…</div>
+                    <div class="composer-tools"><span class="pill on">深度思考</span><span class="pill">强度 高</span><span class="pill">＋ 附件</span><span class="composer-spacer"></span><button class="send">↑</button></div>
+                  </div>
+                  <p class="composer-hint">Enter 发送 · Shift+Enter 换行</p>
+                </div>
+              </section>
+
+              <aside class="pane exec-pane">
+                <div class="pane-head"><h3>执行面板 <span class="num">1</span></h3><button class="btn small ghost">收起</button></div>
+                <div class="exec-block"><div class="exec-label">当前模型</div><div class="exec-value">deepseek-v4.1</div><div class="muted">思考 开 · 强度 高</div></div>
+                <div class="exec-block"><div class="exec-label">执行节点</div><div class="exec-value">debian-server</div><div class="muted">linux/amd64 · 在线</div></div>
+                <div class="exec-block"><div class="exec-label">最近工具 <span class="num">2</span></div>
+                  <div class="exec-row"><span class="dot blue"></span><span class="name mono">shell.exec</span><span class="tag success">ok</span></div>
+                  <div class="exec-row"><span class="dot blue"></span><span class="name mono">read_file</span><span class="tag success">ok</span></div>
+                  <div class="exec-row"><span class="dot warn"></span><span class="name mono">site.create</span><span class="tag warning">待批准</span></div>
+                </div>
+                <div class="exec-block"><div class="exec-label">本会话用量</div><div class="exec-value">12 轮 · 18.4k tokens</div><div class="meter"><span style="width:46%"></span></div><div class="muted" style="margin-top:4px">上限 40k · 46%</div></div>
+                <div class="approval-card"><h4><span class="tag warning">待批准</span> site.create <span class="num">3</span></h4><p class="muted">创建 saopanel.losn.cc，参数 79 字节。</p><div class="approval-actions"><button class="btn small">拒绝</button><button class="btn small primary">批准</button></div></div>
+                <div class="exec-block"><button class="btn" style="width:100%">打开任务看板 →</button></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>右栏执行面板</strong>：模型、节点、最近工具、用量、待审批一屏可见，不用反复展开“执行过程”。</span></div>
+    <div class="note"><b>2</b><span><strong>左栏会话</strong>：260px，搜索/分组/删除；新对话只在左栏顶部和头部各一次，入口不再散落。</span></div>
+    <div class="note"><b>3</b><span><strong>审批卡</strong>：右栏顶部橙色卡片，批准/拒绝不遮挡对话；复杂参数再打开完整弹窗。</span></div>
+    <div class="note"><b>4</b><span><strong>中间 760</strong>：宽屏下三栏刚好占满，不再出现右侧空白；1280 以下右栏折叠为抽屉。</span></div>
+    <div class="note"><b>5</b><span><strong>推荐方案</strong>：最符合“让 AI 查/改服务器”的定位；实现量中等，组件可复用。</span></div>
+    <div class="note"><b>6</b><span><strong>移动端</strong>：右栏内容收进“上下文”抽屉；会话收进历史抽屉；中间单列。</span></div>
+  </div>
+</section>
+
+<!-- ============================ C ============================ -->
+<section class="page-view" data-view="c">
+  <div class="stage-tags">
+    <span class="change new">左侧图标工作区</span>
+    <span class="change merge">会话收进抽屉</span>
+    <span class="change new">常驻任务/工具分屏</span>
+    <span class="change move">页签消失</span>
+  </div>
+  <div class="stage">
+    <div class="frame" data-frame>
+      <div class="app">
+        <aside class="rail" aria-hidden="true"><div class="rail-mark">S</div><div class="rail-item on"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div><div class="rail-item"><span class="rail-dot"></span></div></aside>
+        <div class="main">
+          <div class="topbar">
+            <button class="icon-btn" aria-label="菜单">≡</button><div class="search">⌕ 搜索页面、操作…</div>
+            <div class="node-chip"><span class="dot"></span>debian-server</div><div class="topbar-spacer"></div>
+            <button class="icon-btn" aria-label="主题">◐</button><button class="icon-btn" aria-label="通知">◔</button>
+          </div>
+          <div class="content">
+            <div class="workspace">
+              <div class="workspace-title"><h2>AI 工作台</h2><span class="workspace-sub">模型 · 节点 · 状态</span></div>
+              <div class="workspace-tools"><span class="model-chip"><span class="model-mark">AI</span>deepseek-v4.1</span><span class="tag info">回答中</span><button class="btn small">历史</button><button class="btn small primary">新对话</button></div>
+            </div>
+            <div class="ai-grid c">
+              <section class="pane chat">
+                <div class="chat-head"><div class="chat-head-left"><span class="muted">节点 debian-server</span><span class="tag success">在线</span></div><div class="chat-head-right"><button class="btn small">上下文</button></div></div>
+                <div class="chat-scroll">
+                  <div class="thread">
+                    <div class="msg user"><div class="msg-body"><div class="bubble">检查一下服务器上 nginx 的配置，看看 80 端口是谁在监听。</div></div></div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">80 端口由 <code>nginx.service</code> 监听，当前有 3 个 server 配置，其中 <code>saopanel.losn.cc</code> 指向面板反向代理。</div></div></div>
+                    <div class="tool-run">
+                      <div class="tool-run-head"><strong>执行过程</strong><span>3 个工具</span><span class="spin">进行中</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">read_file</span><span class="muted">/etc/nginx/nginx.conf</span><span class="tag success">完成</span></div>
+                      <div class="tool-line"><span class="dot blue"></span><span class="tool-name">shell.exec</span><span class="muted">ss -lntp | grep :80</span><span class="tag success">完成</span></div>
+                    </div>
+                    <div class="msg assistant"><span class="avatar">AI</span><div class="msg-body"><div class="bubble">建议先确认 <code>saopanel.losn.cc</code> 的 upstream 是否仍指向 127.0.0.1:29872；如果面板端口改过，这里会 502。</div><div class="typing"><i></i><i></i><i></i></div></div></div>
+                  </div>
+                </div>
+                <div class="composer-wrap">
+                  <div class="composer"><div class="composer-input">描述问题，或让 AI 去查…</div><div class="composer-tools"><span class="pill on">深度思考</span><span class="pill">强度 高</span><span class="composer-spacer"></span><button class="send">↑</button></div></div>
+                </div>
+              </section>
+
+              <aside class="pane board-pane">
+                <div class="board-head"><h3>任务与工具 <span class="num">1</span></h3><span class="tag info">本轮</span></div>
+                <div class="board-col">
+                  <div class="task"><span class="task-status done"></span><div class="task-main"><div class="task-title">读取 nginx 配置</div><div class="task-meta">read_file · 120 ms</div></div><span class="tag success">完成</span></div>
+                  <div class="task"><span class="task-status done"></span><div class="task-main"><div class="task-title">检查 80 端口监听</div><div class="task-meta">shell.exec · 80 ms</div></div><span class="tag success">完成</span></div>
+                  <div class="task"><span class="task-status wait"></span><div class="task-main"><div class="task-title">创建站点 saopanel.losn.cc</div><div class="task-meta">site.create · 待批准</div></div><span class="tag warning">待批准</span></div>
+                  <div class="task"><span class="task-status run"></span><div class="task-main"><div class="task-title">校验 upstream</div><div class="task-meta">正在执行…</div></div><span class="tag info">运行中</span></div>
+                  <h4 style="margin:16px 0 0;font-size:12px">时间线</h4>
+                  <div class="timeline">
+                    <div class="timeline-item"><strong>21:41:02</strong> · 读取 /etc/nginx/nginx.conf</div>
+                    <div class="timeline-item"><strong>21:41:03</strong> · ss -lntp | grep :80</div>
+                    <div class="timeline-item"><strong>21:41:05</strong> · 等待批准 site.create</div>
+                  </div>
+                  <div class="approval-card" style="margin:14px 0 0"><h4><span class="tag warning">待批准</span> site.create</h4><p class="muted">创建 saopanel.losn.cc，79 字节。</p><div class="approval-actions"><button class="btn small">拒绝</button><button class="btn small primary">批准</button></div></div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><b>1</b><span><strong>图标 rail</strong>：对话/看板/技能/观测/自动化/模型变成 56px 图标栏，去掉 52px 页签。</span></div>
+    <div class="note"><b>2</b><span><strong>右侧 42% 任务/工具</strong>：任务状态、时间线、审批卡常驻；适合多步执行。</span></div>
+    <div class="note"><b>3</b><span><strong>会话抽屉</strong>：历史不常驻，点击“历史”打开；中间阅读列略窄。</span></div>
+    <div class="note"><b>4</b><span><strong>顶部命令条</strong>：模型/节点/状态/新对话一行完成。</span></div>
+    <div class="note"><b>5</b><span><strong>取舍</strong>：执行最直观，但阅读宽度下降，移动端要退化，改动最大。</span></div>
+    <div class="note"><b>6</b><span><strong>适用范围</strong>：高级用户、长任务、频繁工具调用；普通问答仍推荐 B。</span></div>
+  </div>
+</section>
+
+<script>
+  (function () {
+    var schemeButtons = document.querySelectorAll('#scheme-switch button');
+    var schemes = document.querySelectorAll('.page-view');
+    schemeButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        schemeButtons.forEach(function (b) { b.setAttribute('aria-selected', String(b === btn)); });
+        schemes.forEach(function (p) { p.classList.toggle('is-active', p.dataset.view === btn.dataset.scheme); });
+      });
+    });
+    var viewButtons = document.querySelectorAll('#view-switch button');
+    var frames = document.querySelectorAll('[data-frame]');
+    viewButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        viewButtons.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+        var phone = btn.dataset.view === 'phone';
+        frames.forEach(function (f) { f.classList.toggle('phone', phone); });
+      });
+    });
+  })();
+</script>
+</body>
+</html>

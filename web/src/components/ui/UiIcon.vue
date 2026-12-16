@@ -9,18 +9,24 @@ import {
   IconComputer,
   IconDashboard,
   IconDownload,
+  IconExclamationCircle,
+  IconExport,
   IconFile,
   IconFolder,
+  IconHistory,
   IconHome,
+  IconList,
   IconMenu,
   IconMenuFold,
   IconMenuUnfold,
   IconMoon,
   IconMore,
+  IconNotification,
   IconPublic,
   IconRefresh,
   IconRobot,
   IconSafe,
+  IconSearch,
   IconSettings,
   IconStorage,
   IconSun,
@@ -56,11 +62,26 @@ const icons: Record<string, Component> = {
   close: IconClose,
   sun: IconSun,
   moon: IconMoon,
+  // Shell chrome and empty-state marks. These names were a second, hand-drawn
+  // set until the merge; they resolve here now, so one topbar can no longer
+  // show two different `close` drawings.
+  search: IconSearch,
+  bell: IconNotification,
+  logs: IconList,
+  // The palette's "switch theme" command: the same sun the topbar toggle shows.
+  theme: IconSun,
+  logout: IconExport,
+  task: IconHistory,
+  alert: IconExclamationCircle,
 }
 
 const icon = computed(() => icons[props.name] ?? IconApps)
 </script>
 
 <template>
-  <component :is="icon" :size="size" />
+  <!-- Decorative by default: every caller that uses an icon alone for meaning
+       also passes a text label, and an unnamed <svg> is announced as nothing.
+       A caller that needs the icon exposed can still pass its own aria-hidden /
+       aria-label, which wins over these. -->
+  <component :is="icon" :size="size" aria-hidden="true" focusable="false" />
 </template>

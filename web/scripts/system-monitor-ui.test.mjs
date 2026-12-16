@@ -13,11 +13,11 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 test('system API uses the fixed service and process routes', () => {
   const api = read('src/api/system.ts')
-  assert.match(api, /\/api\/system\/services\?\$\{params\.toString\(\)\}/)
-  assert.match(api, /\/api\/system\/services\/\$\{encodeURIComponent\(unit\)\}\/\$\{action\}/)
+  assert.match(api, /\/api\/v1\/services\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/api\/v1\/services\/\$\{encodeURIComponent\(unit\)\}\/\$\{action\}/)
   assert.match(api, /body: JSON\.stringify\(\{ confirm \}\)/)
-  assert.match(api, /\/api\/system\/processes\?\$\{params\.toString\(\)\}/)
-  assert.match(api, /\/api\/system\/processes\/\$\{pid\}\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/api\/v1\/processes\?\$\{params\.toString\(\)\}/)
+  assert.match(api, /\/api\/v1\/processes\/\$\{pid\}\?\$\{params\.toString\(\)\}/)
   assert.match(api, /method: 'DELETE'/)
   assert.match(api, /systemd_unavailable/)
   assert.match(api, /system_process_protected/)
@@ -126,10 +126,14 @@ test('monitor overview adds a bounded one-hour trend from the history endpoint',
 
 test('alert rules, events and channels are separated into sub-tabs', () => {
   const tab = read('src/views/monitor/components/MonitorAlertsTab.vue')
+  // The strip is Arco's own (UiTabs supplies the roles, the roving tabindex and
+  // the arrow keys); the selection still lives in the URL.
+  assert.match(tab, /<UiTabs v-model:active-key="subtab"/)
+  assert.match(tab, /aria-label="告警分类"/)
   for (const key of ['rules', 'events', 'channels']) {
-    assert.match(tab, new RegExp(`key: '${key}'`))
+    assert.match(tab, new RegExp(`<UiTabPane key="${key}"`))
   }
-  assert.match(tab, /role="tablist"/)
+  assert.doesNotMatch(tab, /role="tablist"/)
   assert.match(tab, /route\.query\.sub/)
   assert.match(tab, /router\.replace\(\{ query \}\)/)
   const rules = read('src/views/monitor/components/AlertRulesPanel.vue')

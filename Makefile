@@ -106,15 +106,31 @@ units-check:
 	if grep -nE 'systemctl (stop|restart|disable)[^|]*saopanel[*]' deploy/install.sh scripts/*.sh; then \
 		echo "units-check: never glob-stop saopanel units, list them one by one"; bad=1; \
 	fi; \
-	if ! grep -qE '^ReadWritePaths=.*/etc/systemd/system' $(UNIT_DIR)/saopanel-agent.service; then \
-		echo "units-check: the agent needs /etc/systemd/system to write the units it manages"; bad=1; \
-	fi; \
+	# P9-4: the agent terminal is a full root shell, so the agent unit must not \
+	# keep the host read-only (ProtectSystem=strict / ProtectHome=read-only). \
+	for f in $(UNIT_DIR)/saopanel-agent.service $(UNIT_DIR)/saopanel-agent-tiny.service; do \
+		if ! grep -qE '^ProtectSystem=(no|false)$$' "$$f"; then \
+			echo "units-check: $$f must not sandbox the root terminal (ProtectSystem=no)"; bad=1; \
+		fi; \
+		if ! grep -qE '^ProtectHome=(no|false)$$' "$$f"; then \
+			echo "units-check: $$f must not make /root read-only (ProtectHome=no)"; bad=1; \
+		fi; \
+	done; \
+	# L-2: the root shell is a child in the agent cgroup, so the agent unit must \
+	# not cap memory or task count; the panel keeps its own ceilings. \
+	for f in $(UNIT_DIR)/saopanel-agent.service $(UNIT_DIR)/saopanel-agent-tiny.service; do \
+		if grep -qE '^(MemoryHigh|MemoryMax|TasksMax)=' "$$f"; then \
+			echo "units-check: $$f must not cap the root shell (no MemoryHigh/MemoryMax/TasksMax)"; bad=1; \
+		fi; \
+	done; \
+	for f in $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service; do \
+		for k in MemoryHigh MemoryMax TasksMax; do \
+			grep -qE "^$$k=" "$$f" || { echo "units-check: $$f must keep $$k"; bad=1; }; \
+		done; \
+	done; \
 	for n in /etc/nginx; do \
 		if grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel.service $(UNIT_DIR)/saopanel-tiny.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
 			echo "units-check: the panel must not write $$n (site includes belong to the agent)"; bad=1; \
-		fi; \
-		if ! grep -hE '^ReadWritePaths=' $(UNIT_DIR)/saopanel-agent.service | grep -qE '(^|[[:space:]])-?'"$$n"'([[:space:]]|$$)'; then \
-			echo "units-check: the agent needs $$n to write site config"; bad=1; \
 		fi; \
 	done; \
 	./scripts/gen-units.sh "$$tmp" >/dev/null; \

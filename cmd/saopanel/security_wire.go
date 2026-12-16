@@ -11,7 +11,6 @@ import (
 	aipkg "saopanel/internal/modules/ai"
 	monitorpkg "saopanel/internal/modules/monitor"
 	securitypkg "saopanel/internal/modules/security"
-	systempkg "saopanel/internal/modules/system"
 )
 
 func buildSecurityAwareModules(b *boot, c *core) (*registry.Registry, aipkg.Deps, *sse.Hub, error) {
@@ -39,15 +38,9 @@ func wireSecurityNode(reg *registry.Registry, hub *nodehub.Hub) {
 	m.SetAgent(hub)
 }
 
-// wireOperationsNode gives WP1's host operations modules the node link. It is
-// called from the existing hand-over path so serve.go keeps its lifecycle-only
-// role.
+// wireOperationsNode gives the monitor module the node link. It is called from
+// the existing hand-over path so serve.go keeps its lifecycle-only role.
 func wireOperationsNode(reg *registry.Registry, hub *nodehub.Hub) {
-	if mod, ok := reg.Get(systempkg.Name); ok {
-		if m, ok := mod.(*systempkg.Module); ok {
-			m.SetAgent(hub)
-		}
-	}
 	if mod, ok := reg.Get(monitorpkg.Name); ok {
 		if m, ok := mod.(*monitorpkg.Module); ok {
 			m.SetNodes(hub)

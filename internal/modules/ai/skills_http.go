@@ -2,6 +2,7 @@ package ai
 
 import (
 	"net/http"
+	"strings"
 
 	"saopanel/internal/ai/skills"
 )
@@ -15,7 +16,7 @@ func (m *Module) handleSkillsList(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "skills_read_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"skills": list})
+	writeJSON(w, http.StatusOK, map[string]any{"skills": m.expandSkillTools(list)})
 }
 
 func (m *Module) handleSkillsSave(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,42 @@ func (m *Module) handleSkillsSave(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "skills_invalid", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"skills": list})
+	writeJSON(w, http.StatusOK, map[string]any{"skills": m.expandSkillTools(list)})
+}
+
+// expandSkillTools replaces a scenario's glob patterns with the concrete tool
+// names the registry actually publishes, so the skills page answers "which
+// permissions does this scenario need" instead of echoing "site.*". A pattern
+// that matches nothing is kept: it documents an intent the model must not see.
+func (m *Module) expandSkillTools(list []skills.Skill) []skills.Skill {
+	if m.reg == nil {
+		return list
+	}
+	names := m.reg.ToolNames()
+	for i := range list {
+		list[i].Tools = expandPatterns(list[i].Tools, names)
+	}
+	return list
+}
+
+// expandPatterns resolves one scenario's patterns against the live names.
+func expandPatterns(patterns, names []string) []string {
+	expanded := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		matched := false
+		if strings.HasSuffix(pattern, "*") {
+			for _, name := range names {
+				if strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")) {
+					expanded = append(expanded, name)
+					matched = true
+				}
+			}
+		}
+		if !matched {
+			expanded = append(expanded, pattern)
+		}
+	}
+	return expanded
 }
 
 func (m *Module) skillsReady(w http.ResponseWriter) bool {

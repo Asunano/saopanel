@@ -21,10 +21,10 @@ const (
 )
 
 // csrfMiddleware enforces double-submit CSRF for every unsafe cookie request.
-// The two exceptions are deliberate and narrow: /agent is authenticated by a
-// node bearer token, and phpMyAdmin has its own anti-CSRF tokens (the panel
-// proxy must not break that application). Entrance form posts carry their own
-// HMAC token and are handled before the SPA.
+// The exceptions are deliberate and narrow: /agent and /mcp authenticate with
+// a bearer credential, phpMyAdmin has its own anti-CSRF tokens, entrance form
+// posts carry a path-derived HMAC token, and the token reset endpoint has no
+// ambient session at all (the body token is the credential).
 func (o Options) csrfMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o.DevMode || csrfSafeMethod(r.Method) || o.csrfExempt(r) {
@@ -62,7 +62,13 @@ func csrfSafeMethod(method string) bool {
 
 func (o Options) csrfExempt(r *http.Request) bool {
 	switch r.URL.Path {
-	case "/healthz", "/api/health", "/agent":
+	case "/healthz", "/api/health", "/agent", "/agent/tunnel":
+		return true
+	case "/api/auth/password/reset":
+		// The token in the body is the only credential: this endpoint reads no
+		// session cookie, so a cross-site form has nothing to ride on and a
+		// 256-bit single-use token is not guessable. The entrance form posts to
+		// the gate path instead and keeps its own HMAC CSRF token.
 		return true
 	}
 	// /mcp authenticates script keys with a Bearer header and sessions with a

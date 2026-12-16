@@ -1,0 +1,360 @@
+/*
+ * Arco owns the surfaces: the target row is the shared Toolbar, the workspace
+ * and the sidebar are UiCard, so this file has no card skin (border, radius,
+ * background) and no button/tag/select skin. What is left is what Arco does
+ * not ship — the terminal's own dark palette and monospace grid, the
+ * fullscreen host, the two-pane layout, the phone drawer and its one fade, and
+ * the safe-area padding.
+ */
+
+.target-label {
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+}
+
+.target-field {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.target-field > * {
+  width: 100%;
+  min-width: 0;
+}
+
+.target-kind {
+  width: var(--size-160);
+}
+
+.target-value {
+  flex: 1 1 var(--size-240);
+  min-width: var(--size-240);
+}
+
+.target-error {
+  min-width: 0;
+  color: rgb(var(--danger-6));
+  font-size: var(--fs-hint);
+  overflow-wrap: anywhere;
+}
+
+.terminal-toolbar-end,
+.terminal-toolbar-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-8);
+}
+
+/* The risk notice is Arco's warning alert; these rules only choose the sentence
+   that survives at each width. */
+.risk-bar {
+  flex: 0 0 auto;
+}
+
+.risk-short {
+  display: none;
+}
+
+.risk-hint {
+  margin-left: var(--sp-8);
+  color: var(--color-text-3);
+}
+
+.connection-issue {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+}
+
+.connection-issue.danger {
+  color: rgb(var(--danger-6));
+}
+
+.terminal-workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  gap: var(--sp-12);
+}
+
+/* The card is both the flex column and the fullscreen host; the border, radius
+   and background around it are Arco's. */
+.terminal-surface {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.terminal-surface:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+
+/* A hairline under the session metadata: a divider between two rows inside one
+   card, not a second bordered box. */
+.terminal-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8) var(--sp-12);
+  padding: var(--sp-8) var(--sp-12);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.terminal-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: var(--fs-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+/* The terminal's own palette and grid: a shell is not a page surface, and no
+   theme token describes a 24-bit terminal. */
+.terminal-frame {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: #0b1020;
+  cursor: text;
+}
+
+.terminal-output {
+  height: 100%;
+  margin: 0;
+  padding: var(--sp-12);
+  overflow: auto;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.terminal-keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.terminal-side {
+  display: flex;
+  width: var(--size-320);
+  min-height: 0;
+  flex: 0 0 var(--size-320);
+  flex-direction: column;
+}
+
+.side-card {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.side-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-12);
+}
+
+.side-jump-group {
+  display: none;
+}
+
+.terminal-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-console);
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+}
+
+.drawer-panel {
+  position: relative;
+  z-index: var(--z-raised);
+  display: flex;
+  width: min(380px, 100%);
+  height: 100%;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
+  box-shadow: var(--shadow-overlay);
+}
+
+/*
+ * Arco has no drawer component here, so this page's one overlay carries its own
+ * fade: the mask blurs in and the panel slides from the edge it is docked to.
+ * Reduced motion keeps the drawer and removes the movement and the blur.
+ */
+.drawer-enter-active,
+.drawer-leave-active {
+  transition: opacity 0.16s ease;
+}
+
+.drawer-enter-active .drawer-panel,
+.drawer-leave-active .drawer-panel {
+  transition: transform 0.18s ease;
+}
+
+.drawer-enter-from,
+.drawer-leave-to {
+  opacity: 0;
+}
+
+.drawer-enter-from .drawer-panel,
+.drawer-leave-to .drawer-panel {
+  transform: translateX(100%);
+}
+
+.drawer-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-12) var(--sp-16);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.drawer-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: var(--sp-12);
+  padding-bottom: calc(var(--sp-12) + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 1100px) {
+  .terminal-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .terminal-toolbar :deep(.ui-toolbar-start),
+  .terminal-toolbar :deep(.ui-toolbar-end) {
+    grid-column: 1;
+  }
+
+  .terminal-toolbar :deep(.ui-toolbar-end),
+  .terminal-toolbar-end,
+  .terminal-toolbar-actions {
+    justify-content: flex-start;
+  }
+
+  .terminal-side {
+    display: none;
+  }
+
+  .side-jump {
+    display: inline-flex;
+  }
+
+  .side-jump-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--sp-8);
+  }
+}
+
+@media (max-width: 720px) {
+  /* One line on a phone: the full explanation stays in the page copy, so the
+     risk notice does not push the terminal below the fold. */
+  .risk-short {
+    display: inline;
+  }
+
+  .risk-full,
+  .risk-hint {
+    display: none;
+  }
+
+  .terminal-head,
+  .terminal-actions {
+    align-items: flex-start;
+  }
+
+  .terminal-actions .hint {
+    display: none;
+  }
+
+  .side-jump-group {
+    width: 100%;
+    order: 3;
+  }
+
+  .terminal-drawer {
+    align-items: flex-end;
+  }
+
+  .drawer-enter-from .drawer-panel,
+  .drawer-leave-to .drawer-panel {
+    transform: translateY(100%);
+  }
+
+  .drawer-panel {
+    width: 100%;
+    height: 80dvh;
+    border-left: 0;
+    border-top: 1px solid var(--color-border-2);
+    border-radius: var(--border-radius-large) var(--border-radius-large) 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-backdrop {
+    backdrop-filter: none;
+  }
+
+  .drawer-enter-active,
+  .drawer-leave-active,
+  .drawer-enter-active .drawer-panel,
+  .drawer-leave-active .drawer-panel {
+    transition: none;
+  }
+
+  .drawer-enter-from .drawer-panel,
+  .drawer-leave-to .drawer-panel {
+    transform: none;
+  }
+}

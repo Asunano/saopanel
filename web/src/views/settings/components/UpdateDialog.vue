@@ -7,10 +7,12 @@ import { useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
 import { applyUpdate, checkUpdate, getUpdateSettings, type UpdateStatus } from '../../../api/settings'
 import {
-  StatusTag,
   UiAlert,
   UiButton,
   UiModal,
+  UiSpin,
+  UiTag,
+  statusColor,
   toast,
 } from '../../../components/ui'
 
@@ -170,11 +172,12 @@ watch(
           <span class="label">当前版本</span>
           <strong>v{{ status?.current || '—' }}</strong>
         </div>
-        <StatusTag v-if="status" :tone="tone" :text="stateText" dot />
+        <UiTag v-if="status" size="small" :color="statusColor(tone)">{{ stateText }}</UiTag>
       </div>
 
       <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
-      <p v-else-if="loading" class="meta">正在读取更新状态…</p>
+      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+      <UiSpin v-else-if="loading" tip="正在读取更新状态…" />
       <template v-else-if="status">
         <UiAlert v-if="remoteError" type="warning" title="发布源检查失败">
           {{ remoteError }}
@@ -217,7 +220,8 @@ watch(
           <code>sudo sp update</code>。Docker 部署请拉取新镜像。
         </p>
       </template>
-      <p v-else class="meta">正在读取更新状态…</p>
+      <!-- Same state, reached when no check has ever answered: the tip keeps the sentence. -->
+      <UiSpin v-else tip="正在读取更新状态…" />
     </div>
   </UiModal>
 </template>

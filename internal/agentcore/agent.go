@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"saopanel/internal/core/rt"
+	"saopanel/internal/core/store"
 	"saopanel/internal/firewall"
 	"saopanel/internal/sshdharden"
 	"saopanel/pkg/protocol"
@@ -38,12 +39,13 @@ type DialFunc func(ctx context.Context, url string, hdr http.Header) (*websocket
 
 // Options configures an Agent.
 type Options struct {
-	Server  string // ws:// or wss:// URL of the panel's /agent endpoint
-	Token   string // node token, sent as "Authorization: Bearer …"
-	DataDir string // the agent's own directory: the node id is persisted here
+	Server    string // ws:// or wss:// URL of the panel's /agent endpoint
+	Token     string // node token, sent as "Authorization: Bearer …"
+	TokenFile string // where a panel-issued nct_ credential is persisted, 0600
+	DataDir   string // the agent's own directory: the node id is persisted here
 	// Root is the panel installation root shared with the panel process. It is
-	// where node-level shared data lives (Redis secret, backups), as distinct
-	// from DataDir, which is the agent's private state slot.
+	// where node-level shared data lives (the Redis secret, site/database
+	// backups), as distinct from DataDir, the agent's private state slot.
 	Root      string
 	Logger    *slog.Logger
 	Version   string
@@ -70,6 +72,11 @@ type Options struct {
 	// DockerSocket is the local Docker Engine Unix socket. Empty keeps the
 	// documented default. The socket is configuration, never an API argument.
 	DockerSocket string
+	// DB persists the Compose project -> directory mapping; nil still serves
+	// default directories but refuses a custom one.
+	DB *store.DB
+	// APIAddr is the HTTP API base URL reported in Hello (empty: disabled).
+	APIAddr string
 	// Terminal configures the interactive shell. Zero keeps the defaults:
 	// SAOPANEL_TERMINAL_SHELL (or /bin/bash when present, else /bin/sh),
 	// two sessions per node, ten minutes idle and thirty minutes total.
@@ -100,6 +107,7 @@ type Agent struct {
 	docker    *agentDocker
 
 	sendSeq atomic.Uint64
+	apiAddr atomic.Value // HTTP API base URL, set before Run (SetAPIAddr)
 }
 
 // New prepares an agent. The node id is stable across restarts so the panel
@@ -142,7 +150,7 @@ func New(o Options) (*Agent, error) {
 	if err := site.Prepare(); err != nil {
 		o.Logger.Warn("site log dir", "err", err)
 	}
-	dockerMgr := newAgentDocker(socketOrDefault(o.DockerSocket))
+	dockerMgr := newAgentDockerWithDB(agentRoot(o), socketOrDefault(o.DockerSocket), o.DB)
 	terminals := newTerminalManager(o)
 	// Container terminals attach through the same engine client the docker
 	// module uses; a nil client would refuse container sessions.
@@ -237,10 +245,11 @@ func (a *Agent) session(ctx context.Context) error {
 
 	// 1. Hello, then welcome. Both are written before the pump starts so the
 	// connection has exactly one writer at a time.
-	heartbeat, sampleEvery, err := a.handshake(conn)
+	heartbeat, sampleEvery, credential, err := a.handshake(conn)
 	if err != nil {
 		return err
 	}
+	a.adoptCredential(credential) // an enrollment-issued nct_ for the next dial
 
 	// 2. Full snapshot right after the handshake. On a reconnect this is what
 	// repairs whatever the panel missed while the link was down.
@@ -382,9 +391,6 @@ func (a *Agent) execTool(ctx context.Context, id string, call *protocol.ToolCall
 	if frame, ok := a.execServiceTool(ctx, id, call); ok {
 		return frame
 	}
-	if frame, ok := a.execRuntimeTool(ctx, id, call); ok {
-		return frame
-	}
 	if call.Tool == "host.info" {
 		return hostInfoFrame(id, a.col.Snapshot())
 	}
@@ -392,6 +398,3 @@ func (a *Agent) execTool(ctx context.Context, id string, call *protocol.ToolCall
 		OK: false, Code: "tool_not_found", Msg: "agent does not implement " + call.Tool,
 	}}
 }
-
-// enqueue never blocks: a full queue means the socket is stuck, and dropping a
-// metrics frame is better than stalling the reader.

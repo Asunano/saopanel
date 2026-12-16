@@ -1,69 +1,182 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+// The container log view: a follow stream when the backend serves one, a
+// bounded snapshot when it does not, and the operator controls a daily log
+// session needs (tail, timestamps, pause, clear, download, auto-scroll).
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   describeDockerError,
-  getContainerLogs,
   isDockerPermissionDenied,
   type DockerContainer,
 } from '../../../api/docker'
-import {
-  UiAlert,
-  UiButton,
-  UiEmpty,
-  UiModal,
-  UiSelect,
-  UiTag,
-} from '../../../components/ui'
+import { UiAlert, UiButton, UiEmpty, UiModal, UiSelect, UiSpin, UiTag } from '../../../components/ui'
+import { LogStreamUnsupportedError, useContainerLogs } from '../useContainerLogs'
 
 const props = defineProps<{ container: DockerContainer | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
 
-const tailOptions = [100, 200, 500, 1000].map((value) => ({
+const tailOptions = [100, 200, 500, 1000, 5000].map((value) => ({
   label: `最近 ${value} 行`,
   value,
 }))
 const tail = ref(200)
-const logs = ref('')
-const bytes = ref(0)
-const truncated = ref(false)
-const loading = ref(false)
-const error = ref('')
+const timestamps = ref(false)
+const follow = ref(true)
+const autoScroll = ref(true)
+const fallback = ref(false)
 const denied = ref(false)
-let loadId = 0
+const box = ref<HTMLElement | null>(null)
 
-async function load() {
+const log = useContainerLogs()
+const { lines, state, error, dropped, received, truncated, bytes, cursor, streamSupported } = log
+
+const statusText = computed(() => {
+  switch (state.value) {
+    case 'live':
+      return '实时'
+    case 'connecting':
+      return '连接中'
+    case 'reconnecting':
+      return '重连中'
+    case 'paused':
+      return '已暂停'
+    case 'ended':
+      return '流已结束'
+    case 'snapshot':
+      return '快照'
+    case 'error':
+      return '错误'
+    default:
+      return '未连接'
+  }
+})
+
+const canFollow = computed(() => streamSupported.value)
+
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = box.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+function onScroll() {
+  const el = box.value
+  if (!el) return
+  autoScroll.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+}
+
+function onDenied(e: unknown): void {
+  denied.value = isDockerPermissionDenied(e) || error.value.includes('permission_denied')
+}
+
+async function startFollow(append = false, since?: string): Promise<void> {
   const container = props.container
   if (!container) return
-  const request = ++loadId
-  loading.value = true
-  error.value = ''
   denied.value = false
-  logs.value = ''
-  bytes.value = 0
-  truncated.value = false
   try {
-    const result = await getContainerLogs(container.id, Number(tail.value))
-    if (request !== loadId) return
-    logs.value = result.logs ?? ''
-    bytes.value = result.bytes
-    truncated.value = result.truncated
+    await log.start(container.id, {
+      tail: append ? 0 : Number(tail.value),
+      timestamps: timestamps.value,
+      append,
+      since,
+    })
   } catch (e) {
-    if (request !== loadId) return
-    denied.value = isDockerPermissionDenied(e)
-    error.value = describeDockerError(e)
-  } finally {
-    if (request === loadId) loading.value = false
+    if (e instanceof LogStreamUnsupportedError) {
+      fallback.value = true
+      follow.value = false
+      await log.loadSnapshot(container.id, Number(tail.value), timestamps.value)
+      return
+    }
+    onDenied(e)
+    if (!error.value) error.value = describeDockerError(e)
   }
+}
+
+async function loadSnapshot(): Promise<void> {
+  const container = props.container
+  if (!container) return
+  denied.value = false
+  follow.value = false
+  await log.loadSnapshot(container.id, Number(tail.value), timestamps.value)
+  denied.value = error.value.includes('permission_denied')
+}
+
+function refresh(): void {
+  if (follow.value) void startFollow(false)
+  else void loadSnapshot()
+}
+
+function toggleFollow(): void {
+  if (!canFollow.value) return
+  follow.value = !follow.value
+  denied.value = false
+  if (!follow.value) {
+    log.stop('idle')
+    return
+  }
+  // A kept buffer resumes from its last timestamp; an empty one starts with
+  // the chosen tail. Without a cursor the stream starts at the live edge and
+  // accepts a gap, which is the documented no-duplicate fallback.
+  void startFollow(lines.value.length > 0, lines.value.length ? cursor.value : undefined)
+}
+
+function togglePause(): void {
+  if (state.value === 'paused') {
+    void log.resume()
+    return
+  }
+  if (state.value === 'live' || state.value === 'connecting' || state.value === 'reconnecting') {
+    log.pause()
+    return
+  }
+  void startFollow(false)
+}
+
+function changeTimestamps(): void {
+  timestamps.value = !timestamps.value
+  if (visible.value) refresh()
+}
+
+function changeTail(): void {
+  if (visible.value) refresh()
+}
+
+function onClear(): void {
+  log.clear()
+  denied.value = false
+}
+
+function download(): void {
+  log.download(props.container?.name ?? 'container')
+}
+
+function scrollIfFollowing(): void {
+  if (autoScroll.value) scrollToBottom()
 }
 
 watch(
   [visible, () => props.container?.id],
   ([open]) => {
-    if (!open) return
+    if (!open) {
+      log.stop('idle')
+      return
+    }
     tail.value = 200
-    void load()
+    timestamps.value = false
+    follow.value = true
+    autoScroll.value = true
+    fallback.value = false
+    denied.value = false
+    void startFollow(false)
   },
 )
+// Scroll on every rendered line, not on the buffer length: at the display cap
+// the length stops changing while lines keep arriving.
+watch(received, scrollIfFollowing)
+watch(fallback, (value) => {
+  if (value) autoScroll.value = true
+})
+onBeforeUnmount(() => log.stop('idle'))
 </script>
 
 <template>
@@ -75,11 +188,40 @@ watch(
     @cancel="visible = false"
   >
     <div class="toolbar">
-      <div class="tail-field">
-        <UiSelect v-model="tail" :options="tailOptions" />
+      <div role="group" aria-label="日志行数">
+        <div class="tail-field">
+          <UiSelect v-model="tail" :options="tailOptions" @change="changeTail" />
+        </div>
       </div>
-      <UiButton :loading="loading" @click="load">刷新</UiButton>
-      <span class="hint">stdout + stderr，单次最多 512 KiB；选择行数后点刷新。</span>
+      <UiButton
+        size="small"
+        :aria-pressed="timestamps"
+        @click="changeTimestamps"
+      >
+        时间戳{{ timestamps ? '开' : '关' }}
+      </UiButton>
+      <UiButton
+        v-if="canFollow"
+        size="small"
+        :aria-pressed="follow"
+        @click="toggleFollow"
+      >
+        {{ follow ? '实时跟随' : '已关闭跟随' }}
+      </UiButton>
+      <UiButton
+        v-if="canFollow && follow"
+        size="small"
+        :disabled="state === 'error'"
+        @click="togglePause"
+      >
+        {{ state === 'paused' ? '继续' : '暂停' }}
+      </UiButton>
+      <UiButton v-if="!follow || state === 'snapshot'" size="small" @click="refresh">刷新</UiButton>
+      <UiButton size="small" :aria-pressed="autoScroll" @click="autoScroll = !autoScroll">
+        自动滚动{{ autoScroll ? '开' : '关' }}
+      </UiButton>
+      <UiButton size="small" :disabled="!lines.length" @click="onClear">清空</UiButton>
+      <UiButton size="small" :disabled="!lines.length" @click="download">下载</UiButton>
     </div>
 
     <UiAlert v-if="denied" type="warning" title="容器不在白名单内">
@@ -92,23 +234,51 @@ watch(
         限制。请管理员在 panel.yaml 加入容器名后重启面板。
       </p>
     </UiAlert>
-    <UiAlert v-else-if="error" type="error" title="读取容器日志失败">
+    <UiAlert v-else-if="error && state === 'error'" type="error" title="读取容器日志失败">
       {{ error }}
       <template #action>
-        <UiButton size="small" @click="load">重试</UiButton>
+        <UiButton size="small" @click="refresh">重试</UiButton>
       </template>
     </UiAlert>
+    <UiAlert v-else-if="fallback" type="warning" title="当前后端不支持实时日志">
+      已切换为快照模式：按所选行数读取一次，可点刷新重新读取；时间戳仍会随快照请求。
+    </UiAlert>
 
-    <div v-if="!denied" class="log-shell">
-      <div v-if="loading" class="loading">正在读取日志…</div>
-      <pre v-else-if="logs">{{ logs }}</pre>
-      <UiEmpty v-else-if="!error" description="这个容器暂时没有日志输出" />
+    <div
+      ref="box"
+      class="log-shell"
+      role="log"
+      aria-live="polite"
+      aria-label="容器日志"
+      tabindex="0"
+      @scroll="onScroll"
+    >
+      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin; the
+           class is the padding it had inside the log box. -->
+      <UiSpin v-if="state === 'connecting' && !lines.length" class="loading" tip="正在读取日志…" />
+      <div
+        v-for="(line, index) in lines"
+        :key="index"
+        :class="['log-line', line.stream]"
+      >
+        <span v-if="line.stream === 'stderr'" class="prefix">stderr</span>
+        <span class="text">{{ line.text }}</span>
+        <span v-if="line.truncated" class="truncated">…[截断]</span>
+      </div>
+      <UiEmpty
+        v-if="!lines.length && state !== 'connecting' && !error"
+        description="这个容器暂时没有日志输出"
+      />
     </div>
 
     <div class="footer">
-      <div class="meta">
-        <UiTag size="small" color="gray">{{ bytes }} bytes</UiTag>
-        <UiTag v-if="truncated" size="small" color="orange">已截断</UiTag>
+      <div class="meta" aria-live="polite">
+        <UiTag size="small" color="gray">{{ bytes }} 字符</UiTag>
+        <UiTag size="small" color="gray">{{ lines.length }} 行</UiTag>
+        <UiTag size="small" :color="state === 'live' ? 'green' : 'gray'">{{ statusText }}</UiTag>
+        <UiTag v-if="dropped" size="small" color="orange">已丢弃较早 {{ dropped }} 行</UiTag>
+        <UiTag v-if="truncated" size="small" color="orange">快照已截断（保留最新）</UiTag>
+        <UiTag v-if="timestamps" size="small" color="blue">时间戳</UiTag>
       </div>
       <UiButton @click="visible = false">关闭</UiButton>
     </div>
@@ -139,19 +309,34 @@ watch(
   min-height: var(--size-240);
   max-height: 56vh;
   overflow: auto;
+  padding: var(--sp-8);
   border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-large);
   background: var(--color-fill-1);
-}
-
-.log-shell pre {
-  margin: 0;
-  padding: var(--sp-12);
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1.6;
+}
+
+.log-line {
+  display: flex;
+  gap: var(--sp-8);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.log-line.stderr {
+  color: rgb(var(--danger-6));
+}
+
+.prefix,
+.truncated {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+}
+
+.text {
+  min-width: 0;
 }
 
 .loading {

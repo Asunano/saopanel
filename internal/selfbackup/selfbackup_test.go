@@ -222,22 +222,60 @@ func TestRunningMarkerBlocksRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	stop, err := MarkRunning(root)
+	stopA, err := MarkRunning(root, "panel-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stop()
+	defer stopA()
+	stopB, err := MarkRunning(root, "panel-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopB()
 	if !Running(root) {
 		t.Fatal("heartbeat did not mark the panel as running")
 	}
-	_, err = Restore(context.Background(), RestoreOptions{
-		From: b.Path, Yes: true,
+
+	// B stops first; A is still live, so restore must still refuse. This is the
+	// shared-root regression: the old single marker was deleted by B's stop.
+	stopB()
+	if !Running(root) {
+		t.Fatal("B's stop cleared A's liveness marker")
+	}
+	if err := restoreFrom(root, dbPath, dir, b.Path, now); err == nil {
+		t.Fatal("restore ran while panel A was still marked running")
+	}
+
+	// The other direction: restart B, stop A, and restore must still refuse.
+	stopB2, err := MarkRunning(root, "panel-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopB2()
+	stopA()
+	if !Running(root) {
+		t.Fatal("A's stop cleared B's liveness marker")
+	}
+	if err := restoreFrom(root, dbPath, dir, b.Path, now); err == nil {
+		t.Fatal("restore ran while panel B was still marked running")
+	}
+
+	stopB2()
+	if Running(root) {
+		t.Fatal("Running = true after both panels stopped")
+	}
+	if err := restoreFrom(root, dbPath, dir, b.Path, now.Add(time.Minute)); err != nil {
+		t.Fatalf("restore after both stopped: %v", err)
+	}
+}
+
+func restoreFrom(root, dbPath, dir, from string, now time.Time) error {
+	_, err := Restore(context.Background(), RestoreOptions{
+		From: from, Yes: true,
 		DBPath: dbPath, StateDir: root, BackupDir: dir,
 		Now: func() time.Time { return now },
 	})
-	if err == nil {
-		t.Fatal("restore ran while the panel was marked running")
-	}
+	return err
 }
 
 func TestRestoreCreatesFreshSecretsDirectory(t *testing.T) {

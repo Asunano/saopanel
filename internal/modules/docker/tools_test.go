@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"saopanel/internal/core/approval"
@@ -79,6 +80,43 @@ func TestDockerToolAdminAndValidation(t *testing.T) {
 	}
 }
 
+// P11 F3: the AI create tool exposes bind_root, forwards it into the spec, and
+// no longer describes a bare mount name as a named volume.
+func TestDockerCreateToolForwardsBindRoot(t *testing.T) {
+	var got protocol.DockerManageRequest
+	agent := &fakeDockerAgent{reply: func(req protocol.DockerManageRequest) (any, error) {
+		got = req
+		return protocol.DockerCreateResult{
+			ID: "new-id", Name: req.Spec.Name, Image: req.Spec.Image, Started: true,
+		}, nil
+	}}
+	m := enabledModule(agent, "web-1")
+	create := findDockerTool(t, m, "docker.create")
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(create.Schema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := schema.Properties["bind_root"]; !ok {
+		t.Fatal("docker.create schema has no bind_root")
+	}
+	if strings.Contains(create.Desc, "命名卷") || !strings.Contains(create.Desc, "bind_root") {
+		t.Fatalf("docker.create description still promises named volumes: %q", create.Desc)
+	}
+	raw := json.RawMessage(`{"image":"nginx:alpine","name":"web-1",` +
+		`"binds":["data:/data"],"bind_root":"/srv/binds/web-1"}`)
+	if err := create.Validate(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create.Call(approval.WithRole(context.Background(), "admin"), raw); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec == nil || got.Spec.BindRoot != "/srv/binds/web-1" {
+		t.Fatalf("forwarded spec = %+v", got.Spec)
+	}
+}
+
 func TestDockerToolAllowsEmptyAIRole(t *testing.T) {
 	agent := &fakeDockerAgent{reply: func(req protocol.DockerManageRequest) (any, error) {
 		switch req.Action {
@@ -123,6 +161,12 @@ func TestDockerToolWriteStillUsesAllowlist(t *testing.T) {
 	_, err := start.Call(ctx, json.RawMessage(`{"id":"db"}`))
 	if codedCode(err) != protocol.CodeDockerNotAllowed {
 		t.Fatalf("allowlist = %v", err)
+	}
+	// The detail is a container read too: the tool must not describe a
+	// container this panel does not manage.
+	inspect := findDockerTool(t, m, "docker.inspect")
+	if _, err := inspect.Call(ctx, json.RawMessage(`{"id":"db"}`)); codedCode(err) != protocol.CodeDockerNotAllowed {
+		t.Fatalf("inspect allowlist = %v", err)
 	}
 }
 

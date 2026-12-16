@@ -7,8 +7,12 @@
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#ffffff" />
     <title>saopanel</title>
-    <script type="module" crossorigin src="/assets/index-Du5OvZHg.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/style-Cwg0TyOk.css">
+    <!-- Theme before the skeleton, so a dark session never paints a light
+         frame. Blocking on purpose; an external file because the CSP is
+         `script-src 'self'` (internal/api/middleware.go). -->
+    <script src="/boot-theme.js"></script>
+    <script type="module" crossorigin src="/assets/index-CRcYcjAF.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/style-BYRIUR1-.css">
   </head>
   <body>
     <div id="boot" class="boot" role="status" aria-live="polite">
@@ -114,6 +118,40 @@
       @media (prefers-reduced-motion: reduce) {
         .boot { transition: none; }
         .boot-bar span { animation: none; width: 100%; }
+      }
+      /* Dark is keyed on <html>, not <body>: /boot-theme.js runs in <head>,
+         before <body> exists, and src/theme.ts keeps the attribute in step
+         afterwards. The values are Arco's own dark palette (bg-1, bg-2, bg-3,
+         primary-6/5) so the skeleton and the app behind it share one canvas. */
+      html[arco-theme='dark'] .boot {
+        background: #17171a;
+        color: #e5e6eb;
+      }
+      html[arco-theme='dark'] .boot-mark,
+      html[arco-theme='dark'] .boot-bar span {
+        background: #3c7eff;
+      }
+      html[arco-theme='dark'] .boot-bar {
+        background: #2a2a2b;
+      }
+      html[arco-theme='dark'] .boot-hint {
+        color: #9e9e9e;
+      }
+      html[arco-theme='dark'] .boot-actions a {
+        border-color: rgba(255, 255, 255, 0.26);
+        background: #232324;
+        color: #e5e6eb;
+      }
+      html[arco-theme='dark'] .boot-actions a:hover {
+        border-color: #3c7eff;
+        color: #3c7eff;
+      }
+      html[arco-theme='dark'] .boot-actions button {
+        border-color: #3c7eff;
+        background: #3c7eff;
+      }
+      html[arco-theme='dark'] .boot-actions button:hover {
+        background: #4080ff;
       }
     </style>
   </body>

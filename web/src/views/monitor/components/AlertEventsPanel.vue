@@ -10,7 +10,6 @@ import {
 import {
   EmptyState,
   RowActions,
-  StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
@@ -19,10 +18,14 @@ import {
   UiInput,
   UiSelect,
   UiTable,
+  UiTag,
+  statusColor,
   toast,
   type RowActionItem,
   type StatusTone,
 } from '../../../components/ui'
+import { useNarrow } from '../../../composables/useNarrow'
+import { metricLabels, operatorLabels, severityLabels } from '../labels'
 
 const props = defineProps<{ refreshKey: number }>()
 const events = ref<AlertEvent[]>([])
@@ -48,7 +51,7 @@ const severityOptions = [
   { label: '警告', value: 'warning' },
   { label: '提示', value: 'info' },
 ]
-const columns = [
+const desktopColumns = [
   { title: '时间', dataIndex: 'started_at', slotName: 'time', width: 170 },
   { title: '规则 / 节点', dataIndex: 'rule_name', slotName: 'rule' },
   { title: '值 / 条件', dataIndex: 'value', slotName: 'value', width: 180 },
@@ -56,16 +59,16 @@ const columns = [
   { title: '状态', dataIndex: 'status', slotName: 'status', width: 110 },
   { title: '操作', slotName: 'actions', width: 100 },
 ]
-const metricLabels: Record<string, string> = {
-  cpu: 'CPU',
-  mem: '内存',
-  disk: '根盘',
-  load1: '负载 1m',
-  load5: '负载 5m',
-  load15: '负载 15m',
-}
-const operatorLabels: Record<string, string> = { gt: '>', gte: '>=', lt: '<', lte: '<=' }
-const severityLabels: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' }
+const narrow = useNarrow()
+// Phone: time, which rule/node, its state and the ack/close menu.
+const mobileColumns = [
+  { title: '时间', dataIndex: 'started_at', slotName: 'time', width: 108 },
+  { title: '规则 / 节点', dataIndex: 'rule_name', slotName: 'rule' },
+  { title: '状态', dataIndex: 'status', slotName: 'status', width: 76 },
+  { title: '操作', slotName: 'actions', width: 64 },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 900 }))
 const statusLabels: Record<string, string> = {
   firing: '触发中',
   acknowledged: '已确认',
@@ -150,8 +153,10 @@ async function change(event: AlertEvent, action: 'ack' | 'close') {
     toast.success(action === 'ack' ? '告警已确认' : '告警已关闭')
     await load()
   } catch (e) {
-    error.value = describeMonitorError(e)
-    toast.error(error.value)
+    // Acknowledge/close is one click; the panel's `error` is the load state and
+    // must not be flipped by a failed action (it would replace the list with an
+    // error page).
+    toast.error(describeMonitorError(e))
   } finally {
     busy.value = ''
   }
@@ -174,11 +179,15 @@ watch(() => props.refreshKey, load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="告警事件">
+  <UiCard title="告警事件">
     <Toolbar>
       <template #start>
-        <UiSelect v-model="status" class="status-filter" :options="statusOptions" />
-        <UiSelect v-model="severity" class="severity-filter" :options="severityOptions" />
+        <div class="status-filter" role="group" aria-label="告警状态筛选">
+          <UiSelect v-model="status" :options="statusOptions" />
+        </div>
+        <div class="severity-filter" role="group" aria-label="告警级别筛选">
+          <UiSelect v-model="severity" :options="severityOptions" />
+        </div>
       </template>
       <template #context>
         <span class="hint">{{ filtered.length }} / {{ events.length }} 条 · 最多读取最近 500 条</span>
@@ -201,9 +210,10 @@ watch(() => props.refreshKey, load)
         :data="paged"
         :columns="columns"
         :pagination="false"
-        :scroll="{ x: '100%', minWidth: 900 }"
+        :scroll="scroll"
         row-key="id"
         :loading="loading"
+        stripe
       >
         <template #time="{ record }">
           <span class="mono">{{ time(record.started_at) }}</span>
@@ -223,10 +233,14 @@ watch(() => props.refreshKey, load)
           </span>
         </template>
         <template #severity="{ record }">
-          <StatusTag :tone="severityTone(record.severity)" :text="severityLabels[record.severity] ?? record.severity" />
+          <UiTag size="small" :color="statusColor(severityTone(record.severity))">
+            {{ severityLabels[record.severity] ?? record.severity }}
+          </UiTag>
         </template>
         <template #status="{ record }">
-          <StatusTag :tone="statusTone(record.status)" :text="statusLabels[record.status] ?? record.status" dot />
+          <UiTag size="small" :color="statusColor(statusTone(record.status))">
+            {{ statusLabels[record.status] ?? record.status }}
+          </UiTag>
         </template>
         <template #actions="{ record }">
           <RowActions
@@ -286,18 +300,11 @@ watch(() => props.refreshKey, load)
   gap: var(--sp-4);
 }
 
-.mono {
-  font-family: var(--font-mono);
-}
 
 .block {
   display: block;
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 
 @media (max-width: 720px) {
   .status-filter,

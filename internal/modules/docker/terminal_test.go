@@ -1,11 +1,13 @@
 package docker
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"saopanel/internal/dockerctl"
 	"saopanel/pkg/protocol"
 )
 
@@ -82,5 +84,26 @@ func TestDockerContainerTerminalRequiresRunning(t *testing.T) {
 		`{"shell":"sh"}`, true))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("stopped container = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// AuthorizeContainer is the terminal socket's re-check; it must apply the same
+// allowedDetail rule the minting path used, including the disabled module.
+func TestAuthorizeContainerFollowsAllowlist(t *testing.T) {
+	m := enabledModule(runningAgent(), "web")
+	if err := m.AuthorizeContainer(context.Background(), "web"); err != nil {
+		t.Fatalf("allowlisted container = %v", err)
+	}
+	err := m.AuthorizeContainer(context.Background(), "other")
+	if code := dockerctl.CodeOf(err); code != protocol.CodeDockerNotAllowed {
+		t.Fatalf("outside allowlist = %v / %q", err, code)
+	}
+}
+
+func TestAuthorizeContainerRefusesDisabledModule(t *testing.T) {
+	m := New(Deps{})
+	err := m.AuthorizeContainer(context.Background(), "web")
+	if code := dockerctl.CodeOf(err); code != protocol.CodeDockerDisabled {
+		t.Fatalf("disabled = %v / %q", err, code)
 	}
 }

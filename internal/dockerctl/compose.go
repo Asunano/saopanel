@@ -47,8 +47,12 @@ func groupCompose(containers []protocol.DockerContainer) protocol.DockerComposeL
 		} else {
 			p.ContainersStopped++
 		}
+		if ctr.Created > 0 && (p.Created == 0 || ctr.Created < p.Created) {
+			p.Created = ctr.Created
+		}
 		p.Containers = append(p.Containers, protocol.DockerComposeContainer{
 			ID: ctr.ID, Name: ctr.Name, Service: ctr.ComposeService, State: ctr.State,
+			Health: ctr.Health, Ports: ctr.Ports,
 			Managed: ctr.Managed, AppID: ctr.AppID,
 		})
 	}

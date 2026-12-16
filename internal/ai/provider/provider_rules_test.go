@@ -202,7 +202,6 @@ func TestTrailingSlashLegacyRowIsClosedInPlace(t *testing.T) {
 	}
 }
 
-
 // seedLegacyRow writes the two new tables the way the 0040 migration does: one
 // channel per endpoint, one model under it. The old ai_providers table is no
 // longer read, so a legacy-row test seeds these instead.

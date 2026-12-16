@@ -120,7 +120,7 @@ onMounted(load)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="入口门禁">
+  <UiCard title="入口门禁">
     <template #extra>
       <UiTag v-if="info" :color="info.enabled ? 'green' : 'orange'" size="small">
         {{ info.enabled ? '已开启' : '已关闭' }}
@@ -166,9 +166,9 @@ onMounted(load)
           </UiFormItem>
 
           <UiFormItem label="说明">
-            <p class="hint">
+            <div class="hint">
               入口路径只挡机会型扫描，<strong>不是认证</strong>。密码、登录限流与两步验证一个都不能少。
-            </p>
+            </div>
           </UiFormItem>
 
           <UiAlert v-if="info && !info.enabled" type="warning" title="门禁已关闭：/ 直接可用">
@@ -240,15 +240,13 @@ onMounted(load)
   max-width: var(--page-form);
 }
 
+/* The summary is a plain column inside the card: the card is the only surface,
+   so the aside does not paint a second one. */
 .entrance-aside {
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
   min-width: 0;
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
 .aside-head {
@@ -291,8 +289,6 @@ onMounted(load)
 
 .aside-note {
   margin: 0;
-  padding-top: var(--sp-12);
-  border-top: 1px solid var(--color-border-2);
   color: var(--color-text-3);
   font-size: var(--fs-hint);
   line-height: 1.6;
@@ -305,12 +301,6 @@ onMounted(load)
 .url-input {
   min-width: 0;
   flex: 1;
-}
-
-.hint {
-  margin: 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 @media (max-width: 1080px) {

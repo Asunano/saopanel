@@ -60,6 +60,10 @@ type User struct {
 	APIKey bool `json:"-"`
 	// KeyName is the display name of the key behind an API-key principal.
 	KeyName string `json:"-"`
+	// MustChangePassword is set by an administrator reset or the root recovery
+	// CLI. Login still succeeds, but the session may only read itself, log out
+	// and set a new password until the flag is cleared.
+	MustChangePassword bool `json:"must_change_password,omitempty"`
 }
 
 // Service is the auth entry point. It is safe for concurrent use.
@@ -162,10 +166,11 @@ func (s *Service) Session(ctx context.Context, token string) (User, bool, error)
 	)
 	err := s.db.QueryRowContext(ctx, `
 		SELECT u.id, u.username, u.role, u.scopes_json, u.disabled,
-		       s.expires_at, s.last_seen, s.restricted
+		       u.must_change_password <> 0, s.expires_at, s.last_seen, s.restricted
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?`, hashToken(token)).
-		Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled, &expiresAt, &lastSeen, &restricted)
+		Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled, &u.MustChangePassword,
+			&expiresAt, &lastSeen, &restricted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
 	}

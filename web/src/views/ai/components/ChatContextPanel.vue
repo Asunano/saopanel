@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { StatusTag } from '../../../components/ui'
+import { UiTag, statusColor } from '../../../components/ui'
 import type { ChatItem, PendingApproval } from '../../../composables/useChatStream'
 
 defineProps<{
@@ -40,8 +40,9 @@ function riskText(risk?: string): string {
 </script>
 
 <template>
-  <aside class="context-pane" aria-label="对话上下文">
-    <h2 class="context-title">上下文</h2>
+  <!-- The drawer is the surface and already names the panel, so this pane keeps
+       only the layout: no second card border, background or duplicate title. -->
+  <aside class="context-pane" aria-label="执行面板">
     <dl class="facts">
       <div class="fact">
         <dt>当前模型</dt>
@@ -56,7 +57,7 @@ function riskText(risk?: string): string {
     <section v-if="pending" class="block">
       <div class="block-head">
         <h3>等待审批</h3>
-        <StatusTag tone="warning" text="需人工确认" dot />
+        <UiTag size="small" color="orange">需人工确认</UiTag>
       </div>
       <p class="tool-name"><code>{{ pending.tool }}</code></p>
       <p class="meta">风险：{{ riskText(pending.risk) }}</p>
@@ -68,7 +69,9 @@ function riskText(risk?: string): string {
       <ul class="tool-list">
         <li v-for="tool in tools" :key="tool.id" class="tool-row">
           <code class="tool-name" :title="tool.name">{{ tool.name || '工具调用' }}</code>
-          <StatusTag :tone="statusTone(tool.status)" :text="statusText(tool.status)" />
+          <UiTag size="small" :color="statusColor(statusTone(tool.status))">
+            {{ statusText(tool.status) }}
+          </UiTag>
         </li>
       </ul>
     </section>
@@ -82,18 +85,6 @@ function riskText(risk?: string): string {
   min-height: 0;
   flex-direction: column;
   gap: var(--sp-16);
-  overflow-y: auto;
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
-}
-
-.context-title {
-  margin: 0;
-  color: var(--color-text-1);
-  font-size: var(--fs-section);
-  font-weight: 600;
 }
 
 .facts {

@@ -16,7 +16,8 @@ type Slot struct {
 	// Name is the slot as the document names it ("state", "etc/agent").
 	Name string
 	Path string
-	// Mode is the permission bits the installer sets.
+	// Mode is the permission bits the installer sets, including the setuid,
+	// setgid and sticky bits (Go keeps those in FileMode, above Perm()).
 	Mode os.FileMode
 	// Owner is the account that must own it. Empty means root.
 	Owner string
@@ -33,7 +34,12 @@ func (l Layout) Slots() []Slot {
 	return []Slot{
 		{Name: "bin", Path: l.Bin(), Mode: 0o755},
 		{Name: "etc", Path: l.Etc(), Mode: 0o755},
-		{Name: "etc/agent", Path: l.AgentDir(), Mode: 0o700},
+		// 1770 root:saopanel: the panel enters it for api.token (0640) and to
+		// publish panel_ed25519.pub, and the sticky bit says that is all it may
+		// do — no rename or unlink of the root-owned agent.yaml and token.
+		// An agent-only node keeps the same mode; its group is root, so nothing
+		// outside root gains by it (path-model §4, §9).
+		{Name: "etc/agent", Path: l.AgentDir(), Mode: 0o1770 | os.ModeSticky},
 		{Name: "etc/nginx", Path: l.join("etc", "nginx"), Mode: 0o755},
 		{Name: "share/manifests", Path: l.Manifests(), Mode: 0o755},
 		{Name: "units", Path: l.Units(), Mode: 0o755},
@@ -70,8 +76,11 @@ func (l Layout) Drift() []Drift {
 			out = append(out, Drift{Path: s.Path, Problem: "not a directory"})
 			continue
 		}
-		if got := fi.Mode().Perm(); got != s.Mode.Perm() {
-			out = append(out, Drift{Path: s.Path, Problem: "mode " + modeString(got) + ", want " + modeString(s.Mode)})
+		// The special bits are part of the mode: a 0770 etc/agent without the
+		// sticky bit is a different (weaker) tree than the documented 1770, and
+		// Perm() alone would call them equal.
+		if got := fi.Mode() & modeBits; got != s.Mode&modeBits {
+			out = append(out, Drift{Path: s.Path, Problem: "mode " + modeString(fi.Mode()) + ", want " + modeString(s.Mode)})
 		}
 		if s.Owner == "" {
 			continue
@@ -83,11 +92,31 @@ func (l Layout) Drift() []Drift {
 	return out
 }
 
+// modeBits is what a mode comparison has to look at: the permission bits plus
+// the three special bits, which FileMode keeps outside Perm().
+const modeBits = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+
+// modeString renders a mode the way chmod spells it ("1770", "750", "2770"),
+// with the leading special digit only when one of those bits is set.
 func modeString(m os.FileMode) string {
 	const digits = "01234567"
-	return string([]byte{
-		digits[(m>>6)&7], digits[(m>>3)&7], digits[m&7],
+	lead := 0
+	if m&os.ModeSetuid != 0 {
+		lead |= 4
+	}
+	if m&os.ModeSetgid != 0 {
+		lead |= 2
+	}
+	if m&os.ModeSticky != 0 {
+		lead |= 1
+	}
+	s := string([]byte{
+		digits[(m.Perm()>>6)&7], digits[(m.Perm()>>3)&7], digits[m.Perm()&7],
 	})
+	if lead != 0 {
+		s = string(digits[lead]) + s
+	}
+	return s
 }
 
 // ownerName resolves the file's uid back to a name. A missing account is not a

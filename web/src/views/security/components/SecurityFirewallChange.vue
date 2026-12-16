@@ -13,7 +13,9 @@ import {
   UiDescriptions,
   UiTag,
   reportError,
+  statusColor,
   toast,
+  type StatusTone,
 } from '../../../components/ui'
 
 const props = defineProps<{ change: FirewallChange }>()
@@ -81,11 +83,11 @@ function statusText(value: string) {
   return labels[value] ?? value
 }
 
-function statusColour(value: string) {
-  if (value === 'applied') return 'green'
-  if (value === 'rolled_back' || value === 'failed') return 'red'
-  if (value === 'pending' || value === 'applying') return 'orange'
-  return 'gray'
+function statusTone(value: string): StatusTone {
+  if (value === 'applied') return 'success'
+  if (value === 'rolled_back' || value === 'failed') return 'danger'
+  if (value === 'pending' || value === 'applying') return 'warning'
+  return 'neutral'
 }
 
 async function poll() {
@@ -147,7 +149,9 @@ onBeforeUnmount(() => {
 <template>
   <section class="change">
     <div class="change-head">
-      <UiTag :color="statusColour(change.status)" size="large">{{ statusText(change.status) }}</UiTag>
+      <UiTag size="small" :color="statusColor(statusTone(change.status))">
+        {{ statusText(change.status) }}
+      </UiTag>
       <span v-if="change.status === 'pending'" class="countdown">
         {{ secondsLeft }} 秒内可撤销
       </span>
@@ -173,15 +177,34 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The delayed change is the one surface this page reveals on its own, so it
+   fades in once: a light entry, skipped when the reader asked for less motion. */
 .change {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
   margin-top: var(--sp-12);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
+  padding-top: var(--sp-12);
+  border-top: 1px solid var(--color-border-2);
+  animation: change-in 0.18s ease both;
+}
+
+@keyframes change-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-4));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .change {
+    animation: none;
+  }
 }
 
 .change-head,

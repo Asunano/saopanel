@@ -45,6 +45,86 @@
 - 本产品不通过发行版包管理器分发，布局自成一套（`path-model.md` §1 说明了为什么偏离
   FHS 的 `/var/opt`）。
 
+## Docker 引擎数据（P11）
+
+Docker 的镜像层、容器、命名卷和容器日志是**全局**数据，不属于某个 Compose 项目。
+P11 把 daemon 的 `data-root` 统一到安装根下，面板托管的 Docker 数据因此和面板状态在
+同一棵树里；用户自己的 Compose 文件、绝对 bind、`www/` 和 `data/` 不被搬动。
+
+```text
+/opt/saopanel/docker/
+├── data/                 dockerd data-root（root:root 0700）
+├── compose/<project>/    面板创建的 Compose 项目（0700）
+├── binds/<container>/    单容器默认 bind 根（0755）
+└── backups/compose/      Compose 文件备份（0700）
+```
+
+`/opt/saopanel/docker` 本身是 `0711`（可穿越、不可列目录）：容器里的非 root 用户要能
+穿过它到达 `binds/` 下的挂载点，但站点账号不能枚举项目名。
+
+### 安装器做什么
+
+`install.sh` 每次都创建上面的目录（`--dry-run` 也会打印权限），然后按情况处理
+`/etc/docker/daemon.json`：
+
+| 主机状态 | 行为 |
+|---|---|
+| 没有 Docker，且 `daemon.json` 不存在 | 写入 `"data-root": "<root>/docker/data"`，之后首次启动 dockerd 直接建在新根 |
+| Docker 已安装，但 `/var/lib/docker` 从未初始化 | 写入 `data-root`，没有数据要搬 |
+| 已有 `data-root` = 目标 | 不重写文件，不产生新备份 |
+| 已有 `data-root` = 别的路径（含 `-g` 启动的 daemon） | **不覆盖**，警告并要求人工确认 |
+| 运行中的 daemon 使用 `/var/lib/docker` 且其中已有数据 | **不切换**，提示先跑迁移 runbook |
+| `daemon.json` 不是合法 JSON | **不覆盖**，警告并保留原文件 |
+
+合并规则：只新增或替换 `data-root` 一个键；`registry-mirrors`、`log-driver`、
+`log-opts`、`proxies`、`features` 及未知键原样保留。原文件先备份为
+`daemon.json.bak.<UTC>`（保留 5 份），合并结果重新解析校验后才原子替换。
+合并使用 `python3`，没有时用 `jq`；两者都没有则跳过并提示（安装不会因此失败）。
+
+安装器**不会**启动、重启或停止 dockerd，也**不会**移动 `/var/lib/docker`。
+`--no-docker-data-root` 跳过 daemon.json 写入（目录仍创建）；
+`--force-docker-data-root` 用于迁移 runbook 已复制完数据之后，或明确知道该 Docker
+尚未使用（只有空元数据、没有容器/镜像/卷）时跳过保守检查。
+
+### 独立 helper
+
+```bash
+sudo bash deploy/docker-data-root.sh ensure    # 默认：建目录 + 安全合并
+sudo bash deploy/docker-data-root.sh check     # 打印 configured/running/expected；未生效时退出 3
+sudo bash deploy/docker-data-root.sh layout    # 只建目录
+sudo bash deploy/docker-data-root.sh merge --force   # 显式改 data-root（先备份）
+```
+
+helper 通过 `install.sh` 的库模式复用同一套函数，因此两个文件必须放在同一目录；
+发布包和 `/opt/saopanel/etc/` 都会同时带 `install.sh`、`docker-data-root.sh` 和
+`migrate-docker-data-root.sh`。
+
+### 迁移 runbook（仅维护窗口）
+
+```bash
+sudo bash deploy/migrate-docker-data-root.sh            # 只打印计划并检查磁盘
+sudo bash deploy/migrate-docker-data-root.sh --execute  # 停 panel/agent/容器/dockerd → rsync → 写配置 → 启动验证
+```
+
+前置条件与行为：
+
+- 源 `--source`（默认 `/var/lib/docker`）存在；目标必须为空（`lost+found` 除外）；
+- 目标文件系统剩余空间 ≥ 源大小 + 10% + 64 MiB；
+- 仅在 `--execute` 且 root 下执行；`rsync`、`docker`、`systemctl`、`python3|jq` 缺一即拒绝；
+- 先停 `saopanel-agent`、`saopanel`（只停原本 active 的），再 `docker stop` 全部运行容器，
+  最后停 `docker.socket`/`docker`；
+- `rsync -aHAX --numeric-ids` 保留硬链接、ACL、xattr（overlay2 需要）；
+- 用 helper 备份并合并 `daemon.json`，启动后校验 `DockerRootDir` 及容器/镜像/卷数量与迁移前一致；
+- 任一步失败：恢复迁移前的 `daemon.json`，在旧根上重启 Docker，并重启原本 active 的 panel/agent；
+  旧 `/var/lib/docker` 只读、从未删除，目标副本保留供检查。
+
+迁移成功后旧目录保留一个验收周期，确认面板容器列表、Compose 列表和
+`docker info --format '{{.DockerRootDir}}'` 都正常后再手工删除。Compose 项目文件不变，
+但容器需要重新 `docker compose up -d`（或面板的“保存并启动”）刷新 `working_dir` label。
+
+`--uninstall --purge` 会拒绝删除非空、或正被 dockerd 使用的 `<root>/docker/data`：那里
+可能是整机 Docker 引擎数据。需要停止 Docker 并人工移走后才能 purge。
+
 ## 容器
 
 ```bash
@@ -133,7 +213,8 @@ ALLOW_UNSIGNED=1 make release VERSION=0.1.0-dev
 （`GOOS=linux`、`GOARCH`、`CGO_ENABLED=0`，armv7 还要求 `GOARM=7`）。失败即 release
 失败。这里只证明产物格式正确，**未在本机执行 arm64/armv7**，不能替代真实设备/qemu smoke。
 
-包内是平铺的二进制 + `install.sh` + `config.example.yaml` + `systemd/`，`tar xzf` 后直接
+包内是平铺的二进制 + `install.sh` + `sp` + `docker-data-root.sh` +
+`migrate-docker-data-root.sh` + `config.example.yaml` + `systemd/`，`tar xzf` 后直接
 `sudo bash install.sh --offline ./saopanel_v0.1.0_linux_amd64.tar.gz`。`--offline` 也接受
 一个发布目录（例如 `dist/mirror/stable`），会按当前架构和 `latest.txt` 选包。
 带 `--pubkey` 时离线安装同样强制校验 `SHA256SUMS.sig`；目录里若有 `latest.txt`，它的
@@ -212,9 +293,13 @@ OpenSSL 会直接拒绝安装。`--offline` 目录复用同一顺序，只是文
 ```bash
 bash tests/release-signature-test.sh
 bash tests/installer-downgrade-test.sh
+bash tests/docker-data-root-test.sh
 # 临时生成 Ed25519 key；覆盖 PEM/DER/B64 key、原始/DER/PEM 公钥、
 # 正向签名、篡改文件、坏签名、缺签名、错公钥，以及安装器的真实验签函数。
 # 第二个脚本覆盖版本比较、降级门禁、数据库备份保留 5 份、离线验签/UNSIGNED 边界。
+# 第三个脚本覆盖 daemon.json 合并/备份/幂等/非法 JSON、Docker 目录权限、
+# ensure/check、--purge 保护和迁移 runbook 的 plan/拒绝条件；不需要 root、
+# 不改 /etc/docker、不启动 Docker。有 shellcheck 时会额外跑 shellcheck。
 
 bash scripts/verify-release.sh --pubkey "$PUBKEY" \
   dist/latest.txt dist/SHA256SUMS
@@ -230,6 +315,8 @@ bash scripts/verify-release.sh --pubkey "$PUBKEY" \
 `systemd/*.service` 由 `make units` 从 `install.sh` 的模板生成，`make units-check`（在 `make ci` 里）保证不漂移。
 安装器把它们写到 `/opt/saopanel/units/`，`/etc/systemd/system/saopanel-*.service` 只是软链。
 穹顶数值（MemoryHigh/Max、TasksMax、LimitNOFILE、CPUQuota）见 `systemd/README.md`。
+其中 agent 单元不设内存/TasksMax 上限（root shell 与主机同量级），只保留
+CPUQuota/IOWeight/LimitNOFILE；面板单元的上限不变。
 
 ## 尚未在真机验证
 

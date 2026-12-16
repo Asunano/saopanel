@@ -7,22 +7,12 @@ package docker
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"path/filepath"
 	"strings"
 
-	"saopanel/internal/archive"
 	"saopanel/internal/dockerctl"
 	"saopanel/pkg/protocol"
 )
-
-// MaxImageArchive bounds one uploaded or exported archive.
-const MaxImageArchive = 4 << 30
-
-func (m *Module) imageInbox() string {
-	return filepath.Join(m.deps.Root, "state", "images", "inbox")
-}
 
 func (m *Module) imageExports() string {
 	return filepath.Join(m.deps.Root, "state", "images", "exports")
@@ -139,19 +129,6 @@ func (m *Module) cancelBuild(ctx context.Context) (protocol.DockerBuildProgress,
 		return protocol.DockerBuildProgress{}, err
 	}
 	return decodeAgent[protocol.DockerBuildProgress](raw, "镜像构建进度")
-}
-
-// receiveUpload stages one request body in the inbox and returns its path.
-func (m *Module) receiveUpload(w http.ResponseWriter, r *http.Request, suffix string) (string, int64, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, MaxImageArchive)
-	path, n, err := archive.Stage(m.imageInbox(), r.Body, suffix, MaxImageArchive)
-	if err != nil {
-		if errors.Is(err, archive.ErrUploadTooLarge) {
-			return "", 0, dockerctl.Coded(protocol.CodeDockerRequestInvalid, "上传超过 4 GiB")
-		}
-		return "", 0, dockerctl.Coded(protocol.CodeDockerError, "上传失败："+err.Error())
-	}
-	return path, n, nil
 }
 
 // exportPath resolves a download name inside the export directory.

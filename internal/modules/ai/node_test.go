@@ -31,7 +31,7 @@ func (l *nodeLoop) Turn(ctx context.Context, sessionID string, _ ailp.TurnInput,
 	return ailp.TurnResult{SessionID: sessionID}, nil
 }
 
-func (*nodeLoop) Resume(context.Context, string, string, ailp.Emitter) (ailp.TurnResult, error) {
+func (*nodeLoop) Resume(context.Context, string, string, string, ailp.Emitter) (ailp.TurnResult, error) {
 	return ailp.TurnResult{}, nil
 }
 

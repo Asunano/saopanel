@@ -47,9 +47,11 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (LoginResult, error)
 		disabled int
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, password_hash, scopes_json, disabled
+		`SELECT id, username, role, password_hash, scopes_json, disabled,
+		        must_change_password <> 0
 		 FROM users WHERE username = ?`,
-		strings.TrimSpace(in.Username)).Scan(&u.ID, &u.Username, &u.Role, &hash, &scopes, &disabled)
+		strings.TrimSpace(in.Username)).Scan(&u.ID, &u.Username, &u.Role, &hash, &scopes,
+		&disabled, &u.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Spend the same time as a real verification so the response time
 		// does not reveal whether the username exists.
@@ -119,8 +121,9 @@ func (s *Service) LoginSecondFactor(ctx context.Context, challenge, code, ip, ua
 		disabled int
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, scopes_json, disabled FROM users WHERE id = ?`, pending.userID).
-		Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled)
+		`SELECT id, username, role, scopes_json, disabled, must_change_password <> 0
+		 FROM users WHERE id = ?`, pending.userID).
+		Scan(&u.ID, &u.Username, &u.Role, &scopes, &disabled, &u.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.challenges.drop(challenge)
 		s.auditLoginFailed(ctx, pending.username, ip, "bad_challenge")

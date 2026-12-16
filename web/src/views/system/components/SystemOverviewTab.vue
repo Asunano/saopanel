@@ -74,20 +74,18 @@ watch(() => props.refreshKey, refresh)
     {{ nodesError }}
   </UiAlert>
 
-  <div class="overview-top">
-    <UiCard :bordered="false" title="面板信息">
-      <div class="panel-head">
-        <UiTag :color="healthColour" size="small">{{ healthStatus }}</UiTag>
-        <span class="hint">数据来自 /api/health · 最后刷新 {{ refreshedAt || '—' }}</span>
-      </div>
-      <UiDescriptions
-        :data="panelFacts"
-        :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }"
-      />
-    </UiCard>
-  </div>
+  <UiCard title="面板信息">
+    <div class="panel-head">
+      <UiTag :color="healthColour" size="small">{{ healthStatus }}</UiTag>
+      <span class="hint">数据来自 /api/health · 最后刷新 {{ refreshedAt || '—' }}</span>
+    </div>
+    <UiDescriptions
+      :data="panelFacts"
+      :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }"
+    />
+  </UiCard>
 
-  <UiCard :bordered="false" title="节点快照">
+  <UiCard title="节点快照">
     <div v-if="nodes.length > 1" class="node-tabs">
       <UiButton
         v-for="node in nodes"
@@ -106,35 +104,12 @@ watch(() => props.refreshKey, refresh)
 </template>
 
 <style scoped>
-.overview-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-16);
-  align-items: start;
-}
-
 .panel-head,
 .node-tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-}
-
-.panel-head {
   margin-bottom: var(--sp-12);
-}
-
-.node-tabs {
-  margin-bottom: var(--sp-12);
-}
-
-.spacer {
-  flex: 1 1 auto;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 </style>

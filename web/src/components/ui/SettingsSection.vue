@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // A setting domain owns one save boundary. Dirty state and the footer travel
 // together so a page cannot silently save one field while leaving another.
-import StatusTag from './StatusTag.vue'
 import UiButton from './UiButton.vue'
+import UiCard from './UiCard.vue'
+import UiTag from './UiTag.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -38,13 +39,13 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <section class="ui-settings-section">
+  <UiCard class="ui-settings-section" flush>
     <header class="ui-settings-head" :class="{ 'is-danger': headerTone === 'danger' }">
       <div>
         <h2 class="ui-settings-title">{{ title }}</h2>
         <p v-if="description" class="ui-settings-desc">{{ description }}</p>
       </div>
-      <StatusTag v-if="dirty" tone="warning" text="未保存" dot />
+      <UiTag v-if="dirty" size="small" color="orange">未保存</UiTag>
       <slot name="header" />
     </header>
     <div class="ui-settings-body">
@@ -74,16 +75,16 @@ const emit = defineEmits<{
         </slot>
       </div>
     </footer>
-  </section>
+  </UiCard>
 </template>
 
 <style scoped>
+/* The surface is Arco's card (UiCard, flush): bg-2, the library's own border
+   and radius, no shadow of ours. Only the box that has to clip the tinted
+   header is left here, plus the section's own header/body/savebar geometry. */
 .ui-settings-section {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
 .ui-settings-head {

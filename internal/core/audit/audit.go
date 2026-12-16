@@ -34,9 +34,19 @@ type Event struct {
 	Path       string    `json:"path,omitempty"`
 	SHA256     string    `json:"sha256,omitempty"`
 	ApprovalID string    `json:"approval_id,omitempty"`
-	SessionID  string    `json:"session_id,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	Tokens     int       `json:"tokens,omitempty"`
+	// ApprovalJTI is the jti of the approval token a write consumed. It is the
+	// only link from a row back to the local approval_consumed record: one
+	// approval may be retried with a new jti, so approval_id alone cannot say
+	// which token was spent. Empty means no approval was needed.
+	ApprovalJTI string `json:"approval_jti,omitempty"`
+	// RequestID joins a row to the request that produced it, which is how a
+	// panel trace and one node chain row are matched without guessing by
+	// timestamp. The sinks that own the columns (NodeSink) store it as a field,
+	// so Extra must not repeat it.
+	RequestID string `json:"request_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Tokens    int    `json:"tokens,omitempty"`
 	// Extra carries the event-specific leftovers (path_before, bytes, cause…).
 	// Secret-looking keys are redacted before they are written.
 	Extra map[string]any `json:"extra,omitempty"`
@@ -121,6 +131,10 @@ func (e Event) fields() []field {
 		{"path", e.Path},
 		{"sha256", e.SHA256},
 		{"approval_id", e.ApprovalID},
+		// request_id is a journal attribute like any other. approval_jti is
+		// deliberately absent: it is the token pointer of the chain row and has
+		// no business in a log line a grep, an operator or a log shipper reads.
+		{"request_id", e.RequestID},
 		{"session_id", e.SessionID},
 		{"model", e.Model},
 		{"tokens", e.Tokens},

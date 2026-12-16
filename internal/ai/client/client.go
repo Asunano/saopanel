@@ -108,7 +108,7 @@ type Usage struct {
 
 // Result is what a completed stream produced.
 type Result struct {
-	Content      string
+	Content string
 	// Reasoning is the accumulated thinking stream, already forwarded through
 	// Callbacks.OnReasoning. It is kept here for the assistant history echo.
 	Reasoning    string
@@ -183,20 +183,26 @@ type toolFunction struct {
 	Parameters  json.RawMessage `json:"parameters,omitempty"`
 }
 
+// toolCallDelta is one streamed fragment of a tool call. Index is a pointer
+// because "index absent" and "index 0" are different: several OpenAI-compatible
+// gateways omit the field, and decoding a missing one as 0 merged every call of
+// the turn into the first (see client_parse.go's assembler).
+type toolCallDelta struct {
+	Index    *int   `json:"index"`
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content          string `json:"content"`
-			ReasoningContent string `json:"reasoning_content"`
-			Reasoning        string `json:"reasoning"`
-			ToolCalls        []struct {
-				Index    int    `json:"index"`
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
+			Content          string          `json:"content"`
+			ReasoningContent string          `json:"reasoning_content"`
+			Reasoning        string          `json:"reasoning"`
+			ToolCalls        []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`

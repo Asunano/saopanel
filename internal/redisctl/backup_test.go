@@ -1,8 +1,10 @@
 package redisctl
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,5 +138,63 @@ func TestVerifyBackupChecksMagicAndHash(t *testing.T) {
 	}
 	if _, _, err := VerifyBackup(bad); CodeOf(err) != protocol.CodeRedisBackupFailed {
 		t.Fatalf("bad code = %s", CodeOf(err))
+	}
+}
+
+func TestBackupToUsesSocketAndRdbArgs(t *testing.T) {
+	client, exec, _ := testClient(t, func(args []string) ([]byte, []byte, error) {
+		return nil, nil, nil
+	})
+	path := "/tmp/redis-backup.rdb"
+	if err := client.BackupTo(context.Background(), path); err != nil {
+		t.Fatal(err)
+	}
+	if len(exec.calls) != 1 {
+		t.Fatalf("calls = %+v", exec.calls)
+	}
+	call := exec.calls[0]
+	joined := strings.Join(call.args, "\x00")
+	for _, want := range []string{"-s", client.SocketPath(), "-e", "--no-auth-warning", "--rdb", path} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args = %v, missing %q", call.args, want)
+		}
+	}
+	for _, arg := range call.args {
+		if arg == "-n" {
+			t.Fatalf("backup took a db flag: %v", call.args)
+		}
+	}
+	if !contains(call.env, "REDISCLI_AUTH=s3cr3t") {
+		t.Fatalf("env = %v", call.env)
+	}
+	if strings.Contains(joined, "s3cr3t") {
+		t.Fatal("secret appeared in argv")
+	}
+	if err := client.BackupTo(context.Background(), "  "); CodeOf(err) != protocol.CodeRedisBackupFailed {
+		t.Fatalf("empty path code = %s err=%v", CodeOf(err), err)
+	}
+}
+
+func TestBackupDeleteNameConfirmAndPath(t *testing.T) {
+	dir := t.TempDir()
+	name := "redis-20261201-020304.rdb"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("REDIS0011"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NormalizeBackupDelete(name, "other"); CodeOf(err) != protocol.CodeRedisConfirmInvalid {
+		t.Fatalf("wrong confirm code = %s err=%v", CodeOf(err), err)
+	}
+	if err := NormalizeBackupDelete("../escape.rdb", "../escape.rdb"); CodeOf(err) != protocol.CodeRedisBackupInvalid {
+		t.Fatalf("traversal code = %s", CodeOf(err))
+	}
+	if err := NormalizeBackupDelete(name, name); err != nil {
+		t.Fatalf("valid delete args: %v", err)
+	}
+	if _, err := BackupPath(dir, "../escape.rdb"); CodeOf(err) != protocol.CodeRedisBackupInvalid {
+		t.Fatalf("backup path traversal code = %s", CodeOf(err))
+	}
+	path, err := BackupPath(dir, name)
+	if err != nil || filepath.Dir(path) != filepath.Clean(dir) {
+		t.Fatalf("backup path = %q err=%v", path, err)
 	}
 }

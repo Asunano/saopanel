@@ -21,26 +21,91 @@ async function loadSiteForm() {
   return import(url)
 }
 
-test('the create/edit dialog is a single-page form with a fixed footer', () => {
+test('the create/edit dialog is one page with a runtime row', () => {
   const wizard = read('src/views/site/components/CreateWizard.vue')
   const fields = read('src/views/site/components/SiteFormFields.vue')
+
   assert.doesNotMatch(wizard, /\bsteps?\b|上一步|下一步|确认步骤/)
-  assert.match(wizard, /:width="720"/)
+  assert.match(wizard, /:width="880"/)
+  // The site type is a normal form row, not a modal tab strip: the reference
+  // dialog has no top tabs. It is still one control and one source of truth.
+  assert.doesNotMatch(wizard, /<UiPageTabs/)
+  assert.doesNotMatch(wizard, /aria-label="站点类型"/)
+  assert.doesNotMatch(wizard, /setRuntime/)
+  assert.match(fields, /<UiSelect[\s\S]*?:model-value="model\.runtime"/)
+  assert.match(fields, /@update:model-value="\(v\) => chooseRuntime\(String\(v\)\)"/)
+  assert.match(fields, /RUNTIME_TABS/)
+  assert.match(wizard, /modalStyle/)
+  assert.match(wizard, /title-align="center"/)
+  // The three titles are the form module's, so a test can read them without a
+  // DOM: the strip names the template, the keys stay the API's runtime values.
+  const form = read('src/views/site/components/siteForm.ts')
+  for (const label of ['静态站点', 'PHP 站点', '反向代理']) {
+    assert.match(form, new RegExp(label))
+  }
+  // The optional database branch is a slot in the field order, not a second form.
+  assert.match(wizard, /<template #database>[\s\S]*?<SiteDatabaseFields/)
   assert.match(wizard, /<template #footer>/)
-  assert.match(wizard, /SiteFormFields/)
-  assert.match(wizard, /PreviewDialog/)
-  assert.match(wizard, /预览配置/)
   assert.match(wizard, /saveSite\(payloadFromForm\(form\.value, props\.site\)\)/)
   assert.match(wizard, /previewSite\(payloadFromForm\(form\.value, props\.site\)\)/)
   assert.match(wizard, /emit\('saved', res\.site\)/)
   assert.match(wizard, /if \(closeAfter\) close\(\)/)
-  for (const label of ['域名', '运行环境', '分类', '根目录', 'PHP 版本', '上游地址', '高级设置', '站点标识', '显示名称', '模板版本']) {
-    assert.match(fields, new RegExp(label))
+  // The preview stays, but as the footer's quiet text button: it is not the
+  // primary path any more.
+  assert.match(wizard, /type="text"[\s\S]*?预览配置/)
+  assert.match(wizard, /PreviewDialog/)
+
+  // The type is asked once: no old card group, only the select row.
+  assert.doesNotMatch(fields, /runtime-group/)
+  assert.match(fields, /运行环境/)
+  for (const label of [
+    '域名',
+    '备注',
+    '运行环境',
+    '根目录',
+    '证书',
+    'PHP 版本',
+    '上游地址',
+    '高级设置',
+    '站点标识',
+    '分类',
+    '模板版本',
+  ]) {
+    assert.match(fields, new RegExp(label), `the form must ask ${label}`)
   }
-  assert.match(fields, /<details[^>]*:open="advanced"/)
+  // Label left, control right, one rail width.
+  assert.match(fields, /grid-template-columns:\s*var\(--size-120\)/)
+  assert.match(fields, /默认路径/)
+  // The advanced block is Arco's collapse: its open state is the wrapper's
+  // active-key list, and UiCollapseItem gives the header the Enter/Space a
+  // <summary> answered.
+  assert.match(fields, /<UiCollapse v-model:active-key="advancedKeys" :bordered="false">/)
+  assert.match(fields, /<UiCollapseItem value="advanced">/)
+  assert.doesNotMatch(fields, /<details|<summary/)
   assert.match(fields, /:disabled="isEdit"/)
   assert.match(fields, /@media \(max-width: 640px\)/)
   assert.doesNotMatch(fields, /FTP|一键部署|伪静态|数据库名/)
+})
+
+test('site form fields follow the reference order', () => {
+  const fields = read('src/views/site/components/SiteFormFields.vue')
+  const order = [
+    '域名',
+    '备注',
+    '运行环境',
+    '根目录',
+    '证书',
+    '<slot name="database"',
+    "model.runtime === 'php'",
+    "model.runtime === 'proxy'",
+    '高级设置',
+  ]
+  let cursor = -1
+  for (const marker of order) {
+    const at = fields.indexOf(marker, cursor + 1)
+    assert.ok(at > cursor, `${marker} must come after the previous field`)
+    cursor = at
+  }
 })
 
 test('site categories default, echo on edit, and travel in the payload', async () => {
@@ -119,7 +184,10 @@ test('optional database creation follows the real server API and never hides fai
   assert.match(database, /createServerDatabase\(usedServerId\.value, usedName\.value, usedName\.value\)/)
   assert.match(database, /database_id: database\.value\.id/)
   assert.match(database, /purpose: usedPurpose\.value/)
-  assert.match(apis, /export async function createServerDatabase[\s\S]*?method: 'POST'/)
+  assert.match(
+    apis,
+    /export async function createServerDatabase[\s\S]*?callV1Write<V1Database>\(\s*`\/api\/v1\/database\/servers\/\$\{encodeURIComponent\(id\)\}\/databases`,\s*'POST'/,
+  )
   assert.match(outcome, /站点已创建但数据库失败/)
   assert.match(fields, /model\.category/)
   assert.match(fields, /默认分类/)

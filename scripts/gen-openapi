@@ -1,0 +1,8 @@
+#!/bin/sh
+# Regenerate docs/design/agent-api.openapi.yaml from the route manifest.
+# The manifest (internal/agentcore/routes_manifest.go) is the source of truth:
+# this script only asks the generator to rewrite the file.
+set -eu
+cd "$(dirname "$0")/.."
+GO=${GO:-go}
+exec "$GO" test ./internal/agentcore -run 'TestRouteManifestOpenAPI$' -count=1 -args -update-openapi

@@ -28,6 +28,9 @@ func TestTagImageSendsRepoAndTag(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 		case "/v1.45/images/json":
 			_, _ = io.WriteString(w, `[{"Id":"sha256:abc","RepoTags":["registry.example.com/team/app:1.0"]}]`)
+		case "/v1.45/containers/json":
+			// P10 T11: the image projection now asks which containers use it.
+			_, _ = io.WriteString(w, `[]`)
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -134,5 +137,38 @@ func TestLoadImageDecompressesGzip(t *testing.T) {
 	}
 	if !strings.Contains(out.Output, "Loaded image") {
 		t.Fatalf("output = %q", out.Output)
+	}
+}
+
+func TestPullWithAuthSendsRegistryHeader(t *testing.T) {
+	var headers []string
+	client, _ := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1.45/images/create" {
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+		headers = append(headers, r.Header.Get("X-Registry-Auth"))
+		_, _ = io.WriteString(w, `{"status":"Pulling"}`+"\n"+`{"status":"Downloaded"}`+"\n")
+	})
+	if _, err := client.PullWithAuth(context.Background(), "registry.example.com/team/app:1.0",
+		&RegistryAuth{Username: "u", Password: "p", Server: "registry.example.com"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.PullWithProgress(context.Background(), "alpine:3.20", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(headers) != 2 || headers[0] == "" || headers[1] != "" {
+		t.Fatalf("headers = %v", headers)
+	}
+	raw, err := base64.URLEncoding.DecodeString(headers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var creds map[string]string
+	if err := json.Unmarshal(raw, &creds); err != nil {
+		t.Fatal(err)
+	}
+	if creds["username"] != "u" || creds["password"] != "p" ||
+		creds["serveraddress"] != "registry.example.com" {
+		t.Fatalf("creds = %v", creds)
 	}
 }

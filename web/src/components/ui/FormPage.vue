@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import PageHeader from './PageHeader.vue'
 import PageShell from './PageShell.vue'
 import UiCard from './UiCard.vue'
 import UiError from './UiError.vue'
 import UiForm from './UiForm.vue'
-import UiLoading from './UiLoading.vue'
+import UiSpin from './UiSpin.vue'
 
 // form = header + one card holding the form + a sticky action bar. The bar is
 // part of the template because "where do I click save" must not be a decision
@@ -25,17 +24,11 @@ withDefaults(
 
 <template>
   <PageShell form>
-    <PageHeader :title="title" :description="description">
-      <template v-if="$slots.extra" #extra>
-        <slot name="extra" />
-      </template>
-    </PageHeader>
-
     <UiError v-if="error">{{ error }}</UiError>
 
     <UiCard :bordered="false">
       <div v-if="loading" class="form-loading">
-        <UiLoading />
+        <UiSpin />
       </div>
       <UiForm v-else :model="model" :rules="rules" :disabled="disabled" layout="vertical">
         <slot />

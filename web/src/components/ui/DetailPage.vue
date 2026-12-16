@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import PageHeader from './PageHeader.vue'
 import PageShell from './PageShell.vue'
 import UiCard from './UiCard.vue'
 import UiDescriptions from './UiDescriptions.vue'
@@ -141,12 +140,6 @@ function onNavKeydown(event: KeyboardEvent) {
 
 <template>
   <PageShell fill>
-    <PageHeader :title="title" :description="description">
-      <template v-if="$slots.extra" #extra>
-        <slot name="extra" />
-      </template>
-    </PageHeader>
-
     <UiError v-if="error">{{ error }}</UiError>
 
     <UiCard v-if="items.length > 0" class="detail-facts" :bordered="false">
@@ -172,7 +165,7 @@ function onNavKeydown(event: KeyboardEvent) {
               role="tab"
               class="detail-tab"
               :class="{ 'is-active': tab.key === active }"
-              :data-tab-key="tab.key"
+              v-bind="{ 'data-tab-key': tab.key }"
               :aria-selected="tab.key === active"
               :aria-controls="panelID(tab.key)"
               :tabindex="tab.key === active ? 0 : -1"

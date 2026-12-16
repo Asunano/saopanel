@@ -33,11 +33,17 @@ func (c *Client) ListContainersPageState(ctx context.Context, all bool, q, state
 	}, nil
 }
 
+// containerIsRunning is the one predicate the list filter and the overview
+// counter share: a container that is restarting or paused is still up.
+func containerIsRunning(state string) bool {
+	return state == "running" || state == "restarting" || state == "paused"
+}
+
 func containerMatchesState(state, want string) bool {
 	if want == "" || want == "all" {
 		return true
 	}
-	running := state == "running" || state == "restarting" || state == "paused"
+	running := containerIsRunning(state)
 	if want == "running" {
 		return running
 	}

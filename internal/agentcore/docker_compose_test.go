@@ -14,16 +14,23 @@ import (
 	"saopanel/pkg/protocol"
 )
 
-// newTestCompose builds a manager whose CLI calls are captured, never executed.
-func newTestCompose(t *testing.T) (*composeManager, *[]string) {
+// newComposeAt builds a manager rooted at root whose CLI calls are captured,
+// never executed.
+func newComposeAt(t *testing.T, root string) (*composeManager, *[]string) {
 	t.Helper()
 	var calls []string
-	m := newComposeManager(t.TempDir(), dockerctl.NewClient(dockerctl.Options{}))
+	m := newComposeManager(root, dockerctl.NewClient(dockerctl.Options{}))
 	m.runCmd = func(_ context.Context, name string, args []string) ([]byte, []byte, error) {
 		calls = append(calls, name+" "+strings.Join(args, " "))
 		return []byte("ok"), nil, nil
 	}
 	return m, &calls
+}
+
+// newTestCompose builds a manager in a fresh install root.
+func newTestCompose(t *testing.T) (*composeManager, *[]string) {
+	t.Helper()
+	return newComposeAt(t, t.TempDir())
 }
 
 const goodCompose = `services:
@@ -63,21 +70,27 @@ func TestComposeSaveWritesFileAndStarts(t *testing.T) {
 	}
 }
 
-func TestComposeSaveRefusesHostEscape(t *testing.T) {
+// TestComposeSaveRefusesStructuralErrors keeps the hard errors. Since the
+// admin policy change, privileged, host namespaces, capabilities, devices, the
+// Docker socket and host binds are accepted with a warning; only a document
+// that cannot be parsed or stored, or that names an invalid project, is refused.
+func TestComposeSaveRefusesStructuralErrors(t *testing.T) {
 	m, calls := newTestCompose(t)
 	cases := map[string]string{
-		"privileged":  "services:\n  a:\n    image: x\n    privileged: true\n",
-		"host net":    "services:\n  a:\n    image: x\n    network_mode: host\n",
-		"pid host":    "services:\n  a:\n    image: x\n    pid: host\n",
-		"socket":      "services:\n  a:\n    image: x\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n",
-		"empty":       "",
-		"no services": "version: \"3\"\n",
-		"bad yaml":    "services: [\n",
+		"empty":                 "",
+		"whitespace":            " \n\t\n",
+		"no services":           "version: \"3\"\n",
+		"empty services":        "services: {}\n",
+		"bad yaml":              "services: [\n",
+		"service not a mapping": "services:\n  a: nginx\n",
 	}
 	for name, body := range cases {
 		if _, err := m.Save(context.Background(), "x", body, true); err == nil {
 			t.Fatalf("%s must be refused", name)
 		}
+	}
+	if _, err := m.Save(context.Background(), "bad/name", goodCompose, false); err == nil {
+		t.Fatal("an invalid project name must be refused")
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("refused files must not reach the CLI: %v", *calls)

@@ -46,6 +46,10 @@ type DetachedSpec struct {
 	Backup   *protocol.BackupRun   `json:"backup,omitempty"`
 	Database *protocol.DatabaseRun `json:"database,omitempty"`
 	Cron     *protocol.CronTask    `json:"cron,omitempty"`
+	// KeepData is the app uninstall's data choice; DeleteData says the choice
+	// was explicit and false, so the child may remove <data>/<id>.
+	KeepData   bool `json:"keep_data"`
+	DeleteData bool `json:"delete_data,omitempty"`
 }
 
 // Timeout is the job's own budget, capped by the scope's 2h.
@@ -71,19 +75,19 @@ func RunDetached(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw io
 	case KindAppInstall, KindAppUninstall, KindAppStart, KindAppStop, KindAppReload:
 		return runDetachedApp(ctx, spec, rep, logw)
 	case KindCronRun, KindBackup, KindScan, KindProbe:
-		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
+		return execute(ctx, Spec{
 			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
 			Command: spec.Command, ProbeSec: spec.ProbeSec, Cron: spec.Cron,
-		}}, rep, logw)
+		}, rep, logw)
 	case KindSiteBackup, KindSiteRestore, KindSiteClone:
-		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
+		return execute(ctx, Spec{
 			Kind: Kind(spec.Kind), Target: spec.Target, Dest: spec.Dest,
 			ProbeSec: spec.ProbeSec, Backup: spec.Backup,
-		}}, rep, logw)
+		}, rep, logw)
 	case KindDatabaseDump, KindDatabaseImport:
-		return execute(ctx, childSpec{JobID: spec.JobID, Spec: Spec{
+		return execute(ctx, Spec{
 			Kind: Kind(spec.Kind), Database: spec.Database,
-		}}, rep, logw)
+		}, rep, logw)
 	default:
 		return fmt.Errorf("run-job: unknown kind %q", spec.Kind)
 	}
@@ -111,7 +115,9 @@ func runDetachedApp(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw
 	}
 	switch Kind(spec.Kind) {
 	case KindAppUninstall:
-		err = inst.Uninstall(ctx, app, step)
+		err = inst.UninstallWithOptions(ctx, app, appinstall.UninstallOptions{
+			KeepData: spec.KeepData, DeleteData: spec.DeleteData,
+		}, step)
 	case KindAppStart:
 		err = inst.Start(ctx, app)
 	case KindAppStop:

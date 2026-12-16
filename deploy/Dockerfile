@@ -73,6 +73,8 @@ RUN addgroup -S saopanel-db \
     && addgroup postgres saopanel-db \
     && addgroup -S redis && adduser -S -D -H -G redis redis \
     && addgroup redis saopanel-db \
+    && addgroup -S memcached && adduser -S -D -H -G memcached memcached \
+    && addgroup -S www-node && adduser -S -D -H -G www-node www-node \
     && mkdir -p /run/saopanel/redis \
     && chown redis:saopanel-db /run/saopanel/redis \
     && chmod 2770 /run/saopanel/redis \

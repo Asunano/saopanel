@@ -13,11 +13,12 @@ import {
   EmptyState,
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiSkeleton,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
 } from '../../../components/ui'
 
@@ -124,12 +125,10 @@ onMounted(load)
             </div>
           </div>
           <template #status>
-            <StatusTag
-              :tone="s.current ? 'success' : 'neutral'"
-              :text="s.current ? '当前会话' : '其他设备'"
-              dot
-            />
-            <StatusTag v-if="s.restricted" tone="warning" text="受限" />
+            <UiTag size="small" :color="statusColor(s.current ? 'success' : 'neutral')">
+              {{ s.current ? '当前会话' : '其他设备' }}
+            </UiTag>
+            <UiTag v-if="s.restricted" size="small" color="orange">受限</UiTag>
           </template>
           <template #hint>
             <UiButton

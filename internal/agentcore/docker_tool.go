@@ -12,12 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"saopanel/internal/core/store"
 	"saopanel/internal/dockerctl"
 	"saopanel/internal/paths"
 	"saopanel/pkg/protocol"
 )
-
-const dockerStatsCacheTTL = 60 * time.Second
 
 type dockerManager interface {
 	Do(context.Context, protocol.DockerManageRequest) (any, error)
@@ -31,10 +30,17 @@ type agentDocker struct {
 	images  *imageManager
 	builds  *buildManager
 	compose *composeManager
+	imports *backupImportManager // P12-3 staging (docker/imports)
 	now     func() time.Time
+	// statsBatchFn is the batch sampler seam: production points at the client,
+	// a test replaces it to prove the cache without a daemon.
+	statsBatchFn func(context.Context, []string) (protocol.DockerStatsBatch, error)
+	// backupVersion is the build string written into a bundle's manifest.
+	backupVersion string
 
-	mu    sync.Mutex
-	stats map[string]dockerStatsCache
+	mu      sync.Mutex
+	stats   map[string]dockerStatsCache
+	batches map[string]dockerStatsBatchCache
 }
 
 type dockerStatsCache struct {
@@ -42,19 +48,40 @@ type dockerStatsCache struct {
 	value protocol.DockerStats
 }
 
-func newAgentDocker(socket string) *agentDocker {
+type dockerStatsBatchCache struct {
+	at    time.Time
+	value protocol.DockerStatsBatch
+}
+
+// newAgentDocker keeps the historical constructor for callers that have no
+// node database; the agent uses newAgentDockerWithDB so Compose project
+// directories can be persisted.
+func newAgentDocker(root, socket string) *agentDocker {
+	return newAgentDockerWithDB(root, socket, nil)
+}
+
+func newAgentDockerWithDB(root, socket string, db *store.DB) *agentDocker {
 	client := dockerctl.NewClient(dockerctl.Options{Socket: socket})
-	images := newImageManager(paths.Default().Root(), client)
+	images := newImageManager(root, client)
+	compose := newComposeManager(root, client)
+	compose.dirs = newComposeProjectDirs(db)
+	host := newDockerInstaller(socket)
+	// The host card reports the daemon's own info; the installer only owns the
+	// package-manager half, so the client is handed in once.
+	host.info = client
 	return &agentDocker{
-		client:  client,
-		host:    newDockerInstaller(socket),
-		pulls:   newPullManager(client),
-		pushes:  newPushManager(client),
-		images:  images,
-		builds:  newBuildManager(images),
-		compose: newComposeManager(paths.Default().Root(), client),
-		now:     time.Now,
-		stats:   make(map[string]dockerStatsCache),
+		client:       client,
+		host:         host,
+		pulls:        newPullManager(client),
+		pushes:       newPushManager(client),
+		images:       images,
+		builds:       newBuildManager(images),
+		compose:      compose,
+		imports:      newNodeBackupImportManager(root),
+		now:          time.Now,
+		stats:        make(map[string]dockerStatsCache),
+		batches:      make(map[string]dockerStatsBatchCache),
+		statsBatchFn: client.StatsBatch,
 	}
 }
 
@@ -66,10 +93,14 @@ func (a *Agent) execDockerTool(ctx context.Context, id string, call *protocol.To
 }
 
 func (a *Agent) dockerManager() dockerManager {
-	if a.docker != nil {
-		return a.docker
+	mgr := a.docker
+	if mgr == nil {
+		mgr = newAgentDockerWithDB(agentRoot(a.opts), a.opts.DockerSocket, a.opts.DB)
 	}
-	return newAgentDocker(a.opts.DockerSocket)
+	if mgr.backupVersion == "" {
+		mgr.backupVersion = a.opts.Version
+	}
+	return mgr
 }
 
 func execDockerToolWith(ctx context.Context, id string, call *protocol.ToolCall, mgr dockerManager) (protocol.Frame, bool) {
@@ -86,7 +117,7 @@ func execDockerToolWith(ctx context.Context, id string, call *protocol.ToolCall,
 	if mgr == nil {
 		return dockerErrorFrame(id, dockerctl.Coded(protocol.CodeDockerUnavailable, "Docker 管理器未初始化")), true
 	}
-	actionCtx, cancel := dockerActionContext(ctx, req.Action)
+	actionCtx, cancel := dockerActionContext(ctx, dockerBudgetAction(req), req.ServiceAction)
 	defer cancel()
 	data, err := mgr.Do(actionCtx, req)
 	if err != nil {
@@ -95,8 +126,9 @@ func execDockerToolWith(ctx context.Context, id string, call *protocol.ToolCall,
 	return dockerFrame(id, true, "", "", data), true
 }
 
-func dockerActionContext(ctx context.Context, action string) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, dockerctl.Timeout(action))
+func dockerActionContext(ctx context.Context, action string,
+	verb ...string) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, dockerctl.Timeout(action, verb...))
 }
 
 func dockerErrorFrame(id string, err error) protocol.Frame {
@@ -128,12 +160,14 @@ func dockerFrame(id string, ok bool, code, msg string, data any) protocol.Frame 
 
 func (d *agentDocker) Do(ctx context.Context, req protocol.DockerManageRequest) (any, error) {
 	switch req.Action {
-	case protocol.DockerActionStatus, protocol.DockerActionHost, protocol.DockerActionHostInstall:
+	case protocol.DockerActionStatus, protocol.DockerActionHost, protocol.DockerActionHostInstall,
+		protocol.DockerActionHostMirror, protocol.DockerActionHostUninstall,
+		protocol.DockerActionHostService:
 		return d.coreDo(ctx, req)
 	case protocol.DockerActionPS, protocol.DockerActionInspect, protocol.DockerActionCreate,
 		protocol.DockerActionRename, protocol.DockerActionStart, protocol.DockerActionStop,
 		protocol.DockerActionRestart, protocol.DockerActionRemove, protocol.DockerActionLogs,
-		protocol.DockerActionStats:
+		protocol.DockerActionStats, protocol.DockerActionStatsBatch, protocol.DockerActionPruneContainers:
 		return d.containerDo(ctx, req)
 	case protocol.DockerActionImages, protocol.DockerActionPull, protocol.DockerActionPullStart,
 		protocol.DockerActionPullStatus, protocol.DockerActionPullCancel,
@@ -142,16 +176,20 @@ func (d *agentDocker) Do(ctx context.Context, req protocol.DockerManageRequest) 
 		protocol.DockerActionPushStatus, protocol.DockerActionPushCancel,
 		protocol.DockerActionImageSave, protocol.DockerActionImageLoad,
 		protocol.DockerActionImageBuild, protocol.DockerActionBuildStatus,
-		protocol.DockerActionBuildCancel:
+		protocol.DockerActionBuildCancel, protocol.DockerActionPruneBuildCache:
 		return d.imageDo(ctx, req)
 	case protocol.DockerActionNetworks, protocol.DockerActionVolumes,
 		protocol.DockerActionVolumeCreate, protocol.DockerActionVolumeRemove,
-		protocol.DockerActionNetworkCreate, protocol.DockerActionNetworkRemove:
+		protocol.DockerActionNetworkCreate, protocol.DockerActionNetworkRemove,
+		protocol.DockerActionPruneVolumes, protocol.DockerActionPruneNetworks:
 		return d.storageDo(ctx, req)
 	case protocol.DockerActionCompose, protocol.DockerActionComposeSave,
 		protocol.DockerActionComposeFile, protocol.DockerActionComposeApply,
 		protocol.DockerActionComposeLogs, protocol.DockerActionComposeRemove,
-		protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:
+		protocol.DockerActionComposeUp, protocol.DockerActionComposeDown,
+		protocol.DockerActionComposePull, protocol.DockerActionComposeRebuild,
+		protocol.DockerActionComposeRestart, protocol.DockerActionComposeBackup,
+		protocol.DockerActionComposeStorage:
 		return d.composeDo(ctx, req)
 	default:
 		return nil, dockerctl.Coded(protocol.CodeDockerUnsupported, "不支持的 Docker 操作")
@@ -165,9 +203,23 @@ func (d *agentDocker) coreDo(ctx context.Context, req protocol.DockerManageReque
 		return d.client.Status(ctx)
 	case protocol.DockerActionHost:
 		return d.host.Status(ctx), nil
+	case protocol.DockerActionHostMirror:
+		return d.host.ApplyMirror(ctx, mirrorConfigOf(req))
+	case protocol.DockerActionHostUninstall:
+		return d.host.Uninstall(ctx, req.Confirm, dockerUninstallKeepData(req.KeepData))
+	case protocol.DockerActionHostService:
+		return d.host.Service(ctx, req.ServiceAction, req.Confirm)
 	default:
-		return d.host.Start(ctx, req.Confirm)
+		return d.host.StartWithMirror(ctx, req.Confirm, installMirrorOf(req))
 	}
+}
+
+// LogsStream is the follow half of the logs read. It is not a Do action: a
+// long-lived response cannot be a JSON frame, so the HTTP handler owns it.
+// since is the optional resume cursor (daemon RFC3339Nano or Unix seconds).
+func (d *agentDocker) LogsStream(ctx context.Context, id string, tail int,
+	timestamps, follow bool, since string) (dockerLogStream, error) {
+	return d.client.LogsStream(ctx, id, tail, timestamps, follow, since)
 }
 
 func (d *agentDocker) containerDo(ctx context.Context, req protocol.DockerManageRequest) (any, error) {
@@ -177,15 +229,25 @@ func (d *agentDocker) containerDo(ctx context.Context, req protocol.DockerManage
 	case protocol.DockerActionInspect:
 		return d.client.InspectContainer(ctx, req.ID)
 	case protocol.DockerActionStart, protocol.DockerActionStop, protocol.DockerActionRestart:
-		return d.client.Lifecycle(ctx, req.Action, req.ID)
+		data, err := d.client.Lifecycle(ctx, req.Action, req.ID)
+		d.invalidateAfter(err)
+		return data, err
 	case protocol.DockerActionRemove:
-		return d.client.RemoveContainer(ctx, req.ID, req.Confirm, req.Force)
+		data, err := d.client.RemoveContainer(ctx, req.ID, req.Confirm, req.Force, req.RemoveVolumes)
+		d.invalidateAfter(err)
+		return data, err
 	case protocol.DockerActionLogs:
-		return d.client.Logs(ctx, req.ID, req.Tail)
+		return d.client.Logs(ctx, req.ID, req.Tail, req.Timestamps)
 	case protocol.DockerActionStats:
 		return d.cachedStats(ctx, req.ID)
+	case protocol.DockerActionStatsBatch:
+		return d.cachedStatsBatch(ctx, req)
 	case protocol.DockerActionCreate:
-		return d.create(ctx, req)
+		data, err := d.create(ctx, req)
+		d.invalidateAfter(err)
+		return data, err
+	case protocol.DockerActionPruneContainers:
+		return d.client.PruneContainers(ctx, req.Confirm)
 	default:
 		return d.client.RenameUserContainer(ctx, req.ID, req.Name)
 	}
@@ -203,6 +265,10 @@ func (d *agentDocker) storageDo(ctx context.Context, req protocol.DockerManageRe
 		return d.client.RemoveVolume(ctx, req.ID, req.Confirm, req.Force)
 	case protocol.DockerActionNetworkCreate:
 		return d.client.CreateNetwork(ctx, req.Name, req.Driver)
+	case protocol.DockerActionPruneVolumes:
+		return d.client.PruneVolumes(ctx, req.Confirm, req.All)
+	case protocol.DockerActionPruneNetworks:
+		return d.client.PruneNetworks(ctx, req.Confirm)
 	default:
 		return d.client.RemoveNetwork(ctx, req.ID, req.Confirm)
 	}
@@ -214,9 +280,9 @@ func (d *agentDocker) imageDo(ctx context.Context, req protocol.DockerManageRequ
 	case protocol.DockerActionImages:
 		return d.client.ListImagesPage(ctx, req.Query, req.Limit, req.Offset)
 	case protocol.DockerActionPull:
-		return d.client.Pull(ctx, req.Reference)
+		return d.client.PullWithAuth(ctx, req.Reference, registryAuthOf(req), nil)
 	case protocol.DockerActionPullStart:
-		return d.pulls.Start(ctx, req.Reference)
+		return d.pulls.StartWithAuth(ctx, req.Reference, registryAuthOf(req))
 	case protocol.DockerActionPullStatus:
 		return d.pulls.Status(), nil
 	case protocol.DockerActionPullCancel:
@@ -225,6 +291,8 @@ func (d *agentDocker) imageDo(ctx context.Context, req protocol.DockerManageRequ
 		return d.client.RemoveImage(ctx, req.Reference, req.Confirm, req.Force)
 	case protocol.DockerActionPrune:
 		return d.client.Prune(ctx, req.Confirm)
+	case protocol.DockerActionPruneBuildCache:
+		return d.client.PruneBuildCache(ctx, req.Confirm)
 	case protocol.DockerActionImageTag:
 		return d.images.Tag(ctx, req.ID, req.Reference)
 	case protocol.DockerActionImagePush:
@@ -254,13 +322,13 @@ func pushAuth(req protocol.DockerManageRequest) *dockerctl.RegistryAuth {
 	return &dockerctl.RegistryAuth{Username: req.Username, Password: req.Password}
 }
 
-// composeDo is the file half of the compose surface; splitting it keeps Do
-// inside the line budget.
+// composeDo is the file half of the compose surface; the member verbs, their
+// stored-project fallback and the budget helper live in docker_tool_helpers.go.
 func (d *agentDocker) composeDo(ctx context.Context, req protocol.DockerManageRequest) (any, error) {
 	// The label-level verbs only need the engine client; the file verbs need the
 	// manager, which a partially wired agent may not have.
 	if req.Action == protocol.DockerActionComposeUp || req.Action == protocol.DockerActionComposeDown {
-		return d.client.ComposeAction(ctx, req.Action, req.Project, req.Confirm)
+		return d.composeMemberAction(ctx, req)
 	}
 	if d.compose == nil {
 		return nil, dockerctl.Coded(protocol.CodeDockerUnavailable, "Compose 文件管理未初始化")
@@ -269,13 +337,29 @@ func (d *agentDocker) composeDo(ctx context.Context, req protocol.DockerManageRe
 	case protocol.DockerActionCompose:
 		return d.compose.Projects(ctx)
 	case protocol.DockerActionComposeSave:
-		return d.compose.Save(ctx, req.Project, req.YAML, true)
+		// up is optional: absent keeps the historical save-and-start, false is
+		// the save-only button. Apply is the separate "start the stored file".
+		// pull only runs as part of a start request.
+		return d.compose.SaveProject(ctx, composeSaveOptions{
+			Project: req.Project, ProjectDir: req.ProjectDir, Body: req.YAML,
+			Env: req.Env, Start: req.Up == nil || *req.Up, Pull: req.Pull,
+		})
+	case protocol.DockerActionComposeStorage:
+		return d.compose.Storage(), nil
 	case protocol.DockerActionComposeFile:
 		return d.compose.File(ctx, req.Project)
 	case protocol.DockerActionComposeApply:
 		return d.compose.Apply(ctx, req.Project)
 	case protocol.DockerActionComposeLogs:
 		return d.compose.Logs(ctx, req.Project, req.Tail)
+	case protocol.DockerActionComposePull:
+		return d.compose.Pull(ctx, req.Project)
+	case protocol.DockerActionComposeRebuild:
+		return d.compose.Rebuild(ctx, req.Project, req.Confirm)
+	case protocol.DockerActionComposeRestart:
+		return d.compose.Restart(ctx, req.Project)
+	case protocol.DockerActionComposeBackup:
+		return d.compose.Backup(ctx, req.Project)
 	default:
 		return d.compose.Remove(ctx, req.Project, req.Confirm, req.RemoveVolumes)
 	}
@@ -285,7 +369,17 @@ func (d *agentDocker) create(ctx context.Context, req protocol.DockerManageReque
 	if req.Spec == nil {
 		return nil, dockerctl.Coded(protocol.CodeDockerRequestInvalid, "缺少容器创建参数")
 	}
-	return d.client.CreateUserContainer(ctx, *req.Spec, d.bindRoots())
+	// Normalize here rather than only inside the client: the default bind root
+	// is derived from the resolved name, which may have been generated above.
+	spec := *req.Spec
+	if err := dockerctl.NormalizeCreateSpec(&spec); err != nil {
+		return nil, err
+	}
+	root, err := createBindRoot(spec)
+	if err != nil {
+		return nil, err
+	}
+	return d.client.CreateUserContainer(ctx, spec, d.bindRoots(), root)
 }
 
 // bindRoots are the only host trees a created container may mount from. The
@@ -294,28 +388,6 @@ func (d *agentDocker) create(ctx context.Context, req protocol.DockerManageReque
 func (d *agentDocker) bindRoots() []string {
 	layout := paths.Default()
 	return []string{layout.WWW(), layout.Data()}
-}
-
-func (d *agentDocker) cachedStats(ctx context.Context, id string) (protocol.DockerStats, error) {
-	now := d.now().UTC()
-	d.mu.Lock()
-	if cached, ok := d.stats[id]; ok && now.Sub(cached.at) < dockerStatsCacheTTL {
-		d.mu.Unlock()
-		return cached.value, nil
-	}
-	d.mu.Unlock()
-
-	value, err := d.client.Stats(ctx, id)
-	if err != nil {
-		return protocol.DockerStats{}, err
-	}
-	d.mu.Lock()
-	if d.stats == nil {
-		d.stats = make(map[string]dockerStatsCache)
-	}
-	d.stats[id] = dockerStatsCache{at: now, value: value}
-	d.mu.Unlock()
-	return value, nil
 }
 
 // socketOrDefault keeps agent construction readable and makes the default

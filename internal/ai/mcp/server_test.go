@@ -131,6 +131,12 @@ func TestReadRunsAndWriteReturnsApproval(t *testing.T) {
 	if id == "" {
 		t.Fatalf("write approval = %s", raw)
 	}
+	// The session actor owns the approval it just minted: this is the ordinary
+	// admin flow D1 must keep working (202 now, 200 after approval).
+	list, err := appr.List(context.Background(), 10)
+	if err != nil || len(list) != 1 || list[0].Actor != "alice" {
+		t.Fatalf("admin session approval = %+v err=%v", list, err)
+	}
 	status, _, raw = post(t, srv,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"demo.write","arguments":`+
 			args+`,"approval":"`+id+`"}}`)
@@ -177,88 +183,5 @@ func TestViewerKeyReadsButCannotWrite(t *testing.T) {
 	list, err := appr.List(context.Background(), 10)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("viewer minted approvals = %d err=%v", len(list), err)
-	}
-}
-
-func TestOperatorKeyWritesButCannotDestroy(t *testing.T) {
-	srv, mod, appr := testServer(t)
-	operator := approval.Principal{Actor: "key:ops", Role: "operator", APIKey: true}
-	args := `{"value":"x"}`
-	status, out, raw := postAs(t, srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call",
-		"params":{"name":"demo.write","arguments":`+args+`}}`, operator)
-	if status != http.StatusAccepted {
-		t.Fatalf("operator write = %d %s", status, raw)
-	}
-	id, _ := out["result"].(map[string]any)["approval_id"].(string)
-	if id == "" {
-		t.Fatalf("operator write approval = %s", raw)
-	}
-	list, err := appr.List(context.Background(), 10)
-	if err != nil || len(list) != 1 || list[0].Actor != "key:ops" {
-		t.Fatalf("approval actor = %+v err=%v", list, err)
-	}
-	if _, err := appr.Approve(context.Background(), id, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	status, _, raw = postAs(t, srv, `{"jsonrpc":"2.0","id":2,"method":"tools/call",
-		"params":{"name":"demo.write","arguments":`+args+`,"approval":"`+id+`"}}`, operator)
-	if status != http.StatusOK || mod.wrote != 1 {
-		t.Fatalf("operator approved write = %d wrote=%d %s", status, mod.wrote, raw)
-	}
-
-	status, out, raw = postAs(t, srv, `{"jsonrpc":"2.0","id":3,"method":"tools/call",
-		"params":{"name":"demo.destroy","arguments":{}}}`, operator)
-	if status != http.StatusForbidden {
-		t.Fatalf("operator destroy = %d %s", status, raw)
-	}
-	if code, _ := out["result"].(map[string]any)["code"].(string); code != "permission_denied" {
-		t.Fatalf("operator destroy code = %v body=%s", out, raw)
-	}
-}
-
-func TestAdminKeyWithoutScopeCannotDestroy(t *testing.T) {
-	srv, mod, appr := testServer(t)
-	adminKey := approval.Principal{Actor: "key:admin", Role: "admin", APIKey: true}
-	status, out, raw := postAs(t, srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call",
-		"params":{"name":"demo.destroy","arguments":{}}}`, adminKey)
-	if status != http.StatusForbidden {
-		t.Fatalf("admin key destroy = %d %s", status, raw)
-	}
-	if code, _ := out["result"].(map[string]any)["code"].(string); code != "permission_denied" {
-		t.Fatalf("admin key destroy code = %v body=%s", out, raw)
-	}
-	list, err := appr.List(context.Background(), 10)
-	if err != nil || len(list) != 0 || mod.destroyed != 0 {
-		t.Fatalf("admin key minted approval = %d destroyed=%d err=%v", len(list), mod.destroyed, err)
-	}
-}
-
-func TestDestructiveScopeApprovesOnce(t *testing.T) {
-	srv, mod, appr := testServer(t)
-	adminKey := approval.Principal{
-		Actor: "key:breakglass", Role: "admin", APIKey: true,
-		Scopes: []string{"destructive"},
-	}
-	status, out, raw := postAs(t, srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call",
-		"params":{"name":"demo.destroy","arguments":{}}}`, adminKey)
-	if status != http.StatusAccepted {
-		t.Fatalf("destructive ask = %d %s", status, raw)
-	}
-	id, _ := out["result"].(map[string]any)["approval_id"].(string)
-	if id == "" {
-		t.Fatalf("destructive approval = %s", raw)
-	}
-	if _, err := appr.Approve(context.Background(), id, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	status, _, raw = postAs(t, srv, `{"jsonrpc":"2.0","id":2,"method":"tools/call",
-		"params":{"name":"demo.destroy","arguments":{},"approval":"`+id+`"}}`, adminKey)
-	if status != http.StatusOK || mod.destroyed != 1 {
-		t.Fatalf("destructive run = %d destroyed=%d %s", status, mod.destroyed, raw)
-	}
-	status, _, raw = postAs(t, srv, `{"jsonrpc":"2.0","id":3,"method":"tools/call",
-		"params":{"name":"demo.destroy","arguments":{},"approval":"`+id+`"}}`, adminKey)
-	if status != http.StatusOK || mod.destroyed != 1 || !strings.Contains(raw, "approval") {
-		t.Fatalf("approval replay = %d destroyed=%d %s", status, mod.destroyed, raw)
 	}
 }

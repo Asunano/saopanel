@@ -46,6 +46,9 @@ interface RunGroup {
   tools: ChatItem[]
   failures: RunFailure[]
   running: boolean
+  // A card still waiting for approval in a transcript whose stream is gone can
+  // never finish: the row says so instead of spinning forever.
+  interrupted: boolean
 }
 
 type Row =
@@ -82,7 +85,7 @@ const rows = computed<Row[]>(() => {
     }
     if (item.role === 'tool') {
       if (!run) {
-        run = { key: `turn-${item.id}`, tools: [], failures: [], running: false }
+        run = { key: `turn-${item.id}`, tools: [], failures: [], running: false, interrupted: false }
         out.push({ kind: 'run', run })
       }
       run.tools.push(item)
@@ -90,6 +93,8 @@ const rows = computed<Row[]>(() => {
     }
     out.push({ kind: 'item', item })
   }
+  const live =
+    props.state === 'connecting' || props.state === 'streaming' || props.state === 'waiting_approval'
   for (const row of out) {
     if (row.kind !== 'run') continue
     row.run.failures = row.run.tools
@@ -98,6 +103,7 @@ const rows = computed<Row[]>(() => {
     row.run.running = row.run.tools.some(
       (tool) => tool.status === 'running' || tool.status === 'proposed',
     )
+    row.run.interrupted = row.run.running && !live
   }
   return out
 })
@@ -113,6 +119,13 @@ function latestToolName(run: RunGroup): string {
 
 function isRunOpen(run: RunGroup): boolean {
   return openRuns.value[run.key] ?? false
+}
+
+function runTone(run: RunGroup): 'running' | 'failed' | 'interrupted' | 'done' {
+  if (run.interrupted) return 'interrupted'
+  if (run.running) return 'running'
+  if (run.failures.length) return 'failed'
+  return 'done'
 }
 
 function toggleRun(run: RunGroup) {
@@ -187,15 +200,18 @@ defineExpose({ scrollToEnd })
             :aria-expanded="isRunOpen(entry.run)"
             @click="toggleRun(entry.run)"
           >
-            <span class="chev" :class="{ open: isRunOpen(entry.run) }" aria-hidden="true">▸</span>
-            <span class="run-title">{{ entry.run.running ? '正在执行' : '执行过程' }}</span>
+            <span class="run-dot" :class="runTone(entry.run)" aria-hidden="true" />
+            <span class="run-title">{{ entry.run.interrupted ? '已中断' : entry.run.running ? '正在执行' : '执行过程' }}</span>
             <span class="run-count">{{ entry.run.tools.length }} 个工具</span>
-            <span v-if="entry.run.running" class="run-latest">{{ latestToolName(entry.run) }}</span>
+            <span class="run-sep" aria-hidden="true">·</span>
+            <span v-if="entry.run.interrupted" class="run-failed">未完成</span>
+            <span v-else-if="entry.run.running" class="run-latest">{{ latestToolName(entry.run) }}</span>
             <span v-else-if="entry.run.failures.length" class="run-failed">
               {{ entry.run.failures.length }} 个失败
             </span>
             <span v-else class="run-done">完成</span>
-            <span v-if="entry.run.running" class="run-typing" aria-hidden="true"><i /><i /><i /></span>
+            <span v-if="entry.run.running && !entry.run.interrupted" class="run-typing" aria-hidden="true"><i /><i /><i /></span>
+            <span class="chev" :class="{ open: isRunOpen(entry.run) }" aria-hidden="true">▸</span>
           </button>
           <p v-if="!isRunOpen(entry.run) && entry.run.failures.length" class="run-failure-summary">
             <span class="failure-type">失败原因</span>
@@ -220,9 +236,10 @@ defineExpose({ scrollToEnd })
           :item="entry.item"
         />
         <ChatMessage
-          v-else-if="entry.item.text.trim()"
+          v-else-if="entry.item.text.trim() || entry.item.attachments?.length"
           :role="entry.item.role === 'user' ? 'user' : 'assistant'"
           :text="entry.item.text"
+          :attachments="entry.item.attachments"
         />
       </template>
 

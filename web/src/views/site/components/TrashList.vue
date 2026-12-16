@@ -95,7 +95,7 @@ watch(() => props.siteId, load)
       :loading="loading"
       row-key="id"
       :pagination="false"
-      :bordered="false"
+      size="small"
       stripe
     >
       <template #empty>
@@ -140,8 +140,6 @@ watch(() => props.siteId, load)
   flex-direction: column;
   gap: var(--sp-8);
 }
-
-.hint,
 
 .hint {
   color: var(--color-text-3);

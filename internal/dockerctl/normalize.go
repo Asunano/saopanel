@@ -28,8 +28,6 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 		return requestInvalid("Docker 请求为空")
 	}
 	req.Action = strings.TrimSpace(req.Action)
-	// Volumes and networks have their own switch; keeping them out of this one
-	// is what makes both functions fit the line budget.
 	if handled, err := normalizeStorage(req); handled {
 		return err
 	}
@@ -39,19 +37,19 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 	if handled, err := normalizeImageAction(req); handled {
 		return err
 	}
+	if handled, err := normalizeHostAction(req); handled {
+		return err
+	}
 	switch req.Action {
-	case protocol.DockerActionStatus, protocol.DockerActionCompose, protocol.DockerActionHost:
+	case protocol.DockerActionStatus, protocol.DockerActionCompose:
 		return onlyEmpty(req)
-	case protocol.DockerActionHostInstall:
-		if err := onlyEmptyExcept(req, "confirm"); err != nil {
-			return err
-		}
-		return normalizeConfirmField(req)
 	case protocol.DockerActionImages, protocol.DockerActionNetworks:
 		if err := onlyEmptyExcept(req, "q", "limit", "offset"); err != nil {
 			return err
 		}
 		return normalizeList(req)
+	case protocol.DockerActionStatsBatch:
+		return normalizeStatsBatch(req)
 	case protocol.DockerActionPS:
 		if err := onlyEmptyExcept(req, "all", "q", "state", "limit", "offset"); err != nil {
 			return err
@@ -75,13 +73,27 @@ func NormalizeManageRequest(req *protocol.DockerManageRequest) error {
 		return onlyEmpty(req)
 	case protocol.DockerActionImageRemove:
 		return normalizeImageRemove(req)
-	case protocol.DockerActionPrune:
-		return normalizePrune(req)
+	case protocol.DockerActionPrune, protocol.DockerActionPruneContainers,
+		protocol.DockerActionPruneVolumes, protocol.DockerActionPruneNetworks,
+		protocol.DockerActionPruneBuildCache:
+		return normalizePruneAction(req)
 	case protocol.DockerActionComposeUp, protocol.DockerActionComposeDown:
 		return normalizeCompose(req)
 	default:
 		return Coded(protocol.CodeDockerUnsupported, "不支持的 Docker 操作")
 	}
+}
+
+// normalizePruneAction is the one shape the five prune actions share. The
+// volume prune alone accepts the all switch that includes named volumes.
+func normalizePruneAction(req *protocol.DockerManageRequest) error {
+	if req.Action == protocol.DockerActionPruneVolumes {
+		if err := onlyEmptyExcept(req, "confirm", "all"); err != nil {
+			return err
+		}
+		return normalizeConfirmField(req)
+	}
+	return normalizePrune(req)
 }
 
 func normalizeContainerAction(req *protocol.DockerManageRequest) error {
@@ -92,7 +104,7 @@ func normalizeContainerAction(req *protocol.DockerManageRequest) error {
 }
 
 func normalizeLogs(req *protocol.DockerManageRequest) error {
-	if err := onlyEmptyExcept(req, "id", "tail"); err != nil {
+	if err := onlyEmptyExcept(req, "id", "tail", "timestamps"); err != nil {
 		return err
 	}
 	if err := normalizeContainerField(req); err != nil {
@@ -108,7 +120,7 @@ func normalizeLogs(req *protocol.DockerManageRequest) error {
 }
 
 func normalizeRemove(req *protocol.DockerManageRequest) error {
-	if err := onlyEmptyExcept(req, "id", "confirm", "force"); err != nil {
+	if err := onlyEmptyExcept(req, "id", "confirm", "force", "remove_volumes"); err != nil {
 		return err
 	}
 	if err := normalizeContainerField(req); err != nil {
@@ -118,7 +130,7 @@ func normalizeRemove(req *protocol.DockerManageRequest) error {
 }
 
 func normalizePull(req *protocol.DockerManageRequest) error {
-	if err := onlyEmptyExcept(req, "reference"); err != nil {
+	if err := onlyEmptyExcept(req, "reference", "username", "password", "registry_id"); err != nil {
 		return err
 	}
 	ref, err := NormalizeImageRef(req.Reference)
@@ -126,6 +138,21 @@ func normalizePull(req *protocol.DockerManageRequest) error {
 		return err
 	}
 	req.Reference = ref
+	return normalizeRegistryCredential(req)
+}
+
+// normalizeRegistryCredential is the one shape check pull and push share. The
+// panel is the only caller that fills these fields for a pull; a browser that
+// sends them is still bounded, never trusted.
+func normalizeRegistryCredential(req *protocol.DockerManageRequest) error {
+	for _, value := range []string{req.Username, req.Password, req.RegistryID} {
+		if len(value) > maxCredential || strings.ContainsAny(value, "\x00\r\n") {
+			return requestInvalid("仓库凭据过长或含控制字符")
+		}
+	}
+	if req.Username == "" && req.Password != "" {
+		return requestInvalid("只填密码时也必须填用户名")
+	}
 	return nil
 }
 
@@ -221,45 +248,22 @@ func usedFields(req *protocol.DockerManageRequest) map[string]bool {
 		"driver": req.Driver != "", "yaml": req.YAML != "", "spec": req.Spec != nil,
 		"remove_volumes": req.RemoveVolumes, "path": req.Path != "",
 		"dockerfile": req.Dockerfile != "", "username": req.Username != "",
-		"password": req.Password != "",
+		"password": req.Password != "", "keep_data": req.KeepData != nil,
+		"up":                  req.Up != nil,
+		"project_dir":         req.ProjectDir != "",
+		"pull":                req.Pull,
+		"registry_mirrors":    len(req.RegistryMirrors) > 0,
+		"insecure_registries": len(req.InsecureRegistries) > 0,
+		"http_proxy":          req.HTTPProxy != "", "https_proxy": req.HTTPSProxy != "",
+		"no_proxy": req.NoProxy != "", "service_action": req.ServiceAction != "",
+		"registry_id": req.RegistryID != "", "ids": req.IDs != "",
+		"env": req.Env != "", "timestamps": req.Timestamps,
 	} {
 		if value {
 			used[key] = true
 		}
 	}
 	return used
-}
-
-// NormalizeListState maps the card's coarse filter onto Docker states. Empty and
-// "all" mean no filter.
-func NormalizeListState(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "all":
-		return "", nil
-	case "running":
-		return "running", nil
-	case "stopped":
-		return "stopped", nil
-	default:
-		return "", requestInvalid("state 必须是 all、running 或 stopped")
-	}
-}
-
-// NormalizeListQuery validates the shared list page/search fields. limit=0
-// keeps the historical unpaginated behaviour; a positive limit is capped so a
-// client cannot ask one request to render an unbounded daemon.
-func NormalizeListQuery(q string, limit, offset int) (string, int, int, error) {
-	q = strings.TrimSpace(q)
-	if len(q) > maxQuery || strings.ContainsAny(q, "\x00\r\n") {
-		return "", 0, 0, requestInvalid("搜索词过长或含控制字符")
-	}
-	if limit < 0 || limit > maxListLimit {
-		return "", 0, 0, requestInvalid("limit 必须在 0-500 之间")
-	}
-	if offset < 0 || offset > maxListOffset {
-		return "", 0, 0, requestInvalid("offset 必须在 0-1000000 之间")
-	}
-	return q, limit, offset, nil
 }
 
 // NormalizeContainerRef accepts a Docker container id or name. Docker names

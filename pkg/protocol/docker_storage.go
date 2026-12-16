@@ -22,6 +22,11 @@ type DockerVolume struct {
 	CreatedAt  string            `json:"created_at,omitempty"`
 	Scope      string            `json:"scope,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
+	// UsedBy names the containers that mount this volume (bounded, sorted).
+	// Anonymous marks a volume Docker created for a container, identified by its
+	// label or its 64-hex name.
+	UsedBy    []string `json:"used_by,omitempty"`
+	Anonymous bool     `json:"anonymous,omitempty"`
 }
 
 // DockerVolumeList is GET /api/docker/volumes.

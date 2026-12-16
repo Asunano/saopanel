@@ -15,7 +15,8 @@
 # with this release's public key, so the published installer verifies release
 # metadata even when the operator does not pass --pubkey.
 #
-# Each tarball is flat: saopanel, saopanel-agent, install.sh, config.example.yaml,
+# Each tarball is flat: saopanel, saopanel-agent, install.sh, sp,
+# docker-data-root.sh, migrate-docker-data-root.sh, config.example.yaml,
 # systemd/ — so `tar xzf` followed by `sudo bash install.sh --offline ./<pkg>`
 # works exactly as documented.
 #
@@ -372,6 +373,8 @@ for arch in $ARCHES; do
 
 	pin_installer deploy/install.sh "$stage/install.sh" 0755
 	install -m 0755 deploy/sp.sh "$stage/sp"
+	install -m 0755 deploy/docker-data-root.sh "$stage/docker-data-root.sh"
+	install -m 0755 deploy/migrate-docker-data-root.sh "$stage/migrate-docker-data-root.sh"
 	install -m 0644 deploy/config.example.yaml "$stage/config.example.yaml"
 	install -m 0644 deploy/systemd/*.service "$stage/systemd/"
 	printf '%s\n' "$VERSION" >"$stage/VERSION"
@@ -380,7 +383,8 @@ for arch in $ARCHES; do
 	# 5th argument for other arches (Go ignores it there, but keep it explicit).
 	name="saopanel_${VERSION}_linux_${arch}.tar.gz"
 	tar -C "$stage" -czf "$DIST/$name" --owner=0 --group=0 --numeric-owner \
-		saopanel saopanel-agent install.sh sp config.example.yaml VERSION systemd share
+		saopanel saopanel-agent install.sh sp docker-data-root.sh \
+		migrate-docker-data-root.sh config.example.yaml VERSION systemd share
 	echo "   $DIST/$name"
 done
 

@@ -11,6 +11,7 @@ import {
   UiForm,
   UiFormItem,
   UiModal,
+  UiSpin,
   UiSwitch,
   UiTextarea,
   UiTypedConfirm,
@@ -116,8 +117,9 @@ async function save() {
     emit('saved')
     saved = true
   } catch (e) {
+    // The dialog stays open; its alert is the single place this failure is
+    // reported (no second toast of the same text).
     error.value = messageOf(e)
-    toast.error(error.value)
   } finally {
     saving.value = false
   }
@@ -147,7 +149,8 @@ function close() {
       </template>
     </UiAlert>
 
-    <p v-if="loading" class="hint">正在读取面板配置…</p>
+    <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+    <UiSpin v-if="loading" tip="正在读取面板配置…" />
 
     <UiForm v-else :model="form" layout="vertical">
       <UiAlert type="warning" title="Docker socket 等同 root 权限">

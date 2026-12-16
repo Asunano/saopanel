@@ -2,14 +2,18 @@
 import { computed, ref, watch } from 'vue'
 import {
   EmptyState,
-  StatusTag,
   TableFooter,
   UiAlert,
+  UiButton,
   UiModal,
+  UiSkeleton,
   UiTable,
+  UiTag,
+  statusColor,
 } from '../../components/ui'
 import { describeCronError, taskHistory, type CronJob, type CronTask } from '../../api/cron'
 import { durationText, statusText, statusTone, when } from './format'
+import { useNarrow } from '../../composables/useNarrow'
 
 const props = defineProps<{ task: CronTask | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -25,13 +29,24 @@ const pageJobs = computed(() =>
   jobs.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
 )
 
-const columns = [
+const desktopColumns = [
   { title: '状态', dataIndex: 'status', slotName: 'status', width: 110 },
   { title: '开始', dataIndex: 'started_at', slotName: 'started', width: 170 },
   { title: '结束', dataIndex: 'finished_at', slotName: 'finished', width: 170 },
   { title: '耗时', dataIndex: 'id', slotName: 'took', width: 90 },
   { title: '输出摘要', dataIndex: 'message', slotName: 'message', width: 280 },
 ]
+const narrow = useNarrow()
+// Phone: state, start, duration and the output summary; the finish timestamp
+// is implied by start + duration.
+const mobileColumns = [
+  { title: '状态', dataIndex: 'status', slotName: 'status', width: 72 },
+  { title: '开始', dataIndex: 'started_at', slotName: 'started', width: 96 },
+  { title: '耗时', dataIndex: 'id', slotName: 'took', width: 64 },
+  { title: '输出摘要', dataIndex: 'message', slotName: 'message' },
+]
+const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 820 }))
 
 function took(job: CronJob): string {
   if (!job.started_at || !job.finished_at) return '—'
@@ -82,11 +97,12 @@ function changeSize(size: number) {
     :footer="false"
     @cancel="emit('close')"
   >
-    <p v-if="loading && jobs.length === 0" class="hint">读取中…</p>
+    <!-- A bare "读取中…" named nothing: the placeholder is the table's own shape. -->
+    <UiSkeleton v-if="loading && jobs.length === 0" :animation="true" />
     <UiAlert v-else-if="error" type="error" title="运行历史读取失败">
       {{ error }}
       <template #action>
-        <button type="button" class="link" @click="retry">重试</button>
+        <UiButton size="mini" type="text" @click="retry">重试</UiButton>
       </template>
     </UiAlert>
     <EmptyState
@@ -96,35 +112,32 @@ function changeSize(size: number) {
       next="手动运行一次后，这里会显示结果与输出摘要。"
     />
     <template v-else>
-      <div class="scroll">
-        <UiTable
-          :columns="columns"
-          :data="pageJobs"
-          :pagination="false"
-          :scroll="{ x: '100%', minWidth: 820 }"
-          :bordered="false"
-          row-key="id"
-          stripe
-        >
-          <template #status="{ record }">
-            <StatusTag
-              :tone="statusTone(record.status)"
-              :text="statusText[record.status] ?? record.status"
-              dot
-            />
-          </template>
-          <template #started="{ record }">
-            <span class="time">{{ when(record.started_at ?? record.created_at) }}</span>
-          </template>
-          <template #finished="{ record }">
-            <span class="time">{{ when(record.finished_at) }}</span>
-          </template>
-          <template #took="{ record }">{{ took(record) }}</template>
-          <template #message="{ record }">
-            <span class="message" :title="record.message">{{ record.message || '—' }}</span>
-          </template>
-        </UiTable>
-      </div>
+      <UiTable
+        :columns="columns"
+        :data="pageJobs"
+        :loading="loading"
+        :pagination="false"
+        :scroll="scroll"
+        row-key="id"
+        size="small"
+        stripe
+      >
+        <template #status="{ record }">
+          <UiTag size="small" :color="statusColor(statusTone(record.status))">
+            {{ statusText[record.status] ?? record.status }}
+          </UiTag>
+        </template>
+        <template #started="{ record }">
+          <span class="time">{{ when(record.started_at ?? record.created_at) }}</span>
+        </template>
+        <template #finished="{ record }">
+          <span class="time">{{ when(record.finished_at) }}</span>
+        </template>
+        <template #took="{ record }">{{ took(record) }}</template>
+        <template #message="{ record }">
+          <span class="message" :title="record.message">{{ record.message || '—' }}</span>
+        </template>
+      </UiTable>
       <div class="footer">
         <TableFooter
           :total="jobs.length"
@@ -141,18 +154,14 @@ function changeSize(size: number) {
 </template>
 
 <style scoped>
-.scroll {
-  overflow-x: auto;
-}
-
 .footer {
   margin-top: var(--sp-12);
 }
 
+/* Colour and size come from the global .hint helper; only the paragraph
+   margin has to be dropped here. */
 .hint {
   margin: 0;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 .time {
@@ -166,14 +175,5 @@ function changeSize(size: number) {
   color: var(--color-text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: rgb(var(--primary-6));
-  cursor: pointer;
-  font: inherit;
 }
 </style>

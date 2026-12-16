@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // Script credentials. A key's plaintext is shown once; the list is prefix-only,
 // so the screen cannot become a place to recover an old secret.
-import { onMounted, reactive, ref } from 'vue'
-import { ApiError } from '../../../api'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   createAPIKey,
   listAPIKeys,
@@ -13,7 +12,6 @@ import {
 import {
   SettingsRow,
   SettingsSection,
-  StatusTag,
   UiAlert,
   UiButton,
   UiEmpty,
@@ -25,16 +23,32 @@ import {
   UiSkeleton,
   UiSwitch,
   UiTable,
+  UiTag,
   UiTypedConfirm,
+  statusColor,
   toast,
 } from '../../../components/ui'
+import { useNarrow } from '../../../composables/useNarrow'
 import {
   formatTime,
   KEY_COLUMNS,
+  messageOf,
   roleLabel,
   roleTone,
   ROLE_OPTIONS,
 } from './usersModel'
+
+const narrow = useNarrow()
+// A phone keeps the identity of the key and the one action that matters; the
+// role/scopes/last-used columns move out of the 980px table instead of
+// forcing a horizontal scroll.
+const MOBILE_COLUMNS = [
+  { title: '前缀', dataIndex: 'prefix', slotName: 'prefix' },
+  { title: '角色', dataIndex: 'role', slotName: 'role', width: 90 },
+  { title: '操作', dataIndex: 'id', slotName: 'actions', width: 80 },
+]
+const columns = computed(() => (narrow.value ? MOBILE_COLUMNS : KEY_COLUMNS))
+const scroll = computed(() => (narrow.value ? { x: '100%' } : { x: 980 }))
 
 const keys = ref<APIKeyInfo[]>([])
 const loading = ref(true)
@@ -55,11 +69,6 @@ const tokenName = ref('')
 
 const revokeTarget = ref<APIKeyInfo | null>(null)
 const revokeOpen = ref(false)
-
-function messageOf(e: unknown): string {
-  if (e instanceof ApiError) return e.message
-  return e instanceof Error ? e.message : '请求失败'
-}
 
 async function load() {
   loading.value = true
@@ -170,47 +179,46 @@ onMounted(load)
     <UiSkeleton v-else-if="loading" :animation="true" />
     <UiEmpty v-else-if="keys.length === 0" description="还没有 API 密钥" />
 
-    <div v-else class="table-wrap">
-      <UiTable
-        :data="keys"
-        :columns="KEY_COLUMNS"
-        :pagination="false"
-        :scroll="{ x: 980 }"
-        row-key="id"
-      >
-        <template #prefix="{ record }">
-          <span class="mono">{{ record.prefix }}…</span>
-        </template>
-        <template #role="{ record }">
-          <StatusTag :tone="roleTone(record.role)" :text="roleLabel(record.role)" />
-        </template>
-        <template #scopes="{ record }">
-          <StatusTag
-            v-if="record.scopes.includes('destructive')"
-            tone="warning"
-            text="可执行危险操作"
-          />
-          <span v-else class="hint">无</span>
-        </template>
-        <template #used="{ record }">
-          <span class="hint">{{ formatTime(record.last_used_at) }}</span>
-        </template>
-        <template #expires="{ record }">
-          <span class="hint">{{ expiryLabel(record.expires_at) }}</span>
-        </template>
-        <template #actions="{ record }">
-          <UiButton size="small" status="danger" @click="askRevoke(record)">撤销</UiButton>
-        </template>
-      </UiTable>
-    </div>
+    <UiTable
+      v-else
+      :data="keys"
+      :columns="columns"
+      :pagination="false"
+      :scroll="scroll"
+      row-key="id"
+    >
+      <template #prefix="{ record }">
+        <span class="mono">{{ record.prefix }}…</span>
+      </template>
+      <template #role="{ record }">
+        <UiTag size="small" :color="statusColor(roleTone(record.role))">
+          {{ roleLabel(record.role) }}
+        </UiTag>
+      </template>
+      <template #scopes="{ record }">
+        <UiTag v-if="record.scopes.includes('destructive')" size="small" color="orange">
+          可执行危险操作
+        </UiTag>
+        <span v-else class="hint">无</span>
+      </template>
+      <template #used="{ record }">
+        <span class="hint">{{ formatTime(record.last_used_at) }}</span>
+      </template>
+      <template #expires="{ record }">
+        <span class="hint">{{ expiryLabel(record.expires_at) }}</span>
+      </template>
+      <template #actions="{ record }">
+        <UiButton size="small" status="danger" @click="askRevoke(record)">撤销</UiButton>
+      </template>
+    </UiTable>
   </SettingsSection>
 
   <UiModal v-model:visible="createOpen" title="新建 API 密钥" :width="520">
-    <UiForm layout="vertical">
+    <UiForm :model="form" layout="vertical">
       <UiFormItem label="名称" required>
         <UiInput v-model="form.name" placeholder="例如 ci-deploy" />
       </UiFormItem>
-      <UiFormItem label="角色" required>
+      <UiFormItem label="角色" required role="group" aria-label="角色">
         <UiSelect v-model="form.role" :options="ROLE_OPTIONS" />
       </UiFormItem>
       <UiFormItem label="有效期（天）">
@@ -284,11 +292,4 @@ onMounted(load)
   gap: var(--sp-8);
 }
 
-.table-wrap {
-  overflow-x: auto;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
 </style>

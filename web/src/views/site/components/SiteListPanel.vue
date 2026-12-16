@@ -7,12 +7,12 @@ import {
   EmptyState,
   ListPage,
   RowActions,
-  StatusTag,
   UiButton,
   UiInput,
   UiPageTabs,
   UiPopconfirm,
   UiTag,
+  statusColor,
   type RowActionItem,
 } from '../../../components/ui'
 import type { NginxState, Site, SiteExtra } from '../../../api/site'
@@ -23,6 +23,7 @@ import {
   runtimeLabel,
   siteBackupCell,
   siteCertCell,
+  siteKpi,
 } from '../format'
 
 type SiteRow = Site & { category?: string }
@@ -68,10 +69,10 @@ const emit = defineEmits<{
 
 const desktopColumns = [
   { title: '站点', dataIndex: 'name', slotName: 'name', width: 230 },
-  { title: '状态', dataIndex: 'runtime', slotName: 'state', width: 160 },
+  { title: '状态', dataIndex: 'runtime', slotName: 'state', width: 200 },
   { title: '根目录', dataIndex: 'root', slotName: 'root', width: 200 },
-  { title: '证书', dataIndex: 'cert_not_after', slotName: 'cert', width: 96 },
-  { title: '备份', dataIndex: 'backup_count', slotName: 'backup', width: 80 },
+  { title: '证书', dataIndex: 'cert_not_after', slotName: 'cert', width: 118 },
+  { title: '备份', dataIndex: 'backup_count', slotName: 'backup', width: 96 },
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 150, fixed: 'right' as const },
 ]
 
@@ -92,31 +93,16 @@ const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + column.width, 0),
 )
 
-const nginxStatus = computed(() => {
-  if (props.loading) {
-    return { text: 'nginx 检测中', tone: 'neutral' as const, title: '正在读取 nginx 状态' }
-  }
-  if (props.nginx.ok) {
-    return {
-      text: 'nginx 就绪',
-      tone: 'success' as const,
-      title: props.nginx.bin ? `${props.nginx.bin} 已加载站点配置` : 'nginx 已加载站点配置',
-    }
-  }
-  if (props.error && !props.nginx.code && !props.nginx.msg) {
-    return {
-      text: 'nginx 状态未知',
-      tone: 'neutral' as const,
-      title: '站点列表读取失败，暂时无法确认 nginx 状态',
-    }
-  }
-  const detail = [props.nginx.code, props.nginx.msg].filter(Boolean).join(' · ')
-  return {
-    text: 'nginx 异常',
-    tone: 'danger' as const,
-    title: detail || '无法读取 nginx 状态',
-  }
-})
+// The four numbers above the categories: one row, no second toolbar and no
+// request of its own. A dash means the node's list carries no aggregate for
+// these rows, which is different from a zero.
+const kpi = computed(() => siteKpi(props.sites, props.extras, props.nginx))
+const expiringText = computed(() => (kpi.value.expiring === null ? '—' : String(kpi.value.expiring)))
+const expiringTitle = computed(() =>
+  kpi.value.expiring === null
+    ? '列表没有返回全部站点的证书到期时间；面板不拿部分统计当总数'
+    : '30 天内到期，需要续签',
+)
 
 const runtimeItems = computed(() => [
   { key: 'all', title: '全部', badge: props.runtimeCounts.all ?? props.sites.length },
@@ -181,14 +167,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     @page-change="emit('page-change', $event)"
     @page-size-change="emit('page-size-change', $event)"
   >
-    <template #extra>
-      <span class="nginx-status" :title="nginxStatus.title">
-        <StatusTag :tone="nginxStatus.tone" :text="nginxStatus.text" dot />
-      </span>
-    </template>
-
     <template #before>
-      <div class="site-runtime">
+      <div class="site-head">
+        <dl class="site-kpi" aria-label="站点概览">
+          <div class="kpi"><dt>站点总数</dt><dd class="tabular-nums">{{ kpi.total }}</dd></div>
+          <div class="kpi"><dt>HTTPS</dt><dd class="tabular-nums">{{ kpi.https }}</dd></div>
+          <div class="kpi" :class="{ 'is-warning': (kpi.expiring ?? 0) > 0 }">
+            <dt>30 天内到期</dt><dd class="tabular-nums" :title="expiringTitle">{{ expiringText }}</dd>
+          </div>
+          <div class="kpi" :class="{ 'is-danger': !kpi.nginxReady }">
+            <dt>nginx</dt><dd>{{ kpi.nginxReady ? '就绪' : '异常' }}</dd>
+          </div>
+        </dl>
         <UiPageTabs
           :items="runtimeItems"
           :active-key="runtime"
@@ -226,6 +216,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
       <UiInput
         :model-value="search"
         placeholder="搜索域名、名称或根目录"
+        aria-label="搜索站点"
         allow-clear
         class="search"
         @update:model-value="emit('update:search', $event)"
@@ -238,11 +229,13 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         <div class="site-title">
           <SiteName :name="record.name || record.id" />
           <UiTag v-if="record.category" size="small" color="gray">{{ record.category }}</UiTag>
-          <StatusTag
+          <UiTag
             v-if="compact"
-            :tone="record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral'"
-            :text="nginxStateShortLabel(record.nginx_state)"
-          />
+            size="small"
+            :color="statusColor(record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral')"
+          >
+            {{ nginxStateShortLabel(record.nginx_state) }}
+          </UiTag>
         </div>
         <code
           v-if="record.domains.length && !compact"
@@ -256,12 +249,20 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
     <template #state="{ record }">
       <div class="tags">
-        <span class="runtime">{{ runtimeLabel(record.runtime) }}</span>
-        <StatusTag
-          :tone="record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral'"
-          :text="nginxStateLabel(record.nginx_state)"
-        />
-        <StatusTag v-if="record.tls" tone="info" text="HTTPS" />
+        <UiTag size="small" color="gray">{{ runtimeLabel(record.runtime) }}</UiTag>
+        <UiTag
+          size="small"
+          :color="statusColor(record.nginx_state === 'managed' ? 'success' : record.nginx_state === 'unmanaged' ? 'warning' : 'neutral')"
+        >
+          {{ nginxStateLabel(record.nginx_state) }}
+        </UiTag>
+        <UiTag
+          size="small"
+          :color="statusColor(record.tls ? 'info' : 'neutral')"
+          :title="record.tls ? '已启用 HTTPS' : '只有 HTTP block'"
+        >
+          {{ record.tls ? 'HTTPS' : 'HTTP' }}
+        </UiTag>
       </div>
     </template>
 
@@ -270,12 +271,24 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
       <span v-else class="path is-empty" title="反向代理站点没有根目录">—</span>
     </template>
 
-    <template #backup="{ record }">
-      <StatusTag :tone="siteBackupCell(extras[record.id]).tone" :text="siteBackupCell(extras[record.id]).text" />
+    <template #cert="{ record }">
+      <UiTag
+        size="small"
+        :color="statusColor(siteCertCell(extras[record.id]).tone)"
+        :title="siteCertCell(extras[record.id]).title"
+      >
+        {{ siteCertCell(extras[record.id]).text }}
+      </UiTag>
     </template>
 
-    <template #cert="{ record }">
-      <StatusTag :tone="siteCertCell(extras[record.id]).tone" :text="siteCertCell(extras[record.id]).text" />
+    <template #backup="{ record }">
+      <UiTag
+        size="small"
+        :color="statusColor(siteBackupCell(extras[record.id]).tone)"
+        :title="siteBackupCell(extras[record.id]).title"
+      >
+        {{ siteBackupCell(extras[record.id]).text }}
+      </UiTag>
     </template>
 
     <template #actions="{ record }">
@@ -300,10 +313,16 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 </template>
 
 <style scoped>
-.nginx-status,
-.site-runtime {
-  min-width: 0;
-}
+/* One row of numbers, not a second panel: the categories below already answer
+   "what is on this host", so this line only adds the four counts an operator
+   checks before scanning rows. */
+.site-head { display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; }
+.site-kpi { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-24); margin: 0; }
+.kpi { display: flex; align-items: baseline; gap: var(--sp-4); }
+.kpi dt { color: var(--color-text-3); font-size: var(--fs-hint); }
+.kpi dd { margin: 0; font-weight: 600; }
+.kpi.is-warning dd { color: rgb(var(--warning-6)); }
+.kpi.is-danger dd { color: rgb(var(--danger-6)); }
 
 .site {
   display: flex;
@@ -351,16 +370,6 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
-}
-
-.runtime {
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 .search {

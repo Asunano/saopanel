@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -127,7 +128,9 @@ func (c *Client) PushWithProgress(ctx context.Context, reference string, auth *R
 		return httpErrorFor(resp.StatusCode, protocol.CodeDockerImageNotFound, daemonMessage(raw), true)
 	}
 	tracker := newPushTracker(ref, host)
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 16<<20))
+	// The progress stream is read message by message, so it needs no byte cap:
+	// a cap would cut a large push before its final "Pushed" line.
+	dec := json.NewDecoder(resp.Body)
 	for {
 		var item pushItem
 		err := dec.Decode(&item)
@@ -258,7 +261,7 @@ func (c *Client) LoadImage(ctx context.Context, path string) (protocol.DockerIma
 			protocol.CodeDockerError, daemonMessage(raw), true)
 	}
 	out := protocol.DockerImageLoadResult{Bytes: info.Size()}
-	loaded, stream, err := parseLoadStream(resp.Body)
+	loaded, stream, err := parseLoadStream(ctx, resp.Body)
 	if err != nil {
 		return protocol.DockerImageLoadResult{}, err
 	}
@@ -272,18 +275,23 @@ func (c *Client) LoadImage(ctx context.Context, path string) (protocol.DockerIma
 	return out, nil
 }
 
-// parseLoadStream reads the daemon's line-per-image answer.
-func parseLoadStream(body io.Reader) ([]string, string, error) {
+// parseLoadStream reads the daemon's line-per-image answer. Only a clean io.EOF
+// ends it: a cut stream, a cancelled context or an expired budget is a failure
+// and must not be reported as a finished import.
+func parseLoadStream(ctx context.Context, body io.Reader) ([]string, string, error) {
 	var loaded []string
 	var stream strings.Builder
-	dec := json.NewDecoder(io.LimitReader(body, 16<<20))
+	dec := json.NewDecoder(body)
 	for {
 		var item struct {
 			Stream string `json:"stream"`
 			Error  string `json:"error"`
 		}
 		if err := dec.Decode(&item); err != nil {
-			break
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return nil, "", loadStreamError(ctx)
 		}
 		if strings.TrimSpace(item.Error) != "" {
 			return nil, "", Coded(protocol.CodeDockerError,
@@ -298,6 +306,19 @@ func parseLoadStream(body io.Reader) ([]string, string, error) {
 		}
 	}
 	return loaded, strings.TrimSpace(stream.String()), nil
+}
+
+// loadStreamError keeps a cancelled or timed-out import distinguishable from a
+// broken daemon stream, the same way a pull does.
+func loadStreamError(ctx context.Context) error {
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return fmt.Errorf("镜像导入已取消：%w", context.Canceled)
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return Coded(protocol.CodeDockerTimeout, "Docker 镜像导入超时")
+	default:
+		return Coded(protocol.CodeDockerError, "Docker 导入响应无法解析")
+	}
 }
 
 // rawDoStream is rawDoWithAuth for a request with a body.

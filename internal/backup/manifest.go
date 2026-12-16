@@ -18,7 +18,8 @@ const FormatVersion = 1
 // Manifest is written as the first tar entry and also as a sidecar next to the
 // archive, so the panel can index a finished backup without opening it.
 //
-// SiteJSON is the sp_sites row at backup time. It is deliberately the same
+// SiteJSON is the node's site row (sp_sites in the agent database) at backup
+// time. It is deliberately the same
 // snapshot shape the trash uses: a restore puts back the row that was backed
 // up, not the row that exists today.
 type Manifest struct {

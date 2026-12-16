@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	backuppkg "saopanel/internal/backup"
 	"saopanel/internal/config"
 	"saopanel/internal/core/registry"
 	"saopanel/internal/update"
@@ -36,6 +37,8 @@ type Deps struct {
 // Module implements registry.Module.
 type Module struct {
 	deps Deps
+	// openRemoteFn overrides remote opening in tests; nil reads panel.yaml.
+	openRemoteFn func() (*backuppkg.Remote, error)
 }
 
 // New builds the settings module with explicit dependencies.
@@ -55,8 +58,11 @@ func (*Module) Meta() registry.Meta {
 
 func (*Module) Depends() []string { return nil }
 
-// Register is the module-private hook; settings has no registry tools.
-func (*Module) Register(*registry.Registry) error { return nil }
+// Register publishes the panel-operations tools under the panel namespace.
+// Configuration editing, update.apply and restore stay human-only.
+func (m *Module) Register(r *registry.Registry) error {
+	return r.RegisterToolProvider("panel", m.panelTools()...)
+}
 
 func (m *Module) Start(ctx context.Context) error {
 	if m.deps.Update != nil {
@@ -73,8 +79,9 @@ func (*Module) Routes() []registry.Route {
 	return []registry.Route{{Path: "/settings", Title: "设置", Kind: registry.RouteBuiltin, Component: "settings"}}
 }
 
-// Tools is empty: panel configuration is a human-only surface and must not be
-// available to the AI even through an approval.
+// Tools is empty: the panel.* tools are registered through RegisterToolProvider.
+// Panel configuration is a human-only surface and must not be available to the
+// AI even through an approval.
 func (*Module) Tools() []tool.Tool { return nil }
 
 // Resources declares nothing: the module only edits panel-owned YAML.

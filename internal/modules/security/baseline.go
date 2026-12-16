@@ -23,7 +23,7 @@ func (m *Module) Baseline(ctx context.Context) Baseline {
 		SSH:          auditSSH(d),
 		Ports:        collectPorts(d),
 		Firewall:     detectFirewall(d),
-		Certificates: m.certificates(ctx, now),
+		Certificates: m.certificates(),
 		Disk:         diskUsage(d.DataDir),
 		TwoFactor:    m.twoFactor(ctx),
 	}

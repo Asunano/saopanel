@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One server account's password. The panel never asks for the old password and
-// never stores or logs the new one; the value shown here is the only copy the
-// operator gets after the request succeeds.
+// never logs the new one; after the agent accepts it the panel stores it
+// encrypted, so the account row can reveal it again (P9-2 §3.1.3).
 import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
@@ -90,9 +90,9 @@ watch(
     @cancel="close"
   >
     <template v-if="done">
-      <UiAlert type="success">密码已更新。面板不会再显示它，请现在复制保存。</UiAlert>
+      <UiAlert type="success">密码已更新并加密保存在面板，可在账号列表反复点击显示。</UiAlert>
       <MaskedSecret :value="password" />
-      <p class="hint">不需要旧密码；新密码不会写入审计、日志或数据库记录。</p>
+      <p class="hint">不需要旧密码；新密码不写入审计或日志，只进入面板加密密码库。</p>
       <div class="actions">
         <UiButton type="primary" @click="close">完成</UiButton>
       </div>
@@ -105,7 +105,7 @@ watch(
           <UiInputPassword v-model="password" autocomplete="new-password" />
           <UiButton size="small" @click="password = randomPassword()">随机生成</UiButton>
         </div>
-        <span class="hint">8..256 字节；旧密码不需要，也不会被读取或回显。</span>
+        <span class="hint">8..256 字节；旧密码不需要，也不会被读取；新密码更新后可反复显示。</span>
       </div>
       <div class="field">
         <label>输入账号名确认</label>
@@ -150,8 +150,4 @@ watch(
   margin-top: var(--sp-16);
 }
 
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
 </style>

@@ -4,11 +4,16 @@
 // Cursor's stdio-to-HTTP bridges. Read calls execute through the same invoke
 // dispatcher as the browser; write calls first create an approval and answer
 // 202. An approval nonce can be supplied on the retry, so external clients
-// never get a bypass around the human gate.
+// never get a bypass around the human gate. The approval stays bound to the
+// principal that requested it: only that actor (for a key, that key) can
+// redeem it.
 //
 // Authentication is outside this package. The HTTP transport resolves either
 // a session or a Bearer API key and carries the resulting principal in the
 // context; role, key flag and scopes are never read from the JSON-RPC body.
+//
+// This file owns the transport and the method dispatch; the approval gate lives
+// in server_approval.go and the result encoders in server_result.go.
 package mcp
 
 import (
@@ -19,22 +24,28 @@ import (
 	"strings"
 
 	aitools "saopanel/internal/ai/tools"
-	"saopanel/internal/auth"
 	"saopanel/internal/core/approval"
 	"saopanel/internal/core/invoke"
 	"saopanel/internal/core/registry"
-	"saopanel/pkg/tool"
 )
 
 const maxBody = 1 << 20
+
+// codeApprovalForbidden refuses an approval presented by a principal other than
+// the one that requested it. It is distinct from permission_denied so a client
+// can tell "this role may not run the tool" from "this approval is not yours".
+const codeApprovalForbidden = "approval_forbidden"
 
 // Server implements the MCP JSON-RPC methods.
 type Server struct {
 	Registry   *registry.Registry
 	Dispatcher *invoke.Dispatcher
 	Approvals  *approval.Service
-	Tools      func() ([]aitools.Tool, error)
-	Version    string
+	// Tools is the only tool catalogue this endpoint may expose: the AI
+	// module's visibleTools, which already drops disabled modules and skills.
+	// tools/list publishes it; tools/call checks it again (M-6).
+	Tools   func() ([]aitools.Tool, error)
+	Version string
 }
 
 type rpcRequest struct {
@@ -166,176 +177,37 @@ func (s *Server) call(ctx context.Context, raw json.RawMessage, resp rpcResponse
 		resp.Result = errorResult("module " + owner + " is disabled or unhealthy")
 		return http.StatusOK, resp
 	}
+	// The catalogue is the skill whitelist: the AI loop refuses a call whose
+	// name is missing from this turn's visible tools (Session.Allowed), and a
+	// disabled skill never reaches tools/list. The call path must apply the
+	// same filter, or an external client that remembers a tool name keeps a
+	// capability the operator switched off.
+	enabled, err := s.toolEnabled(p.Name)
+	if err != nil {
+		resp.Error = &rpcError{Code: -32603, Message: err.Error()}
+		return http.StatusOK, resp
+	}
+	if !enabled {
+		resp.Result = errorResult("tool " + p.Name + " is disabled (its skill or module is off)")
+		return http.StatusOK, resp
+	}
 	principal := principalFrom(ctx)
 	if code, msg := deny(principal, owner, t); code != "" {
 		resp.Result = permissionResult(code, msg)
 		return http.StatusForbidden, resp
 	}
-	if t.Risk.NeedsApproval() && strings.TrimSpace(p.Approval) == "" {
-		return s.ask(ctx, p, principal, t.Risk.String(), resp)
-	}
-	approvalToken, early := s.resolveApproval(ctx, p.Approval, resp)
-	if early != nil {
-		return early.status, early.resp
-	}
-	if s.Dispatcher == nil {
-		resp.Error = &rpcError{Code: -32603, Message: "invoke dispatcher is not wired"}
-		return http.StatusOK, resp
-	}
-	env, status := s.Dispatcher.Invoke(ctx, invoke.Request{
-		Tool: p.Name, Args: args, Approval: approvalToken,
-		Actor: principal.Actor, Role: principal.Role,
-		APIKey: principal.APIKey, Scopes: principal.Scopes,
-	})
-	if env.OK {
-		resp.Result = successResult(env.Data)
-		return http.StatusOK, resp
-	}
-	if env.Error != nil && status == http.StatusForbidden &&
-		env.Error.Code == invoke.CodePermissionDenied {
-		resp.Result = permissionResult(env.Error.Code, env.Error.Msg)
-		return status, resp
-	}
-	msg := "tool invocation failed"
-	if env.Error != nil {
-		msg = env.Error.Code + ": " + env.Error.Msg
-	}
-	resp.Result = errorResult(msg)
-	if env.Error != nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
-		resp.Result = map[string]any{"isError": true, "code": env.Error.Code}
-	}
-	return http.StatusOK, resp
-}
-
-// principalFrom reads the authenticated caller carried by the transport. A
-// caller that only set the legacy role key (module tests) still gets a
-// principal; the empty role is the trusted in-process policy, never an
-// anonymous HTTP request because the transport rejects that earlier.
-func principalFrom(ctx context.Context) approval.Principal {
-	p, ok := approval.PrincipalFrom(ctx)
-	if !ok {
-		p = approval.Principal{Role: approval.RoleFrom(ctx)}
-	}
-	if p.Actor == "" {
-		p.Actor = "mcp"
-	}
-	return p
-}
-
-// deny applies the role and API-key scope policy before an approval is
-// created. A call this principal can never execute must not become a human
-// approval request.
-func deny(p approval.Principal, module string, t tool.Tool) (string, string) {
-	if !auth.CanTool(p.Role, module, t.Risk) {
-		return invoke.CodePermissionDenied,
-			"this principal may not run " + t.Risk.String() + " tools in module " + module
-	}
-	if p.APIKey && t.Risk == tool.RiskDestructive && !auth.AllowsDestructive(p.Scopes) {
-		return invoke.CodePermissionDenied, "this api key may not run destructive tools"
-	}
-	return "", ""
-}
-
-type earlyResponse struct {
-	status int
-	resp   rpcResponse
-}
-
-// resolveApproval accepts either the nonce (the internal bearer) or the public
-// approval id. An external MCP client sees only the id in the 202 response, so
-// requiring it to fetch a nonce from a separate API would make the flow
-// unusable. An id is translated to its nonce only after the row is approved.
-func (s *Server) resolveApproval(ctx context.Context, raw string, resp rpcResponse) (string, *earlyResponse) {
-	token := strings.TrimSpace(raw)
-	if token == "" || s.Approvals == nil {
-		return token, nil
-	}
-	a, err := s.Approvals.Get(ctx, token)
-	if err != nil {
-		return token, nil // not an id; let invoke classify the nonce
-	}
-	switch a.Status {
-	case approval.Approved:
-		return a.Nonce, nil
-	case approval.Pending:
-		resp.Result = map[string]any{
-			"approval_required": true, "approval_id": a.ID, "status": "pending",
-			"message": "管理员尚未批准；批准后用 approval_id 重试。",
+	if t.Risk.NeedsApproval() {
+		// A write is bound to the principal that asked for it, so it needs
+		// one: an unknown caller has no actor to bind the approval to, and a
+		// shared name would bind it to everybody (F-06).
+		if principal.Actor == "" {
+			resp.Result = permissionResult(codeApprovalForbidden,
+				"this write has no authenticated principal; sign in or use an api key")
+			return http.StatusForbidden, resp
 		}
-		return "", &earlyResponse{status: http.StatusAccepted, resp: resp}
-	default:
-		resp.Result = errorResult("approval is " + string(a.Status))
-		return "", &earlyResponse{status: http.StatusOK, resp: resp}
+		if strings.TrimSpace(p.Approval) == "" {
+			return s.ask(ctx, p, principal, t.Risk.String(), resp)
+		}
 	}
-}
-
-func (s *Server) ask(ctx context.Context, p toolCallParams, principal approval.Principal, risk string,
-	resp rpcResponse) (int, rpcResponse) {
-	if s.Approvals == nil {
-		resp.Error = &rpcError{Code: -32603, Message: "approval service is not wired"}
-		return http.StatusOK, resp
-	}
-	args := p.Arguments
-	if len(args) == 0 || string(args) == "null" {
-		args = json.RawMessage(`{}`)
-	}
-	a, err := s.Approvals.Create(ctx, approval.Request{
-		Tool: p.Name, ArgsHash: approval.HashArgs(p.Name, args), Risk: risk,
-		Actor: principal.Actor, Reason: "MCP external client requested a write",
-	})
-	if err != nil {
-		resp.Error = &rpcError{Code: -32603, Message: err.Error()}
-		return http.StatusOK, resp
-	}
-	resp.Result = map[string]any{
-		"approval_required": true,
-		"approval_id":       a.ID,
-		"tool":              p.Name,
-		"risk":              a.Risk,
-		"expires_at":        a.ExpiresAt,
-		"message":           "请管理员在面板批准；然后用同一参数，把 approval_id 填入 approval 字段重试。",
-	}
-	return http.StatusAccepted, resp
-}
-
-func successResult(data any) map[string]any {
-	text, err := json.Marshal(data)
-	if err != nil {
-		text = []byte(`"tool returned unprintable data"`)
-	}
-	return map[string]any{
-		"content": []map[string]string{{"type": "text", "text": string(text)}},
-		"isError": false,
-	}
-}
-
-func errorResult(message string) map[string]any {
-	return map[string]any{
-		"content": []map[string]string{{"type": "text", "text": message}},
-		"isError": true,
-	}
-}
-
-// permissionResult keeps the stable code machine-readable and in the text, so
-// both an MCP client and a human reading the transcript see the same refusal.
-func permissionResult(code, message string) map[string]any {
-	return map[string]any{
-		"content": []map[string]string{{"type": "text", "text": code + ": " + message}},
-		"isError": true,
-		"code":    code,
-	}
-}
-
-func version(v string) string {
-	if strings.TrimSpace(v) == "" {
-		return "unknown"
-	}
-	return v
-}
-
-func writeRPC(w http.ResponseWriter, status int, body rpcResponse) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	return s.execute(ctx, p, args, principal, resp)
 }

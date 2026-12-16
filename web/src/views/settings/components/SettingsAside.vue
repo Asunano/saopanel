@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { StatusTag } from '../../../components/ui'
+import { SettingsSection, UiSkeleton, UiTag, statusColor } from '../../../components/ui'
 import { queryAudit, type AuditRow } from '../../../api/logs'
 import type { Health } from '../../../api'
 import { session } from '../../../state'
@@ -108,59 +108,60 @@ onMounted(async () => {
 
 <template>
   <aside class="settings-aside" aria-label="设置摘要">
-    <section class="aside-card">
-      <div class="aside-head">
-        <h2>面板状态</h2>
-        <StatusTag :tone="healthTone" :text="healthText" dot />
+    <!-- Each block is a settings section, so the aside shares the page's own
+         surface and heading instead of drawing a second kind of card. -->
+    <SettingsSection title="面板状态" :show-footer="false">
+      <template #header>
+        <UiTag size="small" :color="statusColor(healthTone)">{{ healthText }}</UiTag>
+      </template>
+      <div class="aside-body">
+        <dl class="facts">
+          <div class="fact">
+            <dt>版本</dt>
+            <dd class="mono">{{ health?.version || (loading ? '读取中' : '不可用') }}</dd>
+          </div>
+          <div class="fact">
+            <dt>数据库</dt>
+            <dd>{{ health?.db || (loading ? '读取中' : '不可用') }}</dd>
+          </div>
+          <div class="fact">
+            <dt>面板 HTTPS</dt>
+            <dd>{{ tlsText }}</dd>
+          </div>
+          <div class="fact">
+            <dt>已运行</dt>
+            <dd>{{ uptime }}</dd>
+          </div>
+          <div class="fact">
+            <dt>当前账号</dt>
+            <dd>{{ session.user?.username || '—' }} · {{ roleText }}</dd>
+          </div>
+        </dl>
+        <p class="aside-note">端口、TLS、白名单和 Docker 变更保存后需要重启面板。</p>
       </div>
-      <dl class="facts">
-        <div class="fact">
-          <dt>版本</dt>
-          <dd class="mono">{{ health?.version || (loading ? '读取中' : '不可用') }}</dd>
-        </div>
-        <div class="fact">
-          <dt>数据库</dt>
-          <dd>{{ health?.db || (loading ? '读取中' : '不可用') }}</dd>
-        </div>
-        <div class="fact">
-          <dt>面板 HTTPS</dt>
-          <dd>{{ tlsText }}</dd>
-        </div>
-        <div class="fact">
-          <dt>已运行</dt>
-          <dd>{{ uptime }}</dd>
-        </div>
-        <div class="fact">
-          <dt>当前账号</dt>
-          <dd>{{ session.user?.username || '—' }} · {{ roleText }}</dd>
-        </div>
-      </dl>
-      <p class="aside-note">端口、TLS、白名单和 Docker 变更保存后需要重启面板。</p>
-    </section>
+    </SettingsSection>
 
-    <section class="aside-card">
-      <div class="aside-head">
-        <h2>快速入口</h2>
+    <SettingsSection title="快速入口" :show-footer="false">
+      <div class="aside-body">
+        <nav class="quick-links" aria-label="设置快速入口">
+          <button
+            v-for="tab in shortcuts"
+            :key="tab.key"
+            type="button"
+            class="quick-link"
+            :class="{ 'is-active': tab.key === activeTab }"
+            :aria-current="tab.key === activeTab ? 'page' : undefined"
+            @click="emit('select', tab.key)"
+          >
+            <span class="quick-title">{{ tab.title }}</span>
+            <span v-if="tab.description" class="quick-desc">{{ tab.description }}</span>
+          </button>
+        </nav>
       </div>
-      <nav class="quick-links" aria-label="设置快速入口">
-        <button
-          v-for="tab in shortcuts"
-          :key="tab.key"
-          type="button"
-          class="quick-link"
-          :class="{ 'is-active': tab.key === activeTab }"
-          :aria-current="tab.key === activeTab ? 'page' : undefined"
-          @click="emit('select', tab.key)"
-        >
-          <span class="quick-title">{{ tab.title }}</span>
-          <span v-if="tab.description" class="quick-desc">{{ tab.description }}</span>
-        </button>
-      </nav>
-    </section>
+    </SettingsSection>
 
-    <section class="aside-card">
-      <div class="aside-head">
-        <h2>最近操作</h2>
+    <SettingsSection title="最近操作" :show-footer="false">
+      <template #header>
         <RouterLink
           v-if="session.user?.role === 'admin'"
           class="aside-link"
@@ -168,19 +169,22 @@ onMounted(async () => {
         >
           查看审计
         </RouterLink>
+      </template>
+      <div class="aside-body">
+        <!-- A bare "正在读取…" named nothing: the placeholder is the audit list's own shape. -->
+        <UiSkeleton v-if="auditLoading" :animation="true" :rows="2" />
+        <p v-else-if="auditError" class="aside-note">{{ auditError }}</p>
+        <p v-else-if="!recent.length" class="aside-note">还没有可显示的审计记录。</p>
+        <ul v-else class="recent-list">
+          <li v-for="row in recent" :key="row.id" class="recent-item">
+            <span class="recent-event" :title="row.event">{{ eventLabel(row.event) }}</span>
+            <span class="recent-meta">
+              {{ row.actor || '系统' }} · {{ relativeTime(row.ts) }}
+            </span>
+          </li>
+        </ul>
       </div>
-      <p v-if="auditLoading" class="aside-note">正在读取…</p>
-      <p v-else-if="auditError" class="aside-note">{{ auditError }}</p>
-      <p v-else-if="!recent.length" class="aside-note">还没有可显示的审计记录。</p>
-      <ul v-else class="recent-list">
-        <li v-for="row in recent" :key="row.id" class="recent-item">
-          <span class="recent-event" :title="row.event">{{ eventLabel(row.event) }}</span>
-          <span class="recent-meta">
-            {{ row.actor || '系统' }} · {{ relativeTime(row.ts) }}
-          </span>
-        </li>
-      </ul>
-    </section>
+    </SettingsSection>
   </aside>
 </template>
 
@@ -192,30 +196,14 @@ onMounted(async () => {
   gap: var(--sp-16);
 }
 
-.aside-card {
+/* The section head owns the title and padding; the body only needs the same
+   vertical rhythm the settings rows carry. */
+.aside-body {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-12);
-  padding: var(--sp-16);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
-}
-
-.aside-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-}
-
-.aside-head h2 {
-  margin: 0;
-  color: var(--color-text-1);
-  font-size: var(--fs-section);
-  font-weight: 600;
+  padding: var(--sp-12) 0;
 }
 
 .facts {
@@ -248,10 +236,6 @@ onMounted(async () => {
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 
 .aside-note {
@@ -351,9 +335,9 @@ onMounted(async () => {
 }
 
 @media (max-height: 820px) {
-  .aside-card {
+  .aside-body {
     gap: var(--sp-8);
-    padding: var(--sp-12);
+    padding: var(--sp-8) 0;
   }
 
   .quick-link {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // The public entry pages share one frame: a single centred card on the panel's
-// own background. There is no marketing panel — whoever opens this page already
-// knows what they installed, and the card itself carries the identity, the one
-// action and the footnote. Below the tablet breakpoint the card loses its
-// border and shadow and uses the page padding instead.
+// own canvas (fill-2). There is no marketing panel — whoever opens this page
+// already knows what they installed, and the card itself carries the identity,
+// the one action and the footnote. The card is Arco's borderless default: a
+// bg-2 surface on the darker canvas needs neither a border nor a shadow, which
+// is also why it does not opt into `bordered`. On a phone the card becomes the
+// page and drops its own padding.
 import UiCard from './UiCard.vue'
 
 withDefaults(
@@ -58,8 +60,6 @@ withDefaults(
 .auth-card {
   width: 100%;
   padding: var(--sp-8);
-  border-color: var(--color-border);
-  box-shadow: var(--shadow-overlay-soft);
 }
 
 .auth-head {
@@ -104,19 +104,17 @@ withDefaults(
 @media (max-width: 480px) {
   .auth-layout {
     align-items: flex-start;
-    padding: var(--sp-16) var(--sp-12) var(--sp-24);
+    padding: var(--sp-16) var(--sp-12);
+    padding-bottom: calc(var(--sp-24) + env(safe-area-inset-bottom));
   }
 
   .auth-main {
     gap: var(--sp-12);
   }
 
-  /* On a phone the card is the page: no border, no shadow, no inner padding
-     beyond what the form needs. */
+  /* On a phone the card is the page: only the form's own padding is left. */
   .auth-card {
     padding: 0;
-    border: 0;
-    box-shadow: none;
   }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import {
   describeDockerError,
   removeContainer,
@@ -8,27 +8,35 @@ import {
 } from '../../../api/docker'
 import {
   EmptyState,
-  StatusTag,
   TableFooter,
   Toolbar,
   UiAlert,
   UiButton,
   UiInput,
   UiSelect,
+  UiSkeleton,
+  UiSkeletonShape,
+  UiTag,
   toast,
 } from '../../../components/ui'
+import ContainerBackupExportModal from './ContainerBackupExportModal.vue'
 import ContainerCard from './ContainerCard.vue'
 import ContainerInspectModal from './ContainerInspectModal.vue'
 import ContainerLogsModal from './ContainerLogsModal.vue'
-import ContainerMoreModal from './ContainerMoreModal.vue'
+import ContainerRenameModal from './ContainerRenameModal.vue'
 import ContainerStatsModal from './ContainerStatsModal.vue'
 import ContainerTable from './ContainerTable.vue'
+import ContainerTerminalModal from './ContainerTerminalModal.vue'
 import ContainerViewToggle from './ContainerViewToggle.vue'
+import DockerBulkSection from './DockerBulkSection.vue'
 import DockerConfirmModal from './DockerConfirmModal.vue'
 import DockerCreateEntry from './DockerCreateEntry.vue'
 import DockerWorkSurface from './DockerWorkSurface.vue'
+import { containerFilterOptions, useContainerView } from '../containerView'
+import { useContainerBulk } from '../useContainerBulk'
 import { useContainerList } from '../useContainerList'
 
+const props = defineProps<{ runningTotal?: number; refreshToken?: number }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const {
@@ -43,46 +51,40 @@ const {
   reload,
   loadMore,
 } = useContainerList()
-const actionError = ref('')
 const busyId = ref('')
-const view = ref<'table' | 'cards'>(readView())
+const { view, setView } = useContainerView()
 
-const moreVisible = ref(false)
-const moreTarget = ref<DockerContainer | null>(null)
+const {
+  selected,
+  running: bulkRunning,
+  done: bulkDone,
+  failed: bulkFailed,
+  skipped: bulkSkipped,
+  canceled: bulkCanceled,
+  cancelRequested: bulkCancel,
+  errors: bulkErrors,
+  clear: clearSelection,
+  run: bulkLifecycle,
+} = useContainerBulk({ containers, reload, onChanged: () => emit('changed') })
+
 const inspectVisible = ref(false)
 const inspectTarget = ref<DockerContainer | null>(null)
 const logsVisible = ref(false)
 const logsTarget = ref<DockerContainer | null>(null)
 const statsVisible = ref(false)
 const statsTarget = ref<DockerContainer | null>(null)
+const backupVisible = ref(false)
+const backupTarget = ref<DockerContainer | null>(null)
+const renameVisible = ref(false)
+const renameTarget = ref<DockerContainer | null>(null)
+const terminalVisible = ref(false)
+const terminalTarget = ref<DockerContainer | null>(null)
 const removeVisible = ref(false)
 const removeTarget = ref<DockerContainer | null>(null)
 const removeBusy = ref(false)
 const removeError = ref('')
 
-const filterOptions = [
-  { label: '全部状态', value: 'all' },
-  { label: '运行中', value: 'running' },
-  { label: '已停止', value: 'stopped' },
-]
-
-function readView(): 'table' | 'cards' {
-  try {
-    return window.localStorage.getItem('saopanel.docker.view') === 'cards' ? 'cards' : 'table'
-  } catch {
-    return 'table'
-  }
-}
-
-function setView(next: 'table' | 'cards') {
-  view.value = next
-  try {
-    window.localStorage.setItem('saopanel.docker.view', next)
-  } catch {
-    // A blocked storage API must not prevent switching views.
-  }
-}
-
+const filterOptions = containerFilterOptions
 function isRunning(container: DockerContainer): boolean {
   return (
     container.state === 'running' ||
@@ -91,20 +93,24 @@ function isRunning(container: DockerContainer): boolean {
   )
 }
 
-const runningCount = computed(
-  () => containers.value.filter((container) => isRunning(container)).length,
-)
-
-const removeDescription = computed(
-  () =>
-    `删除后容器 ${removeTarget.value?.name ?? ''} 及其可写层会消失；卷、镜像和网络不会被删除。` +
-    '请输入完整容器名确认。',
-)
+// Host-wide from index (status.containers_running); the fallback is page-only.
+const pageRunningCount = computed(() => containers.value.filter(isRunning).length)
+const runningCount = computed(() => props.runningTotal ?? pageRunningCount.value)
+const runningScope = computed(() => (props.runningTotal === undefined ? '本页运行中' : '运行中'))
+const busyName = computed(() => containers.value.find((c) => c.id === busyId.value)?.name ?? '')
+const actionsLocked = computed(() => !!busyId.value)
+const removeDescription = computed(() => {
+  const name = removeTarget.value?.name ?? ''
+  return `删除后容器 ${name} 及其可写层会消失；镜像和网络不会被删除，命名卷始终保留。` +
+    '可在下方选择同时清理由 Docker 创建的匿名卷。请输入完整容器名确认。'
+})
 
 async function lifecycle(container: DockerContainer, action: 'start' | 'stop' | 'restart') {
-  if (busyId.value) return
+  if (busyId.value) {
+    toast.info(`正在操作 ${busyName.value || '其他容器'}，请等待完成后再试`)
+    return
+  }
   busyId.value = container.id
-  actionError.value = ''
   try {
     await runContainerAction(container.id, action)
     const verb = action === 'start' ? '启动' : action === 'stop' ? '停止' : '重启'
@@ -112,16 +118,10 @@ async function lifecycle(container: DockerContainer, action: 'start' | 'stop' | 
     await reload()
     emit('changed')
   } catch (e) {
-    actionError.value = `${container.name}：${describeDockerError(e)}`
-    toast.error(`操作容器失败：${describeDockerError(e)}`)
+    toast.error(`操作容器失败：${container.name}：${describeDockerError(e)}`)
   } finally {
     busyId.value = ''
   }
-}
-
-function openMore(container: DockerContainer) {
-  moreTarget.value = container
-  moreVisible.value = true
 }
 
 function resetFilters() {
@@ -133,73 +133,74 @@ function resetFilters() {
   stateFilter.value = 'all'
 }
 
-function openInspect(container: DockerContainer) {
-  moreVisible.value = false
-  inspectTarget.value = container
-  inspectVisible.value = true
-}
-
-function openLogs(container: DockerContainer) {
-  logsTarget.value = container
-  logsVisible.value = true
-}
-
-function moreLogs(container: DockerContainer) {
-  moreVisible.value = false
-  openLogs(container)
-}
-
-function openStats(container: DockerContainer) {
-  moreVisible.value = false
-  statsTarget.value = container
-  statsVisible.value = true
+// Every dialog opens the same way: remember the row, then show the dialog. One
+// helper keeps the action keys readable and the target/visible pairs uniform.
+function openDialog(
+  target: Ref<DockerContainer | null>,
+  visible: Ref<boolean>,
+  container: DockerContainer,
+) {
+  target.value = container
+  visible.value = true
 }
 
 function openRemove(container: DockerContainer) {
-  moreVisible.value = false
   removeTarget.value = container
   removeError.value = ''
   removeVisible.value = true
 }
 
-function askRestart(container: DockerContainer) {
-  moreVisible.value = false
-  void lifecycle(container, 'restart')
+function onRenamed() {
+  void reload().then(() => emit('changed'))
 }
 
-function moreLifecycle(container: DockerContainer, action: 'start' | 'stop') {
-  moreVisible.value = false
-  void lifecycle(container, action)
+// Bulk cleanup moved to the tab-strip menu. The shell bumps the token after a
+// prune, which is the same reload the removed toolbar entry did.
+watch(
+  () => props.refreshToken,
+  () => {
+    void reload().then(() => emit('changed'))
+  },
+)
+
+function onAction(container: DockerContainer, key: string) {
+  if (key === 'inspect') openDialog(inspectTarget, inspectVisible, container)
+  else if (key === 'logs') openDialog(logsTarget, logsVisible, container)
+  else if (key === 'stats') openDialog(statsTarget, statsVisible, container)
+  else if (key === 'backup') openDialog(backupTarget, backupVisible, container)
+  else if (key === 'rename') openDialog(renameTarget, renameVisible, container)
+  else if (key === 'terminal') openDialog(terminalTarget, terminalVisible, container)
+  else if (key === 'remove') openRemove(container)
+  else if (key === 'start' || key === 'stop' || key === 'restart') void lifecycle(container, key)
 }
 
-async function submitRemove(force: boolean, typedValue: string) {
+async function submitRemove(force: boolean, typedValue: string, removeVolumes = false) {
   const target = removeTarget.value
   if (!target || removeBusy.value) return
   removeBusy.value = true
   removeError.value = ''
   try {
-    await removeContainer(target.id, typedValue, force)
+    await removeContainer(target.id, typedValue, force, removeVolumes)
     toast.success(`已删除容器 ${target.name}`)
     removeVisible.value = false
     removeTarget.value = null
     await reload()
     emit('changed')
   } catch (e) {
+    // The confirmation dialog stays open and shows this inline; a toast would
+    // repeat the same sentence.
     removeError.value = describeDockerError(e)
-    toast.error(`删除容器失败：${describeDockerError(e)}`)
   } finally {
     removeBusy.value = false
   }
 }
-
 </script>
 
 <template>
   <DockerWorkSurface>
     <Toolbar aria-label="容器工具栏">
       <template #start>
-        <StatusTag tone="success" :text="`运行中 ${runningCount}`" dot />
-        <span class="hint">已加载 {{ containers.length }} / {{ total }} 个容器</span>
+        <UiTag size="small" color="green">{{ `${runningScope} ${runningCount}` }}</UiTag>
       </template>
       <template #end>
         <UiInput
@@ -208,7 +209,7 @@ async function submitRemove(force: boolean, typedValue: string) {
           placeholder="搜索名称、镜像或 Compose"
           class="search"
         />
-        <div class="filter-field">
+        <div class="filter-field" role="group" aria-label="状态筛选">
           <UiSelect v-model="stateFilter" :options="filterOptions" />
         </div>
         <ContainerViewToggle :model-value="view" @update:model-value="setView" />
@@ -224,38 +225,54 @@ async function submitRemove(force: boolean, typedValue: string) {
       </template>
     </UiAlert>
 
-    <UiAlert v-if="actionError" type="error" title="容器操作失败">
-      {{ actionError }}
-      <template #action>
-        <UiButton size="small" @click="actionError = ''">关闭</UiButton>
-      </template>
-    </UiAlert>
+    <DockerBulkSection
+      v-if="view === 'table'"
+      :selected="selected.length"
+      :done="bulkDone"
+      :running="bulkRunning"
+      :failed="bulkFailed"
+      :skipped="bulkSkipped"
+      :canceled="bulkCanceled"
+      :errors="bulkErrors"
+      @start="bulkLifecycle('start')"
+      @stop="bulkLifecycle('stop')"
+      @restart="bulkLifecycle('restart')"
+      @cancel="bulkCancel = true"
+      @clear="clearSelection"
+      @dismiss-errors="bulkErrors = []"
+    />
 
     <div v-if="view === 'table'" class="table-scroll">
       <ContainerTable
+        v-model:selected-keys="selected"
         :containers="containers"
         :loading="loading"
         :busy-id="busyId"
+        :busy-name="busyName"
+        :actions-locked="actionsLocked"
         :filtered="Boolean(search.trim() || stateFilter !== 'all')"
-        @inspect="openInspect"
-        @logs="openLogs"
-        @more="openMore"
-        @lifecycle="lifecycle"
+        @action="onAction"
         @reset="resetFilters"
       />
     </div>
 
     <div v-else class="cards-scroll">
-      <div v-if="containers.length" class="container-grid">
+      <!-- The cards are blocks, so the placeholder is one block per cell in the
+           real card grid, not a paragraph of text lines. -->
+      <div v-if="loading && !containers.length" class="cards-loading container-grid">
+        <UiSkeleton v-for="index in 6" :key="index" :animation="true">
+          <UiSkeletonShape class="card-skeleton" />
+        </UiSkeleton>
+      </div>
+      <div v-else-if="containers.length" class="container-grid">
         <ContainerCard
           v-for="container in containers"
           :key="container.id"
           :container="container"
           :busy="busyId === container.id"
-          @inspect="openInspect"
-          @logs="openLogs"
-          @more="openMore"
-          @lifecycle="lifecycle"
+          :busy-name="busyName"
+          :actions-locked="actionsLocked"
+          @action="onAction"
         />
       </div>
       <EmptyState
@@ -282,6 +299,11 @@ async function submitRemove(force: boolean, typedValue: string) {
     <TableFooter :total="total" :shown="containers.length" displayed-only>
       <template #summary>
         <span class="hint">共 {{ total }} 个容器</span>
+        <!-- Only meaningful while another page exists: with no next page the
+             footer already says 共 N 个容器 and the ratio would repeat it. -->
+        <span v-if="hasMore" class="hint">
+          已加载 {{ containers.length }} / {{ total }} 个容器
+        </span>
         <UiButton v-if="hasMore" size="small" :loading="loadingMore" @click="loadMore">
           加载更多
         </UiButton>
@@ -289,21 +311,12 @@ async function submitRemove(force: boolean, typedValue: string) {
     </TableFooter>
   </DockerWorkSurface>
 
-  <ContainerMoreModal
-    v-model:visible="moreVisible"
-    :container="moreTarget"
-    @inspect="openInspect"
-    @logs="moreLogs"
-    @stats="openStats"
-    @lifecycle="moreLifecycle"
-    @restart="askRestart"
-    @remove="openRemove"
-    @renamed="() => { void reload(); emit('changed') }"
-  />
-
   <ContainerInspectModal v-model:visible="inspectVisible" :container="inspectTarget" />
   <ContainerLogsModal v-model:visible="logsVisible" :container="logsTarget" />
   <ContainerStatsModal v-model:visible="statsVisible" :container="statsTarget" />
+  <ContainerBackupExportModal v-model:visible="backupVisible" :container="backupTarget" />
+  <ContainerRenameModal v-model:visible="renameVisible" :container="renameTarget" @renamed="onRenamed" />
+  <ContainerTerminalModal v-model:visible="terminalVisible" :container="terminalTarget" />
 
   <DockerConfirmModal
     v-model:visible="removeVisible"
@@ -313,6 +326,8 @@ async function submitRemove(force: boolean, typedValue: string) {
     confirm-label="删除容器"
     allow-force
     force-label="强制删除运行中的容器（force）"
+    allow-volumes
+    volumes-label="同时删除该容器的匿名卷（remove_volumes）"
     :busy="removeBusy"
     :error="removeError"
     @confirm="submitRemove"
@@ -320,27 +335,31 @@ async function submitRemove(force: boolean, typedValue: string) {
 </template>
 
 <style scoped>
-.toolbar,
-.actions {
+.toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
 }
-
 .search {
   width: var(--size-280);
 }
-
 .table-scroll,
 .cards-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  padding: var(--sp-4);
+}
+/* Card view must not claim "no containers" while the first page is still on
+   the wire; the table view already shows its own spinner. */
+.cards-loading {
+  padding: var(--sp-16);
 }
 
-.cards-scroll {
-  padding: var(--sp-4);
+.card-skeleton {
+  width: 100%;
+  height: var(--size-200);
 }
 
 .container-grid {
@@ -348,28 +367,19 @@ async function submitRemove(force: boolean, typedValue: string) {
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: var(--sp-12);
 }
-
 .filter-field {
   flex: 0 0 132px;
   width: 132px;
   max-width: 100%;
 }
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
 @media (max-width: 720px) {
   .search,
   .filter-field {
     width: 100%;
   }
-
   .filter-field {
     flex: 1 1 100%;
   }
-
   .container-grid {
     grid-template-columns: minmax(0, 1fr);
   }

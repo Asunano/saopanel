@@ -1,0 +1,119 @@
+.detail-chart {
+  height: 100%;
+  min-height: var(--size-420);
+}
+
+.mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.detail-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.detail-range {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-left: auto;
+}
+
+.control-label {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.detail-select {
+  width: var(--size-240);
+  max-width: 100%;
+}
+
+.io-enter {
+  animation: io-in 0.2s ease both;
+}
+
+@keyframes io-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-4));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-16);
+  margin-bottom: var(--sp-12);
+}
+
+.rate-card {
+  min-width: 0;
+}
+
+.rate-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  white-space: nowrap;
+}
+
+.rate-dot {
+  width: var(--sp-4);
+  height: var(--sp-4);
+  border-radius: var(--border-radius-round);
+}
+
+.rate-dot.up { background: rgb(var(--success-6)); }
+.rate-dot.down { background: rgb(var(--warning-6)); }
+
+.rate-card b {
+  display: block;
+  margin-top: var(--sp-4);
+  overflow: hidden;
+  font-size: var(--fs-section);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rate-card.down b { color: rgb(var(--warning-6)); }
+.rate-card.up b { color: rgb(var(--success-6)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .io-enter {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .detail-chart {
+    min-height: var(--size-360);
+  }
+
+  .detail-select {
+    width: 100%;
+  }
+
+  .rate-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

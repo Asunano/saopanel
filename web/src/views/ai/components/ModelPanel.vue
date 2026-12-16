@@ -3,7 +3,8 @@
 // grouped by channel, and the two settings that belong to a message — thinking
 // mode and reasoning effort — as rows at the bottom that open a small submenu.
 // The panel opens upward because the composer sits at the bottom of the pane.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComponentPublicInstance } from 'vue'
+import { UiButton } from '../../../components/ui'
 import type { Provider } from '../../../api/ai'
 
 const props = defineProps<{
@@ -26,6 +27,12 @@ const emit = defineEmits<{
 const open = ref(false)
 const sub = ref<'' | 'thinking' | 'effort'>('')
 const root = ref<HTMLElement | null>(null)
+// Inline placement used below 720px only (see placePanel).
+const panelStyle = ref<Record<string, string>>({})
+// A template ref on UiButton is the wrapper's instance, not the DOM node: the
+// instance's root element is the <button> Arco renders.
+const chip = ref<ComponentPublicInstance | null>(null)
+const panel = ref<HTMLElement | null>(null)
 
 const THINKING: { value: 'auto' | 'on' | 'off'; label: string; hint: string }[] = [
   { value: 'auto', label: '跟随模型', hint: '不发送开关，由服务商决定' },
@@ -75,14 +82,61 @@ const usable = computed(
     ).length,
 )
 
+// The panel is a role="dialog" popup, so focus has to follow the DOM: opening
+// moves it to the first control, a sub-view takes it to its back row, going back
+// returns it to the row that opened the sub-view, and closing returns it to the
+// chip. Otherwise each of those steps unmounts the focused button and leaves the
+// keyboard user on <body>.
+function focusInPanel(selector: string) {
+  void nextTick(() => panel.value?.querySelector<HTMLElement>(selector)?.focus())
+}
+
+// placePanel pins the popup to the viewport gutters on a phone. The panel is
+// anchored to the chip's right edge, but at 390px the composer bar wraps and the
+// chip no longer ends at the viewport edge, so a 358px panel would start off
+// screen (x = -97 before this). Measuring the chip's wrapper is the only way to
+// keep the panel inside the viewport without guessing the wrapped layout.
+function placePanel() {
+  const el = root.value
+  if (typeof window === 'undefined' || !el || window.innerWidth > 720) {
+    panelStyle.value = {}
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  const gutter = 16 // --sp-16
+  panelStyle.value = {
+    left: `${Math.round(gutter - rect.left)}px`,
+    right: 'auto',
+    width: `${Math.round(window.innerWidth - gutter * 2)}px`,
+  }
+}
+
+function onResize() {
+  if (open.value) placePanel()
+}
+
 function toggle() {
-  open.value = !open.value
-  if (!open.value) sub.value = ''
+  if (open.value) {
+    close()
+    return
+  }
+  placePanel()
+  open.value = true
+  focusInPanel('button:not(:disabled)')
 }
 
 function close() {
+  // Only focus that is inside the panel is pulled back: a click outside has
+  // already moved focus to whatever the user clicked.
+  if (panel.value?.contains(document.activeElement)) (chip.value?.$el as HTMLElement | undefined)?.focus()
   open.value = false
   sub.value = ''
+}
+
+function back() {
+  const from = sub.value
+  sub.value = ''
+  focusInPanel(`[data-sub="${from}"]`)
 }
 
 function pick(provider: Provider) {
@@ -92,6 +146,7 @@ function pick(provider: Provider) {
 
 function openSub(which: 'thinking' | 'effort') {
   sub.value = which
+  focusInPanel('.back')
 }
 
 function chooseThinking(value: 'auto' | 'on' | 'off') {
@@ -109,29 +164,32 @@ function onDocumentClick(event: MouseEvent) {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  if (sub.value) {
-    sub.value = ''
-    return
-  }
-  close()
+  // defaultPrevented: an overlay opened above the panel (the command palette)
+  // already consumed this Escape, and only the topmost layer may close.
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (sub.value) back()
+  else close()
 }
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onKey)
+  window.addEventListener('resize', onResize)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onKey)
+  window.removeEventListener('resize', onResize)
 })
 </script>
 
 <template>
   <div ref="root" class="model-wrap">
-    <button
-      type="button"
+    <UiButton
+      ref="chip"
       class="model-chip"
+      type="text"
+      size="small"
       :aria-expanded="open"
       aria-haspopup="dialog"
       :title="ready ? `当前模型：${label}` : '还没有可用模型'"
@@ -140,17 +198,29 @@ onBeforeUnmount(() => {
       <span class="dot" :class="{ ok: ready }" aria-hidden="true" />
       <span class="name">{{ label }}</span>
       <span class="chev" aria-hidden="true">▾</span>
-    </button>
+    </UiButton>
 
-    <div v-if="open" class="panel" role="dialog" aria-label="模型设置" @click.stop>
+    <div
+      ref="panel"
+      v-if="open"
+      class="panel"
+      :style="panelStyle"
+      role="dialog"
+      aria-label="模型设置"
+      @click.stop
+    >
+      <!-- The current item of each set (model, thinking, effort) is exposed with
+           aria-current: its ✓ is aria-hidden, and role="option" would need a
+           role="listbox" owner the panel does not have. -->
       <template v-if="sub === 'thinking'">
-        <button type="button" class="back" @click="sub = ''">‹ 思考模式</button>
+        <button type="button" class="back" @click="back()">‹ 思考模式</button>
         <button
           v-for="item in THINKING"
           :key="item.value"
           type="button"
           class="option"
           :class="{ active: item.value === thinking }"
+          :aria-current="item.value === thinking ? 'true' : undefined"
           @click="chooseThinking(item.value)"
         >
           <span class="option-main">
@@ -162,13 +232,14 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="sub === 'effort'">
-        <button type="button" class="back" @click="sub = ''">‹ 思考强度</button>
+        <button type="button" class="back" @click="back()">‹ 思考强度</button>
         <button
           v-for="item in EFFORT"
           :key="item.value || 'auto'"
           type="button"
           class="option"
           :class="{ active: item.value === effort }"
+          :aria-current="item.value === effort ? 'true' : undefined"
           :disabled="thinking === 'off'"
           @click="chooseEffort(item.value)"
         >
@@ -190,10 +261,9 @@ onBeforeUnmount(() => {
               v-for="provider in group.items"
               :key="provider.id"
               type="button"
-              role="option"
               class="item"
               :class="{ active: provider.id === currentId }"
-              :aria-selected="provider.id === currentId"
+              :aria-current="provider.id === currentId ? 'true' : undefined"
               @click="pick(provider)"
             >
               <span class="item-main">
@@ -208,13 +278,16 @@ onBeforeUnmount(() => {
         <p v-else class="panel-empty">还没有可用模型。</p>
 
         <div class="footer">
-          <button type="button" class="row" @click="openSub('thinking')">
+          <!-- data-sub is read back by focusInPanel; a native element cannot declare it,
+               so it rides along in a bound object. -->
+          <button type="button" class="row" v-bind="{ 'data-sub': 'thinking' }" @click="openSub('thinking')">
             <span class="row-label">思考模式</span>
             <span class="row-value">{{ thinkingLabel }} <span class="row-chev">›</span></span>
           </button>
           <button
             type="button"
             class="row"
+            v-bind="{ 'data-sub': 'effort' }"
             :disabled="thinking === 'off'"
             @click="openSub('effort')"
           >

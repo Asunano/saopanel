@@ -1,7 +1,10 @@
 import type {
   DockerContainer,
   DockerImage,
+  DockerNetwork,
   DockerPort,
+  DockerPruneResult,
+  DockerVolume,
 } from '../../api/docker'
 
 const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
@@ -102,9 +105,81 @@ export function imageReference(image: DockerImage): string {
   return image.repo_tags?.[0] || image.id
 }
 
+// One wording for every bulk-cleanup toast: count is the useful number when
+// Docker names the removed objects, reclaimed space when it does not.
+export function pruneMessage(noun: string, result: DockerPruneResult): string {
+  const deleted = result.deleted ?? []
+  if (!deleted.length) {
+    // Build cache often reclaims bytes without naming individual records.
+    return result.space_reclaimed
+      ? `清理完成，释放 ${formatBytes(result.space_reclaimed)}`
+      : `没有可清理的${noun}`
+  }
+  return `已清理 ${deleted.length} 个${noun}，释放 ${formatBytes(result.space_reclaimed)}`
+}
+
 export function composeName(container: DockerContainer): string {
   if (!container.compose_project) return ''
   return container.compose_service
     ? `${container.compose_project} / ${container.compose_service}`
     : container.compose_project
+}
+
+// P10 T6: IPv4 first, because that is the address an operator actually dials.
+// A multi-subnet network shows the first plus "+N"; the full list travels in
+// the title attribute so nothing is hidden.
+export function networkSubnet(network: DockerNetwork): string {
+  const configs = network.ipam ?? []
+  if (!configs.length) return '—'
+  const ipv4 = configs.find((item) => (item.subnet ?? '').includes('.')) ?? configs[0]
+  const suffix = configs.length > 1 ? ` +${configs.length - 1}` : ''
+  return `${ipv4.subnet || '—'}${suffix}`
+}
+
+export function networkSubnetTitle(network: DockerNetwork): string {
+  return (network.ipam ?? [])
+    .map((item) => [item.subnet, item.gateway].filter(Boolean).join(' → '))
+    .join('\n')
+}
+
+export function networkGateway(network: DockerNetwork): string {
+  const configs = network.ipam ?? []
+  if (!configs.length) return '—'
+  const ipv4 = configs.find((item) => (item.gateway ?? '').includes('.')) ?? configs[0]
+  return ipv4.gateway || '—'
+}
+
+export function labelsText(labels: Record<string, string> | undefined): string {
+  const entries = Object.entries(labels ?? {})
+  if (!entries.length) return '—'
+  return entries.map(([key, value]) => (value ? `${key}=${value}` : key)).join(', ')
+}
+
+export function labelsTitle(labels: Record<string, string> | undefined): string {
+  const text = labelsText(labels)
+  return text === '—' ? '' : text
+}
+
+export function formatCreated(value: string | undefined): string {
+  if (!value || value.startsWith('0001-01-01')) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+// P10 T7: a volume's owners are chips with a hard cap; the caller keeps the
+// full list for the title.
+export function volumeUsedByNames(volume: DockerVolume): string[] {
+  return volume.used_by ?? []
+}
+
+export function isAnonymousVolume(volume: DockerVolume): boolean {
+  return !!volume.anonymous
 }

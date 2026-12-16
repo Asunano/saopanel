@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ShellIcon from './ShellIcon.vue'
+import { UiIcon } from '../ui'
 
 const emit = defineEmits<{ open: [] }>()
 </script>
@@ -12,7 +12,7 @@ const emit = defineEmits<{ open: [] }>()
     aria-keyshortcuts="Control+K Meta+K"
     @click="emit('open')"
   >
-    <ShellIcon name="search" :size="14" />
+    <UiIcon name="search" :size="14" />
     <span class="topbar-search-label">搜索页面、操作…</span>
     <kbd class="topbar-search-key">Ctrl K</kbd>
   </button>

@@ -38,18 +38,50 @@ func (c *Client) fetchImages(ctx context.Context) ([]protocol.DockerImage, error
 	if err := decodeResponse(resp, &rows); err != nil {
 		return nil, err
 	}
+	users := c.imageUsers(ctx)
 	out := make([]protocol.DockerImage, 0, len(rows))
 	for _, row := range rows {
+		used := users[row.ID]
+		containers := row.Containers
+		if len(used) > 0 {
+			containers = len(used)
+		}
 		out = append(out, protocol.DockerImage{
 			ID: row.ID, RepoTags: row.RepoTags, RepoDigests: row.RepoDigests,
 			Created: row.Created, Size: row.Size, SharedSize: row.SharedSize,
-			Containers: row.Containers,
+			Containers: containers, UsedBy: used,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return imageName(out[i]) < imageName(out[j])
 	})
 	return out, nil
+}
+
+// imageUsers maps an image id to the bounded, sorted list of container names.
+// A failure returns nil: the image list is still useful without attribution,
+// and the page must not fail because a container list raced a removal.
+func (c *Client) imageUsers(ctx context.Context) map[string][]string {
+	list, err := c.fetchContainers(ctx, true)
+	if err != nil {
+		return nil
+	}
+	const maxNames = 20
+	out := make(map[string][]string, len(list))
+	for _, ctr := range list {
+		if ctr.ImageID == "" || ctr.Name == "" {
+			continue
+		}
+		names := out[ctr.ImageID]
+		if len(names) < maxNames {
+			out[ctr.ImageID] = append(names, ctr.Name)
+		}
+	}
+	for id := range out {
+		sort.Strings(out[id])
+		out[id] = dedupeStrings(out[id])
+	}
+	return out
 }
 
 func imageName(img protocol.DockerImage) string {
@@ -73,6 +105,20 @@ func (c *Client) Pull(ctx context.Context, reference string) (protocol.DockerPul
 // totals are kept.
 func (c *Client) PullWithProgress(ctx context.Context, reference string,
 	onProgress PullProgressFunc) (protocol.DockerPullResult, error) {
+	return c.pullWithAuth(ctx, reference, nil, onProgress)
+}
+
+// PullWithAuth is PullWithProgress plus the optional registry credential the
+// panel resolves from its own vault. A credential is sent only as the daemon's
+// X-Registry-Auth header for this one request; nothing is persisted and a
+// public image with no matching registry still pulls anonymously.
+func (c *Client) PullWithAuth(ctx context.Context, reference string,
+	auth *RegistryAuth, onProgress PullProgressFunc) (protocol.DockerPullResult, error) {
+	return c.pullWithAuth(ctx, reference, auth, onProgress)
+}
+
+func (c *Client) pullWithAuth(ctx context.Context, reference string,
+	auth *RegistryAuth, onProgress PullProgressFunc) (protocol.DockerPullResult, error) {
 	ref, err := NormalizeImageRef(reference)
 	if err != nil {
 		return protocol.DockerPullResult{}, err
@@ -82,15 +128,21 @@ func (c *Client) PullWithProgress(ctx context.Context, reference string,
 	if tag != "" {
 		q.Set("tag", tag)
 	}
-	resp, err := c.doKeepDetail(ctx, http.MethodPost, "/images/create", q, nil,
-		protocol.CodeDockerImageNotFound, true)
+	header, err := auth.header()
+	if err != nil {
+		return protocol.DockerPullResult{}, err
+	}
+	resp, err := c.pullResponse(ctx, q, header)
 	if err != nil {
 		return protocol.DockerPullResult{}, err
 	}
 	defer resp.Body.Close()
 	tracker := newPullTracker(ref)
 	result := protocol.DockerPullResult{Reference: ref}
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 16<<20))
+	// No byte cap on the progress stream: one JSON line is decoded and dropped at
+	// a time, so memory stays bounded by a single message, while a cap would cut
+	// a large pull's stream before its terminal line.
+	dec := json.NewDecoder(resp.Body)
 	for {
 		var item pullItem
 		decodeErr := dec.Decode(&item)
@@ -115,6 +167,26 @@ func (c *Client) PullWithProgress(ctx context.Context, reference string,
 	}
 	c.invalidateImageCache()
 	return result, nil
+}
+
+// pullResponse posts /images/create with or without X-Registry-Auth. The
+// daemon's error body is mapped through the same helper both paths use, so an
+// unauthorised private pull reports the registry's message.
+func (c *Client) pullResponse(ctx context.Context, q url.Values, header string) (*http.Response, error) {
+	if header == "" {
+		return c.doKeepDetail(ctx, http.MethodPost, "/images/create", q, nil,
+			protocol.CodeDockerImageNotFound, true)
+	}
+	resp, err := c.rawDoWithAuth(ctx, http.MethodPost, "/images/create", q, header)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	return nil, httpErrorFor(resp.StatusCode, protocol.CodeDockerImageNotFound, daemonMessage(raw), true)
 }
 
 // pullStreamError keeps cancellation distinguishable from a broken stream: the

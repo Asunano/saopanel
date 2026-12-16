@@ -9,7 +9,6 @@ import {
   watch,
 } from 'vue'
 import EmptyState from './EmptyState.vue'
-import PageHeader from './PageHeader.vue'
 import PageShell from './PageShell.vue'
 import TableFooter from './TableFooter.vue'
 import Toolbar from './Toolbar.vue'
@@ -25,8 +24,8 @@ const props = withDefaults(
     title: string
     description?: string
     error?: string
-    columns?: unknown[]
-    data?: unknown[]
+    columns?: object[]
+    data?: object[]
     loading?: boolean
     rowKey?: string
     total?: number
@@ -194,17 +193,6 @@ const tableSlots = computed(() => {
 
 <template>
   <PageShell :fill="fill">
-    <PageHeader
-      :title="title"
-      :description="description"
-      :compact="compactHeader"
-      :description-collapsible="descriptionCollapsible"
-    >
-      <template v-if="$slots.extra" #extra>
-        <slot name="extra" />
-      </template>
-    </PageHeader>
-
     <!-- Rows on screen keep the banner; a first read that failed answers inside the card. -->
     <UiError v-if="error && data.length">{{ error }}</UiError>
 

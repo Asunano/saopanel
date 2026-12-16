@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AppIndexStatus } from '../../../api/appstore'
-import { UiAlert, UiButton } from '../../../components/ui'
+import { UiAlert, UiButton, UiCollapse, UiCollapseItem } from '../../../components/ui'
 
 const props = defineProps<{
   index: AppIndexStatus | null
@@ -52,10 +52,15 @@ const visible = computed(
         <code>SAOPANEL_APPSTORE_INDEX_URL</code>
         <code>SAOPANEL_APPSTORE_INDEX_PUBKEY</code>
       </p>
-      <details class="notice-detail">
-        <summary>校验规则</summary>
-        <p>生产环境只接受 HTTPS；索引和每个 manifest 都会校验大小、签名与 sha256。</p>
-      </details>
+      <!-- The rule list is a disclosure inside the alert. Arco's collapse
+           replaces the native details element: UiCollapseItem gives its header
+           the Enter/Space a summary answered, and borderless keeps a second
+           box out of the alert. -->
+      <UiCollapse class="notice-detail" :bordered="false">
+        <UiCollapseItem value="rules" header="校验规则">
+          <p>生产环境只接受 HTTPS；索引和每个 manifest 都会校验大小、签名与 sha256。</p>
+        </UiCollapseItem>
+      </UiCollapse>
     </UiAlert>
   </div>
 </template>
@@ -66,7 +71,11 @@ const visible = computed(
   flex: 0 0 auto;
   flex-direction: column;
   gap: var(--sp-8);
-  padding: var(--sp-12) var(--sp-16) 0;
+  padding: var(--sp-12) var(--store-gutter, var(--sp-16)) 0;
+  /* Same reserved gutter as the scrolling card grid below, so the right edge
+     of these notices lines up with the filter row and the cards. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .env {
@@ -82,24 +91,12 @@ const visible = computed(
   overflow-wrap: anywhere;
 }
 
+/* Layout only: the disclosure's surface and type are Arco's. */
 .notice-detail {
   margin-top: var(--sp-8);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.notice-detail summary {
-  cursor: pointer;
 }
 
 .notice-detail p {
-  margin: var(--sp-4) 0 0;
-}
-
-@media (max-width: 480px) {
-  .store-notices {
-    padding-right: var(--sp-12);
-    padding-left: var(--sp-12);
-  }
+  margin: 0;
 }
 </style>

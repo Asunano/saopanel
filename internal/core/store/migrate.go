@@ -7,13 +7,19 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"saopanel/migrations"
 )
+
+// migrationSource is the pair of functions migrate needs. Panel and agent
+// migrations live in separate embed.FS packages, so the source is injected
+// instead of migrate importing one concrete package.
+type migrationSource struct {
+	list func() ([]string, error)
+	read func(string) (string, error)
+}
 
 // migrate applies embedded migrations in filename order inside a transaction
 // each, recording applied versions so restarts are idempotent.
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB, src migrationSource) error {
 	const ddl = `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    TEXT PRIMARY KEY,
 		applied_at TEXT NOT NULL
@@ -22,7 +28,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	names, err := migrations.List()
+	names, err := src.list()
 	if err != nil {
 		return err
 	}
@@ -38,7 +44,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			continue
 		}
 
-		body, err := migrations.Read(name)
+		body, err := src.read(name)
 		if err != nil {
 			return err
 		}

@@ -3,7 +3,7 @@
 // can do (four prompts with a hint each), where to continue (recent threads),
 // and what it will never do without asking (the lead line). No giant empty
 // card: the transcript area is the page, and the prompt grid is its content.
-import { UiButton } from '../../../components/ui'
+import { UiButton, UiCard } from '../../../components/ui'
 import type { ConversationSummary } from '../../../api/ai'
 import { shortcutPrompts } from '../shortcuts'
 
@@ -31,23 +31,28 @@ function when(seconds: number): string {
 
 <template>
   <div class="empty">
-    <div class="mark" aria-hidden="true">AI</div>
-    <h2 class="title">有什么我能帮你的吗？</h2>
-    <p class="lead">
-      可以让我巡检服务器、查日志或定位异常；写操作会先请你确认。
-    </p>
+    <div class="hero">
+      <div class="mark" aria-hidden="true">AI</div>
+      <div class="hero-copy">
+        <h2 class="title">有什么我能帮你的吗？</h2>
+        <p class="lead">
+          可以让我巡检服务器、查日志或定位异常；写操作会先请你确认。
+        </p>
+      </div>
+    </div>
 
     <div class="prompts" role="group" aria-label="快捷提示">
-      <button
+      <UiCard
         v-for="prompt in shortcutPrompts"
         :key="prompt.label"
-        type="button"
-        class="prompt"
-        @click="emit('pick', prompt.prompt)"
+        class="prompt-card"
+        hoverable
       >
-        <span class="prompt-label">{{ prompt.label }}</span>
-        <span class="prompt-hint">{{ prompt.hint }}</span>
-      </button>
+        <button type="button" class="prompt" @click="emit('pick', prompt.prompt)">
+          <span class="prompt-label">{{ prompt.label }}</span>
+          <span class="prompt-hint">{{ prompt.hint }}</span>
+        </button>
+      </UiCard>
     </div>
 
     <section v-if="showRecent && recent.length" class="recent" aria-label="最近对话">
@@ -76,21 +81,36 @@ function when(seconds: number): string {
 .empty {
   display: flex;
   width: 100%;
-  max-width: 660px;
-  margin: auto;
   flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-24);
+  padding: var(--sp-16) 0;
+  text-align: left;
+}
+
+.hero {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-16);
-  padding: var(--sp-24) 0;
-  text-align: center;
+}
+
+.hero-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 var(--size-260);
+  flex-direction: column;
+  gap: var(--sp-4);
 }
 
 .mark {
   display: grid;
-  width: 48px;
-  height: 48px;
+  width: var(--sp-48);
+  height: var(--sp-48);
+  flex: none;
   place-items: center;
-  border-radius: var(--border-radius-circle);
+  border-radius: var(--border-radius-large);
   background: linear-gradient(135deg, rgba(var(--primary-6), 0.16), rgba(var(--primary-6), 0.04));
   color: rgb(var(--primary-6));
   font-size: var(--fs-section);
@@ -102,11 +122,12 @@ function when(seconds: number): string {
   color: var(--color-text-1);
   font-size: var(--fs-hero);
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .lead {
-  max-width: 48ch;
-  margin: calc(-1 * var(--sp-8)) 0 0;
+  max-width: 72em;
+  margin: 0;
   color: var(--color-text-3);
   font-size: var(--fs-body);
   line-height: 1.6;
@@ -116,28 +137,35 @@ function when(seconds: number): string {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
-  gap: var(--sp-8);
+  gap: var(--sp-12);
+}
+
+/* The tile's surface and hover elevation are Arco's (UiCard hoverable); the
+   button inside owns only the hit area and the two text lines. */
+.prompt-card {
+  min-width: 0;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  transition: border-color 0.15s ease;
+}
+
+.prompt-card:hover {
+  border-color: rgba(var(--primary-6), 0.4);
 }
 
 .prompt {
   display: flex;
+  width: 100%;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--color-text-1);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
-}
-
-.prompt:hover {
-  border-color: rgba(var(--primary-6), 0.45);
-  transform: translateY(-1px);
 }
 
 .prompt-label {
@@ -148,7 +176,7 @@ function when(seconds: number): string {
 .prompt-hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-  line-height: 1.4;
+  line-height: 1.5;
 }
 
 .recent {
@@ -156,8 +184,10 @@ function when(seconds: number): string {
   width: 100%;
   flex-direction: column;
   gap: var(--sp-4);
-  padding-top: var(--sp-8);
-  border-top: 1px solid var(--color-border-2);
+  padding: var(--sp-12) var(--sp-16);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-large);
+  background: var(--color-bg-2);
   text-align: left;
 }
 
@@ -165,11 +195,13 @@ function when(seconds: number): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--sp-8);
 }
 
 .recent-title {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
+  font-weight: 500;
 }
 
 .recent-item {
@@ -177,7 +209,7 @@ function when(seconds: number): string {
   min-width: 0;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-8);
+  gap: var(--sp-12);
   padding: var(--sp-8);
   border: 0;
   border-radius: var(--border-radius-medium);
@@ -192,6 +224,7 @@ function when(seconds: number): string {
 }
 
 .recent-name {
+  min-width: 0;
   overflow: hidden;
   color: var(--color-text-1);
   font-size: var(--fs-body);
@@ -205,11 +238,20 @@ function when(seconds: number): string {
   font-size: var(--fs-hint);
 }
 
+@media (min-width: 1280px) {
+  .prompts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 520px) {
   .empty {
-    justify-content: flex-start;
-    gap: var(--sp-12);
+    gap: var(--sp-16);
     padding: var(--sp-8) 0;
+  }
+
+  .hero {
+    gap: var(--sp-12);
   }
 
   .mark {
@@ -224,10 +266,6 @@ function when(seconds: number): string {
 
   /* Two compact cards keep all four prompts above the fold; the hint line is
      the first thing to go when width is the constraint. */
-  .prompt {
-    padding: var(--sp-8);
-  }
-
   .prompt-hint {
     display: none;
   }

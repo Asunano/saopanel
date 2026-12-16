@@ -63,7 +63,8 @@ type App struct {
 	SHA256   string `json:"sha256"`
 }
 
-// Status is what GET /api/appstore/index returns and what the page renders.
+// Status is what the agent's GET /v1/apps/index returns and what the page
+// renders through the BFF.
 // Mode is "local", "signed" or "unconfigured".
 type Status struct {
 	Configured    bool   `json:"configured"`

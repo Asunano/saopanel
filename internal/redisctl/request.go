@@ -18,42 +18,70 @@ const (
 	// ScanCount is fixed so one request cannot turn into an expensive cursor
 	// sweep; the UI walks the cursor one page at a time.
 	ScanCount = 100
+	// MaxDB is Redis's default configured database count boundary. Requests
+	// select db 0..255; out-of-range values are rejected before any CLI call.
+	MaxDB = 255
 )
 
 // NormalizeManageRequest validates the action and canonicalizes the fields it
 // owns. Fields belonging to another action are rejected rather than ignored.
+// The vocabulary is read-only: every other action name is unsupported.
 func NormalizeManageRequest(req *protocol.RedisManageRequest) error {
 	if req == nil {
 		return requestInvalid("Redis 请求为空")
 	}
+	if err := validateDB(req.DB); err != nil {
+		return err
+	}
 	switch req.Action {
-	case protocol.RedisActionStatus, protocol.RedisActionBackup, protocol.RedisActionListBackups:
-		if err := rejectRuntimeFields(req); err != nil {
-			return err
-		}
-		return nil
+	case protocol.RedisActionStatus:
+		return rejectRuntimeFields(req)
 	case protocol.RedisActionScan:
 		return normalizeScan(req)
 	case protocol.RedisActionValue:
 		return normalizeValue(req)
-	case protocol.RedisActionDelete:
-		return normalizeDelete(req)
 	default:
 		return Coded(protocol.CodeRedisUnsupported, "不支持的 Redis 操作")
 	}
 }
 
 func rejectRuntimeFields(req *protocol.RedisManageRequest) error {
-	if req.Cursor != "" || req.Match != "" || req.Key != "" ||
-		req.Confirm != "" || req.Count != 0 {
-		return requestInvalid("该 Redis 操作不接受 cursor/match/key/confirm/count")
+	if req.Cursor != "" || req.Match != "" || req.Key != "" || req.Count != 0 || req.DB != 0 {
+		return requestInvalid("该 Redis 操作不接受 cursor/match/key/count/db")
+	}
+	return nil
+}
+
+// NormalizeDB parses the optional HTTP/agent db query value. Empty means db 0;
+// only unsigned decimal digits 0..255 are accepted so "+1", "-1", "1.0" and
+// whitespace-only interior text are rejected consistently.
+func NormalizeDB(raw string) (int, error) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return 0, nil
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return 0, requestInvalid("db 必须是 0..255")
+		}
+	}
+	db, err := strconv.Atoi(text)
+	if err != nil || db < 0 || db > MaxDB {
+		return 0, requestInvalid("db 必须是 0..255")
+	}
+	return db, nil
+}
+
+func validateDB(db int) error {
+	if db < 0 || db > MaxDB {
+		return requestInvalid("db 必须是 0..255")
 	}
 	return nil
 }
 
 func normalizeScan(req *protocol.RedisManageRequest) error {
-	if req.Key != "" || req.Confirm != "" {
-		return requestInvalid("keyspace 扫描不接受 key/confirm")
+	if req.Key != "" {
+		return requestInvalid("keyspace 扫描不接受 key")
 	}
 	if req.Count != 0 && req.Count != ScanCount {
 		return requestInvalid("count 只接受 100")
@@ -71,27 +99,12 @@ func normalizeScan(req *protocol.RedisManageRequest) error {
 }
 
 func normalizeValue(req *protocol.RedisManageRequest) error {
-	if req.Cursor != "" || req.Match != "" || req.Confirm != "" || req.Count != 0 {
-		return requestInvalid("key 详情不接受 cursor/match/confirm/count")
-	}
-	key, err := NormalizeKey(req.Key)
-	if err != nil {
-		return err
-	}
-	req.Key = key
-	return nil
-}
-
-func normalizeDelete(req *protocol.RedisManageRequest) error {
 	if req.Cursor != "" || req.Match != "" || req.Count != 0 {
-		return requestInvalid("删除接受 key/confirm，不接受 cursor/match/count")
+		return requestInvalid("key 详情不接受 cursor/match/count")
 	}
 	key, err := NormalizeKey(req.Key)
 	if err != nil {
 		return err
-	}
-	if req.Confirm != key {
-		return Coded(protocol.CodeRedisConfirmInvalid, "confirm 必须与 key 完全一致")
 	}
 	req.Key = key
 	return nil

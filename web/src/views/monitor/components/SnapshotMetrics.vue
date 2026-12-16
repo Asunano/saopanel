@@ -2,10 +2,11 @@
 import { computed } from 'vue'
 import type { NodeView } from '../../../api'
 import {
-  StatusTag,
   UiAlert,
   UiEmpty,
   UiProgress,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 import { ago, bytesKB, decimal, percent, ratio, unixTime, uptime } from '../format'
 
@@ -103,7 +104,9 @@ const metrics = computed<Metric[]>(() => {
         <span class="hint"> · {{ node.os }}/{{ node.arch }} · agent {{ node.agent_version }}</span>
       </div>
       <div class="row">
-        <StatusTag :tone="online ? 'success' : 'neutral'" :text="online ? '在线' : '离线'" dot />
+        <UiTag size="small" :color="statusColor(online ? 'success' : 'neutral')">
+          {{ online ? '在线' : '离线' }}
+        </UiTag>
         <span class="hint">{{ ago(node.last_seen_sec) }}</span>
       </div>
     </div>
@@ -176,20 +179,23 @@ const metrics = computed<Metric[]>(() => {
   overflow-wrap: anywhere;
 }
 
+/* The five readings are a section of the snapshot card, not five small cards:
+   the surface belongs to the card above, so the block keeps only a hairline
+   separator and the shared grid rhythm. */
+.metric-grid {
+  padding-top: var(--sp-12);
+  border-top: 1px solid var(--color-border-2);
+}
+
 .metric {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
   min-width: 0;
-  padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
 }
 
 .metric-label,
-.metric-hint,
-.hint {
+.metric-hint {
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }

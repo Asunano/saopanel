@@ -2,15 +2,17 @@
 // One compact instance picker owns the page. The selected server, its tabs and
 // the active data surface share one work surface, so the table starts right
 // below the toolbar instead of under a second card and a second header.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   EmptyState,
-  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
+  UiPageTabs,
   UiSelect,
   UiSkeleton,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 import { describeApiError } from '../../../errors'
 import {
@@ -24,6 +26,36 @@ import ServerDatabasePanel from './ServerDatabasePanel.vue'
 import ServerUnregisterDialog from './ServerUnregisterDialog.vue'
 import ServerUsersPanel from './ServerUsersPanel.vue'
 
+const props = withDefaults(
+  defineProps<{
+    /** The server the program card asked to manage; selected after a refresh. */
+    initialServerId?: string
+    /** The work surface does not offer adoption; only the external modal does. */
+    showAdopt?: boolean
+    /**
+     * When set, only these registry rows are listed. The primary surface passes
+     * the server linked to the installed database program, so an adopted
+     * instance cannot become the page's default model.
+     */
+    filterIds?: string[]
+    /** When set, only rows whose management_mode is in this list are listed. */
+    filterModes?: string[]
+    /** The external-connections modal owns the primary connect button. */
+    hideAdoptAction?: boolean
+    /** Embedded in the page work card: its own toolbar and instance header are hidden. */
+    embedded?: boolean
+  }>(),
+  {
+    initialServerId: '',
+    showAdopt: false,
+    filterIds: undefined,
+    filterModes: undefined,
+    hideAdoptAction: false,
+  },
+)
+
+const emit = defineEmits<{ (e: 'changed'): void }>()
+
 const servers = ref<DatabaseServer[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -36,6 +68,7 @@ const unregisterTarget = ref<DatabaseServer | null>(null)
 const engineLabel: Record<string, string> = {
   mysql: 'MariaDB / MySQL',
   postgres: 'PostgreSQL',
+  sqlite: 'SQLite',
 }
 
 const modeLabel: Record<string, string> = {
@@ -50,10 +83,25 @@ const detailTabs = [
   { key: 'backups', title: '备份' },
   { key: 'connection', title: '连接信息' },
 ]
-
-const selected = computed(() => servers.value.find((server) => server.id === selectedId.value) ?? null)
+const visibleServers = computed(() => {
+  let rows = servers.value
+  const ids = props.filterIds
+  if (ids) {
+    const allowed = new Set(ids)
+    rows = rows.filter((server) => allowed.has(server.id))
+  }
+  const modes = props.filterModes
+  if (modes) {
+    const allowed = new Set(modes)
+    rows = rows.filter((server) => allowed.has(server.management_mode))
+  }
+  return rows
+})
+const selected = computed(
+  () => visibleServers.value.find((server) => server.id === selectedId.value) ?? null,
+)
 const serverOptions = computed(() =>
-  servers.value.map((server) => ({
+  visibleServers.value.map((server) => ({
     label: `${engineLabel[server.engine] ?? server.engine} · ${server.listen || server.id}`,
     value: server.id,
   })),
@@ -66,12 +114,17 @@ function stateTone(state: string): 'success' | 'warning' | 'neutral' {
 }
 
 function stateLabel(state: string): string {
+  // The v1 row is a registry entry, not a probe result: an empty state means
+  // the server is registered, not that its health is unknown.
+  if (!state) return '已登记'
   if (state === 'running') return '运行中'
   if (state === 'degraded') return '连接异常'
   return '未知'
 }
 
 function authLabel(server: DatabaseServer): string {
+  // SQLite is a file, not a listener: it has no socket account or secret.
+  if (server.engine === 'sqlite') return '本地文件'
   if (server.auth_mode === 'socket') return '本机 socket 认证'
   return server.has_admin_secret ? '管理凭据已就绪' : '缺少管理凭据'
 }
@@ -85,8 +138,12 @@ async function refresh() {
   try {
     const res = await listDatabaseServers()
     servers.value = res.servers
-    if (!servers.value.some((server) => server.id === selectedId.value)) {
-      selectedId.value = servers.value[0]?.id ?? ''
+    const wanted = props.initialServerId
+    if (wanted && visibleServers.value.some((server) => server.id === wanted)) {
+      selectedId.value = wanted
+    }
+    if (!visibleServers.value.some((server) => server.id === selectedId.value)) {
+      selectedId.value = visibleServers.value[0]?.id ?? ''
     }
     error.value = ''
   } catch (e) {
@@ -101,6 +158,7 @@ async function onAdopted(server: DatabaseServer) {
   await refresh()
   selectedId.value = server.id
   tab.value = 'databases'
+  emit('changed')
 }
 
 function openUnregister(server: DatabaseServer) {
@@ -111,38 +169,50 @@ function openUnregister(server: DatabaseServer) {
 async function onUnregistered() {
   unregisterTarget.value = null
   await refresh()
+  emit('changed')
 }
 
-function onTabKeydown(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  const buttons = Array.from(
-    (event.currentTarget as HTMLElement | null)?.querySelectorAll<HTMLButtonElement>(
-      '[role="tab"]',
-    ) ?? [],
-  )
-  if (!buttons.length) return
-  event.preventDefault()
-  const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-  let next = current
-  if (event.key === 'Home') next = 0
-  else if (event.key === 'End') next = buttons.length - 1
-  else if (event.key === 'ArrowLeft') next = current <= 0 ? buttons.length - 1 : current - 1
-  else next = current < 0 || current >= buttons.length - 1 ? 0 : current + 1
-  const target = buttons[next]
-  if (!target?.dataset.tab) return
-  tab.value = target.dataset.tab
-  target.focus()
+function selectServer(id: string) {
+  if (!id) return
+  selectedId.value = id
+  tab.value = 'databases'
 }
+
+defineExpose({ refresh, selectServer, openAdopt: () => { adoptOpen.value = true } })
+
+watch(
+  () => props.initialServerId,
+  (id) => {
+    if (id) selectServer(id)
+  },
+)
+
+// The program list arrives after this component mounts, so the visible subset
+// can change without a server refresh: re-pick when the current row drops out.
+watch(
+  () => [props.filterIds, props.filterModes],
+  () => {
+    if (!visibleServers.value.some((server) => server.id === selectedId.value)) {
+      selectedId.value = visibleServers.value[0]?.id ?? ''
+    }
+  },
+)
 
 onMounted(refresh)
 </script>
 
 <template>
-  <section class="server-surface" aria-label="数据库服务器工作区">
-    <Toolbar aria-label="数据库服务器工具栏">
+  <section
+    class="server-surface"
+    :class="{ 'is-embedded': embedded }"
+    aria-label="数据库服务器工作区"
+  >
+    <Toolbar v-if="!embedded" aria-label="数据库服务器工具栏">
       <template #start>
-        <UiButton type="primary" @click="adoptOpen = true">纳管已有服务器</UiButton>
-        <label class="instance-field">
+        <UiButton v-if="showAdopt && !hideAdoptAction" type="primary" @click="adoptOpen = true">
+          纳管已有服务器
+        </UiButton>
+        <label v-if="visibleServers.length > 1" class="instance-field">
           <span class="hint">实例</span>
           <span class="select-wrap">
             <UiSelect
@@ -155,13 +225,14 @@ onMounted(refresh)
         </label>
       </template>
       <template #end>
-        <span class="hint">已发现 {{ servers.length }} 台服务器</span>
+        <span v-if="visibleServers.length > 1" class="hint">共 {{ visibleServers.length }} 个连接</span>
+        <span v-else-if="visibleServers.length === 1" class="hint">单实例</span>
         <UiButton :loading="loading" @click="refresh">刷新</UiButton>
       </template>
     </Toolbar>
 
-    <UiAlert v-if="error && servers.length" type="error">{{ error }}</UiAlert>
-    <UiSkeleton v-if="loading && !servers.length" :animation="true" />
+    <UiAlert v-if="error && visibleServers.length" type="error">{{ error }}</UiAlert>
+    <UiSkeleton v-if="loading && !visibleServers.length" :animation="true" />
 
     <EmptyState
       v-else-if="error"
@@ -177,7 +248,7 @@ onMounted(refresh)
     </EmptyState>
 
     <EmptyState
-      v-else-if="!servers.length"
+      v-else-if="!visibleServers.length"
       class="surface-empty"
       kind="empty"
       title="还没有可管理的数据库服务器"
@@ -186,21 +257,19 @@ onMounted(refresh)
     />
 
     <template v-else-if="selected">
-      <header class="instance-line">
+      <header v-if="!embedded" class="instance-line">
         <div class="identity">
-          <strong>{{ engineName(selected) }}</strong>
-          <StatusTag
-            :tone="stateTone(selected.state)"
-            :text="stateLabel(selected.state)"
-            dot
-          />
+          <strong>{{ selected.name || engineName(selected) }}</strong>
+          <UiTag size="small" :color="statusColor(stateTone(selected.state))">
+            {{ stateLabel(selected.state) }}
+          </UiTag>
         </div>
         <div class="instance-meta">
+          <span v-if="selected.name">{{ engineName(selected) }}</span>
           <span>{{ modeLabel[selected.management_mode] ?? selected.management_mode }}</span>
           <span>{{ authLabel(selected) }}</span>
           <span v-if="selected.version">v{{ selected.version }}</span>
           <span class="mono">{{ selected.listen || '未报告监听地址' }}</span>
-          <span v-if="selected.node_id">节点 {{ selected.node_id }}</span>
         </div>
         <UiButton
           v-if="selected.management_mode !== 'managed'"
@@ -208,31 +277,17 @@ onMounted(refresh)
           status="danger"
           @click="openUnregister(selected)"
         >
-          解除纳管
+          断开连接
         </UiButton>
       </header>
 
-      <nav
-        class="sub-tabs"
-        role="tablist"
+      <UiPageTabs
+        v-model:active-key="tab"
+        class="server-tabs"
+        :items="detailTabs"
         aria-label="服务器管理分类"
-        @keydown="onTabKeydown"
-      >
-        <button
-          v-for="item in detailTabs"
-          :key="item.key"
-          type="button"
-          role="tab"
-          class="sub-tab"
-          :class="{ 'is-active': item.key === tab }"
-          :data-tab="item.key"
-          :aria-selected="item.key === tab"
-          :tabindex="item.key === tab ? 0 : -1"
-          @click="tab = item.key"
-        >
-          {{ item.title }}
-        </button>
-      </nav>
+        :panels="false"
+      />
 
       <div class="tab-body">
         <ServerDatabasePanel v-if="tab === 'databases'" :server="selected" />

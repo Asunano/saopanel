@@ -26,9 +26,9 @@ const Name = "docker"
 
 // Deps is the deployment-level Docker policy. It is read-only after startup.
 type Deps struct {
-	// Root is the panel's installation root. Image import/build uploads land
-	// under <root>/state/images/inbox, which the co-located agent reads; the
-	// agent validates the path against its own root again.
+	// Root is the panel's installation root. It names the export directory a
+	// download is served from; build/load archives now arrive through the
+	// agent's own /v1/images/uploads inbox, so the panel never stages them.
 	Root              string
 	Enabled           bool
 	Socket            string
@@ -124,6 +124,7 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("POST /volumes", m.handleVolumeCreate)
 	mux.HandleFunc("DELETE /volumes/{name}", m.handleVolumeRemove)
 	mux.HandleFunc("GET /compose", m.handleCompose)
+	mux.HandleFunc("GET /compose/storage", m.handleComposeStorage)
 	mux.HandleFunc("POST /compose", m.handleComposeCreate)
 	mux.HandleFunc("PUT /compose/{project}", m.handleComposeUpdate)
 	mux.HandleFunc("GET /compose/{project}/file", m.handleComposeFile)

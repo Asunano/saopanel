@@ -67,21 +67,20 @@ test('TableFooter always shows the total and hides only dead paging controls', (
   assert.match(footer, /ui-table-overflow-hint/)
 })
 
-test('UiPageTabs is a 52px top strip with overflow hints and no wrapping', () => {
+test('UiPageTabs is a 52px top strip whose overflow is Arco\'s own', () => {
   const tabs = read('src/components/ui/UiPageTabs.vue')
   assert.match(tabs, /--page-tabs-height/)
   assert.match(tabs, /min-height: var\(--page-tabs-height\)/)
-  assert.match(tabs, /white-space: nowrap/)
-  assert.match(tabs, /overflow-x: auto/)
-  assert.match(tabs, /canLeft/)
-  assert.match(tabs, /canRight/)
-  assert.match(tabs, /mask-image: linear-gradient/)
-  assert.match(tabs, /aria-label="向左滚动分类"/)
-  assert.match(tabs, /aria-label="向右滚动分类"/)
-  assert.doesNotMatch(
-    tabs,
-    /@media \(max-width: 720px\) \{[\s\S]*?\.ui-page-tabs-track \{[\s\S]*?flex-wrap: wrap;/,
-  )
+  // The strip is Arco's tab nav: it never wraps, it scrolls an overflowing list
+  // with its own buttons, and header-padding=false keeps the first category on
+  // the page grid. The page therefore ships no scroller, mask or arrow of its own.
+  assert.match(tabs, /<UiTabs/)
+  assert.match(tabs, /:header-padding="false"/)
+  assert.doesNotMatch(tabs, /overflow-x: auto/)
+  assert.doesNotMatch(tabs, /canLeft|canRight/)
+  assert.doesNotMatch(tabs, /mask-image: linear-gradient/)
+  assert.doesNotMatch(tabs, /aria-label="向左滚动分类"|aria-label="向右滚动分类"/)
+  assert.doesNotMatch(tabs, /flex-wrap: wrap/)
 })
 
 test('a page-level tab head sticks below the topbar while nested strips stay local', () => {
@@ -91,7 +90,7 @@ test('a page-level tab head sticks below the topbar while nested strips stay loc
     /\.page-shell > \.ui-page-tabs \.ui-page-tabs-head\s*\{[\s\S]*?position: sticky;[\s\S]*?top: 0;/,
   )
   assert.match(css, /margin-inline: calc\(-1 \* var\(--page-inline-padding/)
-  assert.match(css, /background: var\(--color-fill-2\)/)
+  assert.match(css, /background: var\(--color-bg-2\)/)
 })
 
 test('PageHeader keeps the action row separate from the phone title', () => {
@@ -138,4 +137,51 @@ test('UiModal keeps header/footer fixed and caps phone height with the shared gu
   assert.match(modal, /scrollbar-gutter: stable/)
   assert.match(modal, /@media \(max-width: 720px\)/)
   assert.match(modal, /max-height: calc\(100dvh - var\(--sp-24\)\)/)
+})
+
+test('useShellOverlay stacks the open overlays so one Escape closes only the top one', () => {
+  const overlay = read('src/composables/useShellOverlay.ts')
+
+  // The options the drawer, the chat drawer and the palette pass are unchanged.
+  assert.match(overlay, /export function useShellOverlay\(options: ShellOverlayOptions\): void/)
+  assert.match(overlay, /active: \(\) => boolean/)
+  assert.match(overlay, /container: Ref<HTMLElement \| null>/)
+  assert.match(overlay, /onClose: \(\) => void/)
+  assert.match(overlay, /initialFocus\?: \(\) => HTMLElement \| null \| undefined/)
+
+  // A stack of tokens, lowest first; the last one is the top overlay.
+  assert.match(overlay, /const overlayStack: symbol\[\] = \[\]/)
+  assert.match(overlay, /overlayStack\.push\(token\)/)
+  assert.match(overlay, /overlayStack\.indexOf\(token\)/)
+  assert.match(overlay, /overlayStack\[overlayStack\.length - 1\] === token/)
+
+  // A key that is spent or not ours ends there; Escape closes only when top.
+  assert.match(overlay, /if \(event\.defaultPrevented \|\| spentKeys\.has\(event\)\) return/)
+  assert.match(overlay, /if \(!options\.active\(\) \|\| !isTopOverlay\(token\)\) return/)
+  assert.match(overlay, /if \(event\.key === 'Escape'\) \{[\s\S]*?options\.onClose\(\)/)
+  assert.match(overlay, /if \(event\.key !== 'Tab'\) return/)
+
+  // An overlay that closes or unmounts leaves the stack, and the lock still counts.
+  assert.match(overlay, /popOverlay\(token\)/)
+  assert.match(overlay, /onBeforeUnmount\(\(\) => \{[\s\S]*?popOverlay\(token\)/)
+  assert.match(overlay, /lockCount \+= 1/)
+})
+
+test('UiModal pushes its dialogs onto the same stack as the shell overlays', () => {
+  // The stack is shared, so a dialog opened over a drawer is the top overlay
+  // and a drawer opened over a dialog is too; the wrapper's focus composable is
+  // the only other user of it.
+  const modal = read('src/components/ui/UiModal.vue')
+  const focus = read('src/composables/useModalFocus.ts')
+
+  assert.match(
+    focus,
+    /import \{ isTopOverlay, markKeySpent, popOverlay, pushOverlay \} from '\.\/useShellOverlay'/,
+  )
+  assert.match(focus, /pushOverlay\(token\)/)
+  assert.match(focus, /popOverlay\(token\)/)
+  assert.match(focus, /if \(!isTopOverlay\(token\)\) return/)
+  // The wrapper itself no longer imports the stack: it only wires the composable.
+  assert.doesNotMatch(modal, /useShellOverlay/)
+  assert.match(modal, /useModalFocus/)
 })

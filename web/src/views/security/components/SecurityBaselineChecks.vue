@@ -3,7 +3,7 @@
 // turns an unavailable collector into a zero or a green check.
 import { computed } from 'vue'
 import type { SecurityBaseline } from '../../../api/security'
-import { StatusTag, UiButton, UiCard, type StatusTone } from '../../../components/ui'
+import { UiButton, UiCard, UiTag, statusColor, type StatusTone } from '../../../components/ui'
 
 const props = defineProps<{ baseline: SecurityBaseline; refreshing?: boolean }>()
 const emit = defineEmits<{ (e: 'refresh'): void }>()
@@ -113,27 +113,27 @@ function formatTime(value: string): string {
 
 <template>
   <div class="baseline-stack">
-    <UiCard :bordered="false" title="基线采集状态">
-    <template #extra>
-      <span class="hint scan-time">扫描于 {{ formatTime(baseline.generated_at) }}</span>
-      <UiButton size="small" :loading="refreshing" @click="emit('refresh')">刷新</UiButton>
-    </template>
-    <div class="source-list">
-      <article v-for="item in sources" :key="item.key" class="source-row">
-        <div class="source-head">
-          <strong>{{ item.label }}</strong>
-          <StatusTag :tone="item.tone" :text="item.status" dot />
-        </div>
-        <span class="hint">{{ item.detail }}</span>
-      </article>
-    </div>
+    <UiCard title="基线采集状态">
+      <template #extra>
+        <span class="hint scan-time">扫描于 {{ formatTime(baseline.generated_at) }}</span>
+        <UiButton size="small" :loading="refreshing" @click="emit('refresh')">刷新</UiButton>
+      </template>
+      <div class="source-list">
+        <article v-for="item in sources" :key="item.key" class="source-row">
+          <div class="source-head">
+            <strong>{{ item.label }}</strong>
+            <UiTag size="small" :color="statusColor(item.tone)">{{ item.status }}</UiTag>
+          </div>
+          <span class="hint">{{ item.detail }}</span>
+        </article>
+      </div>
     </UiCard>
 
-    <UiCard :bordered="false" title="检查范围">
+    <UiCard title="检查范围">
       <div class="count-strip">
         <div v-for="item in findingCounts" :key="item.key" class="count-item">
           <strong>{{ item.value }}</strong>
-          <StatusTag :tone="item.tone" :text="item.label" />
+          <UiTag size="small" :color="statusColor(item.tone)">{{ item.label }}</UiTag>
         </div>
       </div>
       <p class="hint">
@@ -156,10 +156,12 @@ function formatTime(value: string): string {
   flex: 1 1 auto;
 }
 
+/* A wider gap than the cells use inside themselves is what keeps six sources
+   readable as six items without a second box around each one. */
 .source-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--sp-8);
+  gap: var(--sp-16) var(--sp-24);
 }
 
 .source-row {
@@ -167,10 +169,6 @@ function formatTime(value: string): string {
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-8) var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
 .source-head {
@@ -192,10 +190,6 @@ function formatTime(value: string): string {
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
 }
 
 .count-item strong {

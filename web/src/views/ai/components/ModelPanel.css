@@ -3,24 +3,16 @@
   min-width: 0;
 }
 
+/* The trigger is an Arco text button; only the label width and the status dot
+   are local. */
 .model-chip {
-  display: inline-flex;
   max-width: var(--size-260);
-  align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-4) var(--sp-8);
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-round);
-  background: transparent;
   color: var(--color-text-2);
-  font: inherit;
   font-size: var(--fs-hint);
-  cursor: pointer;
 }
 
 .model-chip:hover {
-  border-color: var(--color-border-2);
-  background: var(--color-fill-2);
   color: var(--color-text-1);
 }
 
@@ -63,6 +55,16 @@
   border-radius: var(--border-radius-large);
   background: var(--color-bg-popup);
   box-shadow: var(--shadow-menu);
+  animation: model-panel-in 0.12s ease-out both;
+}
+
+@keyframes model-panel-in {
+  from { opacity: 0; transform: translateY(var(--sp-4)); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel { animation: none; }
 }
 
 .panel-title {
@@ -305,11 +307,13 @@
 }
 
 @media (max-width: 720px) {
-  /* The chip sits next to the round send button; shift the panel right by that
-     button's width so a 358px panel still starts inside the viewport. */
+  /* The wrapped composer bar leaves the chip short of the viewport edge, so the
+     panel's horizontal box comes from ModelPanel.vue (left/right/width measured
+     against the viewport). These are the values before that measurement runs. */
   .panel {
-    right: calc(-1 * var(--control-height));
-    width: calc(100vw - var(--sp-32));
+    left: var(--sp-16);
+    right: var(--sp-16);
+    width: auto;
     /* Leave the conversation visible above the keyboard-sized panel. */
     max-height: 60vh;
   }

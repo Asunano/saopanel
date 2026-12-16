@@ -1,10 +1,25 @@
 <script setup lang="ts">
+// One page, label left and control right: the labels line up in a 120px column
+// so the operator reads a list of questions instead of a grid of boxes. The
+// runtime is a normal row in this form, not a modal tab strip: the reference
+// dialog has no top tabs, and a select keeps the decision next to its fields.
 import { computed, ref, watch } from 'vue'
-import { UiButton, UiInput, UiTextarea } from '../../../components/ui'
 import {
-  RUNTIME_OPTIONS,
+  UiButton,
+  UiCard,
+  UiCollapse,
+  UiCollapseItem,
+  UiInput,
+  UiSelect,
+  UiTag,
+  UiTextarea,
+} from '../../../components/ui'
+import type { SiteRuntime } from '../../../api/site'
+import {
+  RUNTIME_TABS,
   defaultRoot,
   parseDomains,
+  withRuntime,
   type SiteFormErrors,
   type SiteFormState,
 } from './siteForm'
@@ -21,29 +36,35 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ (e: 'id-input'): void }>()
 
-const advanced = ref(false)
+// Arco's collapse reports the open items as a list of keys, so the advanced block is `['advanced']`
+// while it is open. The watch below opens it for the same reason it did before: a field the operator
+// cannot see is one they cannot fix.
+const advancedKeys = ref<string[]>([])
 const domainCount = computed(() => parseDomains(model.value.domainsText).length)
-const rootHint = computed(() => `留空自动创建 ${defaultRoot(props.webRoot, model.value.id)}`)
+const rootHint = computed(() => defaultRoot(props.webRoot, model.value.id))
+const runtimeOptions = RUNTIME_TABS.map((item) => ({ label: item.title, value: item.key }))
 const runtimeHint = computed(
-  () => RUNTIME_OPTIONS.find((item) => item.value === model.value.runtime)?.hint ?? '',
+  () => RUNTIME_TABS.find((item) => item.key === model.value.runtime)?.hint ?? '',
 )
 const advancedError = computed(() => !!props.errors.id || !!props.errors.templateVersion)
 
 watch(advancedError, (hasError) => {
-  if (hasError) advanced.value = true
+  if (hasError) advancedKeys.value = ['advanced']
 })
 
 function update<K extends keyof SiteFormState>(key: K, value: SiteFormState[K]) {
   model.value = { ...model.value, [key]: value }
 }
 
-function chooseRuntime(value: SiteFormState['runtime']) {
-  update('runtime', value)
-  if (value === 'php' && !model.value.phpVersion) update('phpVersion', '8.3')
+// The derive button writes the path the placeholder promised: the form still
+// validates it like a typed value, so a root outside web_root is refused either
+// way.
+function useDefaultRoot() {
+  update('root', rootHint.value)
 }
 
-function onAdvancedToggle(event: Event) {
-  advanced.value = (event.currentTarget as HTMLDetailsElement).open
+function chooseRuntime(value: string) {
+  model.value = withRuntime(model.value, value as SiteRuntime)
 }
 
 function onIdInput(value: string) {
@@ -54,178 +75,245 @@ function onIdInput(value: string) {
 
 <template>
   <div class="site-form">
-    <label class="field field-full">
-      <span class="field-label">
+    <label class="form-row">
+      <span class="row-label">
         域名
         <span class="required">必填</span>
         <span class="field-meta">{{ domainCount }}/16</span>
       </span>
-      <UiTextarea
-        :model-value="model.domainsText"
-        :status="errors.domains ? 'error' : undefined"
-        :auto-size="{ minRows: 3, maxRows: 6 }"
-        placeholder="example.com&#10;www.example.com"
-        :aria-invalid="!!errors.domains"
-        @update:model-value="update('domainsText', $event)"
-      />
-      <span class="hint">每行一个域名；第一个作为主域名。支持逗号或空格分隔。</span>
-      <span v-if="errors.domains" class="field-error">{{ errors.domains }}</span>
+      <span class="row-control">
+        <UiTextarea
+          :model-value="model.domainsText"
+          :error="!!errors.domains"
+          :auto-size="{ minRows: 3, maxRows: 6 }"
+          placeholder="example.com&#10;www.example.com"
+          :aria-invalid="!!errors.domains"
+          @update:model-value="update('domainsText', $event)"
+        />
+        <span class="hint">每行一个域名；第一个作为主域名。支持逗号或空格分隔。</span>
+        <span v-if="errors.domains" class="field-error">{{ errors.domains }}</span>
+      </span>
     </label>
 
-    <div class="field">
-      <span class="field-label">运行环境</span>
-      <div class="runtime-group" role="group" aria-label="运行环境">
-        <UiButton
-          v-for="item in RUNTIME_OPTIONS"
-          :key="item.value"
-          size="small"
-          :type="model.runtime === item.value ? 'primary' : 'secondary'"
-          :aria-pressed="model.runtime === item.value"
-          @click="chooseRuntime(item.value)"
-        >
-          {{ item.label }}
-        </UiButton>
+    <label class="form-row">
+      <span class="row-label">备注</span>
+      <span class="row-control">
+        <UiInput
+          :model-value="model.name"
+          placeholder="留空则使用站点标识"
+          @update:model-value="update('name', $event)"
+        />
+        <span class="hint">用于列表中辨识，不影响域名访问。</span>
+      </span>
+    </label>
+
+    <label class="form-row">
+      <span class="row-label">运行环境</span>
+      <span class="row-control" role="group" aria-label="运行环境">
+        <UiSelect
+          :model-value="model.runtime"
+          :options="runtimeOptions"
+          @update:model-value="(v) => chooseRuntime(String(v))"
+        />
+        <span class="hint">{{ runtimeHint }}</span>
+      </span>
+    </label>
+
+    <div class="form-row">
+      <span class="row-label">根目录</span>
+      <div class="row-control">
+        <div class="row-inline">
+          <UiInput
+            :model-value="model.root"
+            class="row-input"
+            :error="!!errors.root"
+            :placeholder="rootHint"
+            aria-label="根目录"
+            :aria-invalid="!!errors.root"
+            @update:model-value="update('root', $event)"
+          />
+          <UiButton size="small" @click="useDefaultRoot">默认路径</UiButton>
+        </div>
+        <span class="hint">只能位于 {{ webRoot }} 下；“默认路径”会填入 {{ rootHint }}。</span>
+        <span v-if="errors.root" class="field-error">{{ errors.root }}</span>
       </div>
-      <span class="hint">{{ runtimeHint }}</span>
     </div>
 
-    <label class="field">
-      <span class="field-label">分类</span>
-      <UiInput
-        :model-value="model.category"
-        placeholder="默认分类"
-        maxlength="64"
-        @update:model-value="update('category', $event)"
-      />
-      <span class="hint">用于按业务类型归组，最多 64 个字符。</span>
-    </label>
+    <div class="form-row">
+      <span class="row-label">证书</span>
+      <div class="row-control">
+        <span class="hint">
+          {{
+            isEdit
+              ? '证书在「证书」Tab 查看、申请或续期；强制 HTTPS 与 HSTS 也在那里设置。'
+              : '创建后到「证书」Tab 申请；这个表单不签发证书。'
+          }}
+        </span>
+      </div>
+    </div>
 
-    <label class="field">
-      <span class="field-label">根目录</span>
-      <UiInput
-        :model-value="model.root"
-        :status="errors.root ? 'error' : undefined"
-        :placeholder="rootHint"
-        :aria-invalid="!!errors.root"
-        @update:model-value="update('root', $event)"
-      />
-      <span class="hint">只能位于 {{ webRoot }} 下；已有文件不会改动。</span>
-      <span v-if="errors.root" class="field-error">{{ errors.root }}</span>
-    </label>
+    <slot name="database" />
 
-    <label v-if="model.runtime === 'php'" class="field">
-      <span class="field-label">
+    <label v-if="model.runtime === 'php'" class="form-row">
+      <span class="row-label">
         PHP 版本
         <span class="required">必填</span>
       </span>
-      <UiInput
-        :model-value="model.phpVersion"
-        :status="errors.phpVersion ? 'error' : undefined"
-        placeholder="8.3"
-        :aria-invalid="!!errors.phpVersion"
-        @update:model-value="update('phpVersion', $event)"
-      />
-      <span class="hint">需先在应用商店安装对应 PHP-FPM。</span>
-      <span v-if="errors.phpVersion" class="field-error">{{ errors.phpVersion }}</span>
+      <span class="row-control">
+        <UiInput
+          :model-value="model.phpVersion"
+          :error="!!errors.phpVersion"
+          placeholder="8.3"
+          :aria-invalid="!!errors.phpVersion"
+          @update:model-value="update('phpVersion', $event)"
+        />
+        <span class="hint">需先在应用商店安装对应 PHP-FPM。</span>
+        <span v-if="errors.phpVersion" class="field-error">{{ errors.phpVersion }}</span>
+      </span>
     </label>
 
-    <label v-if="model.runtime === 'proxy'" class="field field-full">
-      <span class="field-label">
+    <label v-if="model.runtime === 'proxy'" class="form-row">
+      <span class="row-label">
         上游地址
         <span class="required">必填</span>
       </span>
-      <UiInput
-        :model-value="model.upstream"
-        :status="errors.upstream ? 'error' : undefined"
-        placeholder="127.0.0.1:9000 或 unix:/run/app.sock"
-        :aria-invalid="!!errors.upstream"
-        @update:model-value="update('upstream', $event)"
-      />
-      <span class="hint">只接受 host:port 或 unix:/path；是否响应可在创建后探测。</span>
-      <span v-if="errors.upstream" class="field-error">{{ errors.upstream }}</span>
+      <span class="row-control">
+        <UiInput
+          :model-value="model.upstream"
+          :error="!!errors.upstream"
+          placeholder="127.0.0.1:9000 或 unix:/run/app.sock"
+          :aria-invalid="!!errors.upstream"
+          @update:model-value="update('upstream', $event)"
+        />
+        <span class="hint">只接受 host:port 或 unix:/path；是否响应可在创建后探测。</span>
+        <span v-if="errors.upstream" class="field-error">{{ errors.upstream }}</span>
+      </span>
     </label>
 
-    <details class="advanced field-full" :open="advanced" @toggle="onAdvancedToggle">
-      <summary>
-        <span class="chevron" aria-hidden="true" />
-        <span class="advanced-title">高级设置</span>
-        <span class="advanced-hint">站点标识、显示名称、模板版本</span>
-        <code class="advanced-id">{{ model.id || '自动生成' }}</code>
-      </summary>
-      <div class="advanced-grid">
-        <label class="field">
-          <span class="field-label">
-            站点标识
-            <span v-if="isEdit" class="field-meta">已锁定</span>
-          </span>
-          <UiInput
-            :model-value="model.id"
-            :disabled="isEdit"
-            :status="errors.id ? 'error' : undefined"
-            placeholder="自动生成"
-            :aria-invalid="!!errors.id"
-            @update:model-value="onIdInput"
-          />
-          <span class="hint">作为配置文件名；编辑已有站点时不可修改。</span>
-          <span v-if="errors.id" class="field-error">{{ errors.id }}</span>
-        </label>
-        <label class="field">
-          <span class="field-label">显示名称</span>
-          <UiInput
-            :model-value="model.name"
-            placeholder="留空则使用站点标识"
-            @update:model-value="update('name', $event)"
-          />
-          <span class="hint">用于列表中辨识，不影响域名访问。</span>
-        </label>
-        <label class="field">
-          <span class="field-label">模板版本</span>
-          <UiInput
-            type="number"
-            min="1"
-            :model-value="model.templateVersion"
-            :status="errors.templateVersion ? 'error' : undefined"
-            :aria-invalid="!!errors.templateVersion"
-            @update:model-value="update('templateVersion', String($event))"
-          />
-          <span v-if="errors.templateVersion" class="field-error">
-            {{ errors.templateVersion }}
-          </span>
-        </label>
-        <div class="field advanced-note">
-          <span class="field-label">配置目录</span>
-          <code>{{ confDir || '由节点决定' }}</code>
-          <span class="hint">保存后由节点校验并 reload nginx。</span>
-        </div>
-      </div>
-    </details>
+    <UiCard class="advanced" flush>
+      <!-- The advanced block is a disclosure. Arco's collapse replaces the native details element:
+           UiCollapseItem gives its header the Enter/Space a native summary answered, and the open state is
+           v-model:active-key instead of the element's own `open`. The chevron is Arco's expand icon. -->
+      <UiCollapse v-model:active-key="advancedKeys" :bordered="false">
+        <UiCollapseItem value="advanced">
+          <template #header>
+            <!-- One flex row inside Arco's title box: the old summary was a flex row, and an inline
+                 title would run the labels together. The id tag is Arco's `extra` slot, which is
+                 where the header's right edge is. -->
+            <span class="advanced-head">
+              <span class="advanced-title">高级设置</span>
+              <span class="advanced-hint">站点标识、分类、模板版本</span>
+            </span>
+          </template>
+          <template #extra>
+            <UiTag class="advanced-id" size="small" color="gray">
+              {{ model.id || '自动生成' }}
+            </UiTag>
+          </template>
+          <div class="advanced-grid">
+            <label class="form-row">
+              <span class="row-label">
+                站点标识
+                <span v-if="isEdit" class="field-meta">已锁定</span>
+              </span>
+              <span class="row-control">
+                <UiInput
+                  :model-value="model.id"
+                  :disabled="isEdit"
+                  :error="!!errors.id"
+                  placeholder="自动生成"
+                  :aria-invalid="!!errors.id"
+                  @update:model-value="onIdInput"
+                />
+                <span class="hint">作为配置文件名；编辑已有站点时不可修改。</span>
+                <span v-if="errors.id" class="field-error">{{ errors.id }}</span>
+              </span>
+            </label>
+            <label class="form-row">
+              <span class="row-label">分类</span>
+              <span class="row-control">
+                <UiInput
+                  :model-value="model.category"
+                  placeholder="默认分类"
+                  :max-length="64"
+                  @update:model-value="update('category', $event)"
+                />
+                <span class="hint">用于按业务类型归组，最多 64 个字符。</span>
+              </span>
+            </label>
+            <label class="form-row">
+              <span class="row-label">模板版本</span>
+              <span class="row-control">
+                <UiInput
+                  type="number"
+                  :input-attrs="{ min: 1 }"
+                  :model-value="model.templateVersion"
+                  :error="!!errors.templateVersion"
+                  :aria-invalid="!!errors.templateVersion"
+                  @update:model-value="update('templateVersion', String($event))"
+                />
+                <span v-if="errors.templateVersion" class="field-error">
+                  {{ errors.templateVersion }}
+                </span>
+              </span>
+            </label>
+            <div class="form-row">
+              <span class="row-label">配置目录</span>
+              <div class="row-control">
+                <code>{{ confDir || '由节点决定' }}</code>
+                <span class="hint">保存后由节点校验并 reload nginx。</span>
+              </div>
+            </div>
+          </div>
+        </UiCollapseItem>
+      </UiCollapse>
+    </UiCard>
   </div>
 </template>
 
 <style scoped>
 .site-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--sp-16);
 }
 
-.field {
+/* Label column, field column. The 120px rail is the same width on every row so
+   the eye can skip the labels instead of re-reading them. */
+.form-row {
+  display: grid;
+  grid-template-columns: var(--size-120) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-4) var(--sp-16);
+}
+
+.row-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  padding-top: var(--sp-4);
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+}
+
+.row-control {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
 }
 
-.field-full {
-  grid-column: 1 / -1;
-}
-
-.field-label {
+.row-inline {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--sp-8);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
+}
+
+.row-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .required {
@@ -233,17 +321,8 @@ function onIdInput(value: string) {
 }
 
 .field-meta {
-  margin-left: auto;
   color: var(--color-text-3);
   font-size: var(--fs-hint);
-}
-
-.runtime-group {
-  display: flex;
-  min-height: var(--control-height);
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
 }
 
 .hint,
@@ -259,38 +338,13 @@ function onIdInput(value: string) {
   color: rgb(var(--danger-6));
 }
 
-.advanced {
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-  background: var(--color-fill-1);
-}
-
-.advanced summary {
+/* The disclosure is Arco's collapse; its surface is the Arco card around it. */
+.advanced-head {
   display: flex;
-  min-height: var(--control-height);
+  min-width: 0;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-12);
-  color: var(--color-text-2);
-  cursor: pointer;
-  list-style: none;
-}
-
-.advanced summary::-webkit-details-marker {
-  display: none;
-}
-
-.chevron {
-  width: var(--sp-8);
-  height: var(--sp-8);
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.15s ease;
-}
-
-.advanced[open] .chevron {
-  transform: rotate(45deg);
 }
 
 .advanced-title {
@@ -306,37 +360,26 @@ function onIdInput(value: string) {
   white-space: nowrap;
 }
 
-.advanced-id {
-  margin-left: auto;
-  padding: 0 var(--sp-8);
-  border-radius: var(--border-radius-small);
-  background: var(--color-fill-2);
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
 .advanced-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
   padding: var(--sp-12);
-  border-top: 1px solid var(--color-border-2);
 }
 
-.advanced-note code {
-  overflow-wrap: anywhere;
+.advanced code {
   color: var(--color-text-2);
   font-size: var(--fs-hint);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px) {
-  .site-form,
-  .advanced-grid {
+  .form-row {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .field-full {
-    grid-column: auto;
+  .row-label {
+    padding-top: 0;
   }
 
   .advanced-hint {

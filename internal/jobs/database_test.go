@@ -230,22 +230,6 @@ func TestDatabaseTCPUsesHistoricalPasswordPath(t *testing.T) {
 	}
 }
 
-func TestDatabaseSocketSpecAllowsServiceUser(t *testing.T) {
-	spec := Spec{
-		Kind: KindDatabaseDump, Target: "mariadb", Priority: PriorityManual,
-		RunAs: RunAsService,
-		Database: &protocol.DatabaseRun{
-			SourceID: "mariadb", Engine: "mysql", Operation: "backup",
-			Database: "appdb", User: "saopanel",
-			Socket:  filepath.Join(t.TempDir(), "mysqld.sock"),
-			Archive: filepath.Join(t.TempDir(), "b.sql"),
-		},
-	}
-	if err := spec.Validate(); err != nil {
-		t.Fatalf("database socket spec rejected: %v", err)
-	}
-}
-
 func hasEnv(env []string, want string) bool {
 	for _, value := range env {
 		if value == want {

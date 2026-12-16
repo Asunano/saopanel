@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (path) => readFileSync(join(root, path), 'utf8')
@@ -14,6 +15,8 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 const css = read('src/styles.css')
 const tokens = read('src/tokens.ts')
 const theme = read('src/theme.ts')
+
+let loads = 0
 
 const dark = [
   ...css.matchAll(/body\[arco-theme='dark'\]\s*\{([\s\S]*?)\n\}/g),
@@ -73,7 +76,85 @@ test('reduced motion turns transitions and animations down without removing stat
   assert.match(block[1], /scroll-behavior:\s*auto/)
   assert.match(block[1], /:root:root body \*/)
   assert.match(block[1], /\.sider\s*\{\s*transition:\s*none/)
-  assert.match(block[1], /\.ui-card-hover:hover\s*\{[\s\S]*?transform:\s*none/)
+  assert.match(block[1], /\.route-fade-enter-from,[\s\S]*?filter:\s*none/)
+})
+
+test('the page-swap defocus is short, local and switchable off', () => {
+  // 160ms is inside the 120-220ms budget; the blur is on the transitioning view
+  // only, never on the shell, and the modal defocus goes through Arco's own
+  // maskStyle hook instead of a stylesheet rule naming an Arco class.
+  assert.match(css, /\.route-fade-enter-active,[\s\S]*?transition:[\s\S]*?filter 0\.16s ease/)
+  assert.match(css, /\.route-fade-enter-active,[\s\S]*?filter:\s*blur\(0\)/)
+  assert.match(css, /\.route-fade-enter-from\s*\{[\s\S]*?filter:\s*blur\(3px\)/)
+  assert.match(css, /\.route-fade-leave-to\s*\{[\s\S]*?filter:\s*blur\(3px\)/)
+  assert.doesNotMatch(css, /filter:\s*blur\(([4-9]|\d{2,})px\)/)
+
+  const modal = read('src/components/ui/UiModal.vue')
+  assert.match(modal, /:mask-style="maskStyle"/)
+  assert.match(modal, /backdropFilter: 'blur\(4px\)'/)
+  assert.match(modal, /prefers-reduced-motion: reduce/)
+})
+
+test('UiModal owns focus in behaviour only: no Arco selector, no focus rule', () => {
+  const modal = read('src/components/ui/UiModal.vue')
+  const focus = read('src/composables/useModalFocus.ts')
+  const styles = [...modal.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n')
+
+  // The behaviour is script-side, in the composable: a tabindex on the dialog
+  // box when nothing inside can take the focus, and a document-level Tab
+  // handler that exists only while the dialog is open.
+  assert.match(focus, /root\.tabIndex = -1/)
+  assert.match(focus, /document\.addEventListener\('keydown', onKeydown, true\)/)
+  assert.match(focus, /document\.removeEventListener\('keydown', onKeydown, true\)/)
+  // The wrapper keeps none of it — it wires the composable to the modal.
+  assert.doesNotMatch(modal, /tabIndex|addEventListener|querySelector/)
+
+  // The wrapper still styles nothing for it: the global focus ring stays the
+  // only one, and no rule names an Arco class.
+  assert.doesNotMatch(styles, /(^|[^-\w])\.arco-[\w-]+/m)
+  assert.doesNotMatch(styles, /:focus|outline|tabindex/)
+})
+
+test('UiModal names the dialog with the title Arco renders', () => {
+  // role="dialog" on Arco's container without a name is an unlabelled dialog:
+  // the title element has no id, so nothing points at it. useModalFocus gives
+  // the title an id and the container an aria-labelledby.
+  const modal = read('src/components/ui/UiModal.vue')
+  const focus = read('src/composables/useModalFocus.ts')
+  const template = modal.slice(modal.indexOf('<template>'))
+
+  assert.match(modal, /role: 'dialog'/)
+  assert.match(modal, /'aria-modal': 'true'/)
+  // The id is Vue's own per-instance one: stable, and unique per dialog.
+  assert.match(focus, /const titleId = useId\(\)/)
+  assert.match(focus, /box\.querySelector<HTMLElement>\('\.arco-modal-title'\)/)
+  assert.match(focus, /title\.id = titleId/)
+  assert.match(focus, /root\.setAttribute\('aria-labelledby', titleId\)/)
+
+  // A caller that names the dialog itself keeps its name.
+  assert.match(
+    focus,
+    /root\.hasAttribute\('aria-label'\) \|\| root\.hasAttribute\('aria-labelledby'\)\)/,
+  )
+  // No title element at all (hide-title, a custom header), or one with no text:
+  // nothing is pointed at rather than pointing at nothing.
+  assert.match(focus, /title\.closest\('\.arco-modal'\) !== box \|\| !title\.textContent\?\.trim\(\)/)
+  // The wrapper never hardcodes the reference: it would dangle without a title.
+  assert.doesNotMatch(template, /aria-labelledby/)
+
+  // Closing takes it away again, so the next open decides from scratch.
+  assert.match(focus, /root\.getAttribute\('aria-labelledby'\) === titleId\) root\.removeAttribute\('aria-labelledby'\)/)
+  assert.match(focus, /title\?\.id === titleId\) title\.removeAttribute\('id'\)/)
+  assert.match(focus, /deactivate\(\)[\s\S]*?unlabelDialog\(\)/)
+})
+
+test('the canvas is an Arco token and no wrapper re-skins Arco', () => {
+  // Arco paints no page background; fill-2 is its canvas colour, which is what
+  // makes a bg-2 card read without a border or a shadow.
+  assert.match(css, /background:\s*var\(--color-fill-2\)/)
+  assert.doesNotMatch(css, /\.ui-card\.ui-card/)
+  assert.doesNotMatch(css, /\.ui-table\.ui-table/)
+  assert.doesNotMatch(css, /box-shadow:\s*var\(--shadow-card\)/)
 })
 
 test('selection and scrollbars are token-driven in both themes', () => {
@@ -142,4 +223,80 @@ test('the global a11y layer avoids important overrides and Arco selectors', () =
   }
   assert.match(theme, /setAttribute\('arco-theme', 'dark'\)/)
   assert.match(theme, /localStorage\.setItem/)
+})
+
+// theme.ts touches document and localStorage and nothing else, so the real
+// module runs here against two stubs. The contract under test is that <html>
+// and <body> always say the same thing: Arco reads the body attribute, and the
+// boot skeleton (public/boot-theme.js) reads the root one because it runs
+// before <body> exists.
+async function loadTheme(t) {
+  const element = () => {
+    const attrs = new Map()
+    return {
+      style: {},
+      setAttribute: (name, value) => attrs.set(name, value),
+      removeAttribute: (name) => attrs.delete(name),
+      getAttribute: (name) => attrs.get(name) ?? null,
+    }
+  }
+  const documentElement = element()
+  const body = element()
+  const metas = { 'color-scheme': element(), 'theme-color': element() }
+  const store = new Map()
+  globalThis.document = {
+    documentElement,
+    body,
+    querySelector: (selector) => metas[selector.match(/name="([^"]+)"/)[1]] ?? null,
+  }
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.localStorage
+  })
+  const source = read('src/theme.ts')
+  // A second test calling loadTheme needs its own module instance: an
+  // identical data: URL would come back from the module cache.
+  loads += 1
+  const { outputText } = ts.transpileModule(`// load ${loads}\n${source}`, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+  })
+  const url = `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
+  return { ...(await import(url)), documentElement, body, metas, store, key: source.match(/const KEY = '([^']+)'/)[1] }
+}
+
+test('theme.ts keeps <html> in step with <body>, so a reload starts on the right skeleton', async (t) => {
+  const theme = await loadTheme(t)
+
+  // Nothing stored: the light skeleton the HTML ships stays as it is.
+  theme.initTheme()
+  assert.equal(theme.body.getAttribute('arco-theme'), null)
+  assert.equal(theme.documentElement.getAttribute('arco-theme'), null)
+  assert.equal(theme.documentElement.style.colorScheme, 'light')
+
+  theme.store.set(theme.key, 'dark')
+  theme.initTheme()
+  assert.equal(theme.body.getAttribute('arco-theme'), 'dark') // Arco's selector
+  assert.equal(theme.documentElement.getAttribute('arco-theme'), 'dark') // the skeleton's
+  assert.equal(theme.documentElement.style.colorScheme, 'dark')
+  assert.equal(theme.metas['color-scheme'].getAttribute('content'), 'dark')
+  assert.equal(theme.metas['theme-color'].getAttribute('content'), '#17171a')
+
+  // A toggle moves both and records the choice; otherwise the next load would
+  // paint the other skeleton first.
+  assert.equal(theme.toggleTheme(), false)
+  assert.equal(theme.isDark(), false)
+  assert.equal(theme.body.getAttribute('arco-theme'), null)
+  assert.equal(theme.documentElement.getAttribute('arco-theme'), null)
+  assert.equal(theme.documentElement.style.colorScheme, 'light')
+  assert.equal(theme.metas['theme-color'].getAttribute('content'), '#ffffff')
+  assert.equal(theme.store.get(theme.key), 'light')
+
+  assert.equal(theme.toggleTheme(), true)
+  assert.equal(theme.body.getAttribute('arco-theme'), 'dark')
+  assert.equal(theme.documentElement.getAttribute('arco-theme'), 'dark')
+  assert.equal(theme.store.get(theme.key), 'dark')
 })

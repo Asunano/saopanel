@@ -25,7 +25,7 @@ const error = ref('')
 const denied = ref(false)
 let loadId = 0
 
-async function load() {
+async function load(refresh = false) {
   const container = props.container
   if (!container) return
   const request = ++loadId
@@ -33,7 +33,9 @@ async function load() {
   error.value = ''
   denied.value = false
   try {
-    const result = await getContainerStats(container.id)
+    // 刷新 asks the agent for a new sample; opening the dialog takes the
+    // cached one.
+    const result = await getContainerStats(container.id, refresh)
     if (request === loadId) stats.value = result
   } catch (e) {
     if (request !== loadId) return
@@ -64,8 +66,8 @@ watch(
     @cancel="visible = false"
   >
     <div class="toolbar">
-      <span class="hint">一次 Docker stats 快照，agent 侧最多缓存 60 秒。</span>
-      <UiButton :loading="loading" @click="load">刷新</UiButton>
+      <span class="hint">一次 Docker stats 快照；agent 侧最多缓存 60 秒，「刷新」会强制重新采样。</span>
+      <UiButton :loading="loading" @click="load(true)">刷新</UiButton>
     </div>
 
     <UiAlert v-if="denied" type="warning" title="容器不在白名单内">
@@ -81,7 +83,7 @@ watch(
     <UiAlert v-else-if="error" type="error" title="读取资源占用失败">
       {{ error }}
       <template #action>
-        <UiButton size="small" @click="load">重试</UiButton>
+        <UiButton size="small" @click="load(true)">重试</UiButton>
       </template>
     </UiAlert>
 

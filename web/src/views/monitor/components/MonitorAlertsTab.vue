@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { UiTabPane, UiTabs } from '../../../components/ui'
 import AlertKpiStrip from './AlertKpiStrip.vue'
 import AlertEventsPanel from './AlertEventsPanel.vue'
 import AlertRulesPanel from './AlertRulesPanel.vue'
@@ -10,6 +11,9 @@ defineProps<{ refreshKey: number }>()
 
 const route = useRoute()
 const router = useRouter()
+// The three categories are the three panes below; this list only keeps the
+// `?sub=` query honest, so a bookmark or Back/Forward cannot select a tab that
+// does not exist.
 const items = [
   { key: 'rules', title: '规则' },
   { key: 'events', title: '事件' },
@@ -35,55 +39,18 @@ const subtab = computed({
 <template>
   <AlertKpiStrip :refresh-key="refreshKey" />
 
-  <div class="subtabs" role="tablist" aria-label="告警分类">
-    <button
-      v-for="item in items"
-      :key="item.key"
-      type="button"
-      role="tab"
-      class="subtab"
-      :class="{ active: subtab === item.key }"
-      :aria-selected="subtab === item.key"
-      @click="subtab = item.key"
-    >
-      {{ item.title }}
-    </button>
-  </div>
-
-  <AlertRulesPanel v-if="subtab === 'rules'" :refresh-key="refreshKey" />
-  <AlertEventsPanel v-else-if="subtab === 'events'" :refresh-key="refreshKey" />
-  <NotificationChannelsPanel v-else :refresh-key="refreshKey" />
+  <!-- Arco 的页签条：role/aria、roving tabindex 和方向键由 UiTabs 补齐。
+       选择仍写回 URL（?sub=），所以 Back/Forward 也能切页签；面板上的 v-if
+       保留原行为——任一时刻只有当前面板的组件在 DOM 里。 -->
+  <UiTabs v-model:active-key="subtab" size="small" aria-label="告警分类">
+    <UiTabPane key="rules" title="规则">
+      <AlertRulesPanel v-if="subtab === 'rules'" :refresh-key="refreshKey" />
+    </UiTabPane>
+    <UiTabPane key="events" title="事件">
+      <AlertEventsPanel v-if="subtab === 'events'" :refresh-key="refreshKey" />
+    </UiTabPane>
+    <UiTabPane key="channels" title="通知渠道">
+      <NotificationChannelsPanel v-if="subtab === 'channels'" :refresh-key="refreshKey" />
+    </UiTabPane>
+  </UiTabs>
 </template>
-
-<style scoped>
-.subtabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-4);
-  padding: var(--sp-4);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-fill-1);
-}
-
-.subtab {
-  padding: var(--sp-8) var(--sp-16);
-  border: 0;
-  border-radius: var(--border-radius-medium);
-  background: transparent;
-  color: var(--color-text-2);
-  font: inherit;
-  font-size: var(--fs-body);
-  cursor: pointer;
-}
-
-.subtab:hover {
-  color: var(--color-text-1);
-}
-
-.subtab.active {
-  background: var(--color-bg-2);
-  color: rgb(var(--primary-6));
-  box-shadow: var(--shadow-card);
-}
-</style>

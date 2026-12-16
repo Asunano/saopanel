@@ -186,7 +186,7 @@ function close() {
 
     <UiForm :model="form" layout="vertical">
       <UiFormItem label="名称" extra="只在面板里显示，留空时用地址代替。">
-        <UiInput v-model="form.name" placeholder="例如 DeepSeek / 内网网关" maxlength="64" />
+        <UiInput v-model="form.name" placeholder="例如 DeepSeek / 内网网关" :max-length="64" />
       </UiFormItem>
       <UiFormItem label="协议" required>
         <UiSelect v-model="form.kind" :options="kindOptions" />
@@ -204,28 +204,30 @@ function close() {
           autocomplete="off"
         />
       </UiFormItem>
-      <UiFormItem label="模型">
-        <div class="field-stack">
-          <p class="hint">
-            点击「测试连接」获取上游模型并勾选，也可以在下面手动填写；保存渠道后一起添加。
-          </p>
-          <div v-if="modelCandidates.length" class="model-list">
-            <UiCheckbox
-              v-for="name in modelCandidates"
-              :key="name"
-              :model-value="picked.includes(name)"
-              @update:model-value="toggleModel(name, $event)"
-            >
-              <span class="mono">{{ name }}</span>
-            </UiCheckbox>
-          </div>
-          <UiInput
-            v-model="manualModel"
-            placeholder="手动添加模型名，多个用逗号或换行分隔"
-            allow-clear
-          />
-          <p class="hint">将添加 {{ toAdd.length }} 个模型；第一个模型会自动设为当前模型。</p>
+      <!-- One label per control: the checkbox list and the manual input used to
+           share one "模型" label, so neither got an accessible name. -->
+      <UiFormItem
+        v-if="modelCandidates.length"
+        label="上游模型"
+        extra="点「测试连接」获取；勾选后保存渠道时一起添加。"
+      >
+        <div class="model-list">
+          <UiCheckbox
+            v-for="name in modelCandidates"
+            :key="name"
+            :model-value="picked.includes(name)"
+            @update:model-value="(v) => toggleModel(name, Boolean(v))"
+          >
+            <span class="mono">{{ name }}</span>
+          </UiCheckbox>
         </div>
+      </UiFormItem>
+
+      <UiFormItem
+        label="手动添加模型"
+        :extra="`将添加 ${toAdd.length} 个模型；第一个模型会自动设为当前模型。`"
+      >
+        <UiInput v-model="manualModel" placeholder="多个用逗号或换行分隔" allow-clear />
       </UiFormItem>
     </UiForm>
 

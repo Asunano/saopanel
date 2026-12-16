@@ -72,16 +72,16 @@ func runCommand(args []string) error {
 		return runURL(args[1:])
 	case "entrance":
 		return runEntranceCmd(args[1:])
-	case "job":
-		return runJobCmd(args[1:])
+	case "auth":
+		return runAuthCmd(args[1:])
 	case "restore":
 		return runRestoreCmd(args[1:])
 	case "backup":
 		return runBackupCmd(args[1:])
-	case "cron":
-		return runCronCmd(args[1:])
 	case "paths":
 		return runPathsCmd(args[1:])
+	case "fixture":
+		return runFixtureCmd(args[1:])
 	case "serve":
 		// 06 §3.6 writes `saopanel serve --config ...` in the unit; the flag
 		// set below is that same server. Accepting the word keeps the
@@ -103,7 +103,6 @@ type cliOptions struct {
 	listen      string
 	path        string
 	tiny        bool
-	noAgent     bool
 	showVersion bool
 	dev         bool
 	explicit    map[string]bool
@@ -121,10 +120,6 @@ func parseFlags(args []string) (cliOptions, error) {
 	fs.StringVar(&o.listen, "listen", defaultListen, "listen address")
 	fs.BoolVar(&o.tiny, "tiny", false, "low-memory profile (01 §1.2, 05 §M0-5)")
 	fs.StringVar(&o.path, "path", "", "entrance path for this run (overrides security.entrance.path)")
-	// Privileged work (install, unit files) belongs to the agent. This flag is
-	// for a container, a test or a --no-agent install: without it an offline
-	// agent is executor_unavailable, never a silent local install.
-	fs.BoolVar(&o.noAgent, "no-agent", false, "no agent on this host: run jobs locally with rlimits")
 	dev := registerDevFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -147,7 +142,6 @@ type boot struct {
 	dataDir  string
 	listen   string
 	devMode  bool
-	noAgent  bool
 	entrance *gate.State
 	panelTLS *paneltls.Service
 	logger   *slog.Logger
@@ -177,7 +171,7 @@ func resolve(opts cliOptions) (*boot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config %s: %w", opts.configPath, err)
 	}
-	rt := &boot{opts: opts, cfg: cfg, prof: prof, noAgent: opts.noAgent, logger: newLogger(cfg.LogLevel)}
+	rt := &boot{opts: opts, cfg: cfg, prof: prof, logger: newLogger(cfg.LogLevel)}
 	slog.SetDefault(rt.logger)
 
 	rt.dataDir = resolveDataDir(opts, cfg, rt.logger)

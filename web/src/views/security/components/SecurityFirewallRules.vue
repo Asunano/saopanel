@@ -144,7 +144,7 @@ onMounted(loadRules)
 </script>
 
 <template>
-  <UiCard :bordered="false" title="面板管理的 ufw 规则">
+  <UiCard title="面板管理的 ufw 规则">
     <div class="head">
       <p class="hint">
         仅管理注释为 saopanel:&lt;16 hex&gt; 的规则；不会 flush、disable 或删除无标记规则。
@@ -188,7 +188,7 @@ onMounted(loadRules)
         </label>
         <label class="field">
           <span>端口</span>
-          <UiInput v-model.number="port" type="number" :min="1" :max="65535" />
+          <UiInput v-model.number="port" type="number" :input-attrs="{ min: 1, max: 65535 }" />
         </label>
         <label class="field">
           <span>来源</span>
@@ -269,9 +269,13 @@ onMounted(loadRules)
 }
 
 .rule {
-  padding: var(--sp-8);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.rule:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .steps {
@@ -281,10 +285,6 @@ onMounted(loadRules)
 
 .actions {
   justify-content: flex-end;
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 
 .hint {

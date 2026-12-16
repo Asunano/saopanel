@@ -12,9 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"saopanel/internal/ai/agentlink"
+	"saopanel/internal/ai/attachments"
 	"saopanel/internal/ai/automation"
 	"saopanel/internal/ai/client"
 	aidocs "saopanel/internal/ai/docs"
+	aiexec "saopanel/internal/ai/exec"
 	aihist "saopanel/internal/ai/history"
 	ailp "saopanel/internal/ai/loop"
 	"saopanel/internal/ai/mcp"
@@ -48,9 +51,9 @@ type Deps struct {
 	// Channels is the test seam for the channel/model routes. Nil in
 	// production: those routes use Providers, which implements ChannelStore.
 	Channels ChannelStore
-	Policy  *policy.Policy
-	Streams *sse.Hub
-	Logger  *slog.Logger
+	Policy   *policy.Policy
+	Streams  *sse.Hub
+	Logger   *slog.Logger
 	// Client is injectable so tests can point the module at a fake endpoint
 	// without going through the database.
 	Client *client.Client
@@ -68,6 +71,14 @@ type Deps struct {
 	// concrete *nodehub.Hub satisfies it; nil keeps the legacy "most recent
 	// node" behaviour and makes an explicit node_id a 503 instead of a guess.
 	Nodes NodeLister
+	// Link is the panel -> node API door for attachments and executable skills.
+	// The composition root installs it after the hub and BFF exist, so a nil
+	// link (tests, a panel without nodes) answers 503 rather than guessing an
+	// address.
+	Link agentlink.Link
+	// ExecAllow is the ai.exec.allow binary whitelist for cmd.run. Empty means
+	// cmd.run stays unpublished.
+	ExecAllow []string
 }
 
 // NodeLister is the roster the chat endpoint needs to answer "unknown" and
@@ -82,7 +93,7 @@ type NodeLister interface {
 // prompt or a tool-call branch.
 type Loop interface {
 	Turn(ctx context.Context, sessionID string, in ailp.TurnInput, emit ailp.Emitter) (ailp.TurnResult, error)
-	Resume(ctx context.Context, approvalID, decision string, emit ailp.Emitter) (ailp.TurnResult, error)
+	Resume(ctx context.Context, approvalID, decision, scope string, emit ailp.Emitter) (ailp.TurnResult, error)
 }
 
 // providerChoice is the part of a Provider a turn needs.
@@ -102,6 +113,10 @@ type Module struct {
 	stats  *observability.Store
 	auto   *automation.Service
 	mcp    *mcp.Server
+	// attach is the ai_attachments metadata index; exec runs the executable
+	// skill tools. Both are nil without the AI database handle.
+	attach *attachments.Store
+	exec   *aiexec.Runner
 
 	stopOnce sync.Once
 	stop     chan struct{}
@@ -134,18 +149,31 @@ func (m *Module) Register(r *registry.Registry) error {
 	if err := r.RegisterToolProvider("plan", m.planTools()...); err != nil {
 		return err
 	}
+	// The executable skills are real tools (P9-6). They are published under
+	// their own namespaces; the skills filter decides which the model may see and
+	// the loop refuses a name whose skill is off.
+	if m.exec != nil {
+		if err := aiexec.Register(r, m.exec.Tools()); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// Start launches the daily inspection scheduler. It is a no-op when the AI
-// database layer is not wired; the chat path itself still opens no resources
-// until a turn is requested.
+// Start launches the daily inspection scheduler and the attachment expiry sweep.
+// It is a no-op when the AI database layer is not wired; the chat path itself
+// still opens no resources until a turn is requested.
 func (m *Module) Start(context.Context) error {
-	if m.auto == nil || m.stop != nil {
+	if m.stop != nil || (m.auto == nil && m.attach == nil) {
 		return nil
 	}
 	m.stop = make(chan struct{})
-	rt.Go("ai.automation", func(context.Context) { m.automationLoop() })
+	if m.auto != nil {
+		rt.Go("ai.automation", func(context.Context) { m.automationLoop() })
+	}
+	if m.attach != nil {
+		rt.Go("ai.attachments", func(context.Context) { m.attachmentLoop() })
+	}
 	return nil
 }
 
@@ -208,6 +236,13 @@ func (m *Module) HTTP() http.Handler {
 	mux.HandleFunc("PUT /automation", m.handleAutomationSave)
 	mux.HandleFunc("POST /automation/run", m.handleAutomationRun)
 	mux.HandleFunc("POST /mcp", m.handleMCP)
+	// P9-6 attachments: init/chunk/complete/delete plus the per-conversation
+	// list. Chunks stream to the node; the chat body only ever carries ids.
+	mux.HandleFunc("POST /attachments", m.handleAttachmentInit)
+	mux.HandleFunc("PUT /attachments/{id}/chunks/{index}", m.handleAttachmentChunk)
+	mux.HandleFunc("POST /attachments/{id}/complete", m.handleAttachmentComplete)
+	mux.HandleFunc("DELETE /attachments/{id}", m.handleAttachmentDelete)
+	mux.HandleFunc("GET /conversations/{id}/attachments", m.handleConversationAttachments)
 	return mux
 }
 
@@ -231,6 +266,16 @@ func (m *Module) UseLoop(l Loop) {
 // modules before the hub, so this is the same second-half wiring UseLoop uses.
 func (m *Module) SetNodes(n NodeLister) {
 	m.deps.Nodes = n
+}
+
+// SetAgentLink installs the panel -> node door. The executable tools and the
+// attachment routes share it, so a call from chat and a call from the attachment
+// page authenticate, sign and route identically.
+func (m *Module) SetAgentLink(l agentlink.Link) {
+	m.deps.Link = l
+	if m.exec != nil {
+		m.exec.SetLink(l)
+	}
 }
 
 func (m *Module) client() *client.Client {

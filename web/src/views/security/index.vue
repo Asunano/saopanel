@@ -3,7 +3,6 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSecurityBaseline, type SecurityBaseline } from '../../api/security'
 import {
-  PageHeader,
   PageShell,
   UiAlert,
   UiButton,
@@ -18,7 +17,6 @@ import SecurityAudit from './components/SecurityAudit.vue'
 import SecurityBaselineChecks from './components/SecurityBaselineChecks.vue'
 import SecurityFindings from './components/SecurityFindings.vue'
 import SecurityFirewall from './components/SecurityFirewall.vue'
-import SecurityFirewallRules from './components/SecurityFirewallRules.vue'
 import SecurityOverview from './components/SecurityOverview.vue'
 import SecurityPorts from './components/SecurityPorts.vue'
 import SecuritySessions from './components/SecuritySessions.vue'
@@ -155,17 +153,6 @@ watch([tab, sub], () => {
 
 <template>
   <PageShell fill class="security-page">
-    <PageHeader
-      title="安全"
-      description="风险概览、访问控制与主机加固；写操作先预演，再输入确认。"
-      compact
-    >
-      <template #extra>
-        <span v-if="refreshedAt" class="hint">基线刷新 {{ refreshedAt }}</span>
-        <UiButton v-if="isAdmin" :loading="refreshing" @click="load">刷新</UiButton>
-      </template>
-    </PageHeader>
-
     <UiAlert v-if="!isAdmin" type="warning" title="仅管理员可用">
       安全基线与加固信息只对管理员开放。当前账号不会发起任何安全请求。
     </UiAlert>
@@ -200,6 +187,7 @@ watch([tab, sub], () => {
             <SecurityOverview
               :baseline="data"
               :refreshing="refreshing"
+              :refreshed-at="refreshedAt"
               @refresh="load"
               @open-tab="openTarget"
             />
@@ -209,7 +197,7 @@ watch([tab, sub], () => {
         <template #tab-access>
           <div class="security-tab">
             <div class="group-body">
-              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="访问控制分类" />
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" :ariaLabel="'访问控制分类'" />
               <template v-if="sub === 'entrance'">
                 <SecurityEntrance />
               </template>
@@ -229,10 +217,9 @@ watch([tab, sub], () => {
         <template #tab-edge>
           <div class="security-tab">
             <div class="group-body">
-              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="边界防护分类" />
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" :ariaLabel="'边界防护分类'" />
               <template v-if="sub === 'firewall'">
-                <SecurityFirewall :firewall="data.firewall" />
-                <SecurityFirewallRules />
+                <SecurityFirewall />
               </template>
               <SecurityPorts v-else :ports="data.ports" class="security-fill" />
             </div>
@@ -242,7 +229,7 @@ watch([tab, sub], () => {
         <template #tab-assets>
           <div class="security-tab">
             <div class="group-body">
-              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="证书资产分类" />
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" :ariaLabel="'证书资产分类'" />
               <SecurityAssets
                 :baseline="data"
                 :section="sub === 'resources' ? 'resources' : 'certs'"
@@ -255,7 +242,7 @@ watch([tab, sub], () => {
         <template #tab-audit>
           <div class="security-tab">
             <div class="group-body">
-              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="审计事件分类" />
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" :ariaLabel="'审计事件分类'" />
               <SecurityFindings
                 v-if="sub === 'findings'"
                 class="security-fill"
@@ -270,7 +257,7 @@ watch([tab, sub], () => {
         <template #tab-hardening>
           <div class="security-tab">
             <div class="group-body">
-              <SecuritySubTabs v-model:active-key="sub" :items="subItems" aria-label="系统加固分类" />
+              <SecuritySubTabs v-model:active-key="sub" :items="subItems" :ariaLabel="'系统加固分类'" />
               <SecurityBaselineChecks
                 v-if="sub === 'baseline'"
                 :baseline="data"
@@ -313,11 +300,6 @@ watch([tab, sub], () => {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-.hint {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
 }
 
 .group-body {

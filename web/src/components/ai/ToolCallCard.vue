@@ -3,7 +3,7 @@
 // tag says how dangerous the call is; the status tag says what happened, and
 // a failure is red, not grey.
 import { computed, ref } from 'vue'
-import { StatusTag, UiButton } from '../ui'
+import { UiButton, UiCard, UiTag, statusColor } from '../ui'
 import { parseToolFailure } from './toolErrors'
 
 const props = defineProps<{
@@ -202,37 +202,51 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
 </script>
 
 <template>
-  <div class="tool" :class="{ expanded }">
-    <div class="head">
-      <code class="name">{{ name }}</code>
-      <StatusTag :tone="riskTone" :text="riskLabel" />
-      <StatusTag :tone="statusTone" :text="statusText" />
-      <StatusTag v-if="argsTruncated" tone="warning" text="参数预览已截断" />
-      <UiButton v-if="collapsed" class="toggle" type="text" size="mini" @click="expanded = !expanded">
-        {{ expanded ? '收起' : '展开' }}
-      </UiButton>
+  <UiCard class="tool" :class="{ expanded }" :bordered="false" flush>
+    <div class="tool-body">
+      <div class="head">
+        <span class="status-dot" :class="status" aria-hidden="true" />
+        <code class="name">{{ name }}</code>
+        <UiTag size="small" :color="statusColor(statusTone)">{{ statusText }}</UiTag>
+        <UiTag size="small" :color="statusColor(riskTone)">{{ riskLabel }}</UiTag>
+        <UiTag v-if="argsTruncated" size="small" color="orange">参数预览已截断</UiTag>
+        <UiButton v-if="collapsed" class="toggle" type="text" size="mini" @click="expanded = !expanded">
+          {{ expanded ? '收起' : '展开' }}
+        </UiButton>
+      </div>
+      <div v-if="failure" class="failure">
+        <div class="failure-head">
+          <UiTag size="small" color="red">{{ failure.type }}</UiTag>
+          <code v-if="failure.code" class="failure-code">{{ failure.code }}</code>
+        </div>
+        <p class="failure-text">{{ failure.message }}</p>
+      </div>
+      <pre v-if="!argsEmpty" class="args">{{ argsShown }}</pre>
+      <pre v-if="resultFull && (!failure || expanded)" class="result">{{ resultShown }}</pre>
     </div>
-    <div v-if="failure" class="failure">
-      <StatusTag tone="danger" :text="failure.type" />
-      <span class="failure-text">{{ failure.message }}</span>
-      <code v-if="failure.code" class="failure-code">{{ failure.code }}</code>
-    </div>
-    <pre v-if="!argsEmpty" class="args">{{ argsShown }}</pre>
-    <pre v-if="resultFull && (!failure || expanded)" class="result">{{ resultShown }}</pre>
-  </div>
+  </UiCard>
 </template>
 
 <style scoped>
+/* The card is Arco's; this file only owns the density inside its body. */
 .tool {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-2);
+  transition: border-color 0.15s ease;
+}
+
+.tool:hover {
+  border-color: rgba(var(--primary-6), 0.35);
+}
+
+.tool-body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
-  min-width: 0;
-  max-width: 100%;
   padding: var(--sp-12);
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-large);
-  background: var(--color-bg-2);
 }
 
 .head {
@@ -242,16 +256,60 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
   gap: var(--sp-8);
 }
 
+.status-dot {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  flex: none;
+  border-radius: var(--border-radius-circle);
+  background: var(--color-text-3);
+}
+
+.status-dot.ok {
+  background: rgb(var(--success-6));
+}
+
+.status-dot.failed {
+  background: rgb(var(--danger-6));
+}
+
+.status-dot.running {
+  background: rgb(var(--primary-6));
+}
+
+.status-dot.proposed {
+  background: rgb(var(--warning-6));
+}
+
 .toggle {
   margin-left: auto;
+  color: var(--color-text-3);
+  opacity: 0.85;
+}
+
+.toggle:hover {
+  opacity: 1;
 }
 
 .name {
-  font-size: var(--fs-body);
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  font-weight: 600;
 }
 
 .failure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid rgba(var(--danger-6), 0.28);
+  border-radius: var(--border-radius-medium);
+  background: rgba(var(--danger-6), 0.06);
+}
+
+.failure-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -259,21 +317,25 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
 }
 
 .failure-text {
-  color: var(--color-text-2);
+  margin: 0;
+  color: var(--color-text-1);
   font-size: var(--fs-hint);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .failure-code {
   color: var(--color-text-3);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
 
 .args,
 .result {
   margin: 0;
-  padding: var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--color-border-2);
   border-radius: var(--border-radius-medium);
+  font-family: var(--font-mono);
   font-size: var(--fs-hint);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -281,11 +343,11 @@ const collapsed = computed(() => argsLong.value || resultLong.value || Boolean(f
 }
 
 .args {
-  background: var(--color-fill-2);
+  background: var(--color-fill-1);
 }
 
 .result {
-  background: none;
+  background: var(--color-fill-1);
   color: var(--color-text-2);
 }
 

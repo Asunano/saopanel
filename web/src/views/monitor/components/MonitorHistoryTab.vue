@@ -15,12 +15,14 @@ import {
 import {
   ChartCard,
   EmptyState,
-  StatusTag,
   Toolbar,
   UiAlert,
   UiButton,
   UiSelect,
   UiSkeleton,
+  UiSkeletonShape,
+  UiTag,
+  statusColor,
 } from '../../../components/ui'
 import MetricChart, { type MetricSeries } from './MetricChart.vue'
 
@@ -152,39 +154,34 @@ watch(() => props.refreshKey, load)
 
 <template>
   <div class="history-workspace">
-    <Toolbar class="history-toolbar" aria-label="历史指标范围">
+    <Toolbar class="history-toolbar" :ariaLabel="'历史指标范围'">
       <template #start>
-        <div class="node-field">
+        <div class="node-field" role="group" aria-label="'节点'">
           <span class="field-label">节点</span>
           <UiSelect
             v-model="node"
             class="node-select"
             :options="nodeOptions"
             placeholder="选择节点"
-            aria-label="节点"
           />
         </div>
-        <div class="range-group" role="group" aria-label="时间范围">
-          <button
+        <div class="range-group" role="group" aria-label="'时间范围'">
+          <UiButton
             v-for="item in rangeOptions"
             :key="item.value"
-            type="button"
-            class="range-button"
-            :class="{ active: range === item.value }"
+            size="small"
+            :type="range === item.value ? 'primary' : 'secondary'"
             :aria-pressed="range === item.value"
             @click="setRange(item.value)"
           >
             {{ item.label }}
-          </button>
+          </UiButton>
         </div>
       </template>
       <template #context>
-        <StatusTag
-          v-if="nodes.length"
-          :tone="selectedOnline ? 'success' : 'neutral'"
-          :text="selectedOnline ? '在线' : '离线'"
-          dot
-        />
+        <UiTag v-if="nodes.length" size="small" :color="statusColor(selectedOnline ? 'success' : 'neutral')">
+          {{ selectedOnline ? '在线' : '离线' }}
+        </UiTag>
         <span class="hint">{{ history?.count ?? 0 }} 点 · {{ step }}</span>
       </template>
       <template #end>
@@ -203,8 +200,18 @@ watch(() => props.refreshKey, load)
       </template>
     </UiAlert>
 
+    <!-- Five chart cards are on the way: one plot block per cell, in the same
+         grid the loaded charts use (the first spans both columns). -->
     <div v-if="loading && !history" class="history-grid">
-      <UiSkeleton v-for="index in 5" :key="index" :animation="true" />
+      <UiSkeleton
+        v-for="index in 5"
+        :key="index"
+        class="history-skeleton"
+        :class="{ full: index === 1 }"
+        :animation="true"
+      >
+        <UiSkeletonShape class="history-skeleton-plot" />
+      </UiSkeleton>
     </div>
     <EmptyState
       v-else-if="nodes.length === 0"
@@ -230,7 +237,7 @@ watch(() => props.refreshKey, load)
         :legend="loadSeries.map((item) => ({ key: item.key, label: item.label, tone: item.tone }))"
         :refreshable="false"
       >
-        <MetricChart :points="history.points" :series="loadSeries" aria-label="平均负载历史曲线" />
+        <MetricChart :points="history.points" :series="loadSeries" :ariaLabel="'平均负载历史曲线'" />
       </ChartCard>
       <ChartCard
         class="history-chart"
@@ -239,7 +246,7 @@ watch(() => props.refreshKey, load)
         :legend="[{ label: 'CPU', tone: 'info' }]"
         :refreshable="false"
       >
-        <MetricChart :points="history.points" :series="cpuSeries" aria-label="CPU 使用率历史曲线" />
+        <MetricChart :points="history.points" :series="cpuSeries" :ariaLabel="'CPU 使用率历史曲线'" />
       </ChartCard>
       <ChartCard
         class="history-chart"
@@ -248,7 +255,7 @@ watch(() => props.refreshKey, load)
         :legend="[{ label: '内存', tone: 'success' }]"
         :refreshable="false"
       >
-        <MetricChart :points="history.points" :series="memSeries" aria-label="内存使用率历史曲线" />
+        <MetricChart :points="history.points" :series="memSeries" :ariaLabel="'内存使用率历史曲线'" />
       </ChartCard>
       <ChartCard
         class="history-chart"
@@ -257,7 +264,7 @@ watch(() => props.refreshKey, load)
         :legend="[{ label: '根盘', tone: 'warning' }]"
         :refreshable="false"
       >
-        <MetricChart :points="history.points" :series="diskSeries" aria-label="根盘使用率历史曲线" />
+        <MetricChart :points="history.points" :series="diskSeries" :ariaLabel="'根盘使用率历史曲线'" />
       </ChartCard>
       <ChartCard
         class="history-chart"
@@ -269,7 +276,7 @@ watch(() => props.refreshKey, load)
         ]"
         :refreshable="false"
       >
-        <MetricChart :points="history.points" :series="networkSeries" aria-label="网络吞吐历史曲线" />
+        <MetricChart :points="history.points" :series="networkSeries" :ariaLabel="'网络吞吐历史曲线'" />
       </ChartCard>
     </div>
   </div>
@@ -310,35 +317,9 @@ watch(() => props.refreshKey, load)
 
 .range-group {
   display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--color-border-2);
-  border-radius: var(--border-radius-medium);
-}
-
-.range-button {
-  min-height: var(--control-height-sm);
-  padding: 0 var(--sp-8);
-  border: 0;
-  border-right: 1px solid var(--color-border-2);
-  background: var(--color-bg-2);
-  color: var(--color-text-3);
-  font: inherit;
-  font-size: var(--fs-hint);
-  cursor: pointer;
-}
-
-.range-button:last-child {
-  border-right: 0;
-}
-
-.range-button.active,
-.range-button:hover {
-  background: rgba(var(--primary-6), 0.1);
-  color: rgb(var(--primary-6));
-}
-
-.range-button.active {
-  font-weight: 600;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
 }
 
 .history-grid {
@@ -356,6 +337,19 @@ watch(() => props.refreshKey, load)
 
 .full {
   grid-column: 1 / -1;
+}
+
+/* Each cell holds a chart card, so the block takes the whole cell. `height:
+   auto` drops the library's fixed square so the flex stretch can fill it. */
+.history-skeleton {
+  display: flex;
+  min-height: 0;
+}
+
+.history-skeleton-plot {
+  width: 100%;
+  height: auto;
+  flex: 1;
 }
 
 .history-chart {

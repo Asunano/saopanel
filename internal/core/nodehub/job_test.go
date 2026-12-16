@@ -19,10 +19,14 @@ type jobOutcome struct {
 	err      error
 }
 
+// TestHubRunJobStreamsProgress: a caller with no node selector lands on the
+// home node (the only connected node here became home at Hello).
 func TestHubRunJobStreamsProgress(t *testing.T) {
-	h, srv := testHub(t, newClock(time.Now()))
+	reg, _, _ := newTestRegistry(t)
+	h, srv := registryHub(t, reg, newClock(time.Now()))
 	conn, _ := dialNode(t, srv, "node-1", "web-1")
 	defer conn.Close()
+	waitFor(t, func() bool { id, ok := h.HomeNodeID(); return ok && id == "node-1" }, "home node")
 
 	deadline := time.Now().Add(2 * time.Second)
 	for !h.Online() && time.Now().Before(deadline) {
@@ -98,18 +102,19 @@ func assertJobOutcome(t *testing.T, done <-chan jobOutcome) {
 	}
 }
 
-// TestHubRunJobFailsWithoutAnAgent: no node means executor_unavailable, which is
-// the code the job row carries so the UI can say "no agent" instead of "failed".
-func TestHubRunJobFailsWithoutAnAgent(t *testing.T) {
+// TestHubRunJobRequiresHome: the compatibility RunJob has no freshest-agent
+// path left. With no home node it refuses with node_required, even though the
+// queue itself never calls this entry point any more.
+func TestHubRunJobRequiresHome(t *testing.T) {
 	h, _ := testHub(t, newClock(time.Now()))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	res, err := h.RunJob(ctx, protocol.JobRun{ID: "j1", Kind: "app_install", App: "nginx"}, nil, nil)
 	if err == nil {
-		t.Fatal("RunJob succeeded without an agent")
+		t.Fatal("RunJob succeeded without a node")
 	}
-	if res.Code != CodeExecutorUnavailable {
-		t.Fatalf("code = %q, want %q", res.Code, CodeExecutorUnavailable)
+	if res.Code != CodeNodeRequired {
+		t.Fatalf("code = %q, want %q", res.Code, CodeNodeRequired)
 	}
 	if h.Online() {
 		t.Fatal("Online reported an agent")

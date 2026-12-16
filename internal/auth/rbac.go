@@ -66,19 +66,34 @@ var systemCriticalModules = map[string]struct{}{
 	"security": {},
 	"settings": {},
 	"system":   {},
-	"takeover": {},
 	"terminal": {},
 }
 
+// rootModules own root-capable tools: the P9-5 full-disk file manager
+// (files.*) and site provisioning (site.*). The agent runs the file tools with
+// FullRoot, so a files.read is a read of /etc/shadow or state/secrets and a
+// site.create writes the host; the risk class alone cannot express that. Every
+// risk level of these modules is administrator-only, on every entry
+// (/api/invoke, /api/nodes/{id}/invoke and /mcp), until a tool grows a
+// narrower path grant of its own.
+var rootModules = map[string]struct{}{
+	"files": {},
+	"site":  {},
+}
+
 // CanTool adds the module-level policy on top of the risk class. Operator
-// keeps ordinary writes (site, file, redis, monitor, logs) but not the
-// system-critical modules above.
+// keeps ordinary writes (redis, monitor, logs) but not the root modules above
+// nor the system-critical ones: an operator (and, for root modules, a viewer)
+// must not inherit the agent's root capability through invoke or MCP.
 func CanTool(role, module string, risk tool.Risk) bool {
 	if !Can(role, risk) {
 		return false
 	}
 	if role == "" || role == RoleAdmin {
 		return true
+	}
+	if _, root := rootModules[module]; root {
+		return false
 	}
 	if _, critical := systemCriticalModules[module]; critical {
 		return risk == tool.RiskRead
