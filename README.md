@@ -123,6 +123,12 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny
 ```
 
+国内访问 GitHub 较慢时，可使用镜像前缀 `https://mirror-axis.drxian.qzz.io/`（HubProxy 风格：前缀 + 完整 GitHub URL；安装器仍用内置 Ed25519 公钥验签，镜像无法篡改发布物）：
+
+```bash
+curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --tiny --base-url https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download
+```
+
 1C1G 用 `--tiny`，标准内存去掉它；`--port 8888` 指定端口，`--verbose` 显示每条命令。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
 
 ```bash
@@ -138,7 +144,7 @@ curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.
 sudo bash /tmp/install.sh --tiny
 ```
 
-发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `2U/bZJl7m/qBHZ0+S2Kum+Nptsqqc0Phv6aG5AyX674=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
+发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `eL9kj8Njr1dy+vES2Cxem0o+7+6BfrzKDhmp2t3BU6Q=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
 
 安装完成后脚本会打印面板地址（随机端口）和一次性入口路径；没有默认密码，首次访问设置管理员账号。
 
@@ -214,7 +220,7 @@ sudo bash deploy/install.sh --uninstall --purge
 
 离线升级时把 `--base-url` 换成 `--offline <发布目录>`。降级默认被拒绝；需要时显式使用 `--allow-downgrade` 或 `--force-downgrade`。
 
-> **v0.1.9 公钥轮换**：本版起发布签名为 `2U/bZJl7m/qBHZ0+S2Kum+Nptsqqc0Phv6aG5AyX674=`。从 v0.1.8 升级的现有安装，请先把 `panel.yaml` 的 `update.pubkey` 改为该值（或重新安装），否则更新检查会拒绝 v0.1.9 的签名元数据。
+> **v0.7.0 公钥轮换**：本版起发布签名为 `eL9kj8Njr1dy+vES2Cxem0o+7+6BfrzKDhmp2t3BU6Q=`。从旧版升级的现有安装，请重新运行新版 `install.sh`（会自动更新 `panel.yaml` 的 `update.pubkey`），或手动把 `update.pubkey` 改为该值；否则更新检查会拒绝 v0.7.0 的签名元数据。
 
 ## 配置与数据目录
 
