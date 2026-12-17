@@ -149,6 +149,10 @@ func (s *APIServer) handleAppIndexRefresh(w http.ResponseWriter, r *http.Request
 	if !s.appIndexRefreshable(w, rid) {
 		return
 	}
+	// The server's 30s WriteTimeout is shorter than one full refresh (index +
+	// signature + every manifest, bounded at 2 minutes). Raise this response's
+	// deadline before the synchronous handler starts.
+	extendWriteDeadline(w, appIndexRefreshTimeout+writeDeadlineMargin)
 	s.runWrite(w, r, apiToolAppstoreIndex, rid, s.refreshAppIndex)
 }
 

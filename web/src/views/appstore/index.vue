@@ -34,6 +34,7 @@ const apps = ref<AppView[]>([])
 const index = ref<AppIndexStatus | null>(null)
 const error = ref('')
 const indexError = ref('')
+const indexErrorFromRefresh = ref(false)
 const loading = ref(true)
 const loadedOnce = ref(false)
 const indexLoading = ref(false)
@@ -92,6 +93,7 @@ async function loadApps() {
 
 async function loadIndex() {
   if (!isAdmin.value) return
+  indexErrorFromRefresh.value = false
   indexLoading.value = true
   try {
     index.value = await getIndex()
@@ -102,7 +104,6 @@ async function loadIndex() {
     indexLoading.value = false
   }
 }
-
 async function refreshSignedIndex() {
   if (!isAdmin.value || refreshing.value) return
   refreshing.value = true
@@ -114,18 +115,17 @@ async function refreshSignedIndex() {
     error.value = ''
     toast.success(`索引已刷新，共 ${result.manifest_count} 个应用`)
   } catch (e) {
+    indexErrorFromRefresh.value = true
     indexError.value = describeApiError(e)
     toast.error('索引刷新失败，继续使用上一份可用缓存')
   } finally {
     refreshing.value = false
   }
 }
-
 function ask(mode: ActionMode, app: AppView) {
   const conflict = mode === 'install' ? appConflict(app, apps.value) : null
   action.value = { open: true, mode, app, conflict, error: '' }
 }
-
 function openDetails(app: AppView) {
   detailApp.value = app
   detailOpen.value = true
@@ -212,11 +212,12 @@ onUnmounted(() => {
       <StoreNotices
         :index="index"
         :index-error="apps.length === 0 && error ? '' : indexError"
+        :index-error-title="indexErrorFromRefresh ? '索引刷新失败' : '索引状态读取失败'"
         :error="error"
         :has-apps="apps.length > 0"
         :is-admin="isAdmin"
-        :index-loading="indexLoading"
-        @retry-index="loadIndex"
+        :index-loading="indexLoading || refreshing"
+        @retry-index="indexErrorFromRefresh ? refreshSignedIndex() : loadIndex()"
         @reload-apps="loadApps"
       />
       <div class="store-filter-row">

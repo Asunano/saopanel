@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -47,6 +48,11 @@ const (
 	// not an app id there, so the two-segment route is spelled out instead of
 	// going through the action table.
 	agentAppsIndexRefreshPath = agentAppsBase + "/index/refresh"
+	// agentAppIndexRefreshTimeout bounds the panel's wait for the synchronous
+	// index refresh. The agent may spend up to 2 minutes downloading the index,
+	// signature and every manifest; the default 5s BFF budget would turn a
+	// healthy refresh into a 504 while the agent is still working.
+	agentAppIndexRefreshTimeout = 150 * time.Second
 )
 
 // agentAppActionTools is the fixed action vocabulary. The agent validates the
@@ -90,6 +96,10 @@ func (o Options) handleAgentAppWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := bff.WithRequestID(r.Context(), middleware.GetReqID(r.Context()))
+	var timeout time.Duration
+	if agentPath == agentAppsIndexRefreshPath {
+		timeout = agentAppIndexRefreshTimeout
+	}
 	resp, err := o.BFF.Do(ctx, addr, bff.ProxyRequest{
 		Method:    http.MethodPost,
 		NodeID:    id,
@@ -97,6 +107,7 @@ func (o Options) handleAgentAppWrite(w http.ResponseWriter, r *http.Request) {
 		RawQuery:  r.URL.RawQuery,
 		Header:    forwardAgentHeaders(r.Header, agentWriteHeaders),
 		BodyBytes: body,
+		Timeout:   timeout,
 		Approval: &bff.ApprovalRequest{
 			NodeID: id, Tool: tool, Risk: bff.ApprovalRiskWrite, Actor: agentWriteActor(r),
 		},

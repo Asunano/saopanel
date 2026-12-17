@@ -3,14 +3,18 @@ import { computed } from 'vue'
 import type { AppIndexStatus } from '../../../api/appstore'
 import { UiAlert, UiButton, UiCollapse, UiCollapseItem } from '../../../components/ui'
 
-const props = defineProps<{
-  index: AppIndexStatus | null
-  indexError: string
-  error: string
-  hasApps: boolean
-  isAdmin: boolean
-  indexLoading: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    index: AppIndexStatus | null
+    indexError: string
+    indexErrorTitle?: string
+    error: string
+    hasApps: boolean
+    isAdmin: boolean
+    indexLoading: boolean
+  }>(),
+  { indexErrorTitle: '索引状态读取失败' },
+)
 const emit = defineEmits<{
   (e: 'retry-index'): void
   (e: 'reload-apps'): void
@@ -28,7 +32,7 @@ const visible = computed(
 
 <template>
   <div v-if="visible" class="store-notices">
-    <UiAlert v-if="indexError" type="error" title="索引状态读取失败">
+    <UiAlert v-if="indexError" type="error" :title="indexErrorTitle">
       {{ indexError }}
       <template #action>
         <UiButton size="small" :loading="indexLoading" @click="emit('retry-index')">重试</UiButton>

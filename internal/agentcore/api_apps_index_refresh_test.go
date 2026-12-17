@@ -247,6 +247,26 @@ func TestAPIAppIndexRefreshOK(t *testing.T) {
 	}
 }
 
+// The synchronous refresh can outlast the server's 30s WriteTimeout, so the
+// route must raise the write deadline to its own budget plus the margin.
+func TestAPIAppIndexRefreshExtendsWriteDeadline(t *testing.T) {
+	src := newIndexSourceServer(t)
+	s := refreshServer(t, index.New(src.config(t), discardLogger()))
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodPost, apiPathAppsIndexRefresh, nil)
+	req.Header.Set("Authorization", "Bearer "+apiTestToken)
+	s.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !rec.set {
+		t.Fatal("refresh kept the server's 30s write timeout")
+	}
+	if got := time.Until(rec.until); got < appIndexRefreshTimeout {
+		t.Fatalf("write deadline in %s, want at least %s", got, appIndexRefreshTimeout)
+	}
+}
+
 // A source that cannot be fetched is an error answer, not a 200 that pretends
 // the catalogue changed: the manager keeps the previous generation, the code is
 // the manager's own (appstore_index_download_failed), and the HTTP class is 502

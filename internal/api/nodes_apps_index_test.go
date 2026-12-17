@@ -49,10 +49,9 @@ func TestAgentAppsIndexRefresh(t *testing.T) {
 			if client.calls != 1 {
 				t.Fatalf("bff calls = %d, want 1", client.calls)
 			}
-			if client.req.Method != http.MethodPost ||
-				client.req.Path != agentAppsIndexRefreshPath {
-				t.Fatalf("request = %s %s, want POST %s",
-					client.req.Method, client.req.Path, agentAppsIndexRefreshPath)
+			if client.req.Method != http.MethodPost || client.req.Path != agentAppsIndexRefreshPath ||
+				client.req.Timeout != agentAppIndexRefreshTimeout || client.req.Timeout <= bff.DefaultTimeout {
+				t.Fatalf("request = %s %s timeout=%s", client.req.Method, client.req.Path, client.req.Timeout)
 			}
 			if got := string(client.req.BodyBytes); got != "" {
 				t.Fatalf("body bytes = %q, want an empty body", got)
