@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"saopanel/internal/paths"
 	"saopanel/pkg/agentapi"
 )
 
@@ -65,26 +64,11 @@ func (s *APIServer) handleSiteList(w http.ResponseWriter, r *http.Request, rid s
 		return
 	}
 	webRoot, confDir := s.siteLayout()
-	list := agentapi.SiteList{Items: items, WebRoot: webRoot, ConfDir: confDir}
-	writeAPIJSON(w, http.StatusOK, agentapi.Envelope{OK: true, Data: list, RequestID: rid})
-}
-
-// siteLayout is the node's site layout as SiteList reports it: where a site
-// root is created and where the rendered site files live. The agent's
-// SiteManager is the source (its constructor filled the defaults), with
-// paths.WWW/paths.SiteConf as the fallback for a server built without one —
-// NewSiteManager applies the same defaults, so the two cannot drift.
-func (s *APIServer) siteLayout() (webRoot, confDir string) {
-	webRoot, confDir = paths.WWW(), paths.SiteConf()
-	if site := s.agent.site; site != nil {
-		if site.opts.WebRoot != "" {
-			webRoot = site.opts.WebRoot
-		}
-		if site.opts.ConfDir != "" {
-			confDir = site.opts.ConfDir
-		}
+	list := agentapi.SiteList{
+		Items: items, WebRoot: webRoot, ConfDir: confDir,
+		Nginx: s.siteNginxStatePtr(),
 	}
-	return webRoot, confDir
+	writeAPIJSON(w, http.StatusOK, agentapi.Envelope{OK: true, Data: list, RequestID: rid})
 }
 
 // handleSiteGet answers GET /v1/sites/{id}. An id that does not exist is 404

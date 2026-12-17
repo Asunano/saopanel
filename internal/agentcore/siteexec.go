@@ -22,7 +22,8 @@ import (
 // makes every call talk to that instance.
 //
 // Two deployments exist and they are not interchangeable:
-//   - the panel's own app (the store installs it): <apps>/nginx/current/sbin/nginx,
+//   - the panel's own web-server app (the store installs nginx or OpenResty):
+//     <apps>/nginx/current/sbin/nginx or <apps>/openresty/current/sbin/openresty,
 //     started by its unit as `-c <dir>/conf/nginx.conf -p <dir>`. A bare
 //     `nginx -t` would read the compiled-in default config, which is not the one
 //     serving, and `-s reload` would look for a pid file that is not there.
@@ -53,20 +54,43 @@ func (m *SiteManager) nginx() (nginxTarget, error) {
 	return m.namedNginx("nginx")
 }
 
-// appNginx finds the version the store activated, if any.
+// appNginx finds the web-server app the store activated, if any. Nginx and
+// OpenResty both provide the web-server capability and cannot be installed
+// together; each ships its own binary name (openresty's wrapper is
+// sbin/openresty), and both read conf/nginx.conf with the same -c/-p flags.
 func (m *SiteManager) appNginx() (nginxTarget, bool) {
-	cur := filepath.Join(m.opts.AppsRoot, "nginx", "current")
-	bin := filepath.Join(cur, "sbin", "nginx")
-	fi, err := os.Stat(bin)
-	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
-		return nginxTarget{}, false
+	candidates := []struct {
+		id  string
+		bin string
+	}{
+		{"nginx", filepath.Join("sbin", "nginx")},
+		{"openresty", filepath.Join("sbin", "openresty")},
+		{"openresty", filepath.Join("sbin", "nginx")},
 	}
-	return nginxTarget{
-		bin:   bin,
-		args:  []string{"-c", filepath.Join(cur, "conf", "nginx.conf"), "-p", cur},
-		owned: true,
-		user:  m.opts.ServiceUser,
-	}, true
+	for _, c := range candidates {
+		cur := filepath.Join(m.opts.AppsRoot, c.id, "current")
+		bin := filepath.Join(cur, c.bin)
+		if !isExecutableFile(bin) {
+			continue
+		}
+		return nginxTarget{
+			bin:   bin,
+			args:  []string{"-c", filepath.Join(cur, "conf", "nginx.conf"), "-p", cur},
+			owned: true,
+			user:  m.opts.ServiceUser,
+		}, true
+	}
+	return nginxTarget{}, false
+}
+
+// NginxStatus resolves the web-server binary without running nginx -T. The
+// site list uses it for the readiness KPI instead of the UI inventing "ready".
+func (m *SiteManager) NginxStatus() (bin, code, msg string) {
+	t, err := m.nginx()
+	if err != nil {
+		return "", "nginx_missing", err.Error()
+	}
+	return t.bin, "", ""
 }
 
 // namedNginx resolves a configured name or path.

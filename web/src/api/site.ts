@@ -344,11 +344,19 @@ interface V1Site {
   updated_at: string
 }
 
+interface V1SiteNginx {
+  ok?: boolean
+  code?: string
+  msg?: string
+  bin?: string
+}
+
 interface V1SiteList {
   items: V1Site[]
   has_more: boolean
   web_root: string
   conf_dir: string
+  nginx?: V1SiteNginx
 }
 
 interface V1Version {
@@ -723,9 +731,14 @@ export async function listSites(): Promise<SiteList> {
   return {
     sites,
     count: sites.length,
-    // The node owns nginx now: the list no longer shells out to `nginx -T`,
-    // so there is no binary, code or host-level state to report.
-    nginx: { ok: true, msg: 'agent-owned' },
+    // Readiness comes from the agent's binary resolution (store nginx or
+    // OpenResty, then PATH), never a UI-invented ready state.
+    nginx: {
+      ok: data.nginx?.ok === true,
+      code: data.nginx?.code || undefined,
+      msg: data.nginx?.msg || undefined,
+      bin: data.nginx?.bin || undefined,
+    },
     // Backup count and certificate expiry were panel aggregates over the
     // panel's own tables; the v1 list carries no per-site extras.
     extras: {},
