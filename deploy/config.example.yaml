@@ -184,9 +184,12 @@ docker:
 # refresh downloads and verifies the index, verifies every manifest sha256, and
 # atomically switches `current.json`. A failed refresh keeps the previous
 # generation and the previous ManifestDir; it never serves a half-written
-# index. Startup tries one background refresh and does not block HTTP.
-# SAOPANEL_APPSTORE_INDEX_URL=https://apps.example.com/index.json
-# SAOPANEL_APPSTORE_INDEX_PUBKEY=<base64-ed25519-public-key>
+# index. The installer's agent unit bakes the public upstream defaults below
+# (jsDelivr mirror of Asunano/saopanel-apps) and starts one background warm
+# refresh; override both values in a systemd drop-in to use your own source, or
+# set both empty to use only the local packaged manifests.
+# SAOPANEL_APPSTORE_INDEX_URL=https://cdn.jsdelivr.net/gh/Asunano/saopanel-apps@master/index.json
+# SAOPANEL_APPSTORE_INDEX_PUBKEY=E6oDf+l5FlJpce2MW+RVsZ2qY5/dtjJUzJTmoeQe8+o=
 
 # Log lifecycle. The agent rotates in-process, so this works in a container
 # without systemd or the host's logrotate. install.sh additionally writes

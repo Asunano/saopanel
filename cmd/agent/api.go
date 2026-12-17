@@ -101,6 +101,7 @@ func startAgentAPI(ctx context.Context, a *agentcore.Agent, db *store.DB,
 // never opted into mTLS.
 func announceAPISurface(ctx context.Context, srv *agentcore.APIServer, cfg config.AgentAPI,
 	localURL, tokenFile string, logger *slog.Logger) {
+	srv.WarmAppIndex(ctx)
 	logger.Info("agent HTTP API listening", "addr", srv.Addr(),
 		"transport", cfg.ResolvedTransport(), "url", srv.BaseURL(),
 		"local_url", localURL, "token_file", tokenFile)

@@ -49,7 +49,7 @@ saopanel 是一个面向 AI 时代设计的 Linux 服务器管理面板。它围
 ### 3. 应用商店：装软件，不绑数据
 
 - **manifest 驱动**：Nginx、PHP-FPM、MariaDB/PostgreSQL、Redis 等运行时的安装、卸载、启停、状态和版本回滚都由应用包描述。
-- **签名索引与升级**：`index.json` + `index.json.sig`（Ed25519）、manifest 哈希、原子缓存、热刷新和升级 job；`runtime: docker` 应用由安装 job 托管，容器模块自动识别。
+- **签名索引与升级**：`index.json` + `index.json.sig`（Ed25519）、manifest 哈希、原子缓存、热刷新和升级 job；`runtime: docker` 应用由安装 job 托管，容器模块自动识别。安装器在 agent 单元内置默认签名索引 `https://cdn.jsdelivr.net/gh/Asunano/saopanel-apps@master/index.json` 与公钥 `E6oDf+l5FlJpce2MW+RVsZ2qY5/dtjJUzJTmoeQe8+o=`，agent 启动后后台预热一次，因此全新安装即显示「已签名」；可用 systemd drop-in 覆盖两个 `SAOPANEL_APPSTORE_INDEX_*` 环境变量（都置空则仅用本地内置清单）。
 - **能力登记与数据分离**：`nginx` 提供 `web-server` 能力，站点模块声明依赖；程序在 `/opt/saopanel/apps/<id>/`（版本化、不可变），可变数据在 `/opt/saopanel/data/<id>/`，卸载应用不删除数据。
 - **应用清单独立维护**：可安装应用与模板位于 [saopanel-apps](https://github.com/Asunano/saopanel-apps)。
 

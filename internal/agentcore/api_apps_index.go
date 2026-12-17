@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"saopanel/internal/appstore/index"
+	"saopanel/internal/core/rt"
 	"saopanel/pkg/agentapi"
 )
 
@@ -70,6 +71,33 @@ func newAppIndexManager(a *Agent, log *slog.Logger) *index.Manager {
 		CacheDir:   appIndexCacheDir(root),
 		MirrorMode: a.currentMirrorMode,
 	}, log)
+}
+
+// WarmAppIndex primes the signed index cache in the background when a source
+// is configured. A fresh install has no cache yet; fetching once at startup
+// lets the first app-store visit show the verified signed index instead of
+// waiting for a manual "更新索引" click. Failures only log: local manifests and
+// any previous verified generation stay active.
+func (s *APIServer) WarmAppIndex(ctx context.Context) {
+	if s == nil || s.appIndex == nil || !s.appIndex.Configured() {
+		return
+	}
+	rt.Go("agent.appstore.warm", func(ctx context.Context) {
+		if err := s.appIndex.Load(ctx); err != nil {
+			s.log.Warn("appstore index cache load failed", "err", err)
+		}
+		if s.appIndex.Status().Cached {
+			return
+		}
+		warmCtx, cancel := context.WithTimeout(ctx, appIndexRefreshTimeout)
+		defer cancel()
+		if _, err := s.appIndex.Refresh(warmCtx); err != nil {
+			s.log.Warn("appstore index warm refresh failed", "err", err)
+			return
+		}
+		st := s.appIndex.Status()
+		s.log.Info("appstore index warmed", "source", st.Source, "apps", st.ManifestCount)
+	})
 }
 
 // apiPathAppsIndex is matched before /v1/apps/{id}: "index" is a reserved

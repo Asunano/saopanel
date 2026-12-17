@@ -2720,6 +2720,12 @@ Type=simple
 # Root on purpose: the agent is the only component that edits host files (sites,
 # units, packages) on request from the panel.
 ExecStart=$BIN_DIR/saopanel-agent -config $AGENT_CONFIG -token-file $AGENT_TOKEN
+# Signed app-store index defaults (Asunano/saopanel-apps via jsDelivr). Baking
+# the public URL + Ed25519 public key means a fresh install never starts in
+# "签名索引尚未配置" mode; a systemd drop-in may override either value (set both
+# empty to fall back to the local packaged manifests only).
+Environment="SAOPANEL_APPSTORE_INDEX_URL=https://cdn.jsdelivr.net/gh/Asunano/saopanel-apps@master/index.json"
+Environment="SAOPANEL_APPSTORE_INDEX_PUBKEY=E6oDf+l5FlJpce2MW+RVsZ2qY5/dtjJUzJTmoeQe8+o="
 Restart=always
 RestartSec=2
 
