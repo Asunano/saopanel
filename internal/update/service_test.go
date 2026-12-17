@@ -320,6 +320,25 @@ func TestDailyThrottleAndCachePersistence(t *testing.T) {
 	}
 }
 
+func TestManualCheckRunsWhileAutoDisabled(t *testing.T) {
+	_, priv, pub := keyPair(t)
+	fs := newFeedServer(t, priv, feed(release("0.2.0", "amd64")))
+	svc, _ := testService(t, fs, pub, "0.1.0")
+	st := svc.Settings()
+	st.Enabled = false
+	svc.ApplySettings(st)
+	if checked, err := svc.CheckIfDue(context.Background()); err != nil || checked {
+		t.Fatalf("background check with auto disabled = %v/%v", checked, err)
+	}
+	status, err := svc.CheckNow(context.Background())
+	if err != nil {
+		t.Fatalf("manual check with auto disabled: %v", err)
+	}
+	if !status.Available || status.Latest != "0.2.0" || status.Enabled {
+		t.Fatalf("manual status = %+v", status)
+	}
+}
+
 func TestManualRateLimit(t *testing.T) {
 	_, priv, pub := keyPair(t)
 	fs := newFeedServer(t, priv, feed(release("0.2.0", "amd64")))

@@ -53,7 +53,20 @@ const checkedAt = computed(() => {
 function messageOf(e: unknown): string {
   if (e instanceof ApiError && e.status === 403) return '只有管理员可以检查更新'
   if (e instanceof ApiError && e.status === 429) return '检查过于频繁，请稍后再试'
-  if (e instanceof ApiError && e.status === 409) return e.message
+  if (e instanceof ApiError && e.status === 409) {
+    switch (e.code) {
+      case 'update_url_empty':
+        return '未配置更新源地址，请在 设置 → 更新 中填写'
+      case 'update_pubkey_missing':
+        return '未配置发布公钥，请在 设置 → 更新 中填写'
+      case 'update_disabled':
+        return '自动检查已关闭（可在 设置 → 更新 中开启）'
+      case 'update_in_progress':
+        return '已有更新检查正在进行，请稍后再试'
+      default:
+        return e.message
+    }
+  }
   return e instanceof Error ? e.message : '检查更新失败'
 }
 
@@ -180,6 +193,9 @@ watch(
       <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
       <UiSpin v-else-if="loading" tip="正在读取更新状态…" />
       <template v-else-if="status">
+        <UiAlert v-if="!status.enabled" type="info" title="自动检查已关闭">
+          本次为手动检查；如需每日后台检查，请到「设置 → 更新」打开「自动检查」并保存。
+        </UiAlert>
         <UiAlert v-if="remoteError" type="warning" title="发布源检查失败">
           {{ remoteError }}
         </UiAlert>

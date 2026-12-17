@@ -107,7 +107,7 @@ func TestUpdatePutIsStrictAndPersists(t *testing.T) {
 	}
 }
 
-func TestUpdateCheckRejectsDisabledAndRate(t *testing.T) {
+func TestUpdateCheckManualIgnoresAutoDisabled(t *testing.T) {
 	h, _ := updateHarness(t)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodPost, "/update/check", "", true))
@@ -119,8 +119,8 @@ func TestUpdateCheckRejectsDisabledAndRate(t *testing.T) {
 		t.Fatal(err)
 	}
 	errObj, _ := got["error"].(map[string]any)
-	if errObj["code"] != "update_disabled" {
-		t.Fatalf("error = %#v", got)
+	if errObj["code"] != "update_url_empty" {
+		t.Fatalf("manual check while auto disabled = %#v, want update_url_empty", got)
 	}
 }
 

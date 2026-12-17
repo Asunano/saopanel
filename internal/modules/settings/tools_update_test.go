@@ -27,7 +27,7 @@ func TestPanelUpdateToolsUnavailableWithoutService(t *testing.T) {
 	}
 }
 
-func TestPanelUpdateStatusAndDisabledCheck(t *testing.T) {
+func TestPanelUpdateStatusAndManualCheckIgnoresAutoDisabled(t *testing.T) {
 	svc := update.New(update.Options{
 		CurrentVersion: "0.1.0", Arch: "amd64",
 		Settings: update.Settings{
@@ -48,8 +48,10 @@ func TestPanelUpdateStatusAndDisabledCheck(t *testing.T) {
 	}
 
 	checkTool := panelToolByName(t, m, "panel.update.check")
-	if _, err := checkTool.Call(context.Background(), nil); panelCode(err) != "update_disabled" {
-		t.Fatalf("disabled check = %v", err)
+	// Auto-check off does not block an explicit check; the missing URL is the
+	// next gate and proves the manual path reached configuration validation.
+	if _, err := checkTool.Call(context.Background(), nil); panelCode(err) != "update_url_empty" {
+		t.Fatalf("manual check while auto disabled = %v, want update_url_empty", err)
 	}
 }
 

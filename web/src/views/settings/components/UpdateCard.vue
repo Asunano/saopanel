@@ -68,7 +68,20 @@ function readableStatus(raw: string): string {
 function messageOf(e: unknown): string {
   if (e instanceof ApiError && e.status === 403) return '只有管理员可以管理更新通道'
   if (e instanceof ApiError && e.status === 429) return '检查过于频繁，请稍后再试'
-  if (e instanceof ApiError && e.status === 409) return e.message
+  if (e instanceof ApiError && e.status === 409) {
+    switch (e.code) {
+      case 'update_url_empty':
+        return '未配置更新源地址，请填写更新源地址'
+      case 'update_pubkey_missing':
+        return '未配置发布公钥，请填写发布公钥'
+      case 'update_disabled':
+        return '自动检查已关闭（可打开「自动检查」并保存）'
+      case 'update_in_progress':
+        return '已有更新检查正在进行，请稍后再试'
+      default:
+        return e.message
+    }
+  }
   return e instanceof Error ? e.message : '请求失败'
 }
 

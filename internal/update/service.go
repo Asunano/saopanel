@@ -23,7 +23,8 @@ import (
 )
 
 var (
-	// ErrDisabled means update checking is switched off.
+	// ErrDisabled means automatic update checking is switched off. A manual
+	// check still runs while this is false; only the background loop stops.
 	ErrDisabled = errors.New("update checking is disabled")
 	// ErrNoURL means update.url is explicitly empty.
 	ErrNoURL = errors.New("update.url is empty")
@@ -236,6 +237,8 @@ func analysisError(reason string) string {
 }
 
 // CheckNow runs a manual check, rate limited so it cannot be used as a probe.
+// The automatic-check switch does not gate this path: an operator asking for
+// a check now is explicit, even when the daily background check is off.
 func (s *Service) CheckNow(ctx context.Context) (Status, error) {
 	st, err := s.begin(true)
 	if err != nil {
@@ -246,7 +249,7 @@ func (s *Service) CheckNow(ctx context.Context) (Status, error) {
 
 // CheckIfDue runs a background check only when the interval has elapsed.
 func (s *Service) CheckIfDue(ctx context.Context) (bool, error) {
-	if !s.due() {
+	if !s.autoCheckEnabled() || !s.due() {
 		return false, nil
 	}
 	st, err := s.begin(false)
@@ -262,6 +265,9 @@ func (s *Service) begin(manual bool) (Settings, error) {
 	defer s.mu.Unlock()
 	if s.checking {
 		return Settings{}, ErrBusy
+	}
+	if !manual && !s.settings.Enabled {
+		return Settings{}, ErrDisabled
 	}
 	if err := checkable(s.settings); err != nil {
 		return Settings{}, err
@@ -377,17 +383,4 @@ func (s *Service) due() bool {
 		hours = 24
 	}
 	return s.opts.Now().Sub(last) >= time.Duration(hours)*time.Hour
-}
-
-func checkable(st Settings) error {
-	if !st.Enabled {
-		return ErrDisabled
-	}
-	if strings.TrimSpace(st.url()) == "" {
-		return ErrNoURL
-	}
-	if strings.TrimSpace(st.PubKey) == "" {
-		return ErrNoPubKey
-	}
-	return nil
 }
