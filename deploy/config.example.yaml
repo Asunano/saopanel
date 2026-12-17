@@ -187,7 +187,8 @@ docker:
 # index. The installer's agent unit bakes the public upstream defaults below
 # (jsDelivr mirror of Asunano/saopanel-apps) and starts one background warm
 # refresh; override both values in a systemd drop-in to use your own source, or
-# set both empty to use only the local packaged manifests.
+# set SAOPANEL_APPSTORE_INDEX_URL=local (or off) for only the local manifests.
+# cmd/agent also falls back to the same defaults when both env vars are empty.
 # SAOPANEL_APPSTORE_INDEX_URL=https://cdn.jsdelivr.net/gh/Asunano/saopanel-apps@master/index.json
 # SAOPANEL_APPSTORE_INDEX_PUBKEY=E6oDf+l5FlJpce2MW+RVsZ2qY5/dtjJUzJTmoeQe8+o=
 

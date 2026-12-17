@@ -23,6 +23,15 @@ const (
 	EnvURL       = "SAOPANEL_APPSTORE_INDEX_URL"
 	EnvPublicKey = "SAOPANEL_APPSTORE_INDEX_PUBKEY"
 
+	// DefaultURL and DefaultPublicKey are the published Asunano/saopanel-apps
+	// signed index served by jsDelivr. The installer bakes them into the agent
+	// unit and cmd/agent also falls back to them when both env vars are empty,
+	// so an upgrade whose running installer predates the unit change still
+	// starts with the signed catalog instead of "unconfigured". Set
+	// SAOPANEL_APPSTORE_INDEX_URL=local (or off) to stay local-only.
+	DefaultURL       = "https://cdn.jsdelivr.net/gh/Asunano/saopanel-apps@master/index.json"
+	DefaultPublicKey = "E6oDf+l5FlJpce2MW+RVsZ2qY5/dtjJUzJTmoeQe8+o="
+
 	// Version is the only index format this release understands.
 	Version = 1
 

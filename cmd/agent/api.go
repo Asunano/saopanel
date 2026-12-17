@@ -42,7 +42,7 @@ func startAgentAPI(ctx context.Context, a *agentcore.Agent, db *store.DB,
 		watchTLSReload(ctx, nil, logger)
 		return func() {}, "", nil
 	}
-	tokenFile := cfg.ResolvedTokenFile()
+	tokenFile := prepareAgentAPI(cfg)
 	srv, err := agentcore.NewAPIServer(a, agentcore.APIOptions{
 		Listen:       cfg.ResolvedListen(),
 		Advertise:    cfg.ResolvedAdvertise(),
@@ -93,6 +93,13 @@ func startAgentAPI(ctx context.Context, a *agentcore.Agent, db *store.DB,
 		stop()
 	}()
 	return stop, localURL, nil
+}
+
+// prepareAgentAPI applies the app-index defaults and resolves the token path
+// before NewAPIServer builds the index manager from the environment.
+func prepareAgentAPI(cfg config.AgentAPI) string {
+	applyAppIndexDefaults()
+	return cfg.ResolvedTokenFile()
 }
 
 // announceAPISurface reports the bound origin and installs the SIGHUP reload.
