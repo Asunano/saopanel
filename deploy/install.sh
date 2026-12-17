@@ -178,6 +178,9 @@ ENTRANCE_PATH=""     # empty: generate ten characters from crypto/rand
 NO_SECRET=false
 CHANNEL=stable
 MIRROR_MODE="${SAOPANEL_MIRROR_MODE:-auto}"
+# Host printed in the login URLs. Empty means: probe the public IPv4 first,
+# then fall back to the host's outbound interface address.
+PUBLIC_IP="${SAOPANEL_PUBLIC_IP:-}"
 WANT_VERSION=latest
 TARGET_VERSION=""
 VERSION_RELATION=unknown
@@ -296,6 +299,8 @@ usage: sudo bash install.sh [options]
                         only after deploy/migrate-docker-data-root.sh copied it,
                         or when the daemon is known to be unused
   --server <ws-url>     agent-only: panel endpoint (default ws://127.0.0.1:8080/agent)
+  --public-ip <ip|host> host/IP printed in the login URLs (default: auto-detect
+                        the public IPv4; SAOPANEL_PUBLIC_IP works too)
   --upgrade             same as a plain run: idempotent upgrade
   --allow-downgrade     allow a downgrade within the same major version
   --force-downgrade     allow a cross-major downgrade; prints an irreversible
@@ -607,6 +612,8 @@ while [ $# -gt 0 ]; do
 	--force-downgrade) FORCE_DOWNGRADE=true; ALLOW_DOWNGRADE=true ;;
 	--server) need_value "$@"; AGENT_SERVER=$2; shift ;;
 	--server=*) AGENT_SERVER=${1#*=} ;;
+	--public-ip) need_value "$@"; PUBLIC_IP=$2; shift ;;
+	--public-ip=*) PUBLIC_IP=${1#*=} ;;
 	--print-unit) need_value "$@"; PRINT_UNIT=$2; shift ;;
 	--print-unit=*) PRINT_UNIT=${1#*=} ;;
 	--no-agent) NO_AGENT=true ;;
@@ -666,6 +673,10 @@ http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:
 esac
 case "$BASE_URL" in
 *[[:space:]]*) die "--base-url/SAOPANEL_BASE_URL must not contain whitespace" ;;
+esac
+
+case "$PUBLIC_IP" in
+*[[:space:]/\\\"\']*) die "--public-ip/SAOPANEL_PUBLIC_IP must be a bare IP or hostname: $PUBLIC_IP" ;;
 esac
 
 MIRROR_MODE=$(printf '%s' "$MIRROR_MODE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
@@ -3100,13 +3111,103 @@ clear_screen() {
 	fi
 }
 
-print_next() {
-	local ip="" access version profile node_installer summary_en=false
-	ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') || true
-	[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
-	[ -n "$ip" ] || ip="<this-box-ip>"
+# url_host wraps an IPv6 literal for use in an http/ws URL.
+url_host() {
+	case "$1" in
+	*:*) printf '[%s]' "$1" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
 
-	access=$(url_lines "$ip")
+# is_public_ipv4 rejects loopback, RFC1918, CGNAT, link-local and reserved
+# ranges so a transparent proxy returning a private address is not mistaken
+# for the server's public IPv4.
+is_public_ipv4() {
+	local ip=$1 o1 o2 o3 o4 o
+	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+	IFS=. read -r o1 o2 o3 o4 <<<"$ip"
+	for o in "$o1" "$o2" "$o3" "$o4"; do
+		[ "$((10#$o))" -le 255 ] || return 1
+	done
+	o1=$((10#$o1))
+	o2=$((10#$o2))
+	case "$o1" in 0 | 10 | 127) return 1 ;; esac
+	[ "$o1" -lt 224 ] || return 1
+	[ "$o1" -eq 169 ] && [ "$o2" -eq 254 ] && return 1
+	[ "$o1" -eq 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ] && return 1
+	[ "$o1" -eq 192 ] && [ "$o2" -eq 168 ] && return 1
+	[ "$o1" -eq 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ] && return 1
+	return 0
+}
+
+# probe_public_ipv4 asks several plain-IP echo services in parallel. Each
+# request is bounded to 2s connect / 3s total and the whole probe waits at most
+# 3.5s, so an offline install still reaches its summary quickly.
+probe_public_ipv4() {
+	local tmp i=0 f ip n=0
+	local urls=(
+		https://api.ipify.org
+		https://ipv4.icanhazip.com
+		https://4.ipw.cn
+		https://ifconfig.me/ip
+		https://ipinfo.io/ip
+	)
+	command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || return 1
+	tmp=$(mktemp -d 2>/dev/null) || return 1
+	for url in "${urls[@]}"; do
+		i=$((i + 1))
+		(
+			if command -v curl >/dev/null 2>&1; then
+				curl -4 -fsS --connect-timeout 2 --max-time 3 "$url" 2>/dev/null >"$tmp/$i"
+			else
+				wget -q -T 3 -t 1 -O "$tmp/$i" "$url" 2>/dev/null
+			fi
+		) &
+	done
+	while [ "$n" -lt 7 ]; do
+		for f in "$tmp"/*; do
+			[ -f "$f" ] || continue
+			ip=$(tr -d '[:space:]' <"$f" 2>/dev/null || true)
+			if is_public_ipv4 "$ip"; then
+				wait 2>/dev/null || true
+				rm -rf "$tmp"
+				printf '%s' "$ip"
+				return 0
+			fi
+		done
+		sleep 0.5
+		n=$((n + 1))
+	done
+	wait 2>/dev/null || true
+	rm -rf "$tmp"
+	return 1
+}
+
+detect_server_ip() {
+	local ip=""
+	if [ -n "$PUBLIC_IP" ]; then
+		printf '%s' "$PUBLIC_IP"
+		return 0
+	fi
+	if ip=$(probe_public_ipv4); then
+		printf '%s' "$ip"
+		return 0
+	fi
+	ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') || true
+	case "$ip" in '' | 127.*) ip="" ;; esac
+	if [ -z "$ip" ]; then
+		ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk 'NF && $0 !~ /^127\./ {print; exit}') || true
+	fi
+	[ -n "$ip" ] || ip="<this-box-ip>"
+	printf '%s' "$ip"
+}
+
+print_next() {
+	local ip="" host="" access version profile node_installer summary_en=false
+	ip=$(detect_server_ip)
+	host=$(url_host "$ip")
+
+	access=$(url_lines "$host")
 	write_url_file "$access"
 
 	version=${TARGET_VERSION:-}
@@ -3146,7 +3247,7 @@ print_next() {
 		say "              systemctl status $PANEL_SVC"
 		say "              journalctl -u $PANEL_SVC -f"
 		say ""
-		say "  other node: sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
+		say "  other node: sudo bash $node_installer --agent-only --server ws://$host:$PORT/agent"
 		say "              then copy $AGENT_TOKEN from this host (0600)"
 		say ""
 		say "  firewall  : allow TCP $PORT; this script never touches iptables/firewalld/ufw."
@@ -3166,11 +3267,11 @@ print_next() {
 	say "  URL 文件  : $ETC_DIR/url.txt（0600）"
 	say ""
 	if $NO_SECRET; then
-		say "  面板地址  : http://$ip:$PORT/"
+		say "  面板地址  : http://$host:$PORT/"
 		say "  首次访问  : 打开上面的面板，立即设置管理员账号；入口门禁当前是关闭的。"
 	else
-		say "  入口地址  : http://$ip:$PORT/$ENTRANCE_PATH   （仅首次访问）"
-		say "  面板地址  : http://$ip:$PORT/                 （通过入口后）"
+		say "  入口地址  : http://$host:$PORT/$ENTRANCE_PATH   （仅首次访问）"
+		say "  面板地址  : http://$host:$PORT/                 （通过入口后）"
 		say "  首次访问  : 打开上面的入口，设置管理员账号；入口路径首次使用后失效。"
 	fi
 	say ""
@@ -3178,7 +3279,7 @@ print_next() {
 	say "              systemctl status $PANEL_SVC"
 	say "              journalctl -u $PANEL_SVC -f"
 	say ""
-	say "  其他节点  : sudo bash $node_installer --agent-only --server ws://$ip:$PORT/agent"
+	say "  其他节点  : sudo bash $node_installer --agent-only --server ws://$host:$PORT/agent"
 	say "              然后从本机复制 $AGENT_TOKEN（0600）"
 	say ""
 	say "  防火墙    : 如需外部访问，请放行 TCP $PORT；安装器不会修改防火墙。"

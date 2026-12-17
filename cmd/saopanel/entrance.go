@@ -74,7 +74,7 @@ func runURL(args []string) error {
 	}
 	host := strings.TrimSpace(*hostFlag)
 	if host == "" {
-		host = localIP()
+		host = publicIP()
 	}
 	port := cfg.HTTP.Port
 	if port == 0 {
@@ -84,7 +84,7 @@ func runURL(args []string) error {
 		return fmt.Errorf("no port configured in %s (http.port or listen)", *configFlag)
 	}
 
-	base := fmt.Sprintf("http://%s:%d", host, port)
+	base := fmt.Sprintf("http://%s:%d", hostForURL(host), port)
 	enabled := cfg.Security.Entrance.Enabled == nil || *cfg.Security.Entrance.Enabled
 	path := strings.Trim(cfg.Security.Entrance.Path, "/")
 	if enabled && path != "" {
@@ -269,13 +269,3 @@ func entranceChanged(cfg config.Config, v entranceValues) bool {
 
 // localIP is the address a remote peer would see, found without sending a
 // packet (a UDP connect only sets the route).
-func localIP() string {
-	c, err := net.Dial("udp", "1.1.1.1:53")
-	if err == nil {
-		defer c.Close()
-		if a, ok := c.LocalAddr().(*net.UDPAddr); ok && a.IP != nil {
-			return a.IP.String()
-		}
-	}
-	return "127.0.0.1"
-}

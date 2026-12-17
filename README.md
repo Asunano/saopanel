@@ -135,7 +135,7 @@ curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel
 curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --base-url https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download
 ```
 
-安装默认使用标准内存档；1C1G 请在安装后到面板「设置 → 面板 → 内存档位」切换低内存档，保存后重启面板生效（节点 agent 自动重连应用）。`--port 8888` 指定端口，`--verbose` 显示每条命令。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
+安装默认使用标准内存档；1C1G 请在安装后到面板「设置 → 面板 → 内存档位」切换低内存档，保存后重启面板生效（节点 agent 自动重连应用）。`--port 8888` 指定端口，`--verbose` 显示每条命令。安装/更新完成后的登录摘要会优先探测公网 IPv4（NAT/云服务器不再显示内网或本地地址）；探测失败或需要指定域名/IP 时用 `--public-ip <ip|host>` 或 `SAOPANEL_PUBLIC_IP=...`，`saopanel url --host <ip>` 也可覆盖。安装成功后会清屏并显示摘要；`--no-clear` 保留完整安装日志。最短的管道形式：
 
 ```bash
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh | sudo bash
@@ -232,7 +232,7 @@ sudo bash deploy/install.sh --uninstall --purge
 
 配置文件默认是 `/opt/saopanel/etc/panel.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
 
-常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。镜像源配置为 `panel.yaml` 的 `mirror.mode`（`auto` / `direct` / `mirror`，缺省 `auto`），安装器可用 `SAOPANEL_MIRROR_MODE` 覆盖。内存档位由 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，缺省 `standard`）控制，可在面板设置中修改；`SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` 仅作为显式运行时覆盖，systemd 单元默认不写入它们。
+常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_PUBLIC_IP`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。镜像源配置为 `panel.yaml` 的 `mirror.mode`（`auto` / `direct` / `mirror`，缺省 `auto`），安装器可用 `SAOPANEL_MIRROR_MODE` 覆盖。内存档位由 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，缺省 `standard`）控制，可在面板设置中修改；`SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` 仅作为显式运行时覆盖，systemd 单元默认不写入它们。
 
 `SAOPANEL_PANEL_ID`（对应 `panel.id`）是面板在节点单写 lease 中的身份，必须跨重启稳定；留空时使用主机名。容器每次重建会换主机名，写入共享节点时应显式设置。
 
