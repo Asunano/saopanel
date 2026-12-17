@@ -178,7 +178,8 @@ download_url() {
 	local url=$1 out=$2
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			--connect-timeout 5 -o "$out" "$url"
+			--connect-timeout 5 --max-time 120 --speed-time 15 --speed-limit 1 \
+			-o "$out" "$url"
 		return
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q --https-only --timeout=5 --tries=1 -O "$out" "$url"
@@ -198,6 +199,11 @@ download_installer_from() {
 		rm -f "$dir/install.sh" "$dir/install.sh.sha256"
 		return 1
 	}
+	# HubProxy mirrors may rewrite the baked GitHub anchor in text assets by
+	# prefixing https://127.0.0.1/. Restore that one line before comparing the
+	# sidecar SHA, which covers the original GitHub asset.
+	sed -i 's#^BUILTIN_RELEASE_BASE_URL="https://127\.0\.0\.1/https://github\.com/#BUILTIN_RELEASE_BASE_URL="https://github.com/#' \
+		"$dir/install.sh" 2>/dev/null || true
 	(cd "$dir" && sha256sum -c install.sh.sha256 >/dev/null 2>&1) || {
 		rm -f "$dir/install.sh" "$dir/install.sh.sha256"
 		return 1

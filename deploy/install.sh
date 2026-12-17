@@ -55,6 +55,14 @@ INSTALLER_VERSION="0.3.0"
 # from (or its official mirrors). Keep this assignment on one line: that is the
 # injection point.
 BUILTIN_RELEASE_BASE_URL="${SAOPANEL_BUILTIN_RELEASE_BASE_URL:-}"
+# Some HubProxy mirrors rewrite URLs in text assets by prefixing a dead
+# loopback origin (https://127.0.0.1/https://github.com/...). Recover the
+# original GitHub root so mirror-mode fallback still sees a valid base.
+case "$BUILTIN_RELEASE_BASE_URL" in
+https://127.0.0.1/https://github.com/*)
+	BUILTIN_RELEASE_BASE_URL="${BUILTIN_RELEASE_BASE_URL#https://127.0.0.1/}"
+	;;
+esac
 
 BASE_URL="${SAOPANEL_BASE_URL:-${BUILTIN_RELEASE_BASE_URL:-https://github.com/Asunano/saopanel/releases/latest/download}}"
 BASE_URL=${BASE_URL%/}
@@ -644,6 +652,11 @@ case "$CHANNEL" in stable | beta) ;; *) die "--channel must be stable or beta, g
 
 BASE_URL=${BASE_URL%/}
 case "$BASE_URL" in
+https://127.0.0.1/https://github.com/*)
+	BASE_URL="${BASE_URL#https://127.0.0.1/}"
+	;;
+esac
+case "$BASE_URL" in
 https://*) ;;
 http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
 	http://'[::1]' | http://'[::1]'[:/]*) ;;
@@ -1190,7 +1203,7 @@ fetch_to() {
 	*) return 1 ;;
 	esac
 	if command -v curl >/dev/null 2>&1; then
-		local args=(-fsSL --tlsv1.2 --connect-timeout 10 --retry 2 --retry-delay 2)
+		local args=(-fsSL --tlsv1.2 --connect-timeout 5 --speed-time 15 --speed-limit 1 --retry 1 --retry-delay 1)
 		case "$url" in
 		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | \
 			http://'[::1]' | http://'[::1]'[:/]*) ;;
