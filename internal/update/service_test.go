@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"saopanel/internal/core/installtasks"
 )
 
 type feedServer struct {
@@ -110,7 +112,8 @@ func TestAutoInstallRequestsTheAvailableVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != "0.2.0\n" {
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "0.2.0" || lines[1] == "" {
 		t.Fatalf("request = %q", raw)
 	}
 }
@@ -125,11 +128,41 @@ func TestRequestInstallWritesTheRootRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != "0.2.0\n" {
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "0.2.0" || lines[1] == "" {
 		t.Fatalf("request = %q", raw)
+	}
+	task, err := installtasks.New(dir).Get(lines[1])
+	if err != nil || task.Status != installtasks.StatusQueued || task.Target != "0.2.0" {
+		t.Fatalf("queued task = %+v, err=%v", task, err)
 	}
 	if err := svc.RequestInstall("bad;version"); err == nil {
 		t.Fatal("unsafe version accepted")
+	}
+}
+
+func TestReconcileQueuedTaskFromOldUpdater(t *testing.T) {
+	dir := t.TempDir()
+	store := installtasks.New(dir)
+	now := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
+	id := installtasks.NewID("update", now)
+	if err := store.Write(installtasks.Task{
+		ID: id, Kind: installtasks.KindPanelUpdate, Target: "0.7.5",
+		FromVersion: "0.7.4", NodeID: "panel", Status: installtasks.StatusQueued,
+		CreatedAt: now.Format(time.RFC3339),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(Options{CurrentVersion: "0.7.5", DataDir: dir, Now: func() time.Time { return now.Add(time.Minute) },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	svc.reconcileInstallTasks()
+	got, err := store.Get(id)
+	if err != nil || got.Status != installtasks.StatusSucceeded || got.Progress != 100 || got.ExitCode == nil || *got.ExitCode != 0 {
+		t.Fatalf("reconciled = %+v, err=%v", got, err)
+	}
+	logs, _ := store.Logs(id, 10)
+	if len(logs.Items) != 1 {
+		t.Fatalf("reconcile log = %+v", logs.Items)
 	}
 }
 

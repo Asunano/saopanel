@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useShellActivity } from '../../composables/useShellActivity'
 import { UiAlert, UiButton, UiIcon, UiSpin, UiTag, statusColor, type StatusTone } from '../ui'
 import ShellDrawer from './ShellDrawer.vue'
-import {
-  ALERT_PAGE,
-  jobKindLabel,
-  jobPagePath,
-  jobStatusLabel,
-} from './notificationModel'
+import ShellJobDetail from './ShellJobDetail.vue'
+import ShellJobList from './ShellJobList.vue'
+import { ALERT_PAGE, type ShellJob } from './notificationModel'
 
 const open = defineModel<boolean>('open', { default: false })
 const router = useRouter()
 const {
   runningJobs,
+  recentJobs,
   openAlerts,
   openAlertCount,
   badgeCount,
@@ -25,6 +23,7 @@ const {
   refresh,
 } = useShellActivity()
 
+const selected = ref<ShellJob | null>(null)
 const badgeLabel = computed(() => (badgeCount.value > 99 ? '99+' : String(badgeCount.value)))
 const ariaLabel = computed(() => `通知与任务，${badgeCount.value} 个未读`)
 
@@ -52,13 +51,19 @@ function timeOf(ts: number): string {
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+function selectJob(job: ShellJob): void {
+  selected.value = job
+}
+
 function go(path: string): void {
   open.value = false
+  selected.value = null
   void router.push(path)
 }
 
 watch(open, (visible) => {
   if (visible) void refresh()
+  else selected.value = null
 })
 </script>
 
@@ -87,85 +92,95 @@ watch(open, (visible) => {
 
   <ShellDrawer
     :open="open"
-    title="通知与任务"
+    :title="selected ? '任务详情' : '通知与任务'"
     aria-label="通知与任务"
     @close="open = false"
   >
-    <div class="nc-summary">
-      <span><strong>{{ runningJobs.length }}</strong> 运行中</span>
-      <span><strong>{{ openAlertCount }}</strong> 未关闭告警</span>
-      <UiButton class="nc-refresh" size="mini" :loading="refreshing" @click="refresh">刷新</UiButton>
-    </div>
-
-    <UiAlert v-if="error" type="error" :closable="false" class="nc-error">
-      {{ error }}
-      <template #action>
-        <UiButton size="mini" @click="refresh">重试</UiButton>
-      </template>
-    </UiAlert>
-
-    <!-- The waiting state is Arco's spin. Its tip keeps the sentence, and UiSpin makes the spinner a
-         status region, which the hand-written role="status" did by hand. -->
-    <UiSpin
-      v-if="loading && !runningJobs.length && !openAlerts.length"
-      class="nc-state"
-      tip="正在读取任务与告警…"
+    <ShellJobDetail
+      v-if="selected"
+      :job="selected"
+      @back="selected = null"
+      @changed="refresh"
     />
 
     <template v-else>
-      <section class="nc-section" aria-labelledby="nc-jobs-title">
-        <h3 id="nc-jobs-title" class="nc-section-title">
-          <UiIcon name="task" :size="15" />
-          运行中的任务
-        </h3>
-        <p v-if="!runningJobs.length" class="nc-empty" role="status">
-          没有运行中的任务。新任务会在下一次检查时出现。
-        </p>
-        <ul v-else class="nc-list">
-          <li v-for="job in runningJobs" :key="job.id">
-            <button type="button" class="nc-item" @click="go(jobPagePath(job))">
-              <span class="nc-item-main">
-                <span class="nc-item-title">
-                  {{ jobKindLabel(job.kind) }} · {{ job.target || job.node || job.id }}
-                </span>
-                <span class="nc-item-meta">
-                  {{ jobStatusLabel(job.status) }} · {{ job.progress }}% · {{ job.node || '未指定节点' }}
-                </span>
-              </span>
-              <UiTag size="small" color="arcoblue">{{ jobStatusLabel(job.status) }}</UiTag>
-            </button>
-          </li>
-        </ul>
-      </section>
+      <div class="nc-summary">
+        <span><strong>{{ runningJobs.length }}</strong> 运行中</span>
+        <span><strong>{{ recentJobs.length }}</strong> 历史任务</span>
+        <span><strong>{{ openAlertCount }}</strong> 未关闭告警</span>
+        <UiButton class="nc-refresh" size="mini" :loading="refreshing" @click="refresh">刷新</UiButton>
+      </div>
 
-      <section class="nc-section" aria-labelledby="nc-alerts-title">
-        <h3 id="nc-alerts-title" class="nc-section-title">
-          <UiIcon name="alert" :size="15" />
-          最近告警
-        </h3>
-        <p v-if="!openAlerts.length" class="nc-empty" role="status">
-          最近没有未关闭的告警。
-        </p>
-        <ul v-else class="nc-list">
-          <li v-for="alert in openAlerts" :key="alert.id">
-            <button type="button" class="nc-item" @click="go(ALERT_PAGE)">
-              <span class="nc-item-main">
-                <span class="nc-item-title">{{ alert.rule_name || alert.message || alert.metric }}</span>
-                <span class="nc-item-meta">
-                  {{ alert.node_id || '未指定节点' }} · {{ statusLabel(alert.status) }} · {{ timeOf(alert.updated_at) }}
+      <UiAlert v-if="error" type="error" :closable="false" class="nc-error">
+        {{ error }}
+        <template #action>
+          <UiButton size="mini" @click="refresh">重试</UiButton>
+        </template>
+      </UiAlert>
+
+      <!-- The waiting state is Arco's spin. Its tip keeps the sentence, and UiSpin makes the spinner a
+           status region, which the hand-written role="status" did by hand. -->
+      <UiSpin
+        v-if="loading && !runningJobs.length && !recentJobs.length && !openAlerts.length"
+        class="nc-state"
+        tip="正在读取任务与告警…"
+      />
+
+      <template v-else>
+        <section class="nc-section" aria-labelledby="nc-jobs-title">
+          <h3 id="nc-jobs-title" class="nc-section-title">
+            <UiIcon name="task" :size="15" />
+            运行中的任务
+          </h3>
+          <ShellJobList
+            :jobs="runningJobs"
+            empty="没有运行中的任务。新任务会在下一次检查时出现。"
+            @select="selectJob"
+          />
+        </section>
+
+        <section class="nc-section" aria-labelledby="nc-history-title">
+          <h3 id="nc-history-title" class="nc-section-title">
+            <UiIcon name="clock" :size="15" />
+            最近任务
+          </h3>
+          <ShellJobList
+            :jobs="recentJobs"
+            empty="暂无任务记录。安装、升级、备份等任务完成后会保留在这里。"
+            @select="selectJob"
+          />
+        </section>
+
+        <section class="nc-section" aria-labelledby="nc-alerts-title">
+          <h3 id="nc-alerts-title" class="nc-section-title">
+            <UiIcon name="alert" :size="15" />
+            最近告警
+          </h3>
+          <p v-if="!openAlerts.length" class="nc-empty" role="status">
+            最近没有未关闭的告警。
+          </p>
+          <ul v-else class="nc-list">
+            <li v-for="alert in openAlerts" :key="alert.id">
+              <button type="button" class="nc-item" @click="go(ALERT_PAGE)">
+                <span class="nc-item-main">
+                  <span class="nc-item-title">{{ alert.rule_name || alert.message || alert.metric }}</span>
+                  <span class="nc-item-meta">
+                    {{ alert.node_id || '未指定节点' }} · {{ statusLabel(alert.status) }} · {{ timeOf(alert.updated_at) }}
+                  </span>
                 </span>
-              </span>
-              <UiTag size="small" :color="statusColor(severityTone(alert.severity))">
-                {{ severityLabel(alert.severity) }}
-              </UiTag>
-            </button>
-          </li>
-        </ul>
-      </section>
+                <UiTag size="small" :color="statusColor(severityTone(alert.severity))">
+                  {{ severityLabel(alert.severity) }}
+                </UiTag>
+              </button>
+            </li>
+          </ul>
+        </section>
+      </template>
     </template>
 
     <template #footer>
-      每 30 秒检查一次，页面隐藏时暂停。最后更新 {{ lastUpdated || '—' }}
+      <template v-if="selected">运行中的任务会自动刷新日志，完成后日志仍会保留。</template>
+      <template v-else>每 30 秒检查一次，页面隐藏时暂停。最后更新 {{ lastUpdated || '—' }}</template>
     </template>
   </ShellDrawer>
 </template>

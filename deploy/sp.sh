@@ -271,6 +271,7 @@ cmd_update() {
 	local installer mode
 	mode=$(panel_mirror_mode)
 	installer=$(installer_path) || die "无法取得 install.sh；请手动下载最新版安装脚本"
+	export SAOPANEL_TASK_TRIGGER=cli
 	if has_mirror_mode_arg "$@"; then
 		bash "$installer" --upgrade "$@" || {
 			cleanup_tmp

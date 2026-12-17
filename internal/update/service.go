@@ -114,6 +114,7 @@ func (s *Service) Start(ctx context.Context) {
 	if s == nil || !s.started.CompareAndSwap(false, true) {
 		return
 	}
+	s.reconcileInstallTasks()
 	rt.Go("update.check", func(context.Context) { s.loop(ctx) })
 }
 
@@ -320,7 +321,8 @@ func (s *Service) RequestInstall(version string) error {
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
-	if _, err := tmp.WriteString(version + "\n"); err != nil {
+	taskID := s.queueInstallTask(version)
+	if _, err := tmp.WriteString(version + "\n" + taskID + "\n"); err != nil {
 		tmp.Close()
 		return err
 	}

@@ -271,6 +271,7 @@ func mountAPI(r chi.Router, o Options) {
 			r.Get("/nodes/{id}/inventory", o.handleNodeInventory)
 			mountAgentUploadRoutes(r, o)
 			mountAgentReadRoutes(r, o)      // P2a node file/log reads proxy to the agent
+			mountInstallTasks(r, o)         // panel installer/upgrader history (state/install-tasks)
 			mountSSHTargetRoutes(r, o)      // P9-4 external SSH targets and their terminal
 			mountDockerRegistryRoutes(r, o) // P10 T3 panel-owned registry catalogue
 			mountApprovals(r, o)

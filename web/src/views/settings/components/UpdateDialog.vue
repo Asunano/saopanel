@@ -134,6 +134,7 @@ async function installNow() {
   try {
     await applyUpdate(status.value.latest)
     started.value = true
+    window.dispatchEvent(new Event('saopanel:tasks-refresh'))
     toast.success('更新已开始，面板会短暂重启')
   } catch (e) {
     error.value = messageOf(e)

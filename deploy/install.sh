@@ -213,12 +213,201 @@ CONFIG_CHANGED=false
 # otherwise produce the same three-line warning for latest.txt and SHA256SUMS.
 UNSIGNED_WARNED=false
 
+# ---- install task record --------------------------------------------------
+# Every real install/upgrade records one task row plus its log under
+# $STATE_DIR/install-tasks so the panel's 通知与任务 tray can show live progress
+# and keep the log after success or failure. Paths and state are initialized by
+# task_begin once the root/state slots are known; before that these helpers are
+# harmless no-ops (dry-run, --print-unit, uninstall and non-root preflight never
+# create a task).
+TASK_ID="${SAOPANEL_TASK_ID:-}"
+TASK_TRIGGER="${SAOPANEL_TASK_TRIGGER:-}"
+TASK_DIR=""
+TASK_JSON=""
+TASK_LOG=""
+TASK_KIND=""
+TASK_TARGET=""
+TASK_FROM=""
+TASK_STATUS=""
+TASK_PROGRESS=0
+TASK_MESSAGE=""
+TASK_CREATED=""
+TASK_STARTED=""
+TASK_FINISHED=""
+TASK_EXIT=""
+TASK_ERROR=""
+TASK_DONE=false
+TASK_RUNLOG_DONE=false
+
+task_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+task_json_escape() {
+	printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+task_log() {
+	[ -n "${TASK_LOG:-}" ] || return 0
+	local level=${1:-info}
+	shift || true
+	printf '%s %s %s\n' "$(task_now)" "$level" "$*" >>"$TASK_LOG" 2>/dev/null || true
+}
+
+task_write_state() {
+	[ -n "${TASK_JSON:-}" ] || return 0
+	local tmp="$TASK_DIR/.${TASK_ID}.$$.tmp"
+	local extra=""
+	[ -n "${TASK_STARTED:-}" ] && extra="$extra,\"started_at\":\"$(task_json_escape "$TASK_STARTED")\""
+	[ -n "${TASK_FINISHED:-}" ] && extra="$extra,\"finished_at\":\"$(task_json_escape "$TASK_FINISHED")\""
+	[ -n "${TASK_EXIT:-}" ] && extra="$extra,\"exit_code\":${TASK_EXIT}"
+	cat >"$tmp" 2>/dev/null <<JSON || return 0
+{
+  "id": "$(task_json_escape "$TASK_ID")",
+  "kind": "$(task_json_escape "$TASK_KIND")",
+  "target": "$(task_json_escape "${TASK_TARGET:-}")",
+  "from_version": "$(task_json_escape "${TASK_FROM:-}")",
+  "node_id": "panel",
+  "status": "$(task_json_escape "${TASK_STATUS:-}")",
+  "progress": ${TASK_PROGRESS:-0},
+  "message": "$(task_json_escape "${TASK_MESSAGE:-}")",
+  "trigger": "$(task_json_escape "${TASK_TRIGGER:-}")",
+  "created_at": "$(task_json_escape "${TASK_CREATED:-}")"$extra
+}
+JSON
+	chmod 0640 "$tmp" 2>/dev/null || true
+	chown root:"$SVC_USER" "$tmp" 2>/dev/null || true
+	mv -f "$tmp" "$TASK_JSON" 2>/dev/null || true
+	chmod 0750 "$TASK_DIR" 2>/dev/null || true
+	chown "$SVC_USER:$SVC_USER" "$TASK_DIR" 2>/dev/null || true
+}
+
+task_step() {
+	[ -n "${TASK_JSON:-}" ] || return 0
+	local label=$1 head cur tot pct
+	head=${label%% *}
+	case "$head" in
+	*/*)
+		cur=${head%%/*}
+		tot=${head##*/}
+		case "$cur$tot" in
+		*[!0-9]*) ;;
+		*)
+			if [ "$tot" -gt 0 ] 2>/dev/null; then
+				pct=$((cur * 100 / tot))
+				[ "$pct" -gt 99 ] && pct=99
+				TASK_PROGRESS=$pct
+			fi
+			;;
+		esac
+		;;
+	esac
+	TASK_MESSAGE="$label"
+	task_write_state
+}
+
+task_begin() {
+	$DRY_RUN && return 0
+	$DO_UNINSTALL && return 0
+	$AGENT_ONLY && return 0
+	[ "$(id -u)" -eq 0 ] || return 0
+	TASK_DIR="$STATE_DIR/install-tasks"
+	mkdir -p "$TASK_DIR" 2>/dev/null || return 0
+	chmod 0750 "$TASK_DIR" 2>/dev/null || true
+	chown "$SVC_USER:$SVC_USER" "$TASK_DIR" 2>/dev/null || true
+	local installed=""
+	if [ -f "$ROOT/VERSION" ]; then
+		installed=$(head -n 1 "$ROOT/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
+	fi
+	if [ -z "$installed" ] && [ -x "$BIN_DIR/saopanel" ]; then
+		installed=$("$BIN_DIR/saopanel" -version 2>/dev/null | awk '{print $2}' || true)
+	fi
+	TASK_FROM=$installed
+	if [ -n "$installed" ] || [ -e "$BIN_DIR/saopanel" ]; then
+		TASK_KIND=panel_update
+	else
+		TASK_KIND=panel_install
+	fi
+	local id="${TASK_ID:-}"
+	case "$id" in
+	"" | *[!A-Za-z0-9._-]* | *..*) id="" ;;
+	esac
+	if [ -z "$id" ]; then
+		if [ "$TASK_KIND" = panel_update ]; then
+			id="update-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+		else
+			id="install-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+		fi
+	fi
+	TASK_ID=$id
+	TASK_JSON="$TASK_DIR/$TASK_ID.json"
+	TASK_LOG="$TASK_DIR/$TASK_ID.log"
+	TASK_CREATED=$(task_now)
+	TASK_STARTED=$TASK_CREATED
+	TASK_STATUS=running
+	TASK_PROGRESS=0
+	TASK_MESSAGE="安装器启动"
+	TASK_TARGET="${WANT_VERSION:-latest}"
+	case "${TASK_TRIGGER:-}" in
+	"" | *[!A-Za-z0-9._-]*) TASK_TRIGGER=cli ;;
+	esac
+	if [ "$TASK_KIND" = panel_install ] && [ "$TASK_TRIGGER" = cli ]; then
+		TASK_TRIGGER=installer
+	fi
+	: >"$TASK_LOG" 2>/dev/null || true
+	chmod 0640 "$TASK_LOG" 2>/dev/null || true
+	chown root:"$SVC_USER" "$TASK_LOG" 2>/dev/null || true
+	task_write_state
+	task_log info "saopanel installer $INSTALLER_VERSION: $TASK_KIND -> ${TASK_TARGET} (task $TASK_ID)"
+}
+
+task_flush_runlog() {
+	$TASK_RUNLOG_DONE && return 0
+	TASK_RUNLOG_DONE=true
+	[ -n "${TASK_LOG:-}" ] || return 0
+	[ -n "${RUN_LOG:-}" ] && [ -s "$RUN_LOG" ] || return 0
+	local line
+	while IFS= read -r line || [ -n "$line" ]; do
+		task_log info "$line"
+	done < <(tail -n 1000 "$RUN_LOG" 2>/dev/null || true)
+}
+
+task_prune() {
+	[ -d "${TASK_DIR:-}" ] || return 0
+	ls -1t "$TASK_DIR"/*.json 2>/dev/null | awk 'NR > 50 {print}' | while IFS= read -r f; do
+		rm -f "$f" "${f%.json}.log" 2>/dev/null || true
+	done
+}
+
+task_finish() {
+	[ -n "${TASK_JSON:-}" ] || return 0
+	[ "$TASK_DONE" = "true" ] && return 0
+	local status=$1 rc=${2:-0} msg=${3:-}
+	TASK_DONE=true
+	TASK_STATUS=$status
+	TASK_EXIT=$rc
+	[ -n "$msg" ] && TASK_MESSAGE=$msg
+	TASK_FINISHED=$(task_now)
+	if [ "$status" = "succeeded" ]; then
+		TASK_PROGRESS=100
+		task_flush_runlog
+		task_log info "任务完成：${TASK_MESSAGE:-$status}"
+	else
+		task_flush_runlog
+		task_log error "任务失败（退出码 $rc）：${TASK_MESSAGE:-$status}"
+	fi
+	task_write_state
+	chmod 0750 "$TASK_DIR" 2>/dev/null || true
+	chown "$SVC_USER:$SVC_USER" "$TASK_DIR" 2>/dev/null || true
+	chown root:"$SVC_USER" "$TASK_JSON" "$TASK_LOG" 2>/dev/null || true
+	chmod 0640 "$TASK_JSON" "$TASK_LOG" 2>/dev/null || true
+	task_prune
+}
+
 # ---- output ---------------------------------------------------------------
-say()  { printf '%s\n' "$*"; }
-note() { printf '    %s\n' "$*"; }
-warn() { printf 'warning: %s\n' "$*" >&2; }
-die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
-step() { printf '\n==> %s\n' "$*"; }
+say()  { printf '%s\n' "$*"; task_log info "$*"; }
+note() { printf '    %s\n' "$*"; task_log info "    $*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; task_log warn "warning: $*"; }
+die()  { printf 'error: %s\n' "$*" >&2; TASK_ERROR="$*"; task_log error "error: $*"; task_finish failed 1 "$*"; exit 1; }
+step() { printf '\n==> %s\n' "$*"; task_log info ""; task_log info "==> $*"; task_step "$*"; }
 
 # run: execute, or print in dry-run. The plan must be readable, so dry-run
 # prints the exact argv instead of a paraphrase.
@@ -229,9 +418,11 @@ step() { printf '\n==> %s\n' "$*"; }
 run() {
 	if $DRY_RUN; then
 		printf '    [dry-run] %s\n' "$*"
+		task_log info "    [dry-run] $*"
 		return 0
 	fi
 	if $VERBOSE; then
+		task_log info "+ $*"
 		"$@"
 		return $?
 	fi
@@ -239,6 +430,7 @@ run() {
 		RUN_LOG=$(mktemp "${TMPDIR:-/tmp}/saopanel-install.XXXXXX.log") ||
 			die "cannot create a log file for command output"
 	fi
+	printf '+ %s\n' "$*" >>"$RUN_LOG"
 	if "$@" >>"$RUN_LOG" 2>&1; then
 		return 0
 	fi
@@ -251,6 +443,17 @@ run() {
 }
 
 cleanup() {
+	local rc=$?
+	set +e
+	if [ -n "${TASK_JSON:-}" ] && [ "${TASK_DONE:-false}" != "true" ]; then
+		if [ "$rc" -eq 0 ]; then
+			local done_msg="升级完成"
+			[ "${TASK_KIND:-}" = "panel_install" ] && done_msg="安装完成"
+			task_finish succeeded 0 "$done_msg"
+		else
+			task_finish failed "$rc" "${TASK_ERROR:-安装/升级失败（退出码 $rc）}"
+		fi
+	fi
 	if [ -n "$RUN_LOG" ] && [ -f "$RUN_LOG" ]; then
 		rm -f "$RUN_LOG"
 	fi
@@ -514,6 +717,10 @@ resolve_target_version() {
 	if [ -n "$TARGET_VERSION" ]; then
 		validate_release_version "$TARGET_VERSION"
 		note "version : package $(version_display "$TARGET_VERSION")"
+		if [ -n "${TASK_JSON:-}" ]; then
+			TASK_TARGET=$TARGET_VERSION
+			task_write_state
+		fi
 	else
 		warn "version : package has no VERSION file and no --version; downgrade protection cannot run"
 	fi
@@ -2555,6 +2762,7 @@ set -euo pipefail
 ROOT="$ROOT"
 REQ="\$ROOT/state/update.request"
 INSTALLER="\$ROOT/etc/install.sh"
+TASK_DIR="\$ROOT/state/install-tasks"
 panel_mirror_mode() {
 	local mode=""
 	if [ -r "\$ROOT/etc/panel.yaml" ]; then
@@ -2578,6 +2786,41 @@ panel_mirror_mode() {
 	*) printf auto ;;
 	esac
 }
+# Old installers (before task recording) leave the panel-queued row open.
+# Close it from here so the upgrade still gets a terminal history entry.
+finish_open_task() {
+	local id=\$1 version=\$2 status=\$3 msg=\$4 rc=\$5 file now esc
+	[ -n "\$id" ] || return 0
+	file="\$TASK_DIR/\$id.json"
+	if [ -f "\$file" ] && grep -qE '"status": "(succeeded|failed|canceled|timeout)"' "\$file" 2>/dev/null; then
+		return 0
+	fi
+	mkdir -p "\$TASK_DIR" 2>/dev/null || true
+	now=\$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	esc=\$(printf '%s' "\$msg" | tr '\\n\\r\\t' '   ' | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g')
+	cat >"\$file" 2>/dev/null <<JSON || true
+{
+  "id": "\$id",
+  "kind": "panel_update",
+  "target": "\$version",
+  "from_version": "",
+  "node_id": "panel",
+  "status": "\$status",
+  "progress": \$([ "\$status" = succeeded ] && printf 100 || printf 0),
+  "message": "\$esc",
+  "trigger": "panel",
+  "created_at": "\$now",
+  "started_at": "\$now",
+  "finished_at": "\$now",
+  "exit_code": \$rc
+}
+JSON
+	printf '%s %s %s\n' "\$now" "\$([ "\$status" = succeeded ] && printf info || printf error)" "\$msg" >>"\$TASK_DIR/\$id.log" 2>/dev/null || true
+	chmod 0640 "\$file" "\$TASK_DIR/\$id.log" 2>/dev/null || true
+	chown root:saopanel "\$file" "\$TASK_DIR/\$id.log" 2>/dev/null || true
+	chmod 0750 "\$TASK_DIR" 2>/dev/null || true
+	chown saopanel:saopanel "\$TASK_DIR" 2>/dev/null || true
+}
 [ -f "\$REQ" ] || exit 0
 version=\$(head -n 1 "\$REQ" | tr -d '[:space:]')
 case "\$version" in
@@ -2587,16 +2830,29 @@ case "\$version" in
 	exit 64
 	;;
 esac
+task_id=\$(sed -n '2p' "\$REQ" | tr -d '[:space:]' || true)
+case "\$task_id" in
+"" | *[!A-Za-z0-9._-]* | *..*) task_id="update-\$(date -u +%Y%m%dT%H%M%SZ)-\$\$" ;;
+esac
 rm -f "\$REQ"
-[ -x "\$INSTALLER" ] || {
+if [ ! -x "\$INSTALLER" ]; then
+	finish_open_task "\$task_id" "\$version" failed "update-runner: \$INSTALLER is missing" 65
 	echo "update-runner: \$INSTALLER is missing" >&2
 	exit 65
-}
-echo "update-runner: installing \$version"
-exec /bin/bash "\$INSTALLER" --upgrade --version "\$version" --no-clear --mirror-mode "\$(panel_mirror_mode)"
+fi
+echo "update-runner: installing \$version (task \$task_id)"
+export SAOPANEL_TASK_ID="\$task_id"
+export SAOPANEL_TASK_TRIGGER=panel
+rc=0
+/bin/bash "\$INSTALLER" --upgrade --version "\$version" --no-clear --mirror-mode "\$(panel_mirror_mode)" || rc=\$?
+if [ "\$rc" -eq 0 ]; then
+	finish_open_task "\$task_id" "\$version" succeeded "升级完成（旧版安装器未记录详细日志）" 0
+else
+	finish_open_task "\$task_id" "\$version" failed "升级失败（退出码 \$rc）" "\$rc"
+fi
+exit "\$rc"
 EOF
 }
-
 update_service_unit() {
 	cat <<EOF
 [Unit]
@@ -3291,6 +3547,9 @@ print_next() {
 # ---- main install path ----------------------------------------------------
 install_panel() {
 	preflight
+	# Start the task record only after preflight: creating $STATE_DIR earlier
+	# would make $ROOT exist and defeat check_old_layout's fresh-host refusal.
+	task_begin
 
 	step "3/12 package"
 	fetch_package
