@@ -191,15 +191,14 @@ async function submitCompose(up: boolean) {
 
 <template>
   <!-- Arco closes by itself after `cancel` (Esc and the close icon both go through
-       it), so @cancel="close" cannot hold a save open: the guard that keeps the
-       YAML on screen when the request fails has to be on-before-cancel. -->
+       it), so @cancel="close" only closes while idle; `:busy` is what keeps the
+       YAML on screen when the save request is in flight. -->
   <UiModal
     v-model:visible="visible"
     title="新建容器"
     :width="960"
-    :mask-closable="false"
+    :busy="busy"
     :unmount-on-close="true"
-    :on-before-cancel="() => !busy"
     @cancel="close"
   >
     <div class="create-shell">

@@ -174,6 +174,9 @@ export function useModalFocus(options: ModalFocusOptions): ModalFocusHandle {
     // The name goes on before the focus does, so a screen reader that follows
     // the focus into the dialog reads the dialog's name, not "dialog".
     void nextTick(() => {
+      // A dialog closed before its first frame must not name or focus a
+      // container that is already leaving.
+      if (!open) return
       labelDialog()
       focusIntoDialog()
     })

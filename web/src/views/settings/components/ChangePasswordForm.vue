@@ -32,12 +32,37 @@ const emit = defineEmits<{
   (e: 'changed', result: ChangeOwnPasswordResult): void
   (e: 'done'): void
   (e: 'cancel'): void
+  (e: 'busy', value: boolean): void
 }>()
 
 const form = reactive({ current_password: '', new_password: '', confirm: '' })
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const busy = ref(false)
 const error = ref('')
 const success = ref<ChangeOwnPasswordResult | null>(null)
+const rules = computed(() => ({
+  current_password: [{ required: true, message: '请输入当前密码' }],
+  new_password: [
+    { required: true, message: '请输入新密码' },
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) => {
+        const next = form.new_password
+        if (!next) return callback(undefined)
+        if (next === form.current_password) return callback('新密码不能与当前密码相同')
+        callback(passwordPolicyError(next, props.username) || undefined)
+      },
+    },
+  ],
+  confirm: [
+    { required: true, message: '请再次输入新密码' },
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) => {
+        if (form.confirm && form.confirm !== form.new_password) return callback('两次输入的新密码不一致')
+        callback(undefined)
+      },
+    },
+  ],
+}))
 
 const successText = computed(() => {
   const result = success.value
@@ -50,31 +75,12 @@ const successText = computed(() => {
 
 async function submit() {
   if (busy.value || success.value) return
+  if (await formRef.value?.validate()) return
   error.value = ''
   const current = form.current_password
   const next = form.new_password
-  if (!current) {
-    error.value = '请输入当前密码'
-    return
-  }
-  if (!next) {
-    error.value = '请输入新密码'
-    return
-  }
-  if (next === current) {
-    error.value = '新密码不能与当前密码相同'
-    return
-  }
-  const policy = passwordPolicyError(next, props.username)
-  if (policy) {
-    error.value = policy
-    return
-  }
-  if (next !== form.confirm) {
-    error.value = '两次输入的新密码不一致'
-    return
-  }
   busy.value = true
+  emit('busy', true)
   try {
     const result = await changeOwnPassword(current, next)
     success.value = result
@@ -86,6 +92,7 @@ async function submit() {
     error.value = messageOf(e)
   } finally {
     busy.value = false
+    emit('busy', false)
   }
 }
 
@@ -118,22 +125,22 @@ function messageOf(e: unknown): string {
         敏感操作：需要当前密码再次确认。即使已启用两步验证，这里也不再要求验证码。
       </p>
       <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-      <UiForm :model="form" layout="vertical" @submit="submit">
-        <UiFormItem label="当前密码" required>
+      <UiForm ref="formRef" :model="form" :rules="rules" layout="vertical" @submit="submit">
+        <UiFormItem field="current_password" label="当前密码" required>
           <UiInputPassword
             v-model="form.current_password"
             autocomplete="current-password"
             placeholder="输入当前登录密码"
           />
         </UiFormItem>
-        <UiFormItem label="新密码" required>
+        <UiFormItem field="new_password" label="新密码" required>
           <UiInputPassword
             v-model="form.new_password"
             autocomplete="new-password"
             :placeholder="PASSWORD_POLICY_HINT"
           />
         </UiFormItem>
-        <UiFormItem label="确认新密码" required>
+        <UiFormItem field="confirm" label="确认新密码" required>
           <UiInputPassword
             v-model="form.confirm"
             autocomplete="new-password"

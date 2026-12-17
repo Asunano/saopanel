@@ -19,6 +19,7 @@ const props = defineProps<{
   clipboardMode: 'copy' | 'cut' | null
   searchLoading: boolean
   searchQuery: string
+  searchActive?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'back'): void
@@ -162,8 +163,10 @@ function onEditClick(event: MouseEvent) {
       </UiButton>
     </div>
     <!-- Row-level actions live at the right of each item; this bar appears only
-         for a selection and handles the bulk case. -->
-    <div v-if="selectedCount > 1" class="row selection">
+         for a directory selection and handles the bulk case. While search
+         results replace the listing there is no directory selection to act on,
+         so the bar is hidden instead of offering actions against hidden rows. -->
+    <div v-if="selectedCount > 1 && !searchActive" class="row selection">
       <span class="selection-count">批量操作</span>
       <UiButton size="small" @click="emit('download')">下载</UiButton>
       <span class="divider" />

@@ -2,13 +2,17 @@
 // Site settings stay in the list context: the table remains mounted behind the
 // dialog, and the URL keeps both the site id and the active section. The dialog
 // only owns presentation and the destructive actions; section components keep
-// their existing business logic.
-import { computed, nextTick, ref, watch } from 'vue'
+// their existing business logic. The section rail is the shared vertical
+// UiTabs strip so roles, roving tabindex and Up/Down/Home/End keys come from
+// one place instead of hand-written aria-current buttons.
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
   UiInput,
   UiModal,
+  UiTabPane,
+  UiTabs,
   UiTag,
   toast,
 } from '../../../components/ui'
@@ -49,12 +53,6 @@ const sections = [
   { key: 'trash', title: '回收站', hint: '恢复 30 天内删除的站点配置。' },
 ]
 
-const navGroups = [
-  { title: '站点', items: sections.slice(0, 3) },
-  { title: '资源', items: sections.slice(3, 5) },
-  { title: '保护', items: sections.slice(5) },
-]
-
 const active = computed(() =>
   sections.some((section) => section.key === props.activeKey) ? props.activeKey : 'overview',
 )
@@ -66,6 +64,10 @@ const serviceApps = computed(() =>
 const modalStyle = { height: '85vh' }
 const bodyStyle = { padding: 0, overflow: 'hidden' }
 
+const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+const tabId = (key: string) => `site-settings-tab-${uid}-${key}`
+const panelId = () => `site-settings-panel-${uid}`
+
 const deleteOpen = ref(false)
 const deleteConfirm = ref('')
 const deleteError = ref('')
@@ -75,8 +77,8 @@ const navEl = ref<HTMLElement | null>(null)
 
 function revealActiveNav() {
   const nav = navEl.value
-  const item = nav?.querySelector<HTMLElement>('.settings-nav-button.is-active')
-  if (!nav || !item) return
+  const item = document.getElementById(tabId(active.value))
+  if (!nav || !item || !nav.contains(item)) return
   if (nav.scrollWidth > nav.clientWidth) {
     const left = item.offsetLeft
     const right = left + item.offsetWidth
@@ -151,7 +153,7 @@ async function remove() {
     :visible="visible"
     :width="1100"
     :footer="false"
-    :mask-closable="false"
+    :busy="deleting"
     :modal-style="modalStyle"
     :body-style="bodyStyle"
     body-class="site-settings-body"
@@ -170,22 +172,27 @@ async function remove() {
     <div class="settings-shell">
       <div class="settings-main">
         <nav ref="navEl" class="settings-nav" aria-label="站点设置分区">
-          <div v-for="group in navGroups" :key="group.title" class="settings-nav-group">
-            <button
-              v-for="item in group.items"
-              :key="item.key"
-              type="button"
-              class="settings-nav-button"
-              :class="{ 'is-active': active === item.key }"
-              :aria-current="active === item.key ? 'page' : undefined"
-              @click="setTab(item.key)"
-            >
-              {{ item.title }}
-            </button>
-          </div>
+          <UiTabs
+            class="settings-nav-tabs"
+            :active-key="active"
+            direction="vertical"
+            size="small"
+            aria-label="站点设置分区"
+            :tab-id="tabId"
+            :panel-id="panelId"
+            hide-content
+            @update:active-key="(key) => setTab(String(key))"
+          >
+            <UiTabPane v-for="item in sections" :key="item.key" :title="item.title" />
+          </UiTabs>
         </nav>
 
-        <div class="settings-content">
+        <div
+          :id="panelId()"
+          class="settings-content"
+          role="tabpanel"
+          :aria-labelledby="tabId(active)"
+        >
           <header class="settings-content-head">
             <div class="settings-content-title">
               <h2>{{ section.title }}</h2>
@@ -229,6 +236,7 @@ async function remove() {
     title="删除站点"
     :width="520"
     :footer="false"
+    :busy="deleting"
     @cancel="deleteOpen = false"
   >
     <div class="delete-dialog">
@@ -236,11 +244,18 @@ async function remove() {
         删除后配置和数据库绑定关系进入回收站 30 天，恢复站点时会一并恢复绑定；数据库、数据库服务器、
         <code>{{ site.root }}</code> 及网站内容全部保留，面板不会删除。
       </UiAlert>
-      <p>请输入站点 ID <code>{{ site.id }}</code> 确认：</p>
-      <UiInput v-model="deleteConfirm" :placeholder="site.id" />
-      <p v-if="deleteError" class="delete-error">{{ deleteError }}</p>
+      <div class="delete-field">
+        <label for="site-delete-confirm">请输入站点 ID <code>{{ site.id }}</code> 确认</label>
+        <UiInput
+          id="site-delete-confirm"
+          v-model="deleteConfirm"
+          :placeholder="site.id"
+          aria-label="输入站点 ID 确认删除"
+        />
+      </div>
+      <p v-if="deleteError" class="delete-error" role="alert">{{ deleteError }}</p>
       <div class="delete-actions">
-        <UiButton @click="deleteOpen = false">取消</UiButton>
+        <UiButton :disabled="deleting" @click="deleteOpen = false">取消</UiButton>
         <UiButton status="danger" :loading="deleting" @click="remove">确认删除</UiButton>
       </div>
     </div>

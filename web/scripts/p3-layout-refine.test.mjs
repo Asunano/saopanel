@@ -30,7 +30,7 @@ test('security fills its workspace and scrolls inside the active tab', () => {
   // panel rules that make the panel a flex container.
   assert.match(tabs, /\.ui-page-tabs-panel\[hidden\]\s*\{\s*display: none;/)
   assert.doesNotMatch(page, /:deep\(\.ui-page-tabs|:deep\(\.ui-tab-panel/)
-  assert.match(page, /description="风险概览、访问控制与主机加固/)
+  assert.match(page, /aria-label="安全分类"/)
   assert.doesNotMatch(page, /min-height: calc\(100dvh - 330px\)/)
 })
 
@@ -49,7 +49,7 @@ test('security overview removes duplicate hero actions and keeps a 2-column matr
 
 test('settings keeps categories close to the page header and drops the two-column copy below 1600px', () => {
   const page = read('src/views/settings/index.vue')
-  assert.match(page, /description="面板身份、账户安全、访问控制与更新通道。"/)
+  assert.match(page, /aria-label="设置分类"/)
   assert.match(page, /\.settings-page\s*\{[\s\S]*?gap: var\(--sp-12\)/)
   assert.match(page, /\.settings-main \.settings-tabs\s*\{[\s\S]*?gap: var\(--sp-12\)/)
   assert.match(page, /@media \(min-width: 1600px\)/)

@@ -53,7 +53,7 @@ function reset() {
 }
 
 async function submit() {
-  if (!valid.value) return
+  if (!valid.value || busy.value) return
   busy.value = true
   const secret = password.value
   try {
@@ -91,7 +91,7 @@ watch(
 </script>
 
 <template>
-  <UiModal :visible="visible" title="创建账号" :width="560" :footer="false" @cancel="close">
+  <UiModal :visible="visible" title="创建账号" :width="560" :footer="false" :busy="busy" @cancel="close">
     <template v-if="created">
       <UiAlert type="success">
         账号 {{ created.user }}<span v-if="created.host">@{{ created.host }}</span>

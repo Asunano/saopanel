@@ -23,6 +23,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'switched', result: FirewallBackendSwitchResult): void
+  (e: 'busy', value: boolean): void
 }>()
 
 const mode = ref('')
@@ -42,15 +43,15 @@ watch(
     mode.value = props.view.modes.includes(props.view.configured)
       ? props.view.configured
       : props.view.modes[0] ?? ''
-    busy.value = false
     error.value = ''
   },
   { immediate: true },
 )
 
 async function submit() {
-  if (!changed.value || busy.value) return
+  if (!changed.value || busy.value || !props.view.canSwitch) return
   busy.value = true
+  emit('busy', true)
   error.value = ''
   try {
     const result = await switchFirewallBackend(mode.value)
@@ -59,6 +60,7 @@ async function submit() {
     error.value = describeApiError(e, '切换管理后端失败')
   } finally {
     busy.value = false
+    emit('busy', false)
   }
 }
 </script>
@@ -73,7 +75,7 @@ async function submit() {
 
     <label class="field">
       <span>管理后端</span>
-      <UiSelect v-model="mode" :options="options" :disabled="busy" placeholder="选择管理后端" />
+      <UiSelect v-model="mode" :options="options" :disabled="busy" placeholder="选择管理后端" aria-label="管理后端" />
       <small class="hint">
         当前选择：{{ managementModeLabel(view.configured) }}。auto 只使用检测建议；冲突时不会自动选择。
       </small>
@@ -102,6 +104,8 @@ async function submit() {
       >
         保存管理选择
       </UiButton>
+      <span v-if="!view.canSwitch && view.reason" class="hint" role="status">{{ view.reason }}</span>
+      <span v-else-if="!changed" class="hint">选择与管理选择不同的后端后可保存。</span>
     </div>
   </div>
 </template>

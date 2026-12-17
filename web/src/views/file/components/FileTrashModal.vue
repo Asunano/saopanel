@@ -71,7 +71,7 @@ const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 0 : 1030 })
 </script>
 
 <template>
-  <UiModal :visible="visible" title="回收站" :width="1080" :footer="false" @cancel="visible = false">
+  <UiModal :visible="visible" title="回收站" :width="1080" :footer="false" :busy="busy" @cancel="visible = false">
     <div class="meta">
       <span>保留 {{ keepDays }} 天；过期条目在启动或打开回收站时自动清理。</span>
       <span class="mono">{{ root }}</span>

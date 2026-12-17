@@ -5,6 +5,8 @@ import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiModal,
   UiSelect,
@@ -73,6 +75,11 @@ const valid = computed(
     !loadingDatabases.value &&
     !selectedReadonly.value,
 )
+const formModel = computed(() => ({
+  serverID: serverID.value,
+  databaseID: databaseID.value,
+  purpose: purpose.value,
+}))
 
 async function loadServers() {
   loading.value = true
@@ -165,17 +172,18 @@ watch(
     title="绑定已有数据库"
     :width="580"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <div class="form">
-      <UiAlert v-if="loading">正在读取数据库服务器…</UiAlert>
+      <UiAlert v-if="loading" role="status">正在读取数据库服务器…</UiAlert>
       <UiAlert v-else-if="!servers.length" :type="warning ? 'warning' : 'info'">
         {{
           warning ||
           '还没有可用的数据库服务器。请先在数据库页安装或纳管服务器并同步库目录。'
         }}
       </UiAlert>
-      <template v-else>
+      <UiForm v-else :model="formModel" layout="vertical" class="form">
         <UiAlert v-if="!writableCount" type="warning">
           当前 {{ servers.length }} 个数据库服务器均为只读，不能绑定数据库；
           请先在数据库页纳管可写服务器。
@@ -183,38 +191,43 @@ watch(
         <UiAlert v-else-if="readonlyCount" type="info">
           下拉框中有 {{ readonlyCount }} 个只读服务器已禁用，只读服务器不能绑定。
         </UiAlert>
-        <div class="field" role="group" aria-labelledby="bind-site-db-server-label">
-          <label id="bind-site-db-server-label">数据库服务器</label>
+        <UiFormItem label="数据库服务器" field="serverID">
           <UiSelect
             v-model="serverID"
             :options="serverOptions"
             placeholder="选择可写服务器"
+            aria-label="数据库服务器"
             @change="loadDatabases"
           />
-        </div>
+        </UiFormItem>
         <template v-if="writableCount">
-          <div class="field" role="group" aria-labelledby="bind-site-db-database-label">
-            <label id="bind-site-db-database-label">数据库</label>
+          <UiFormItem
+            label="数据库"
+            field="databaseID"
+            :extra="loadingDatabases ? '正在同步目录…' : `共 ${databases.length} 个数据库`"
+          >
             <UiSelect
               v-model="databaseID"
               :options="databaseOptions"
               :loading="loadingDatabases"
               placeholder="选择已有数据库"
+              aria-label="数据库"
             />
-            <span class="hint">
-              {{ loadingDatabases ? '正在同步目录…' : `共 ${databases.length} 个数据库` }}
-            </span>
-          </div>
-          <div class="field">
-            <label>用途（可选）</label>
-            <UiInput v-model="purpose" placeholder="例如：主站 / 缓存 / 日志" :max-length="200" />
-          </div>
-          <UiAlert v-if="warning" type="warning">{{ warning }}</UiAlert>
+          </UiFormItem>
+          <UiFormItem label="用途（可选）" field="purpose">
+            <UiInput
+              v-model="purpose"
+              placeholder="例如：主站 / 缓存 / 日志"
+              :max-length="200"
+              aria-label="用途（可选）"
+            />
+          </UiFormItem>
+          <UiAlert v-if="warning" type="warning" role="alert">{{ warning }}</UiAlert>
           <UiAlert type="info">
             绑定只建立站点与数据库的关联，不会创建、删除或修改数据库；也不会读取或回显业务账号密码。
           </UiAlert>
         </template>
-      </template>
+      </UiForm>
     </div>
     <div class="actions">
       <UiButton :disabled="busy" @click="close">取消</UiButton>

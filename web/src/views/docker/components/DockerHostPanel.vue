@@ -35,6 +35,7 @@ const host = ref<DockerHostStatus | null>(null)
 const loading = ref(false)
 const starting = ref(false)
 const error = ref('')
+const installFailed = ref(false)
 const confirmOpen = ref(false)
 let timer: number | null = null
 
@@ -97,6 +98,7 @@ async function load() {
   try {
     host.value = await getDockerHost()
     error.value = ''
+    installFailed.value = false
   } catch (e) {
     error.value = messageOf(e)
   } finally {
@@ -122,13 +124,16 @@ async function start() {
   if (!canInstall.value) return
   starting.value = true
   error.value = ''
+  installFailed.value = false
   try {
     host.value = await installDocker(HOST_INSTALL_CONFIRM, installMirror.value)
     confirmOpen.value = false
     toast.success('已开始安装 Docker；安装期间页面会显示每一步')
     syncPolling()
   } catch (e) {
-    // The card's own alert is the single surface; it stays until the next read.
+    // The dialog shows this inline while it stays open; closing it reveals the
+    // same error on the card with an install-specific title.
+    installFailed.value = true
     error.value = messageOf(e)
   } finally {
     starting.value = false
@@ -159,7 +164,7 @@ defineExpose({ refresh: load })
       <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
     </header>
 
-    <UiAlert v-if="error" type="error" title="主机状态读取失败">
+    <UiAlert v-if="error" type="error" :title="installFailed ? '安装 Docker 失败' : '主机状态读取失败'" role="alert">
       {{ error }}
       <template #action>
         <UiButton size="small" :loading="loading" @click="load">重试</UiButton>
@@ -209,7 +214,7 @@ defineExpose({ refresh: load })
           size="small"
           :loading="starting"
           :disabled="!canInstall"
-          @click="confirmOpen = true"
+          @click="installFailed = false; error = ''; confirmOpen = true"
         >
           安装 Docker
         </UiButton>
@@ -269,6 +274,7 @@ defineExpose({ refresh: load })
     description="面板会以 root 身份运行包管理器安装 docker.io、compose 插件，并启用 docker 服务。完成后 Docker socket 等同于 root 权限，请确认只在这台机器上这样操作。"
     confirm-label="开始安装"
     :busy="starting"
+    :error="error"
     @confirm="start"
   />
 </template>

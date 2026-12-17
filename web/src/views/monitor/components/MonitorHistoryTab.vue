@@ -18,6 +18,8 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
+  UiRadio,
+  UiRadioGroup,
   UiSelect,
   UiSkeleton,
   UiSkeletonShape,
@@ -91,10 +93,6 @@ const networkSeries: MetricSeries[] = [
   { key: 'net_tx', label: '上行', tone: 'success', factor: 1 / 1024, suffix: ' KiB/s' },
 ]
 
-function setRange(key: string) {
-  range.value = key === '24h' ? '24h' : key === '7d' ? '7d' : '1h'
-}
-
 async function loadHistory() {
   const seq = ++historySeq
   refreshing.value = true
@@ -154,29 +152,23 @@ watch(() => props.refreshKey, load)
 
 <template>
   <div class="history-workspace">
-    <Toolbar class="history-toolbar" :ariaLabel="'历史指标范围'">
+    <Toolbar class="history-toolbar" aria-label="历史指标范围">
       <template #start>
-        <div class="node-field" role="group" aria-label="'节点'">
+        <div class="node-field">
           <span class="field-label">节点</span>
           <UiSelect
             v-model="node"
             class="node-select"
             :options="nodeOptions"
             placeholder="选择节点"
+            aria-label="节点"
           />
         </div>
-        <div class="range-group" role="group" aria-label="'时间范围'">
-          <UiButton
-            v-for="item in rangeOptions"
-            :key="item.value"
-            size="small"
-            :type="range === item.value ? 'primary' : 'secondary'"
-            :aria-pressed="range === item.value"
-            @click="setRange(item.value)"
-          >
+        <UiRadioGroup v-model="range" class="range-group" type="button" size="small" aria-label="时间范围">
+          <UiRadio v-for="item in rangeOptions" :key="item.value" :value="item.value">
             {{ item.label }}
-          </UiButton>
-        </div>
+          </UiRadio>
+        </UiRadioGroup>
       </template>
       <template #context>
         <UiTag v-if="nodes.length" size="small" :color="statusColor(selectedOnline ? 'success' : 'neutral')">

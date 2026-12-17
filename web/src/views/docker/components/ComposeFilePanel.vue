@@ -123,6 +123,7 @@ watch(() => props.project?.name, load, { immediate: true })
            页签”的结构，所以关掉它，由本组件的 tabpanel 继续担任面板，
            并在 editable 时把它的 id 交给 UiTabs 作为 aria-controls 的目标。 -->
       <UiTabs
+        v-if="editable"
         :active-key="activeTab"
         size="small"
         aria-label="Compose 文件"

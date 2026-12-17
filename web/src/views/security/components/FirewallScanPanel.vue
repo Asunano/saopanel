@@ -61,8 +61,7 @@ function rulesText(listener: FirewallPortListener): string {
     :visible="visible"
     title="端口扫描（本地只读）"
     :width="1040"
-    :footer="false"
-    :mask-closable="!loading"
+    :busy="loading"
     @cancel="emit('update:visible', false)"
   >
     <div class="stack">
@@ -137,10 +136,12 @@ function rulesText(listener: FirewallPortListener): string {
 
       <p v-else class="hint">还没有扫描结果。</p>
 
-      <div class="actions">
-        <UiButton @click="emit('update:visible', false)">关闭</UiButton>
-      </div>
     </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="loading" @click="emit('update:visible', false)">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

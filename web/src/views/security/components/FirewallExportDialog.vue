@@ -86,8 +86,7 @@ async function download() {
     :visible="visible"
     title="导出防火墙规则"
     :width="620"
-    :footer="false"
-    :mask-closable="!loading"
+    :busy="loading"
     @cancel="close"
   >
     <div class="stack">
@@ -97,11 +96,11 @@ async function download() {
       </UiAlert>
       <UiAlert v-if="error" type="error" title="导出失败">{{ error }}</UiAlert>
 
-      <label class="check">
+      <div class="check">
         <UiCheckbox v-model="includeAll" :disabled="loading">
           同时导出未管理规则（只读，导入时仍会跳过）
         </UiCheckbox>
-      </label>
+      </div>
       <p class="hint">
         转发（DNAT）会导出，但本版本不支持导入；导入预览会列为 unsupported，不会静默丢弃。
       </p>
@@ -125,13 +124,15 @@ async function download() {
         {{ warning }}
       </UiAlert>
 
+    </div>
+    <template #footer>
       <div class="actions">
         <UiButton :disabled="loading" @click="close">关闭</UiButton>
         <UiButton type="primary" :loading="loading" @click="download">
           {{ downloaded ? '再次下载' : '下载 JSON' }}
         </UiButton>
       </div>
-    </div>
+    </template>
   </UiModal>
 </template>
 

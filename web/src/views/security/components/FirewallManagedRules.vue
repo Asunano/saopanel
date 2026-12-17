@@ -57,6 +57,7 @@ function tone(action: string): StatusTone {
     <p class="hint lead">
       只显示带 <code>saopanel:&lt;16 hex&gt;</code> 标记的规则组；修改会删除旧组再新增，删除必须输入规则 ID。
     </p>
+    <p v-if="!canWrite && writeReason" class="hint warn" role="status">{{ writeReason }}</p>
     <UiTable
       :columns="columns"
       :data="rows"

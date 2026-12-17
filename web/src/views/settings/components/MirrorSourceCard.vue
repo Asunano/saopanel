@@ -14,7 +14,6 @@ import {
   UiSelect,
   UiSkeleton,
   UiTag,
-  toast,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
 
@@ -107,10 +106,8 @@ async function save() {
       committed.value = selected.value
     }
     saved.value = true
-    toast.success('镜像源已保存')
   } catch (e) {
     error.value = messageOf(e)
-    toast.error(error.value)
   } finally {
     saving.value = false
   }
@@ -165,9 +162,7 @@ onMounted(load)
         hint="自动：先直连 GitHub，约 5 秒超时/不响应/失败后依次切换下方两个镜像；仅直连：只访问 GitHub；仅镜像：依次使用两个镜像，不直连。"
       >
         <template #control>
-          <div role="group" aria-label="镜像源档位">
-            <UiSelect v-model="selected" :options="modeOptions" :disabled="saving" />
-          </div>
+          <UiSelect v-model="selected" :options="modeOptions" :disabled="saving" aria-label="镜像源档位" />
         </template>
       </SettingsRow>
 
@@ -178,7 +173,7 @@ onMounted(load)
         </p>
         <ol v-if="mirrors.length" class="mirror-list">
           <li v-for="(url, index) in mirrors" :key="url" class="mirror-item">
-            <UiTag size="small" color="neutral">{{ index + 1 }}</UiTag>
+            <UiTag size="small" color="gray">{{ index + 1 }}</UiTag>
             <code class="mirror-url">{{ url }}</code>
           </li>
         </ol>

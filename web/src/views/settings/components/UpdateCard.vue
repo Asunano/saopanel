@@ -234,22 +234,20 @@ onMounted(load)
       </div>
 
       <SettingsRow label="自动检查" hint="每日最多一次；关闭后不会在后台请求发布源。">
-        <template #control><UiSwitch v-model="form.enabled" class="setting-switch" /></template>
+        <template #control><UiSwitch v-model="form.enabled" class="setting-switch" aria-label="自动检查" /></template>
       </SettingsRow>
       <SettingsRow
         label="自动安装更新"
         hint="后台检查到新版本后自动执行签名安装；面板会重启。建议只在维护窗口开启。"
       >
-        <template #control><UiSwitch v-model="form.auto_install" class="setting-switch" /></template>
+        <template #control><UiSwitch v-model="form.auto_install" class="setting-switch" aria-label="自动安装更新" /></template>
       </SettingsRow>
       <SettingsRow
         label="更新通道"
         hint="beta 可能包含未完成的迁移，生产默认 stable。"
       >
         <template #control>
-          <div role="group" aria-label="更新通道">
-            <UiSelect v-model="form.channel" :options="channelOptions" />
-          </div>
+          <UiSelect v-model="form.channel" :options="channelOptions" aria-label="更新通道" />
         </template>
       </SettingsRow>
       <SettingsRow

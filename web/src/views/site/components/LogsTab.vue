@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiCard, UiDescriptions, UiSelect, UiTag } from '../../../components/ui'
+import { UiAlert, UiButton, UiCard, UiDescriptions, UiFormItem, UiSelect, UiTag } from '../../../components/ui'
 import { getLogSummary, listLogSources, tailUrl, type LogSource, type LogSummary } from '../../../api/logs'
 import type { Site } from '../../../api/site'
 
@@ -112,9 +112,16 @@ onBeforeUnmount(closeStream)
       还没有站点日志。发起请求后，nginx 会写入 {{ site.id }}.access.log / error.log。
     </UiAlert>
 
-    <div class="toolbar" role="group" aria-labelledby="site-logs-source-label">
-      <span id="site-logs-source-label">日志源</span>
-      <UiSelect :model-value="selected" :options="options" :disabled="loading || !options.length" @change="chooseSource" />
+    <div class="toolbar">
+      <UiFormItem label="日志源" class="source-field">
+        <UiSelect
+          :model-value="selected"
+          :options="options"
+          :disabled="loading || !options.length"
+          aria-label="日志源"
+          @change="chooseSource"
+        />
+      </UiFormItem>
       <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
       <UiTag v-if="current?.stream" size="small" color="gray">{{ current.stream }}</UiTag>
       <span class="hint">只读尾部窗口，不下载整份文件；摘要默认 4 MiB。</span>
@@ -165,6 +172,10 @@ onBeforeUnmount(closeStream)
   align-items: center;
   gap: var(--sp-8);
   font-size: var(--fs-hint);
+}
+
+.source-field {
+  margin-bottom: 0;
 }
 
 .summary {

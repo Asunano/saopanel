@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ApiError } from '../../../api'
 import {
   beginTwoFactorSetup,
@@ -15,6 +15,8 @@ import {
   UiAlert,
   UiButton,
   UiCard,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiSkeleton,
   UiTag,
@@ -30,7 +32,20 @@ const error = ref('')
 const beginBusy = ref(false)
 const confirmBusy = ref(false)
 const setup = ref<TwoFactorSetup | null>(null)
-const setupCode = ref('')
+const setupFormRef = ref<InstanceType<typeof UiForm> | null>(null)
+const setupForm = reactive({ code: '' })
+const setupRules = {
+  code: [
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) => {
+        const code = setupForm.code.trim()
+        if (!code) return callback('请输入验证器显示的 6 位码')
+        if (!/^\d{6}$/.test(code)) return callback('验证码应为 6 位数字')
+        callback(undefined)
+      },
+    },
+  ],
+}
 const recoveryCodes = ref<string[]>([])
 const disableVisible = ref(false)
 const regenVisible = ref(false)
@@ -69,8 +84,9 @@ async function beginSetup() {
   error.value = ''
   try {
     setup.value = await beginTwoFactorSetup()
-    setupCode.value = ''
+    setupForm.code = ''
     recoveryCodes.value = []
+    void nextTick(() => setupFormRef.value?.clearValidate())
   } catch (e) {
     error.value = messageOf(e)
   } finally {
@@ -80,17 +96,14 @@ async function beginSetup() {
 
 async function confirm() {
   if (confirmBusy.value || !setup.value) return
-  if (!setupCode.value.trim()) {
-    error.value = '请输入验证器显示的 6 位码'
-    return
-  }
+  if (await setupFormRef.value?.validate()) return
   confirmBusy.value = true
   error.value = ''
   try {
-    const res = await confirmTwoFactor(setupCode.value)
+    const res = await confirmTwoFactor(setupForm.code.trim())
     recoveryCodes.value = res.recovery_codes
     setup.value = null
-    setupCode.value = ''
+    setupForm.code = ''
     await load()
     await loadSession()
     toast.success('两步验证已启用')
@@ -209,23 +222,28 @@ onMounted(async () => {
               在验证器 App 中手动添加以下 secret，或导入 otpauth URI。secret 只在这里显示。
             </p>
             <div class="copy-row">
-              <UiInput :model-value="setup.secret" readonly class="copy-input" />
+              <UiInput :model-value="setup.secret" readonly class="copy-input" aria-label="两步验证 secret" />
               <UiButton @click="copy(setup.secret, 'secret')">复制 secret</UiButton>
             </div>
             <div class="copy-row">
-              <UiInput :model-value="setup.otpauth_uri" readonly class="copy-input" />
+              <UiInput :model-value="setup.otpauth_uri" readonly class="copy-input" aria-label="两步验证 otpauth URI" />
               <UiButton @click="copy(setup.otpauth_uri, 'URI')">复制 URI</UiButton>
             </div>
             <p class="hint">账号：{{ setup.account }} · 算法：SHA1 / 6 位 / 30 秒</p>
-            <div class="copy-row">
-              <UiInput
-                v-model="setupCode"
-                placeholder="输入验证器当前显示的 6 位码"
-                autocomplete="one-time-code"
-                class="copy-input"
-              />
-              <UiButton type="primary" :loading="confirmBusy" @click="confirm">确认启用</UiButton>
-            </div>
+            <UiForm ref="setupFormRef" :model="setupForm" :rules="setupRules" layout="vertical" @submit.prevent>
+              <UiFormItem field="code" label="验证器验证码">
+                <div class="copy-row">
+                  <UiInput
+                    v-model="setupForm.code"
+                    placeholder="输入验证器当前显示的 6 位码"
+                    autocomplete="one-time-code"
+                    class="copy-input"
+                    aria-label="验证器当前显示的 6 位码"
+                  />
+                  <UiButton type="primary" :loading="confirmBusy" @click="confirm">确认启用</UiButton>
+                </div>
+              </UiFormItem>
+            </UiForm>
           </div>
         </UiCard>
 

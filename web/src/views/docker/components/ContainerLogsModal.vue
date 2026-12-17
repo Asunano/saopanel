@@ -184,7 +184,6 @@ onBeforeUnmount(() => log.stop('idle'))
     :visible="visible"
     :title="container ? `容器日志 · ${container.name}` : '容器日志'"
     :width="960"
-    :footer="false"
     @cancel="visible = false"
   >
     <div class="toolbar">
@@ -271,17 +270,22 @@ onBeforeUnmount(() => log.stop('idle'))
       />
     </div>
 
-    <div class="footer">
-      <div class="meta" aria-live="polite">
-        <UiTag size="small" color="gray">{{ bytes }} 字符</UiTag>
-        <UiTag size="small" color="gray">{{ lines.length }} 行</UiTag>
-        <UiTag size="small" :color="state === 'live' ? 'green' : 'gray'">{{ statusText }}</UiTag>
-        <UiTag v-if="dropped" size="small" color="orange">已丢弃较早 {{ dropped }} 行</UiTag>
-        <UiTag v-if="truncated" size="small" color="orange">快照已截断（保留最新）</UiTag>
-        <UiTag v-if="timestamps" size="small" color="blue">时间戳</UiTag>
+    <template #footer>
+      <div class="footer">
+        <div class="meta" aria-live="polite">
+          <UiTag size="small" color="gray">{{ bytes }} 字符</UiTag>
+          <UiTag size="small" color="gray">显示 {{ lines.length }} 行</UiTag>
+          <UiTag v-if="received > lines.length" size="small" color="gray">
+            共接收 {{ received }} 行
+          </UiTag>
+          <UiTag size="small" :color="state === 'live' ? 'green' : 'gray'">{{ statusText }}</UiTag>
+          <UiTag v-if="dropped" size="small" color="orange">已丢弃较早 {{ dropped }} 行</UiTag>
+          <UiTag v-if="truncated" size="small" color="orange">快照已截断（保留最新）</UiTag>
+          <UiTag v-if="timestamps" size="small" color="blue">时间戳</UiTag>
+        </div>
+        <UiButton @click="visible = false">关闭</UiButton>
       </div>
-      <UiButton @click="visible = false">关闭</UiButton>
-    </div>
+    </template>
   </UiModal>
 </template>
 

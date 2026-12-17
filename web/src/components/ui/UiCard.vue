@@ -23,7 +23,7 @@ defineOptions({ inheritAttrs: false })
 const attrs = useAttrs()
 
 const bodyStyle = computed<CSSProperties | undefined>(() => {
-  const own = attrs.bodyStyle
+  const own = attrs.bodyStyle ?? attrs['body-style']
   const base = own && typeof own === 'object' ? (own as CSSProperties) : undefined
   if (!props.flush && !props.fill) return base
   return {

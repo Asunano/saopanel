@@ -93,8 +93,6 @@ watch(
     :visible="visible"
     :title="title"
     :width="960"
-    :mask-closable="false"
-    :footer="false"
     @cancel="close"
   >
     <UiAlert type="info" title="在容器内打开的 shell">
@@ -121,13 +119,6 @@ watch(
         />
       </div>
       <span class="hint">{{ sessionNote }}</span>
-      <div class="bar-actions">
-        <UiButton size="small" @click="focusTerminal">聚焦</UiButton>
-        <UiButton size="small" :type="busy ? 'secondary' : 'primary'" @click="toggle">
-          {{ busy ? '断开' : '连接' }}
-        </UiButton>
-        <UiButton size="small" @click="close">关闭</UiButton>
-      </div>
     </div>
 
     <div class="frame" @click="focusTerminal">
@@ -145,6 +136,16 @@ watch(
         @compositionend="onCompositionEnd"
       />
     </div>
+
+    <template #footer>
+      <div class="bar-actions">
+        <UiButton size="small" @click="focusTerminal">聚焦</UiButton>
+        <UiButton size="small" :type="busy ? 'secondary' : 'primary'" @click="toggle">
+          {{ busy ? '断开' : '连接' }}
+        </UiButton>
+        <UiButton size="small" @click="close">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

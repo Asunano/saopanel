@@ -145,19 +145,19 @@ const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 620 : 1540 
     <div class="filters">
       <label class="filter">
         <span>后端</span>
-        <UiSelect v-model="backend" :options="backendOptions" size="small" />
+        <UiSelect v-model="backend" :options="backendOptions" size="small" aria-label="后端" />
       </label>
       <label class="filter">
         <span>协议族</span>
-        <UiSelect v-model="family" :options="familyOptions" size="small" />
+        <UiSelect v-model="family" :options="familyOptions" size="small" aria-label="协议族" />
       </label>
       <label class="filter">
         <span>管理</span>
-        <UiSelect v-model="managed" :options="managedOptions" size="small" />
+        <UiSelect v-model="managed" :options="managedOptions" size="small" aria-label="管理" />
       </label>
       <label class="filter">
         <span>Docker</span>
-        <UiSelect v-model="docker" :options="dockerOptions" size="small" />
+        <UiSelect v-model="docker" :options="dockerOptions" size="small" aria-label="Docker" />
       </label>
       <UiButton v-if="narrowed" size="small" class="reset" @click="reset">清除筛选</UiButton>
     </div>

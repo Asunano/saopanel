@@ -22,13 +22,17 @@ import {
 } from '../../../../components/ui'
 import { formatBytes, formatTime, shortSha } from './redisFormat'
 
-const props = defineProps<{ visible: boolean; conn: string }>()
+const props = withDefaults(
+  defineProps<{ visible: boolean; conn: string; serviceReady?: boolean }>(),
+  { serviceReady: true },
+)
 const emit = defineEmits<{ (e: 'update:visible', value: boolean): void }>()
 
 const backups = ref<RedisBackup[]>([])
 const loading = ref(false)
 const creating = ref(false)
 const deleting = ref('')
+const error = ref('')
 let token = 0
 
 const columns = [
@@ -43,13 +47,15 @@ const scroll = { x: '100%', minWidth: 820 }
 async function load() {
   const current = ++token
   loading.value = true
+  error.value = ''
   try {
     const result = await listRedisBackups(props.conn)
     if (current !== token) return
     backups.value = result.backups ?? []
   } catch (e) {
     if (current !== token) return
-    toast.error(`读取备份列表失败：${describeApiError(e)}`)
+    error.value = describeApiError(e)
+    toast.error(`读取备份列表失败：${error.value}`)
   } finally {
     if (current === token) loading.value = false
   }
@@ -83,7 +89,7 @@ function close() {
 }
 
 async function create() {
-  if (creating.value) return
+  if (creating.value || !props.serviceReady) return
   creating.value = true
   try {
     const result = await createRedisBackup(props.conn)
@@ -102,7 +108,7 @@ function download(name: string) {
 }
 
 async function remove(name: string) {
-  if (deleting.value) return
+  if (deleting.value || !props.serviceReady) return
   deleting.value = name
   try {
     await deleteRedisBackup(name, props.conn)
@@ -122,10 +128,13 @@ async function remove(name: string) {
     title="Redis 备份"
     :width="820"
     :footer="false"
-    :mask-closable="!creating && !deleting"
+    :busy="creating || !!deleting"
     @cancel="close"
   >
     <div class="dialog-body">
+      <UiAlert v-if="!serviceReady" type="warning">
+        Redis 状态未知或不可用，创建与删除备份已禁用。
+      </UiAlert>
       <div class="toolbar">
         <span class="hint">共 {{ backups.length }} 份备份</span>
         <div class="toolbar-actions">
@@ -133,7 +142,7 @@ async function remove(name: string) {
             type="primary"
             size="small"
             :loading="creating"
-            :disabled="!!deleting"
+            :disabled="!serviceReady || !!deleting"
             @click="create"
           >
             创建备份
@@ -179,6 +188,7 @@ async function remove(name: string) {
               <UiButton
                 size="small"
                 status="danger"
+                :disabled="!serviceReady"
                 :loading="deleting === record.name"
               >
                 删除
@@ -188,6 +198,18 @@ async function remove(name: string) {
         </template>
         <template #empty>
           <EmptyState
+            v-if="error"
+            kind="error"
+            title="读取备份列表失败"
+            :reason="error"
+            next="确认当前连接可访问后重试。"
+          >
+            <template #actions>
+              <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else
             kind="empty"
             title="还没有备份"
             reason="还没有创建 Redis 备份。"

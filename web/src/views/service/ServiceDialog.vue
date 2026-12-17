@@ -8,19 +8,22 @@
 // dialog keeps the two views together without changing either's semantics: it
 // starts, stops and reloads the app, and never edits the site's config or the
 // target database.
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import {
+  EmptyState,
   UiAlert,
   UiButton,
   UiDescriptions,
-  UiMenu,
-  UiMenuItem,
   UiModal,
+  UiSpin,
+  UiTabPane,
+  UiTabs,
   UiTag,
   reportError,
   toast,
 } from '../../components/ui'
 import { act, listApps, reloadApp, type AppView } from '../../api/appstore'
+import { describeApiError } from '../../errors'
 
 type Op = 'stop' | 'start' | 'restart' | 'reload'
 
@@ -53,6 +56,9 @@ const busyText: Record<Op, string> = {
 }
 
 const section = ref('status')
+const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+const tabId = (key: string) => `service-tab-${uid}-${key}`
+const panelId = () => `service-panel-${uid}`
 const storeApps = ref<AppView[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -110,14 +116,14 @@ function select(key: string) {
   section.value = String(key)
 }
 
-/** report is for the load the operator asked for; the poll stays quiet. */
-async function load(report = false) {
+// A read failure stays inline with a retry; the poll shares the same surface
+// instead of stacking a toast over the dialog's own message.
+async function load() {
   try {
     storeApps.value = await listApps()
     error.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-    if (report) reportError(e)
+    error.value = describeApiError(e)
   } finally {
     loading.value = false
   }
@@ -143,7 +149,7 @@ watch(
   (visible) => {
     if (visible) {
       loading.value = true
-      load(true)
+      load()
       startPoll()
     } else {
       stopPoll()
@@ -195,16 +201,42 @@ async function run(op: Op, app: AppView) {
 <template>
   <UiModal :visible="visible" :title="title" :width="720" :footer="false" @cancel="emit('close')">
     <div class="service">
-      <nav class="service-nav">
-        <UiMenu :selected-keys="[section]" @menu-item-click="(key) => select(String(key))">
-          <UiMenuItem v-for="item in sections" :key="item.key">{{ item.title }}</UiMenuItem>
-        </UiMenu>
+      <nav class="service-nav" aria-label="服务分区">
+        <UiTabs
+          :active-key="section"
+          class="service-tabs"
+          direction="vertical"
+          size="small"
+          aria-label="服务分区"
+          :tab-id="tabId"
+          :panel-id="panelId"
+          hide-content
+          @update:active-key="(key) => select(String(key))"
+        >
+          <UiTabPane v-for="item in sections" :key="item.key" :title="item.title" />
+        </UiTabs>
       </nav>
 
-      <div class="service-body">
-        <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
-        <UiAlert v-else-if="loading && !storeApps.length" type="info">正在读取应用状态…</UiAlert>
-        <UiAlert v-else-if="!targets.length" type="info">没有需要操作的应用。</UiAlert>
+      <div :id="panelId()" class="service-body" role="tabpanel" :aria-labelledby="tabId(section)">
+        <UiAlert v-if="error && storeApps.length" type="warning" title="应用状态刷新失败">
+          {{ error }}
+          <template #action>
+            <UiButton size="small" :loading="loading" @click="load">重试</UiButton>
+          </template>
+        </UiAlert>
+        <div v-if="loading && !storeApps.length" class="service-state">
+          <UiSpin tip="正在读取应用状态…" />
+        </div>
+        <UiAlert v-else-if="error && !storeApps.length" type="error" title="应用状态读取失败" role="alert">
+          {{ error }}
+          <template #action>
+            <UiButton size="small" :loading="loading" @click="load">重试</UiButton>
+          </template>
+        </UiAlert>
+        <EmptyState
+          v-else-if="!targets.length" title="没有需要操作的应用"
+          reason="这个弹窗没有收到任何应用标识。" next="从站点或数据库页面重新打开服务面板。"
+        />
 
         <template v-else-if="section === 'status'">
           <div v-for="app in targets" :key="app.id" class="app">
@@ -220,7 +252,7 @@ async function run(op: Op, app: AppView) {
             </p>
           </div>
           <div class="row">
-            <UiButton size="small" :loading="loading" @click="load(true)">刷新</UiButton>
+            <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
             <span class="hint">打开期间每 2 秒自动刷新；启动和停止是后台任务，状态会稍后变化。</span>
           </div>
         </template>
@@ -309,12 +341,23 @@ async function run(op: Op, app: AppView) {
   padding-right: var(--sp-8);
 }
 
+.service-tabs {
+  width: 100%;
+}
+
 .service-body {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--sp-12);
   min-width: 0;
+}
+
+.service-state {
+  display: flex;
+  min-height: var(--size-180);
+  align-items: center;
+  justify-content: center;
 }
 
 .app {

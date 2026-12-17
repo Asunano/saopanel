@@ -113,15 +113,15 @@ async function submit(typed: string) {
     :error="error"
     @confirm="submit"
   >
-    <label class="keep">
-      <UiSwitch v-model="keepData" :disabled="busy" />
+    <div class="keep">
+      <UiSwitch v-model="keepData" :disabled="busy" aria-label="保留数据（默认）" />
       <span>
         <strong>保留数据（默认）</strong>
         <span class="hint block">
           默认保留 <code>/var/lib/docker</code>；关闭后请求会显式携带 <code>keep_data: false</code>，卸载会删除镜像、容器层、卷和构建缓存，且无法通过重新安装恢复。
         </span>
       </span>
-    </label>
+    </div>
 
     <UiAlert v-if="!installed && !result" type="info" title="当前未安装 Docker">
       宿主机上没有可卸载的 Docker Engine，输入确认词也不会发出请求。

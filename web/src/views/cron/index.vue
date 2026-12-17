@@ -111,6 +111,9 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
 
 <template>
   <ListPage
+    id="cron-tasks"
+    role="tabpanel"
+    aria-label="计划任务列表"
     title="计划任务"
     description="Shell、目录备份、URL 检查与日志清理；内置调度不依赖 crond。"
     :columns="tableColumns"
@@ -129,7 +132,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
       <Toolbar aria-label="计划任务工具栏">
         <template #start>
           <UiButton type="primary" @click="startCreate">新建任务</UiButton>
-          <CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" />
+          <CronFilters v-model:type-filter="typeFilter" :counts="typeCounts" panel-id="cron-tasks" />
         </template>
         <template #context>
           <span class="hint cron-count">
@@ -216,6 +219,7 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
         :model-value="record.enabled"
         :loading="busy === record.id"
         size="small"
+        :aria-label="`切换任务 ${record.name || record.id} 启用状态`"
         @change="(v) => toggle(record, Boolean(v))"
       />
     </template>
@@ -268,8 +272,8 @@ function onRowAction(record: (typeof tasks.value)[number], key: string) {
     :visible="!!rootGate"
     :task="rootGate?.task ?? null"
     :action="rootGate?.action ?? 'run'"
+    :confirm="onRootConfirmed"
     @update:visible="closeRootGate"
-    @confirmed="onRootConfirmed"
   />
 </template>
 

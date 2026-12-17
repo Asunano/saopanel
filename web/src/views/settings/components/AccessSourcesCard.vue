@@ -80,9 +80,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       hint="保存后需要重启面板，新的日志级别才会应用到新写入的日志。"
     >
       <template #control>
-        <div role="group" aria-label="日志级别">
-          <UiSelect v-model="form.log_level" :options="logLevelOptions" />
-        </div>
+        <UiSelect v-model="form.log_level" :options="logLevelOptions" aria-label="日志级别" />
       </template>
     </SettingsRow>
     <SettingsRow
@@ -104,7 +102,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       hint="默认关闭；开启后监听非回环地址时，管理员未启用 TOTP 只能访问两步验证设置。"
     >
       <template #control>
-        <UiSwitch v-model="form.require_2fa_on_public" class="setting-switch" />
+        <UiSwitch v-model="form.require_2fa_on_public" class="setting-switch" aria-label="公网要求两步验证" />
       </template>
     </SettingsRow>
   </SettingsSection>

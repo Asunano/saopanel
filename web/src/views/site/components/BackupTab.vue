@@ -17,6 +17,7 @@ import {
   deleteSiteBackup,
   listSiteBackups,
   restoreSiteBackup,
+  SiteError,
   type Site,
   type SiteBackupMeta,
 } from '../../../api/site'
@@ -53,6 +54,10 @@ const cloneName = ref('')
 const cloneDomains = ref('')
 const cloneRoot = ref('')
 const cloneError = ref('')
+
+function errorText(e: unknown): string {
+  return e instanceof SiteError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)
+}
 
 const columns = [
   { title: '创建时间', dataIndex: 'created_at', slotName: 'created' },
@@ -105,6 +110,7 @@ function openRestore(row: SiteBackupMeta) {
 
 async function restore() {
   if (!restoreTarget.value) return
+  restoreError.value = ''
   if (restoreConfirm.value.trim() !== restoreTarget.value.id) {
     restoreError.value = 'confirm_required: 请输入这份备份的 ID'
     return
@@ -127,7 +133,7 @@ async function restore() {
     emit('restored', res.site)
     await load()
   } catch (e) {
-    reportError(e)
+    restoreError.value = errorText(e)
   } finally {
     busy.value = ''
   }
@@ -145,6 +151,7 @@ function openClone(row: SiteBackupMeta) {
 
 async function clone() {
   if (!cloneTarget.value) return
+  cloneError.value = ''
   const domains = cloneDomains.value.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean)
   if (!cloneID.value.trim() || domains.length === 0) {
     cloneError.value = '克隆必须手输新站点 ID 和至少一个新域名'
@@ -167,7 +174,7 @@ async function clone() {
     emit('cloned', res.site)
     await load()
   } catch (e) {
-    reportError(e)
+    cloneError.value = errorText(e)
   } finally {
     busy.value = ''
   }
@@ -304,7 +311,18 @@ watch(() => props.site.id, load)
           每个库导入前会创建安全 dump；任一库失败时站点文件不会被替换。
         </UiAlert>
         <UiAlert v-if="restoreResultWarning" type="warning">{{ restoreResultWarning }}</UiAlert>
-        <UiInput v-model="restoreConfirm" :placeholder="restoreTarget?.id || ''" />
+        <UiAlert v-if="restoreError" type="error" title="恢复失败" role="alert">
+          {{ restoreError }}
+        </UiAlert>
+        <div class="field">
+          <label for="site-backup-restore-confirm">输入备份 ID 确认恢复</label>
+          <UiInput
+            id="site-backup-restore-confirm"
+            v-model="restoreConfirm"
+            :placeholder="restoreTarget?.id || ''"
+            aria-label="输入备份 ID 确认恢复"
+          />
+        </div>
         <div class="row actions">
           <UiButton @click="restoreOpen = false">取消</UiButton>
           <UiButton type="primary" :loading="busy === 'restore'" @click="restore">确认恢复</UiButton>
@@ -327,22 +345,25 @@ watch(() => props.site.id, load)
           这份备份包含 {{ cloneTarget.databases?.length || 0 }} 个数据库 dump；克隆只复制文件与配置，
           不会导入数据库，也不会覆盖同名库。
         </UiAlert>
-        <label class="field">
-          <span>新站点 ID</span>
-          <UiInput v-model="cloneID" placeholder="例如 blog-copy" />
-        </label>
-        <label class="field">
-          <span>名称（可选）</span>
-          <UiInput v-model="cloneName" placeholder="例如 Blog Copy" />
-        </label>
-        <label class="field">
-          <span>新域名（空格或逗号分隔）</span>
-          <UiInput v-model="cloneDomains" placeholder="copy.example.com" />
-        </label>
-        <label class="field">
-          <span>根目录（可选）</span>
-          <UiInput v-model="cloneRoot" :placeholder="`/www/${cloneID || '<新 ID>'}`" />
-        </label>
+        <UiAlert v-if="cloneError" type="error" title="克隆失败" role="alert">
+          {{ cloneError }}
+        </UiAlert>
+        <div class="field">
+          <label for="site-backup-clone-id">新站点 ID</label>
+          <UiInput id="site-backup-clone-id" v-model="cloneID" placeholder="例如 blog-copy" aria-label="新站点 ID" />
+        </div>
+        <div class="field">
+          <label for="site-backup-clone-name">名称（可选）</label>
+          <UiInput id="site-backup-clone-name" v-model="cloneName" placeholder="例如 Blog Copy" aria-label="名称（可选）" />
+        </div>
+        <div class="field">
+          <label for="site-backup-clone-domains">新域名（空格或逗号分隔）</label>
+          <UiInput id="site-backup-clone-domains" v-model="cloneDomains" placeholder="copy.example.com" aria-label="新域名" />
+        </div>
+        <div class="field">
+          <label for="site-backup-clone-root">根目录（可选）</label>
+          <UiInput id="site-backup-clone-root" v-model="cloneRoot" :placeholder="`/www/${cloneID || '<新 ID>'}`" aria-label="根目录（可选）" />
+        </div>
         <div class="row actions">
           <UiButton @click="cloneOpen = false">取消</UiButton>
           <UiButton type="primary" :loading="busy === 'clone'" @click="clone">确认克隆</UiButton>
@@ -353,46 +374,13 @@ watch(() => props.site.id, load)
 </template>
 
 <style scoped>
-.backups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.toolbar,
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.actions {
-  justify-content: flex-end;
-}
-
-.stack,
-.dialog,
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.db-risk {
-  display: inline-block;
-  margin-right: var(--sp-8);
-  font-family: var(--font-mono);
-}
-.dialog {
-  gap: var(--sp-12);
-}
-
-.hint {
-  color: var(--color-text-3);
-}
-
-.sha {
-  font-size: var(--fs-hint);
-}
+.backups { display: flex; flex-direction: column; gap: var(--sp-8); }
+.toolbar, .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }
+.actions { justify-content: flex-end; }
+.stack, .dialog, .field { display: flex; flex-direction: column; gap: var(--sp-4); }
+.field label { color: var(--color-text-2); font-size: var(--fs-hint); }
+.db-risk { display: inline-block; margin-right: var(--sp-8); font-family: var(--font-mono); }
+.dialog { gap: var(--sp-12); }
+.hint { color: var(--color-text-3); }
+.sha { font-size: var(--fs-hint); }
 </style>

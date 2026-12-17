@@ -1,14 +1,24 @@
 <script setup lang="ts">
 // Add or edit one private registry. The password is write-only: the form never
 // receives the stored value, and leaving it blank keeps the old secret.
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   createDockerRegistry,
   describeRegistryError,
   updateDockerRegistry,
   type DockerRegistryView,
 } from '../../../api/dockerRegistries'
-import { UiAlert, UiButton, UiInput, UiModal, UiTag, toast } from '../../../components/ui'
+import {
+  UiAlert,
+  UiButton,
+  UiForm,
+  UiFormItem,
+  UiInput,
+  UiInputPassword,
+  UiModal,
+  UiTag,
+  toast,
+} from '../../../components/ui'
 
 const props = defineProps<{
   registry?: DockerRegistryView | null
@@ -16,10 +26,7 @@ const props = defineProps<{
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ (e: 'saved', registry: DockerRegistryView): void }>()
 
-const url = ref('')
-const name = ref('')
-const username = ref('')
-const password = ref('')
+const form = reactive({ url: '', name: '', username: '', password: '' })
 const busy = ref(false)
 const error = ref('')
 
@@ -29,26 +36,26 @@ const builtin = computed(() => !!props.registry?.builtin)
 
 watch(visible, (open) => {
   if (!open) return
-  url.value = props.registry?.url ?? ''
-  name.value = props.registry?.name ?? ''
-  username.value = props.registry?.username ?? ''
-  password.value = ''
+  form.url = props.registry?.url ?? ''
+  form.name = props.registry?.name ?? ''
+  form.username = props.registry?.username ?? ''
+  form.password = ''
   error.value = ''
 })
 
 async function submit() {
   if (busy.value) return
-  if (!url.value.trim()) {
+  if (!form.url.trim()) {
     error.value = '仓库地址不能为空'
     return
   }
   busy.value = true
   error.value = ''
   const input = {
-    url: url.value.trim(),
-    name: name.value.trim(),
-    username: username.value.trim(),
-    password: password.value,
+    url: form.url.trim(),
+    name: form.name.trim(),
+    username: form.username.trim(),
+    password: form.password,
   }
   try {
     const saved = props.registry
@@ -56,7 +63,7 @@ async function submit() {
       : await createDockerRegistry(input)
     toast.success(editing.value ? '仓库已保存' : `已添加仓库 ${saved.url}`)
     visible.value = false
-    password.value = ''
+    form.password = ''
     emit('saved', saved)
   } catch (e) {
     error.value = describeRegistryError(e)
@@ -67,77 +74,63 @@ async function submit() {
 </script>
 
 <template>
-  <!-- Esc and the close icon go through Arco's own cancel, which closes a
-       v-model:visible dialog by itself; on-before-cancel is what keeps a save
-       in flight open (mask-closable only stops the mask). -->
   <UiModal
     v-model:visible="visible"
     :title="title"
     :width="600"
-    :footer="false"
-    :mask-closable="!busy"
-    :on-before-cancel="() => !busy"
+    :busy="busy"
   >
-    <UiAlert type="info" title="地址只写主机">
-      只填 <code>host[:port]</code>，可带 <code>https://</code> 前缀；路径、查询串和空格会被拒绝。
-      密码只写不读，保存后不再回显。
-    </UiAlert>
-    <UiAlert v-if="error" type="error" title="保存失败">{{ error }}</UiAlert>
+    <UiForm :model="form" layout="vertical">
+      <UiAlert type="info" title="地址只写主机">
+        只填 <code>host[:port]</code>，可带 <code>https://</code> 前缀；路径、查询串和空格会被拒绝。
+        密码只写不读，保存后不再回显。
+      </UiAlert>
+      <UiAlert v-if="error" type="error" title="保存失败" role="alert">{{ error }}</UiAlert>
 
-    <label class="field">
-      <span>仓库地址</span>
-      <UiInput
-        v-model="url"
-        :disabled="busy || builtin"
-        placeholder="registry.example.com:5000"
-        autocomplete="off"
-      />
-      <span v-if="builtin" class="hint">
-        <UiTag size="small">内置</UiTag> Docker Hub 的地址不可修改，但可以保存凭据。
-      </span>
-    </label>
-    <label class="field">
-      <span>显示名（可选）</span>
-      <UiInput v-model="name" :disabled="busy" placeholder="团队仓库" />
-    </label>
-    <label class="field">
-      <span>用户名</span>
-      <UiInput v-model="username" :disabled="busy" autocomplete="off" />
-    </label>
-    <label class="field">
-      <span>密码 / Token</span>
-      <UiInput
-        v-model="password"
-        type="password"
-        autocomplete="new-password"
-        :disabled="busy"
-        :placeholder="editing && registry?.has_password ? '留空表示不修改' : '写入后不再回显'"
-      />
-    </label>
+      <UiFormItem
+        label="仓库地址"
+        :extra="builtin ? '内置 Docker Hub 的地址不可修改，但可以保存凭据。' : ''"
+      >
+        <UiInput
+          v-model="form.url"
+          :disabled="busy || builtin"
+          placeholder="registry.example.com:5000"
+          autocomplete="off"
+        />
+        <span v-if="builtin" class="hint">
+          <UiTag size="small">内置</UiTag>
+        </span>
+      </UiFormItem>
+      <UiFormItem label="显示名（可选）">
+        <UiInput v-model="form.name" :disabled="busy" placeholder="团队仓库" />
+      </UiFormItem>
+      <UiFormItem label="用户名">
+        <UiInput v-model="form.username" :disabled="busy" autocomplete="off" />
+      </UiFormItem>
+      <UiFormItem label="密码 / Token">
+        <UiInputPassword
+          v-model="form.password"
+          autocomplete="new-password"
+          :disabled="busy"
+          :placeholder="editing && registry?.has_password ? '留空表示不修改' : '写入后不再回显'"
+        />
+      </UiFormItem>
+    </UiForm>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="!url.trim()" @click="submit">
-        保存
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="!form.url.trim()" @click="submit">
+          保存
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 
 <style scoped>
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-  margin-top: var(--sp-12);
-}
-
-.field > span:first-child {
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
 .hint {
+  margin-top: var(--sp-4);
   color: var(--color-text-3);
   font-size: var(--fs-hint);
 }
@@ -146,6 +139,5 @@ async function submit() {
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-24);
 }
 </style>

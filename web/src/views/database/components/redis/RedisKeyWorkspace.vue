@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import type { RedisStatus } from '../../../../api/redis'
 import {
+  UiAlert,
   UiButton,
   UiCard,
   UiIcon,
@@ -22,8 +23,14 @@ import RedisKeyTable from './RedisKeyTable.vue'
 import { useRedisKeyspace } from './useRedisKeyspace'
 
 const props = withDefaults(
-  defineProps<{ status: RedisStatus | null; active?: boolean; conn?: string }>(),
-  { active: true, conn: '' },
+  defineProps<{
+    status: RedisStatus | null
+    active?: boolean
+    conn?: string
+    /** The service status is only usable for writes once it is confirmed ok. */
+    serviceReady?: boolean
+  }>(),
+  { active: true, conn: '', serviceReady: true },
 )
 const emit = defineEmits<{ (e: 'changed'): void; (e: 'db', db: number): void }>()
 
@@ -80,30 +87,35 @@ const bulkOptions = [
   { label: '批量设置有效期', value: 'expire' },
 ]
 const bulkKeyNames = computed(() => selectedKeys.value.map(String))
-const bulkReady = computed(() => bulkKeyNames.value.length > 0 && !!bulkAction.value)
+const bulkReady = computed(
+  () => props.serviceReady && bulkKeyNames.value.length > 0 && !!bulkAction.value,
+)
 
 watch(selectedDB, (db) => emit('db', db), { immediate: true })
 
 function openCreate() {
+  if (!props.serviceReady) return
   keyDialogMode.value = 'create'
   editingKey.value = ''
   keyDialogOpen.value = true
 }
 
 function openEdit(key: string) {
+  if (!props.serviceReady) return
   keyDialogMode.value = 'edit'
   editingKey.value = key
   keyDialogOpen.value = true
 }
 
 function openDelete(key: string) {
+  if (!props.serviceReady) return
   deleteKeys.value = [key]
   deleteBulk.value = false
   deleteOpen.value = true
 }
 
 function onBulk() {
-  if (!bulkReady.value) return
+  if (!props.serviceReady || !bulkReady.value) return
   if (bulkAction.value === 'delete') {
     deleteKeys.value = [...bulkKeyNames.value]
     deleteBulk.value = true
@@ -148,6 +160,12 @@ defineExpose({ reload, refreshFromStart, openCreate })
       </UiButton>
     </div>
 
+    <UiAlert v-if="!serviceReady" type="warning">
+      Redis 状态未确认或不可用，写操作已禁用。
+    </UiAlert>
+    <UiAlert v-if="scanError && keys.length" type="warning" title="刷新 keyspace 失败">
+      {{ scanError }}
+    </UiAlert>
     <UiCard class="keyspace-card" fill>
       <RedisKeyTable
         v-model:selected-keys="selectedKeys"
@@ -155,6 +173,7 @@ defineExpose({ reload, refreshFromStart, openCreate })
         :loading="scanLoading"
         :scan-error="scanError"
         :filtered="filtered"
+        :can-write="serviceReady"
         @open="openKey"
         @edit="openEdit"
         @delete="openDelete"
@@ -170,6 +189,7 @@ defineExpose({ reload, refreshFromStart, openCreate })
               placeholder="请选择批量操作"
               class="bulk-select"
               aria-label="批量操作"
+              :disabled="!serviceReady"
             />
             <UiButton size="small" :disabled="!bulkReady" @click="onBulk">执行</UiButton>
             <span v-if="selectedKeys.length" class="hint">
@@ -256,6 +276,7 @@ defineExpose({ reload, refreshFromStart, openCreate })
 .keyspace {
   display: flex;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
@@ -281,7 +302,9 @@ defineExpose({ reload, refreshFromStart, openCreate })
 .keyspace-card {
   display: flex;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
   min-height: 0;
   flex-direction: column;
 }
@@ -319,7 +342,7 @@ defineExpose({ reload, refreshFromStart, openCreate })
 
 @media (max-width: 720px) {
   .keyspace {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
   }
 
   .search-field {

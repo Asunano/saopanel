@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiPopconfirm, UiSelect, reportError, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiFormItem, UiPopconfirm, UiSelect, reportError, toast } from '../../../components/ui'
 import {
   getSiteVersion,
   listSiteVersions,
@@ -117,15 +117,17 @@ watch(() => props.site.version, load)
     </div>
 
     <div class="compare">
-      <div class="row" role="group" aria-labelledby="site-config-compare-label">
-        <span id="site-config-compare-label">与旧版本比较</span>
-        <UiSelect
-          :model-value="selectedVersion"
-          :options="choices"
-          :disabled="loading || choices.length === 0"
-          placeholder="没有可比较的旧版本"
-          @change="choose"
-        />
+      <div class="row">
+        <UiFormItem label="与旧版本比较" class="compare-field">
+          <UiSelect
+            :model-value="selectedVersion"
+            :options="choices"
+            :disabled="loading || choices.length === 0"
+            placeholder="没有可比较的旧版本"
+            aria-label="选择要比较的旧版本"
+            @change="choose"
+          />
+        </UiFormItem>
         <UiButton size="small" :disabled="!selectedVersion" @click="showSelected">查看该版本</UiButton>
         <UiPopconfirm
           content="仅恢复配置字节，不恢复站点行字段；会生成新版本，继续？"
@@ -163,6 +165,10 @@ watch(() => props.site.version, load)
   align-items: center;
   gap: var(--sp-8) var(--sp-16);
   font-size: var(--fs-hint);
+}
+
+.compare-field {
+  margin-bottom: 0;
 }
 
 .compare {

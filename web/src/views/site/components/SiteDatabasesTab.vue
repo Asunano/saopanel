@@ -147,8 +147,16 @@ watch(() => props.site.id, load)
           只会解除站点与 <strong>{{ unbindTarget.database_id }}</strong> 的关联；
           数据库及其中数据全部保留。
         </UiAlert>
-        <UiInput v-model="unbindConfirm" :placeholder="unbindTarget.database_id" />
-        <span class="hint">输入数据库 ID 确认解绑。</span>
+        <div class="field">
+          <label for="site-db-unbind-confirm">输入数据库 ID 确认</label>
+          <UiInput
+            id="site-db-unbind-confirm"
+            v-model="unbindConfirm"
+            :placeholder="unbindTarget.database_id"
+            aria-label="输入数据库 ID 确认解绑"
+          />
+          <span class="hint">输入数据库 ID 确认解绑。</span>
+        </div>
       </div>
       <div class="actions">
         <UiButton @click="unbindTarget = null">取消</UiButton>
@@ -206,10 +214,20 @@ watch(() => props.site.id, load)
   font-size: var(--fs-hint);
 }
 
-.form {
+.form,
+.field {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
+}
+
+.field {
+  gap: var(--sp-4);
+}
+
+.field label {
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
 }
 
 .actions {

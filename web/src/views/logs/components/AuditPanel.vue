@@ -64,6 +64,7 @@ const mobileColumns = [
   { title: '操作', dataIndex: 'id', slotName: 'actions', width: 72 },
 ]
 const columns = computed(() => (narrow.value ? mobileColumns : desktopColumns))
+const filtered = computed(() => event.value.trim() !== '' || actor.value.trim() !== '')
 const scroll = computed(() => ({ x: '100%', minWidth: narrow.value ? 360 : 900 }))
 
 const archiveSummary = computed(() => {
@@ -117,6 +118,7 @@ function search() {
 }
 
 function changeSize(sizeNext: number) {
+  if (sizeNext === size.value) return
   size.value = sizeNext
   page.value = 1
   void load(1)
@@ -156,12 +158,12 @@ onMounted(() => load(1))
   <Toolbar aria-label="审计筛选">
     <template #start>
       <div class="range-wrap" role="group" aria-label="时间范围">
-        <UiSelect v-model="range" :options="rangeOptions" />
+        <UiSelect v-model="range" :options="rangeOptions" aria-label="审计时间范围" />
       </div>
     </template>
     <template #context>
-      <UiInput v-model="event" class="filter-input" placeholder="事件，如 security.ssh_harden" allow-clear @press-enter="search" />
-      <UiInput v-model="actor" class="filter-input" placeholder="操作者（admin）" allow-clear @press-enter="search" />
+      <UiInput v-model="event" class="filter-input" placeholder="事件，如 security.ssh_harden" aria-label="事件筛选" allow-clear @press-enter="search" />
+      <UiInput v-model="actor" class="filter-input" placeholder="操作者（admin）" aria-label="操作者筛选" allow-clear @press-enter="search" />
     </template>
     <template #end>
       <span class="hint">库内保留 {{ retention }} 天 · {{ archiveSummary }}</span>
@@ -169,7 +171,7 @@ onMounted(() => load(1))
     </template>
   </Toolbar>
 
-  <UiAlert v-if="error" type="error" title="审计查询失败">
+  <UiAlert v-if="error && items.length" type="error" title="审计查询失败">
     {{ error }}
     <template #action><UiButton size="small" @click="load()">重试</UiButton></template>
   </UiAlert>
@@ -205,9 +207,10 @@ onMounted(() => load(1))
       </template>
       <template #empty>
         <EmptyState
-          title="这段时间没有审计记录"
-          reason="登录、审批、安全写操作和 AI 工具调用都会写入哈希链。"
-          next="调整时间范围或清除事件/操作者筛选后再试。"
+          :kind="error ? 'error' : filtered ? 'filtered' : 'empty'"
+          :title="error ? '审计查询失败' : filtered ? '没有匹配的审计记录' : '这段时间没有审计记录'"
+          :reason="error || (filtered ? '当前事件或操作者筛选下没有记录。' : '登录、审批、安全写操作和 AI 工具调用都会写入哈希链。')"
+          :next="error ? '检查日志服务后重试，或调整时间范围。' : filtered ? '清除事件/操作者筛选后再试。' : '调整时间范围或清除事件/操作者筛选后再试。'"
         />
       </template>
     </UiTable>

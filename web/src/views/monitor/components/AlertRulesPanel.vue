@@ -2,16 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import type { NodeView } from '../../../api'
 import {
-  createRule,
-  deleteRule,
-  describeMonitorError,
-  getMonitorOverview,
-  listChannels,
-  listRules,
-  updateRule,
-  type AlertRule,
-  type AlertRuleInput,
-  type NotificationChannel,
+  createRule, deleteRule, describeMonitorError, getMonitorOverview,
+  listChannels, listRules, updateRule,
+  type AlertRule, type AlertRuleInput, type NotificationChannel,
 } from '../../../api/monitor'
 import {
   EmptyState,
@@ -33,6 +26,7 @@ import {
 import AlertRuleModal from './AlertRuleModal.vue'
 import { useNarrow } from '../../../composables/useNarrow'
 import { metricLabels, operatorLabels, severityLabels } from '../labels'
+import { clampPage, pageSlice } from '../pagination'
 
 const props = defineProps<{ refreshKey: number }>()
 // Three roots, so fallthrough attributes need an explicit target (see UiCard).
@@ -44,6 +38,7 @@ const query = ref('')
 const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 const modalOpen = ref(false)
 const editing = ref<AlertRule | null>(null)
@@ -87,9 +82,11 @@ const filteredRules = computed(() => {
       .some((value) => String(value).toLowerCase().includes(needle)),
   )
 })
-const pagedRules = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredRules.value.slice(start, start + pageSize.value)
+const safePage = computed(() => clampPage(page.value, filteredRules.value.length, pageSize.value))
+const pagedRules = computed(() => pageSlice(filteredRules.value, page.value, pageSize.value))
+
+watch(safePage, (next) => {
+  if (page.value !== next) page.value = next
 })
 
 function severityTone(value: string): StatusTone {
@@ -123,6 +120,7 @@ function act(rule: AlertRule, key: string) {
 
 async function load() {
   loading.value = !rules.value.length
+  refreshing.value = true
   try {
     const [ruleList, overview, channelList] = await Promise.all([
       listRules(),
@@ -137,6 +135,7 @@ async function load() {
     error.value = describeMonitorError(e)
   } finally {
     loading.value = false
+    refreshing.value = false
   }
 }
 
@@ -210,7 +209,7 @@ watch(() => props.refreshKey, load)
     <Toolbar>
       <template #start>
         <UiButton type="primary" size="small" @click="openCreate">新建规则</UiButton>
-        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
+        <UiButton size="small" :loading="loading || refreshing" @click="load">刷新</UiButton>
       </template>
       <template #context>
         <span class="hint">{{ filteredRules.length }} 条规则 · 条件持续满足后才触发</span>
@@ -234,7 +233,7 @@ watch(() => props.refreshKey, load)
         :pagination="false"
         :scroll="scroll"
         row-key="id"
-        :loading="loading"
+        :loading="loading || refreshing"
         stripe
       >
         <template #name="{ record }">
@@ -279,7 +278,7 @@ watch(() => props.refreshKey, load)
     <TableFooter
       :total="filteredRules.length"
       :shown="pagedRules.length"
-      :page="page"
+      :page="safePage"
       :page-size="pageSize"
       :page-sizes="[10, 20, 50]"
       @page-change="page = $event"

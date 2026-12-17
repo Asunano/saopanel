@@ -14,6 +14,7 @@ import {
 import { describeApiError } from '../../../errors'
 import {
   EmptyState,
+  UiAlert,
   UiButton,
   UiCard,
   UiIcon,
@@ -47,7 +48,21 @@ const currentDB = ref(0)
 let statusToken = 0
 let connToken = 0
 
-const statusOk = computed(() => !!status.value && !statusError.value)
+// Three explicit states: loading/unknown is never painted as an error while
+// a request is still in flight or the connection is being switched.
+type RedisState = 'loading' | 'ok' | 'error'
+const statusState = computed<RedisState>(() => {
+  if (statusLoading.value) return 'loading'
+  if (statusError.value) return 'error'
+  return status.value ? 'ok' : 'loading'
+})
+const serviceReady = computed(() => statusState.value === 'ok')
+const statusText = computed(
+  () => ({ loading: '状态: 检查中…', ok: '状态: 正常', error: '状态: 异常' })[statusState.value],
+)
+const statusLabel = computed(
+  () => ({ loading: 'Redis 状态检查中', ok: 'Redis 状态正常', error: 'Redis 状态异常' })[statusState.value],
+)
 const serverOptions = computed(() => [
   { label: '本地服务器', value: '' },
   ...connections.value.map((c) => ({
@@ -102,6 +117,7 @@ async function refreshAll() {
 }
 
 function openCreateKey() {
+  if (!serviceReady.value) return
   workspace.value?.openCreate()
 }
 
@@ -154,10 +170,19 @@ defineExpose({ refresh: refreshAll, reloadStatus: loadStatus })
         <div class="topbar-start">
           <strong class="brand">Redis</strong>
           <span class="hint">{{ `v${status?.version || '—'}` }}</span>
-          <UiButton type="primary" size="small" @click="openCreateKey">添加Key</UiButton>
+          <UiButton
+            type="primary"
+            size="small"
+            :disabled="!serviceReady"
+            @click="openCreateKey"
+          >
+            添加Key
+          </UiButton>
           <UiButton size="small" @click="remoteOpen = true">远程数据库</UiButton>
           <UiButton size="small" @click="backupsOpen = true">备份列表</UiButton>
-          <UiButton size="small" @click="flushOpen = true">清空数据库</UiButton>
+          <UiButton size="small" :disabled="!serviceReady" @click="flushOpen = true">
+            清空数据库
+          </UiButton>
           <UiButton
             size="small"
             :loading="refreshing || statusLoading"
@@ -177,14 +202,15 @@ defineExpose({ refresh: refreshAll, reloadStatus: loadStatus })
           />
           <span
             class="status-dot"
-            :class="statusOk ? 'is-ok' : statusError ? 'is-bad' : 'is-idle'"
-            aria-hidden="true"
+            :class="`is-${statusState}`"
+            :aria-label="statusLabel"
+            role="status"
           />
           <span
             class="status-text"
-            :class="statusOk ? 'is-ok' : statusError ? 'is-bad' : ''"
+            :class="`is-${statusState}`"
           >
-            {{ statusOk ? '状态: 正常' : '状态: 异常' }}
+            {{ statusText }}
           </span>
         </div>
       </div>
@@ -196,6 +222,7 @@ defineExpose({ refresh: refreshAll, reloadStatus: loadStatus })
         :status="status"
         :active="active"
         :conn="selectedConn"
+        :service-ready="serviceReady"
         @changed="onKeysChanged"
         @db="currentDB = $event"
       />
@@ -207,8 +234,23 @@ defineExpose({ refresh: refreshAll, reloadStatus: loadStatus })
       :width="900"
       @cancel="statusOpen = false"
     >
-      <UiSkeleton v-if="statusLoading && !status" :animation="true" />
-      <RedisStatusCard v-else-if="status" :status="status" />
+      <UiSkeleton v-if="!status && statusState === 'loading'" :animation="true" />
+      <EmptyState
+        v-else-if="!status && statusState === 'error'"
+        kind="error"
+        title="读取 Redis 状态失败"
+        :reason="statusError"
+        next="确认 Redis 已安装并运行、所选连接可访问后重试。"
+        cta="重试"
+        :busy="statusLoading"
+        @action="loadStatus(true)"
+      />
+      <template v-else-if="status">
+        <UiAlert v-if="statusError" type="error" title="刷新 Redis 状态失败">
+          {{ statusError }}
+        </UiAlert>
+        <RedisStatusCard :status="status" />
+      </template>
       <EmptyState
         v-else
         kind="empty"
@@ -224,7 +266,11 @@ defineExpose({ refresh: refreshAll, reloadStatus: loadStatus })
       </template>
     </UiModal>
 
-    <RedisBackupsDialog v-model:visible="backupsOpen" :conn="selectedConn" />
+    <RedisBackupsDialog
+      v-model:visible="backupsOpen"
+      :conn="selectedConn"
+      :service-ready="serviceReady"
+    />
     <RedisRemoteDialog
       v-model:visible="remoteOpen"
       :selected="selectedConn"

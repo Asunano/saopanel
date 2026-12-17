@@ -4,7 +4,7 @@
 // browser-local note. The parent owns the Docker calls and reloads.
 import { computed, ref, watch } from 'vue'
 import type { DockerComposeProject } from '../../../api/docker'
-import { UiButton, UiCard, UiInput, UiTag } from '../../../components/ui'
+import { UiButton, UiCard, UiInput, UiPopconfirm, UiTag } from '../../../components/ui'
 import { formatUnix } from '../format'
 import { loadComposeNote, saveComposeNote } from '../composeSelection'
 import ComposeActions from './ComposeActions.vue'
@@ -66,15 +66,19 @@ function persistNote() {
       <div class="head-actions">
         <ComposeActions :project="project" :disabled="applyBusy" @changed="emit('changed')" />
         <div class="row">
-          <UiButton
+          <UiPopconfirm
             v-if="project.panel_managed"
-            size="small"
-            :loading="applyBusy"
-            :disabled="applyBusy"
-            @click="emit('apply')"
+            content="按存储的 compose 文件执行 up -d：重建有变化的服务并启动，已有容器数据保留。确认应用？"
+            @ok="emit('apply')"
           >
-            应用文件（启动）
-          </UiButton>
+            <UiButton
+              size="small"
+              :loading="applyBusy"
+              :disabled="applyBusy"
+            >
+              应用文件（启动）
+            </UiButton>
+          </UiPopconfirm>
           <UiButton v-if="project.panel_managed" size="small" @click="emit('logs')">日志</UiButton>
           <UiButton
             v-if="project.panel_managed"

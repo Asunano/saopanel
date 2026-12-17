@@ -33,3 +33,5 @@ build/
 .dsh-vision-toolkit/
 web/.tmp*/
 web/.tsc.log
+
+.agent-teams/

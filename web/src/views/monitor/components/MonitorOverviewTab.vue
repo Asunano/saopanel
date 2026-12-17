@@ -176,21 +176,26 @@ watch(selectedID, () => void loadHistory())
       <UiAlert v-if="error" type="error" title="监控概览读取失败">
         {{ error }}
         <template #action>
-          <UiButton size="small" @click="refresh">重试</UiButton>
+          <UiButton size="small" :loading="refreshing" @click="refresh">重试</UiButton>
         </template>
       </UiAlert>
+
+      <div class="overview-bar">
+        <span v-if="refreshedAt" class="hint">更新于 {{ refreshedAt }}</span>
+        <UiButton size="small" :loading="refreshing" @click="refresh">刷新</UiButton>
+      </div>
 
       <UiCard>
         <UiDescriptions :data="summary" :column="{ xs: 2, sm: 2, md: 3, lg: 3, xl: 6, xxl: 6 }" />
       </UiCard>
 
-      <div v-if="nodes.length" role="region" aria-label="'节点'">
+      <div v-if="nodes.length" role="region" aria-label="节点">
         <UiTable
           class="node-table"
           :data="nodes"
           :columns="nodeColumns"
           :pagination="false"
-          :loading="loading"
+          :loading="loading || refreshing"
           :scroll="{ x: 560 }"
           :row-class="nodeRowClass"
           row-key="id"
@@ -198,7 +203,12 @@ watch(selectedID, () => void loadHistory())
           @row-click="selectedID = $event.id"
         >
           <template #name="{ record }">
-            <button type="button" class="node-pick" @click.stop="selectedID = record.id">
+            <button
+              type="button"
+              class="node-pick"
+              :aria-pressed="record.id === selected?.id"
+              @click.stop="selectedID = record.id"
+            >
               <strong>{{ record.name }}</strong>
             </button>
           </template>
@@ -221,7 +231,7 @@ watch(selectedID, () => void loadHistory())
       </UiCard>
 
       <UiCard v-if="selected" class="snapshot-card" title="节点快照">
-        <SnapshotMetrics :node="selected" :loading="loading" />
+        <SnapshotMetrics :node="selected" :loading="loading || refreshing" />
       </UiCard>
 
       <ChartCard
@@ -270,6 +280,14 @@ watch(selectedID, () => void loadHistory())
   min-height: 0;
   align-items: center;
   justify-content: center;
+}
+
+.overview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-8);
 }
 
 .node-table {

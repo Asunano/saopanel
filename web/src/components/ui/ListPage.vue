@@ -82,7 +82,7 @@ const emit = defineEmits<{
 // checkboxes working for a selectable list that never binds the model.
 const rowSelection = computed(() =>
   props.selectable
-    ? { type: 'checkbox' as const, showCheckedAll: true, selectedKeys: props.selectedKeys }
+    ? { type: 'checkbox' as const, showCheckedAll: true, selectedRowKeys: props.selectedKeys }
     : undefined,
 )
 

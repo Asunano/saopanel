@@ -3,12 +3,13 @@
 // so the operator reads a list of questions instead of a grid of boxes. The
 // runtime is a normal row in this form, not a modal tab strip: the reference
 // dialog has no top tabs, and a select keeps the decision next to its fields.
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import {
   UiButton,
   UiCard,
   UiCollapse,
   UiCollapseItem,
+  UiFormItem,
   UiInput,
   UiSelect,
   UiTag,
@@ -35,6 +36,9 @@ const props = withDefaults(
   { confDir: '' },
 )
 const emit = defineEmits<{ (e: 'id-input'): void }>()
+
+const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+const fieldId = (name: string) => `site-form-${uid}-${name}`
 
 // Arco's collapse reports the open items as a list of keys, so the advanced block is `['advanced']`
 // while it is open. The watch below opens it for the same reason it did before: a field the operator
@@ -75,14 +79,15 @@ function onIdInput(value: string) {
 
 <template>
   <div class="site-form">
-    <label class="form-row">
-      <span class="row-label">
+    <div class="form-row">
+      <label class="row-label" :for="fieldId('domains')">
         域名
         <span class="required">必填</span>
         <span class="field-meta">{{ domainCount }}/16</span>
-      </span>
+      </label>
       <span class="row-control">
         <UiTextarea
+          :id="fieldId('domains')"
           :model-value="model.domainsText"
           :error="!!errors.domains"
           :auto-size="{ minRows: 3, maxRows: 6 }"
@@ -93,37 +98,40 @@ function onIdInput(value: string) {
         <span class="hint">每行一个域名；第一个作为主域名。支持逗号或空格分隔。</span>
         <span v-if="errors.domains" class="field-error">{{ errors.domains }}</span>
       </span>
-    </label>
+    </div>
 
-    <label class="form-row">
-      <span class="row-label">备注</span>
+    <div class="form-row">
+      <label class="row-label" :for="fieldId('name')">备注</label>
       <span class="row-control">
         <UiInput
+          :id="fieldId('name')"
           :model-value="model.name"
           placeholder="留空则使用站点标识"
+          aria-label="备注"
           @update:model-value="update('name', $event)"
         />
         <span class="hint">用于列表中辨识，不影响域名访问。</span>
       </span>
-    </label>
+    </div>
 
-    <label class="form-row">
-      <span class="row-label">运行环境</span>
-      <span class="row-control" role="group" aria-label="运行环境">
+    <UiFormItem label="运行环境" class="form-row runtime-row">
+      <div class="row-control">
         <UiSelect
           :model-value="model.runtime"
           :options="runtimeOptions"
+          aria-label="运行环境"
           @update:model-value="(v) => chooseRuntime(String(v))"
         />
         <span class="hint">{{ runtimeHint }}</span>
-      </span>
-    </label>
+      </div>
+    </UiFormItem>
 
     <div class="form-row">
-      <span class="row-label">根目录</span>
+      <label class="row-label" :for="fieldId('root')">根目录</label>
       <div class="row-control">
         <div class="row-inline">
           <UiInput
+            :id="fieldId('root')"
             :model-value="model.root"
             class="row-input"
             :error="!!errors.root"
@@ -154,13 +162,14 @@ function onIdInput(value: string) {
 
     <slot name="database" />
 
-    <label v-if="model.runtime === 'php'" class="form-row">
-      <span class="row-label">
+    <div v-if="model.runtime === 'php'" class="form-row">
+      <label class="row-label" :for="fieldId('php-version')">
         PHP 版本
         <span class="required">必填</span>
-      </span>
+      </label>
       <span class="row-control">
         <UiInput
+          :id="fieldId('php-version')"
           :model-value="model.phpVersion"
           :error="!!errors.phpVersion"
           placeholder="8.3"
@@ -170,15 +179,16 @@ function onIdInput(value: string) {
         <span class="hint">需先在应用商店安装对应 PHP-FPM。</span>
         <span v-if="errors.phpVersion" class="field-error">{{ errors.phpVersion }}</span>
       </span>
-    </label>
+    </div>
 
-    <label v-if="model.runtime === 'proxy'" class="form-row">
-      <span class="row-label">
+    <div v-if="model.runtime === 'proxy'" class="form-row">
+      <label class="row-label" :for="fieldId('upstream')">
         上游地址
         <span class="required">必填</span>
-      </span>
+      </label>
       <span class="row-control">
         <UiInput
+          :id="fieldId('upstream')"
           :model-value="model.upstream"
           :error="!!errors.upstream"
           placeholder="127.0.0.1:9000 或 unix:/run/app.sock"
@@ -188,7 +198,7 @@ function onIdInput(value: string) {
         <span class="hint">只接受 host:port 或 unix:/path；是否响应可在创建后探测。</span>
         <span v-if="errors.upstream" class="field-error">{{ errors.upstream }}</span>
       </span>
-    </label>
+    </div>
 
     <UiCard class="advanced" flush>
       <!-- The advanced block is a disclosure. Arco's collapse replaces the native details element:
@@ -211,13 +221,14 @@ function onIdInput(value: string) {
             </UiTag>
           </template>
           <div class="advanced-grid">
-            <label class="form-row">
-              <span class="row-label">
+            <div class="form-row">
+              <label class="row-label" :for="fieldId('id')">
                 站点标识
                 <span v-if="isEdit" class="field-meta">已锁定</span>
-              </span>
+              </label>
               <span class="row-control">
                 <UiInput
+                  :id="fieldId('id')"
                   :model-value="model.id"
                   :disabled="isEdit"
                   :error="!!errors.id"
@@ -228,11 +239,12 @@ function onIdInput(value: string) {
                 <span class="hint">作为配置文件名；编辑已有站点时不可修改。</span>
                 <span v-if="errors.id" class="field-error">{{ errors.id }}</span>
               </span>
-            </label>
-            <label class="form-row">
-              <span class="row-label">分类</span>
+            </div>
+            <div class="form-row">
+              <label class="row-label" :for="fieldId('category')">分类</label>
               <span class="row-control">
                 <UiInput
+                  :id="fieldId('category')"
                   :model-value="model.category"
                   placeholder="默认分类"
                   :max-length="64"
@@ -240,11 +252,12 @@ function onIdInput(value: string) {
                 />
                 <span class="hint">用于按业务类型归组，最多 64 个字符。</span>
               </span>
-            </label>
-            <label class="form-row">
-              <span class="row-label">模板版本</span>
+            </div>
+            <div class="form-row">
+              <label class="row-label" :for="fieldId('template-version')">模板版本</label>
               <span class="row-control">
                 <UiInput
+                  :id="fieldId('template-version')"
                   type="number"
                   :input-attrs="{ min: 1 }"
                   :model-value="model.templateVersion"
@@ -256,7 +269,7 @@ function onIdInput(value: string) {
                   {{ errors.templateVersion }}
                 </span>
               </span>
-            </label>
+            </div>
             <div class="form-row">
               <span class="row-label">配置目录</span>
               <div class="row-control">
@@ -272,118 +285,28 @@ function onIdInput(value: string) {
 </template>
 
 <style scoped>
-.site-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-16);
-}
-
-/* Label column, field column. The 120px rail is the same width on every row so
-   the eye can skip the labels instead of re-reading them. */
-.form-row {
-  display: grid;
-  grid-template-columns: var(--size-120) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--sp-4) var(--sp-16);
-}
-
-.row-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
-  padding-top: var(--sp-4);
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-}
-
-.row-control {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.row-inline {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.row-input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.required {
-  color: rgb(var(--danger-6));
-}
-
-.field-meta {
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-}
-
-.hint,
-.field-error {
-  font-size: var(--fs-hint);
-}
-
-.hint {
-  color: var(--color-text-3);
-}
-
-.field-error {
-  color: rgb(var(--danger-6));
-}
-
-/* The disclosure is Arco's collapse; its surface is the Arco card around it. */
-.advanced-head {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.advanced-title {
-  font-size: var(--fs-body);
-}
-
-.advanced-hint {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-3);
-  font-size: var(--fs-hint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.advanced-grid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-12);
-}
-
-.advanced code {
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  overflow-wrap: anywhere;
-}
-
+.site-form { display: flex; flex-direction: column; gap: var(--sp-16); }
+/* Label column, field column. The 120px rail is the same width on every row. */
+.form-row { display: grid; grid-template-columns: var(--size-120) minmax(0, 1fr); align-items: start; gap: var(--sp-4) var(--sp-16); }
+.row-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); padding-top: var(--sp-4); color: var(--color-text-2); font-size: var(--fs-hint); }
+.runtime-row { grid-template-columns: var(--size-120) minmax(0, 1fr); }
+.runtime-row :deep(label) { color: var(--color-text-2); font-size: var(--fs-hint); font-weight: normal; }
+.row-control { display: flex; min-width: 0; flex-direction: column; gap: var(--sp-4); }
+.row-inline { display: flex; min-width: 0; align-items: center; gap: var(--sp-8); }
+.row-input { flex: 1 1 auto; min-width: 0; }
+.required { color: rgb(var(--danger-6)); }
+.field-meta { color: var(--color-text-3); font-size: var(--fs-hint); }
+.hint, .field-error { font-size: var(--fs-hint); }
+.hint { color: var(--color-text-3); }
+.field-error { color: rgb(var(--danger-6)); }
+.advanced-head { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--sp-8); }
+.advanced-title { font-size: var(--fs-body); }
+.advanced-hint { min-width: 0; overflow: hidden; color: var(--color-text-3); font-size: var(--fs-hint); text-overflow: ellipsis; white-space: nowrap; }
+.advanced-grid { display: flex; flex-direction: column; gap: var(--sp-12); padding: var(--sp-12); }
+.advanced code { color: var(--color-text-2); font-size: var(--fs-hint); overflow-wrap: anywhere; }
 @media (max-width: 640px) {
-  .form-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .row-label {
-    padding-top: 0;
-  }
-
-  .advanced-hint {
-    display: none;
-  }
+  .form-row { grid-template-columns: minmax(0, 1fr); }
+  .row-label { padding-top: 0; }
+  .advanced-hint { display: none; }
 }
 </style>

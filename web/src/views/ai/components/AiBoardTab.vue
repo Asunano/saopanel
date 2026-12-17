@@ -143,7 +143,7 @@ onMounted(load)
         </div>
         <p class="hint column-hint">{{ column.hint }}</p>
 
-        <UiCard v-for="doc in column.items" :key="doc.id" class="doc-card" hoverable>
+        <UiCard v-for="doc in column.items" :key="doc.id" class="doc-card" hoverable flush>
           <button type="button" class="doc" @click="selected = doc">
             <span class="doc-title">{{ doc.title }}</span>
             <span class="doc-goal">{{ doc.goal || '未填写目标' }}</span>

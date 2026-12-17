@@ -46,7 +46,7 @@ function reset() {
 }
 
 async function submit() {
-  if (!valid.value) return
+  if (!valid.value || busy.value) return
   busy.value = true
   try {
     await setServerUserPassword(
@@ -87,6 +87,7 @@ watch(
     :title="`修改密码 · ${user.name}${user.host ? `@${user.host}` : ''}`"
     :width="520"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <template v-if="done">

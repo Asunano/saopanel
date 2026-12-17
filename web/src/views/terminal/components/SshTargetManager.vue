@@ -3,6 +3,7 @@
 // form is a child component; this one never holds a password or private key.
 import { ref, watch } from 'vue'
 import {
+  EmptyState,
   UiAlert,
   UiButton,
   UiEmpty,
@@ -33,12 +34,14 @@ const emit = defineEmits<{
 const targets = ref<SshTarget[]>([])
 const loading = ref(false)
 const error = ref('')
+const probeError = ref('')
 const formOpen = ref(false)
 const editing = ref<SshTarget | null>(null)
 const probeOpen = ref(false)
 const probing = ref(false)
 const probe = ref<SshProbe | null>(null)
 const probeTarget = ref<SshTarget | null>(null)
+let loadToken = 0
 
 // A target is one row: name, the address it dials, its two states and the
 // three actions. Density is the library's own `size`, not a row skin.
@@ -50,14 +53,18 @@ const columns = [
 ]
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
   error.value = ''
   try {
-    targets.value = await listSshTargets()
+    const result = await listSshTargets()
+    if (token !== loadToken) return
+    targets.value = result
   } catch (e) {
+    if (token !== loadToken) return
     error.value = describeApiError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -88,7 +95,9 @@ async function remove(target: SshTarget) {
 
 async function runProbe(target: SshTarget) {
   probeTarget.value = target
+  probe.value = null
   probing.value = true
+  probeError.value = ''
   error.value = ''
   try {
     probe.value = await probeSshTarget(target.id)
@@ -101,16 +110,16 @@ async function runProbe(target: SshTarget) {
 }
 
 async function confirmProbe() {
-  if (!probe.value || !probeTarget.value) return
+  if (!probe.value || !probeTarget.value || probing.value) return
   probing.value = true
-  error.value = ''
+  probeError.value = ''
   try {
     await confirmSshHostKey(probeTarget.value.id, probe.value.fingerprint)
     toast.success('主机密钥已确认')
     probeOpen.value = false
     await afterSave()
   } catch (e) {
-    error.value = describeApiError(e)
+    probeError.value = describeApiError(e)
   } finally {
     probing.value = false
   }
@@ -136,7 +145,7 @@ function close() {
     :mask-closable="false"
     @cancel="close"
   >
-    <UiAlert v-if="error" type="error" title="SSH 目标操作失败">
+    <UiAlert v-if="error && targets.length" type="error" title="读取 SSH 目标失败">
       {{ error }}
     </UiAlert>
 
@@ -176,18 +185,38 @@ function close() {
       </template>
       <template #actions="{ record }">
         <div class="row-actions">
-          <UiButton size="small" :loading="probing" @click="runProbe(record)">
+          <UiButton
+            size="small"
+            :loading="probing"
+            :aria-label="`${record.host_fingerprint ? '重新探测' : '探测并确认'} SSH 目标 ${record.name}`"
+            @click="runProbe(record)"
+          >
             {{ record.host_fingerprint ? '重新探测' : '探测并确认' }}
           </UiButton>
-          <UiButton size="small" @click="openEdit(record)">编辑</UiButton>
+          <UiButton size="small" :aria-label="`编辑 SSH 目标 ${record.name}`" @click="openEdit(record)">
+            编辑
+          </UiButton>
           <UiPopconfirm content="删除该 SSH 目标并断开它的会话？" @ok="remove(record)">
-            <UiButton size="small" status="danger">删除</UiButton>
+            <UiButton size="small" status="danger" :aria-label="`删除 SSH 目标 ${record.name}`">
+              删除
+            </UiButton>
           </UiPopconfirm>
         </div>
       </template>
       <template #empty>
         <!-- A bare "正在读取…" named nothing: the placeholder is the table's own shape. -->
         <UiSkeleton v-if="loading" :animation="true" />
+        <EmptyState
+          v-else-if="error"
+          kind="error"
+          title="读取 SSH 目标失败"
+          :reason="error"
+          next="确认节点在线与管理员权限后重试。"
+        >
+          <template #actions>
+            <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+          </template>
+        </EmptyState>
         <UiEmpty v-else description="还没有外部 SSH 目标" />
       </template>
     </UiTable>
@@ -206,7 +235,13 @@ function close() {
     @saved="afterSave"
   />
 
-  <UiModal v-model:visible="probeOpen" title="确认主机密钥" :width="520" :mask-closable="false">
+  <UiModal
+    v-model:visible="probeOpen"
+    title="确认主机密钥"
+    :width="520"
+    :mask-closable="false"
+    :busy="probing"
+  >
     <p class="hint">
       请与服务器管理员核对下面的 SHA256 指纹。确认后该密钥会被固定，之后不匹配的连接会被拒绝。
     </p>
@@ -214,8 +249,8 @@ function close() {
       {{ probeTarget.user }}@{{ probe?.host }}:{{ probe?.port }}
     </p>
     <p v-if="probe" class="fingerprint">{{ probe.fingerprint }}</p>
-    <UiAlert v-if="error" type="error" title="确认失败">
-      {{ error }}
+    <UiAlert v-if="probeError" type="error" title="探测或确认失败">
+      {{ probeError }}
     </UiAlert>
     <template #footer>
       <div class="actions">

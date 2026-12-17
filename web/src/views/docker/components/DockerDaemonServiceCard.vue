@@ -7,7 +7,9 @@
 //
 // It is the 服务状态 row of the settings card, so it brings no card of its own:
 // the row, the advanced panel and the alerts are the row's content, and the
-// settings page supplies the card around them.
+// settings page supplies the card around them. Start/stop/restart are ordinary
+// service verbs, so they confirm through the lightweight popconfirm; the wire
+// still carries the fixed phrase the agent binds to the approval hash.
 import { computed, ref } from 'vue'
 import {
   describeDockerError,
@@ -19,8 +21,8 @@ import {
   SettingsRow,
   UiAlert,
   UiButton,
+  UiPopconfirm,
   UiTag,
-  UiTypedConfirm,
 } from '../../../components/ui'
 
 const props = withDefaults(
@@ -32,25 +34,21 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ (e: 'changed'): void; (e: 'refresh'): void }>()
 
+type ServiceAction = 'start' | 'stop' | 'restart'
+
 const advanced = ref(false)
-const pending = ref<'start' | 'stop' | 'restart' | null>(null)
-const confirmVisible = ref(false)
+const pending = ref<ServiceAction | null>(null)
 const busy = ref(false)
 const error = ref('')
 const result = ref<DockerServiceResult | null>(null)
 
-const phrase = computed(() => {
-  switch (pending.value) {
-    case 'start':
-      return 'START DOCKER'
-    case 'stop':
-      return 'STOP DOCKER'
-    case 'restart':
-      return 'RESTART DOCKER'
-    default:
-      return ''
-  }
-})
+const PHRASES: Record<ServiceAction, string> = {
+  start: 'START DOCKER',
+  stop: 'STOP DOCKER',
+  restart: 'RESTART DOCKER',
+}
+
+const phrase = computed(() => (pending.value ? PHRASES[pending.value] : ''))
 
 const actionTitle = computed(() => {
   switch (pending.value) {
@@ -65,18 +63,20 @@ const actionTitle = computed(() => {
   }
 })
 
-const description = computed(() => {
+function describe(action: ServiceAction): string {
   const count = props.runningContainers
   const impact =
     count > 0
       ? `当前有 ${count} 个运行中的容器。未启用 live-restore 时，停止守护进程会停止全部容器；重启后只有 restart=always/unless-stopped 的容器会自动回来。`
       : '未启用 live-restore 时，停止守护进程会停止全部容器；重启后只有设置了重启策略的容器会自动回来。'
-  if (pending.value === 'stop') return `${impact} 停止后需要再点“启动 Docker”恢复。`
-  if (pending.value === 'restart') return `${impact} 重启不会删除容器，但服务会短暂中断。`
-  return '启动守护进程。若 Docker 尚未安装，请先在 Docker 主机面板完成安装。'
-})
+  if (action === 'stop') return `${impact} 停止后需要再点“启动 Docker”恢复。确认停止？`
+  if (action === 'restart') return `${impact} 重启不会删除容器，但服务会短暂中断。确认重启？`
+  return '启动守护进程。若 Docker 尚未安装，请先在 Docker 主机面板完成安装。确认启动？'
+}
 
-const state = computed(() => props.host?.service_state || (props.host?.daemon_running ? 'running' : 'stopped'))
+const state = computed(
+  () => props.host?.service_state || (props.host?.daemon_running ? 'running' : 'stopped'),
+)
 const canControl = computed(() => props.host?.can_control !== false && !!props.host?.service_managed)
 const stateLabel = computed(() => {
   if (!props.host?.installed && state.value !== 'running') return '未安装'
@@ -91,19 +91,14 @@ const showExtras = computed(
   () => advanced.value || !canControl.value || !!error.value || !!result.value,
 )
 
-function ask(action: 'start' | 'stop' | 'restart') {
-  error.value = ''
+async function run(action: ServiceAction) {
+  if (busy.value) return
   pending.value = action
-  confirmVisible.value = true
-}
-
-async function submit(_typed: string) {
-  if (!pending.value) return
   busy.value = true
   error.value = ''
+  result.value = null
   try {
-    result.value = await hostService(pending.value, phrase.value)
-    confirmVisible.value = false
+    result.value = await hostService(action, PHRASES[action])
     emit('changed')
   } catch (e) {
     error.value = describeDockerError(e)
@@ -123,9 +118,20 @@ async function submit(_typed: string) {
     <p class="note">通过宿主机的 init 系统控制 Docker 守护进程。</p>
     <template #status>
       <div class="actions">
-        <UiButton v-if="state !== 'running'" size="small" type="primary" :disabled="!canControl" @click="ask('start')">
-          启动 Docker
-        </UiButton>
+        <UiPopconfirm
+          v-if="state !== 'running'"
+          :content="describe('start')"
+          @ok="run('start')"
+        >
+          <UiButton
+            size="small"
+            type="primary"
+            :disabled="!canControl"
+            :loading="busy && pending === 'start'"
+          >
+            启动 Docker
+          </UiButton>
+        </UiPopconfirm>
         <UiButton
           size="small"
           :disabled="!canControl"
@@ -146,12 +152,25 @@ async function submit(_typed: string) {
         restart=always/unless-stopped 的容器会自动恢复。建议在维护窗口执行。
       </UiAlert>
       <div class="actions">
-        <UiButton size="small" status="danger" :disabled="!canControl" @click="ask('stop')">
-          停止 Docker
-        </UiButton>
-        <UiButton size="small" :disabled="!canControl" @click="ask('restart')">
-          重启 Docker
-        </UiButton>
+        <UiPopconfirm :content="describe('stop')" @ok="run('stop')">
+          <UiButton
+            size="small"
+            status="danger"
+            :disabled="!canControl"
+            :loading="busy && pending === 'stop'"
+          >
+            停止 Docker
+          </UiButton>
+        </UiPopconfirm>
+        <UiPopconfirm :content="describe('restart')" @ok="run('restart')">
+          <UiButton
+            size="small"
+            :disabled="!canControl"
+            :loading="busy && pending === 'restart'"
+          >
+            重启 Docker
+          </UiButton>
+        </UiPopconfirm>
       </div>
     </div>
 
@@ -160,7 +179,7 @@ async function submit(_typed: string) {
       <code>systemctl start docker</code>（或对应的 init 命令），然后点「重新检查」。
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="服务操作失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="服务操作失败" role="alert">{{ error }}</UiAlert>
 
     <UiAlert v-if="result" type="info" :title="`${actionTitle}结果`">
       <p>
@@ -173,18 +192,6 @@ async function submit(_typed: string) {
       <pre v-if="result.output" class="output">{{ result.output }}</pre>
     </UiAlert>
   </div>
-
-  <UiTypedConfirm
-    v-model:visible="confirmVisible"
-    :title="actionTitle"
-    :expected="phrase"
-    :description="description"
-    :confirm-label="pending === 'start' ? '启动' : pending === 'stop' ? '停止' : '重启'"
-    danger
-    :busy="busy"
-    :error="error"
-    @confirm="submit"
-  />
 </template>
 
 <style scoped>

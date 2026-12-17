@@ -49,6 +49,8 @@ const columns = computed(() => [
       <div class="head">
         <span class="hint">{{ rows.length }} 组</span>
         <UiButton size="small" :disabled="!canAdd" :title="canAdd ? '' : addReason" @click="emit('add')">添加转发</UiButton>
+        <span v-if="!canAdd && addReason" class="hint" role="status">{{ addReason }}</span>
+        <span v-if="!canWrite && writeReason" class="hint" role="status">{{ writeReason }}</span>
       </div>
     </template>
     <p class="hint lead">
@@ -94,6 +96,7 @@ const columns = computed(() => [
         >
           删除
         </UiButton>
+        <span v-if="!record.canDelete" class="cell-sub warn">无法从后端注释解析出 16 hex 规则 ID</span>
       </template>
     </UiTable>
   </UiCard>
@@ -121,6 +124,10 @@ const columns = computed(() => [
 .note {
   display: block;
   overflow-wrap: anywhere;
+}
+
+.warn {
+  color: rgb(var(--warning-6));
 }
 
 .hint {

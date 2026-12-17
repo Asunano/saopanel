@@ -124,8 +124,8 @@ test('a sentence that says what is being read is the tip of a spin', () => {
     ['src/views/docker/components/ContainerLogsModal.vue', 'tip="正在读取日志…"'],
     ['src/views/docker/components/DockerAccessSettings.vue', 'tip="正在读取面板配置…"'],
     ['src/views/logs/components/LogSummaryPanel.vue', 'tip="正在读取访问摘要…"'],
-    ['src/views/redis/components/RedisKeyDetail.vue', 'tip="正在读取 key 详情…"'],
-    ['src/views/redis/components/RedisKeyWorkspace.vue', 'tip="正在扫描 keyspace…"'],
+    ['src/views/database/components/redis/RedisKeyDetail.vue', 'tip="正在读取 key 详情…"'],
+    ['src/views/database/components/redis/RedisKeyTable.vue', 'tip="正在扫描 keyspace…"'],
     ['src/views/settings/components/UpdateDialog.vue', 'tip="正在读取更新状态…"'],
     ['src/views/site/components/SiteDatabaseFields.vue', 'tip="正在读取可写数据库服务器…"'],
     ['src/views/system/components/AppServiceList.vue', 'tip="正在读取应用状态…"'],
@@ -189,7 +189,9 @@ test('the two forms without a model now hand a-form one', () => {
     ['src/views/monitor/components/ChannelModal.vue', 'const form = reactive({ name, url, enabled })'],
   ]) {
     const source = read(file)
-    assert.match(source, /<UiForm :model="form" layout="vertical">/, file)
+    assert.match(source, /<UiForm\b[^>]*:model="form"[^>]*layout="vertical"/, file)
+    assert.match(source, /<UiForm\b[^>]*:rules="rules"/, file)
+    assert.match(source, /<UiFormItem\b[^>]*field="/, file)
     // The object holds the same refs the fields bind to, so nothing else moves.
     assert.ok(source.includes(form), `${file} must build ${form}`)
     assert.doesNotMatch(source, /<UiForm layout="vertical">/, file)

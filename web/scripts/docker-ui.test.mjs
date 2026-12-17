@@ -463,8 +463,12 @@ export function request() { throw new Error('not used') }
 
 test('typed confirmation is required and forwarded to every destructive API', () => {
   const confirm = read('src/views/docker/components/DockerConfirmModal.vue')
-  assert.match(confirm, /typed\.value\.trim\(\) === props\.expected/)
+  assert.match(confirm, /const expected = computed\(\(\) => props\.expected\.trim\(\)\)/)
+  assert.match(confirm, /typed\.value\.trim\(\) === expected\.value/)
   assert.match(confirm, /:disabled="!ready"/)
+  assert.match(confirm, /:busy="busy"/)
+  assert.doesNotMatch(confirm, /<label/)
+  assert.match(confirm, /<template #footer>/)
   assert.match(
     confirm,
     /emit\('confirm', force\.value, typed\.value\.trim\(\), removeVolumes\.value\)/,
@@ -490,8 +494,9 @@ test('typed confirmation is required and forwarded to every destructive API', ()
   // still equal that exact reference (the first tag by default), and that same
   // string travels in both the path and ?confirm=.
   assert.match(rows, /removeTarget\.value = reference\.value/)
-  assert.match(rows, /:disabled="!removeTarget \|\| typed\.trim\(\) !== removeTarget"/)
-  assert.match(rows, /removeDockerImage\(target, typed\.value\.trim\(\), force\.value\)/)
+  assert.match(rows, /:expected="removeTarget"/)
+  assert.match(rows, /typedValue\.trim\(\) !== target/)
+  assert.match(rows, /removeDockerImage\(target, typedValue\.trim\(\), force\)/)
   // Prune confirmations now live in the shared bulk-cleanup entry, and its
   // trigger moved to the tab strip's cleanup menu.
   assert.match(prune, /expected="PRUNE"/)
@@ -502,8 +507,13 @@ test('typed confirmation is required and forwarded to every destructive API', ()
   // typed confirmation for up/down and the two stack-replacing verbs.
   const composeActions = read('src/views/docker/components/ComposeActions.vue')
   assert.match(composeActions, /:expected="project\.name"/)
-  assert.match(composeActions, /composeAction\(props\.project\.name, confirmKind\.value, typed\)/)
+  assert.match(composeActions, /composeAction\(props\.project\.name, kind, props\.project\.name\)/)
   assert.match(composeActions, /rebuildComposeProject\(props\.project\.name, typed\)/)
+  // up/down/restart are ordinary actions: lightweight popconfirms, not the
+  // typed gate; the wire still carries the project as its confirm token.
+  assert.match(composeActions, /<UiPopconfirm[\s\S]*?启动项目（up）/)
+  assert.match(composeActions, /<UiPopconfirm[\s\S]*?停止项目（down）/)
+  assert.match(composeActions, /<UiPopconfirm[\s\S]*?重启/)
 })
 
 test('compose start/stop maps to the v1 up/down verbs and rejects anything else', async () => {
@@ -1031,9 +1041,9 @@ test('host install uses the mirror saved in Settings without a manual refresh', 
   assert.match(settings, /emit\('mirrors-saved', config\)/)
 
   const mirror = read('src/views/docker/components/DockerMirrorSettings.vue')
-  assert.match(mirror, /const RESTART_CONFIRM = '重启 Docker'/)
+  assert.match(mirror, /UiPopconfirm/)
+  assert.doesNotMatch(mirror, /UiTypedConfirm/)
   assert.match(mirror, /emit\('saved', config\)/)
-  assert.match(mirror, /:expected="RESTART_CONFIRM"/)
   assert.match(mirror, /保存会重启 Docker/)
   // A malformed daemon.json still disables the write instead of letting the
   // operator trigger a predictable failure.
@@ -1175,7 +1185,7 @@ test('misc daily UX: status policy, blank names, push timer, keep-data default',
   assert.match(api, /body: JSON\.stringify\(\{ confirm, keep_data: keepData \}\)/)
 })
 
-test('docker daemon service card uses the host service route with typed phrases', () => {
+test('docker daemon service card uses the host service route with fixed phrases and a lightweight confirm', () => {
   const api = read('src/api/docker.ts')
   const card = read('src/views/docker/components/DockerDaemonServiceCard.vue')
   const settings = read('src/views/docker/components/DockerSettingsTab.vue')
@@ -1189,7 +1199,8 @@ test('docker daemon service card uses the host service route with typed phrases'
   assert.match(card, /'STOP DOCKER'/)
   assert.match(card, /'RESTART DOCKER'/)
   assert.match(card, /hostService\(/)
-  assert.match(card, /UiTypedConfirm/)
+  assert.match(card, /UiPopconfirm/)
+  assert.doesNotMatch(card, /UiTypedConfirm/)
   assert.match(card, /live-restore/)
   // The service card is the first settings row, before the mirror card.
   assert.match(settings, /DockerDaemonServiceCard/)
@@ -1214,10 +1225,12 @@ test('registry catalogue keeps passwords write-only and feeds the push form', ()
   assert.match(api, /method: 'PUT'/)
   assert.match(api, /method: 'DELETE'/)
   assert.match(api, /has_password/)
-  // The editor's password input is a password field and is never bound to a
-  // list record.
-  assert.match(modal, /type="password"/)
+  // The editor's password input uses the shared password wrapper and is never
+  // bound to a list record.
+  assert.match(modal, /<UiInputPassword/)
   assert.match(modal, /autocomplete="new-password"/)
+  assert.match(modal, /<UiForm/)
+  assert.match(modal, /<UiFormItem/)
   assert.match(modal, /留空表示不修改/)
   assert.doesNotMatch(modal, /v-model="registry\??\.password"/)
   assert.match(tab, /已保存密码/)
@@ -1413,8 +1426,10 @@ test('docker settings are label/value rows and keep the typed restart gate', () 
   for (const label of ['加速URL', '私有仓库', 'HTTP proxy', 'HTTPS proxy', 'no_proxy']) {
     assert.match(mirror, new RegExp(`label="${label}"`))
   }
-  assert.match(mirror, /RESTART_CONFIRM = '重启 Docker'/)
-  assert.match(mirror, /UiTypedConfirm/)
+  assert.match(mirror, /UiPopconfirm/)
+  assert.doesNotMatch(mirror, /UiTypedConfirm/)
+  assert.doesNotMatch(service, /UiTypedConfirm/)
+  assert.match(service, /UiPopconfirm/)
   assert.match(service, /'START DOCKER'/)
   assert.match(service, /'STOP DOCKER'/)
   assert.match(service, /'RESTART DOCKER'/)
@@ -2398,8 +2413,12 @@ test('P12 restore form gates on conflicts and carries port and ownership options
   assert.match(form, /label: '跳过已存在的卷（保留原数据）', value: 'skip'/)
   assert.match(form, /const startAfter = ref\(false\)/)
   assert.match(form, /typed\.value\.trim\(\) === target\.value/)
-  assert.match(form, /:disabled="!ready"/)
-  assert.match(form, /用这些设置重新上传并恢复/)
+  assert.match(form, /const ready = computed/)
+  assert.match(form, /defineExpose\(\{ ready, submit, retryOptions, currentOptions \}\)/)
+  const imports = read('src/views/docker/components/BackupImportModal.vue')
+  assert.match(imports, /@click="formRef\?\.submit\(\)"/)
+  assert.match(imports, /:disabled="!restoreReady \|\| busy"/)
+  assert.match(imports, /用这些设置重新上传并恢复/)
 
   // Conflicts become options: port rewrites, ownership, and a hard gate.
   assert.match(form, /v-model:drafts="drafts"/)
@@ -3357,8 +3376,9 @@ test('a multi-tag image lets the operator choose the tag to delete', () => {
   assert.match(rows, /v-if="tagOptions\.length > 1"/)
   assert.match(rows, /@change="\(v\) => chooseRemoveTarget\(String\(v\)\)"/)
   assert.match(rows, /removeTarget\.value = reference\.value/)
-  assert.match(rows, /removeDockerImage\(target, typed\.value\.trim\(\), force\.value\)/)
-  assert.match(rows, /:disabled="!removeTarget \|\| typed\.trim\(\) !== removeTarget"/)
+  assert.match(rows, /removeDockerImage\(target, typedValue\.trim\(\), force\)/)
+  assert.match(rows, /:expected="removeTarget"/)
+  assert.match(rows, /typedValue\.trim\(\) !== target/)
 })
 
 test('async progress and log panes are announced and keyboard reachable', () => {

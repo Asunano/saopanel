@@ -178,15 +178,14 @@ onBeforeUnmount(() => {
     v-model:visible="visible"
     title="构建镜像"
     :width="720"
-    :footer="false"
-    :mask-closable="false"
-    :on-before-cancel="() => !busy"
+    :busy="busy"
+    @cancel="!busy && (visible = false)"
   >
     <UiAlert type="info" title="上传构建上下文">
       选择构建目录的 <code>.tar.gz</code>（包含 Dockerfile）；agent 解压到面板目录后执行
       <code>docker build</code>。上下文上限 512 MiB / 5000 个条目。
     </UiAlert>
-    <UiAlert v-if="error" type="error" title="构建失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="构建失败" role="alert">{{ error }}</UiAlert>
 
     <template v-if="!progress">
       <label class="field">
@@ -213,12 +212,6 @@ onBeforeUnmount(() => {
           <UiButton size="small" @click="cancelUpload">取消上传</UiButton>
         </div>
       </div>
-      <div class="actions">
-        <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
-        <UiButton type="primary" :loading="busy" :disabled="!canStart" @click="submit">
-          开始构建
-        </UiButton>
-      </div>
     </template>
 
     <template v-else>
@@ -228,13 +221,22 @@ onBeforeUnmount(() => {
         <UiTag v-else-if="progress.failed" size="small" color="red">失败</UiTag>
         <UiTag v-else-if="progress.canceled" size="small" color="orange">已取消</UiTag>
         <UiTag v-else size="small" color="arcoblue">构建中</UiTag>
-        <div class="bar-actions">
-          <UiButton v-if="running" size="small" @click="cancel">取消构建</UiButton>
-          <UiButton v-else size="small" @click="visible = false">关闭</UiButton>
-        </div>
       </div>
       <pre class="log" tabindex="0">{{ progress.output || '等待构建输出…' }}</pre>
       <p v-if="progress.image_id" class="hint mono">image {{ progress.image_id }}</p>
+    </template>
+
+    <template #footer>
+      <div v-if="!progress" class="actions">
+        <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="!canStart" @click="submit">
+          开始构建
+        </UiButton>
+      </div>
+      <div v-else class="actions">
+        <UiButton v-if="running" size="small" @click="cancel">取消构建</UiButton>
+        <UiButton v-else size="small" @click="visible = false">关闭</UiButton>
+      </div>
     </template>
   </UiModal>
 </template>

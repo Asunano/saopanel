@@ -22,7 +22,6 @@ function choose(id: string) {
     :visible="visible"
     title="编排模板"
     :width="720"
-    :footer="false"
     @cancel="emit('update:visible', false)"
   >
     <p class="hint">
@@ -44,9 +43,11 @@ function choose(id: string) {
         <span class="hint">{{ item.description }}</span>
       </button>
     </div>
-    <div class="actions">
-      <UiButton @click="emit('update:visible', false)">关闭</UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton @click="emit('update:visible', false)">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

@@ -284,11 +284,10 @@ watch(
     v-model:visible="createVisible"
     title="创建存储卷"
     :width="520"
-    :mask-closable="false"
-    :on-before-cancel="() => !createBusy"
+    :busy="createBusy"
     @cancel="!createBusy && (createVisible = false)"
   >
-    <UiAlert v-if="createError" type="error" title="创建失败">{{ createError }}</UiAlert>
+    <UiAlert v-if="createError" type="error" title="创建失败" role="alert">{{ createError }}</UiAlert>
     <label class="field">
       <span>存储卷名称</span>
       <UiInput

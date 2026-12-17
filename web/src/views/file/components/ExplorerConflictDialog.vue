@@ -4,18 +4,19 @@
 // each name the same way.
 import { UiAlert, UiButton, UiModal } from '../../../components/ui'
 
-defineProps<{ names: string[]; busy?: boolean }>()
+const props = defineProps<{ names: string[]; busy?: boolean }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ (e: 'choose', value: 'overwrite' | 'skip' | 'rename' | 'cancel'): void }>()
 
 function choose(value: 'overwrite' | 'skip' | 'rename' | 'cancel') {
+  if (props.busy) return
   emit('choose', value)
   if (value === 'cancel') visible.value = false
 }
 </script>
 
 <template>
-  <UiModal :visible="visible" title="目标已存在" :width="560" :footer="false" @cancel="choose('cancel')">
+  <UiModal :visible="visible" title="目标已存在" :width="560" :footer="false" :busy="busy" @cancel="choose('cancel')">
     <UiAlert type="warning" title="粘贴会与已有项目重名">
       已存在 {{ names.length }} 项。选择对全部冲突项生效的处理方式。
     </UiAlert>
@@ -24,10 +25,10 @@ function choose(value: 'overwrite' | 'skip' | 'rename' | 'cancel') {
       <li v-if="names.length > 12" class="hint">还有 {{ names.length - 12 }} 项…</li>
     </ul>
     <div class="actions">
-      <UiButton :loading="busy" @click="choose('cancel')">取消</UiButton>
-      <UiButton :loading="busy" @click="choose('skip')">跳过</UiButton>
-      <UiButton :loading="busy" @click="choose('rename')">保留两者</UiButton>
-      <UiButton type="primary" :loading="busy" @click="choose('overwrite')">覆盖</UiButton>
+      <UiButton :disabled="busy" :loading="busy" @click="choose('cancel')">取消</UiButton>
+      <UiButton :disabled="busy" :loading="busy" @click="choose('skip')">跳过</UiButton>
+      <UiButton :disabled="busy" :loading="busy" @click="choose('rename')">保留两者</UiButton>
+      <UiButton type="primary" :disabled="busy" :loading="busy" @click="choose('overwrite')">覆盖</UiButton>
     </div>
   </UiModal>
 </template>

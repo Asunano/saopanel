@@ -2,8 +2,9 @@
 // Import one project bundle. The state machine lives in useBundleImport; this
 // file is the dialog: file picker, upload progress with cancel, the password
 // prompt for an encrypted archive, the manifest/conflict preview, and the
-// restore answer.
-import { ref, watch } from 'vue'
+// restore answer. The wizard's decisions stay in the footer so a long manifest
+// or restore form never pushes them out of reach.
+import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
@@ -45,6 +46,18 @@ const {
 } = useBundleImport({ onRestored: () => emit('restored') })
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const formRef = ref<InstanceType<typeof BackupRestoreForm> | null>(null)
+const restoreReady = ref(false)
+const showRestore = computed(
+  () =>
+    !!manifest.value &&
+    (phase.value === 'ready' || phase.value === 'restoring' || phase.value === 'conflict'),
+)
+const stepLabel = computed(() => {
+  if (phase.value === 'password') return '第 2 步 · 解包密码'
+  if (showRestore.value || phase.value === 'done') return '第 3 步 · 确认并恢复'
+  return '第 1 步 · 选择并校验归档'
+})
 
 watch(visible, (open) => {
   if (!open) {
@@ -53,6 +66,7 @@ watch(visible, (open) => {
   }
   // A validated session survives a close (looking at the project list must not
   // cost the upload); a finished or failed one starts clean.
+  restoreReady.value = false
   const keep =
     phase.value === 'password' || phase.value === 'ready' || phase.value === 'conflict'
   if (!keep) reset()
@@ -76,16 +90,19 @@ function submitRestore(opts: BundleRestoreOptions) {
     :visible="visible"
     title="导入项目包"
     :width="720"
-    :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="!busy && (visible = false)"
   >
+    <header class="step-head">
+      <UiTag size="small" color="arcoblue">{{ stepLabel }}</UiTag>
+    </header>
+
     <UiAlert type="info" title="从项目备份包恢复">
       归档先分片上传到节点暂存目录，由节点校验（格式、SHA256、条目、磁盘余量）后才允许恢复。
       恢复不会拉取镜像，也不会覆盖已存在的项目目录、卷或 bind。
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="操作失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="操作失败" role="alert">{{ error }}</UiAlert>
 
     <div class="file-line">
       <span class="hint">
@@ -118,65 +135,119 @@ function submitRestore(opts: BundleRestoreOptions) {
       正在恢复（同步调用，无进度流）；失败会回滚本次新建的目录和卷。
     </p>
 
-    <div v-if="phase === 'password'" class="password">
-      <UiAlert type="warning" title="这个备份包已加密">{{ passwordError }}</UiAlert>
-      <UiInputPassword
-        v-model="password"
-        placeholder="归档密码"
-        :disabled="busy"
-        aria-label="归档密码"
-        @keyup.enter="submitPassword"
-      />
-      <p class="hint">
-        密码只在 complete 请求里提交一次，不写入清单、不进日志。密码错误时节点保留已上传的字节，
-        重新输入即可，不必重新上传。
-      </p>
-      <div class="actions">
-        <UiButton type="primary" :loading="busy" :disabled="!password" @click="submitPassword">
-          校验密码
-        </UiButton>
+    <section v-if="phase === 'password'" class="wizard-step" aria-labelledby="backup-password-title">
+      <header class="step-head">
+        <h3 id="backup-password-title">输入归档密码</h3>
+      </header>
+      <div class="password">
+        <UiAlert type="warning" title="这个备份包已加密" role="alert">{{ passwordError }}</UiAlert>
+        <UiInputPassword
+          v-model="password"
+          placeholder="归档密码"
+          :disabled="busy"
+          aria-label="归档密码"
+          @keyup.enter="submitPassword"
+        />
+        <p class="hint">
+          密码只在 complete 请求里提交一次，不写入清单、不进日志。密码错误时节点保留已上传的字节，
+          重新输入即可，不必重新上传。
+        </p>
       </div>
-    </div>
+    </section>
 
-    <template
-      v-if="manifest && (phase === 'ready' || phase === 'restoring' || phase === 'conflict')"
-    >
+    <section v-if="manifest && showRestore" class="wizard-step" aria-labelledby="backup-restore-title">
+      <header class="step-head">
+        <h3 id="backup-restore-title">确认归档内容与恢复设置</h3>
+      </header>
       <BackupManifestPreview :manifest="manifest" />
       <BackupRestoreForm
+        ref="formRef"
         :manifest="manifest"
         :conflicts="conflicts"
         :published="result?.published_ports ?? []"
         :applied="pending?.portOverrides ?? []"
         :busy="busy"
         :retry="phase === 'conflict'"
+        @ready="restoreReady = $event"
         @restore="submitRestore"
         @retry="retry"
       />
-    </template>
+    </section>
 
     <!-- A refused preflight still records a result; only a finished or rolled
          back attempt may be summarised here. -->
-    <BackupRestoreResult v-if="result && outcome !== 'refused'" :result="result" />
+    <section v-if="result" class="wizard-step" aria-labelledby="backup-result-title">
+      <header v-if="outcome !== 'refused'" class="step-head">
+        <h3 id="backup-result-title">恢复结果</h3>
+      </header>
+      <BackupRestoreResult v-if="result && outcome !== 'refused'" :result="result" />
+    </section>
 
-    <div class="actions footer">
-      <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
-      <input
-        ref="fileInput"
-        class="visually-hidden"
-        type="file"
-        tabindex="-1"
-        accept=".tar.gz,.tgz,.enc,application/gzip,application/octet-stream"
-        :disabled="busy"
-        @change="pick"
-      />
-      <UiButton :disabled="busy" @click="fileInput?.click()">
-        {{ phase === 'idle' ? '选择备份包' : '换一个文件' }}
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions footer">
+        <UiButton v-if="phase === 'password'" type="primary" :loading="busy" :disabled="!password" @click="submitPassword">
+          校验密码
+        </UiButton>
+        <UiButton
+          v-if="showRestore && phase === 'conflict'"
+          size="small"
+          :disabled="busy"
+          @click="formRef?.retryOptions()"
+        >
+          用这些设置重新上传并恢复
+        </UiButton>
+        <UiButton
+          v-if="showRestore"
+          type="primary"
+          :loading="busy"
+          :disabled="!restoreReady || busy"
+          @click="formRef?.submit()"
+        >
+          {{ busy ? '恢复中…' : '开始恢复' }}
+        </UiButton>
+        <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
+        <input
+          ref="fileInput"
+          class="visually-hidden"
+          type="file"
+          tabindex="-1"
+          accept=".tar.gz,.tgz,.enc,application/gzip,application/octet-stream"
+          :disabled="busy"
+          @change="pick"
+        />
+        <UiButton :disabled="busy" @click="fileInput?.click()">
+          {{ phase === 'idle' ? '选择备份包' : '换一个文件' }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 
 <style scoped>
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.step-head h3 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.wizard-step {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-8);
+  margin-top: var(--sp-16);
+  padding-top: var(--sp-12);
+  border-top: 1px solid var(--color-border-1);
+}
+
 .file-line {
   display: flex;
   flex-wrap: wrap;
@@ -203,7 +274,6 @@ function submitRestore(opts: BundleRestoreOptions) {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
-  margin-top: var(--sp-12);
 }
 
 .actions {
@@ -212,10 +282,6 @@ function submitRestore(opts: BundleRestoreOptions) {
   align-items: center;
   justify-content: flex-end;
   gap: var(--sp-8);
-}
-
-.footer {
-  margin-top: var(--sp-16);
 }
 
 .hint {

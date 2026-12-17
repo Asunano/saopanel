@@ -1004,3 +1004,104 @@ export function persistBackend(selected?: string): string {
   const backend = backendKey(selected ?? '')
   return FIREWALL_BACKENDS.includes(backend) ? backend : ''
 }
+
+// ---- form rules -----------------------------------------------------------
+//
+// The P13 dialogs show validation errors beside the field they belong to. The
+// rules reuse the same pure parsers as the preview, so the inline error and the
+// submit block cannot disagree.
+
+export interface FirewallFieldRule {
+  required?: boolean
+  message?: string
+  validator?: (value: unknown, callback: (error?: string) => void) => void
+}
+
+const ruleText = (value: unknown): string =>
+  typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value)
+
+function fieldRule(check: (value: unknown) => string): FirewallFieldRule {
+  return { validator: (value, callback) => callback(check(value) || undefined) }
+}
+
+function ruleSourcesProblem(draft: FirewallRuleDraft, raw: string): string {
+  for (const source of [...new Set(splitList(raw))]) {
+    if (source.toLowerCase() === 'any') return '来源不能使用 any；留空表示任意地址'
+    const normalized = normalizeSource(source)
+    if (!normalized.family) return `来源 ${source} 不是合法的 IPv4/IPv6 地址或 CIDR`
+    if (draft.family === 'ipv4' && normalized.family !== 'ipv4') {
+      return `来源 ${source} 是 IPv6，与地址族 IPv4 不匹配`
+    }
+    if (draft.family === 'ipv6' && normalized.family !== 'ipv6') {
+      return `来源 ${source} 是 IPv4，与地址族 IPv6 不匹配`
+    }
+  }
+  return ''
+}
+
+/** ruleFormRules drives UiForm validation for the firewall rule dialog. */
+export function ruleFormRules(draft: FirewallRuleDraft): Record<string, FirewallFieldRule[]> {
+  return {
+    backend: [{ required: true, message: '请选择后端' }],
+    protocol: [{ required: true, message: '请选择协议' }],
+    action: [{ required: true, message: '请选择策略' }],
+    direction: [{ required: true, message: '请选择方向' }],
+    family: [{ required: true, message: '请选择地址族' }],
+    ports: [
+      fieldRule((value) => {
+        const ports = ruleText(value)
+        if (draft.protocol === 'icmp' || draft.protocol === 'all') {
+          return blank(ports) ? '' : 'ICMP / 全部协议不接受端口；请清空端口字段'
+        }
+        return parsePorts(ports).error
+      }),
+    ],
+    sources: [fieldRule((value) => ruleSourcesProblem(draft, ruleText(value)))],
+    note: [fieldRule((value) => noteError(ruleText(value)))],
+  }
+}
+
+function forwardDestinationProblem(value: unknown): string {
+  const raw = ruleText(value).trim()
+  if (!raw) return '请输入目标 IP'
+  if (raw.includes('/')) return '目标 IP 必须是单个地址，不能是 CIDR'
+  const destination = normalizeSource(raw)
+  if (!destination.family) return '目标 IP 不是合法的 IPv4/IPv6 地址'
+  return ''
+}
+
+/** forwardFormRules drives UiForm validation for the DNAT dialog. */
+export function forwardFormRules(draft: FirewallForwardDraft): Record<string, FirewallFieldRule[]> {
+  return {
+    backend: [{ required: true, message: '请选择后端' }],
+    family: [{ required: true, message: '请选择地址族' }],
+    protocol: [{ required: true, message: '请选择协议' }],
+    public_port: [
+      fieldRule((value) => {
+        const port = Number(ruleText(value))
+        return Number.isInteger(port) && port >= 1 && port <= 65535
+          ? ''
+          : '公网端口必须是 1–65535 的整数'
+      }),
+    ],
+    destination_ip: [
+      fieldRule((value) => {
+        const problem = forwardDestinationProblem(value)
+        if (problem) return problem
+        const destination = normalizeSource(ruleText(value).trim())
+        return draft.family !== destination.family
+          ? `目标 IP 是 ${destination.family}，地址族必须选择 ${destination.family}`
+          : ''
+      }),
+    ],
+    destination_port: [
+      fieldRule((value) => {
+        const port = Number(ruleText(value))
+        return Number.isInteger(port) && port >= 1 && port <= 65535
+          ? ''
+          : '目标端口必须是 1–65535 的整数'
+      }),
+    ],
+    note: [fieldRule((value) => noteError(ruleText(value)))],
+  }
+}

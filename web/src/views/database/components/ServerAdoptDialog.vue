@@ -64,7 +64,7 @@ function close() {
 }
 
 async function submit() {
-  if (!valid.value) return
+  if (!valid.value || busy.value) return
   busy.value = true
   try {
     const server = await adoptDatabaseServer({
@@ -104,6 +104,7 @@ watch(
     title="连接外部数据库"
     :width="580"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <UiAlert type="info">

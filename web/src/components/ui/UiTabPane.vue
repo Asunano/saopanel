@@ -12,7 +12,7 @@
 // matches a tab to its pane with exactly that value.
 import { getCurrentInstance } from 'vue'
 
-const props = defineProps<{
+defineProps<{
   title?: string
   disabled?: boolean
   closable?: boolean
@@ -20,18 +20,25 @@ const props = defineProps<{
 }>()
 
 const instance = getCurrentInstance()
-const paneKey = String(instance?.vnode.key ?? '')
+// Arco compares the pane key against activeKey with `===`, so a numeric key
+// stays a number on the component and only the DOM marker is a string (data
+// attributes have no numeric type). `key` is still the reserved vnode prop:
+// it never reaches props or $attrs, so the pane reads it off its own vnode.
+const rawKey = instance?.vnode.key
+const paneKey: string | number =
+  typeof rawKey === 'string' || typeof rawKey === 'number' ? rawKey : ''
+const marker = String(paneKey)
 
 // A pane without a key would make every tab point at the same id, and Arco
 // would treat them as one; say so instead of failing silently.
-if (!paneKey) {
+if (marker === '') {
   console.warn('[UiTabPane] 缺少 key：Arco 用 key 把页签和面板配对，所有页签都会指向同一个面板。')
 }
 </script>
 
 <template>
   <a-tab-pane
-    v-bind="{ ...$attrs, 'data-ui-tab-key': paneKey }"
+    v-bind="{ ...$attrs, 'data-ui-tab-key': marker }"
     :key="paneKey"
     :title="title"
     :disabled="disabled"
@@ -42,7 +49,7 @@ if (!paneKey) {
          title is plain text: Arco renders a title slot in place of the `title`
          prop, and this span carries the key UiTabs matches the tab by. -->
     <template #title>
-      <span v-bind="{ 'data-ui-tab-key': paneKey } as Record<string, unknown>"><slot name="title">{{ title }}</slot></span>
+      <span v-bind="{ 'data-ui-tab-key': marker } as Record<string, unknown>"><slot name="title">{{ title }}</slot></span>
     </template>
     <slot />
   </a-tab-pane>

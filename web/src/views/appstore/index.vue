@@ -115,9 +115,9 @@ async function refreshSignedIndex() {
     error.value = ''
     toast.success(`索引已刷新，共 ${result.manifest_count} 个应用`)
   } catch (e) {
+    // The notice strip owns this failure inline (with a retry), never a toast.
     indexErrorFromRefresh.value = true
-    indexError.value = describeApiError(e)
-    toast.error('索引刷新失败，继续使用上一份可用缓存')
+    indexError.value = `索引刷新失败，继续使用上一份可用缓存：${describeApiError(e)}`
   } finally {
     refreshing.value = false
   }
@@ -227,12 +227,12 @@ onUnmounted(() => {
           v-model:search="search"
           :counts="counts"
           :shown="filteredApps.length"
-          :disabled="apps.length === 0"
+          :disabled="apps.length === 0" panel-id="appstore-results"
         />
       </div>
 
       <div
-        class="store-content"
+        id="appstore-results" class="store-content" role="tabpanel" aria-label="应用列表"
         :class="{ 'is-empty': !loading && (apps.length === 0 || filteredApps.length === 0) }"
       >
         <UiSkeleton v-if="loading && apps.length === 0" :animation="true" />

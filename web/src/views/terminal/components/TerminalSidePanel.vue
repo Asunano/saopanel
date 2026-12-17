@@ -27,7 +27,7 @@ const tabs = [
       <p class="side-hint">
         顶部“连接目标”可选择本机 root shell、任一 agent 节点或外部 SSH 目标；这里展示当前接入的节点状态。
       </p>
-      <p v-if="nodeState.error" class="side-error">{{ nodeState.error }}</p>
+      <p v-if="nodeState.error && nodeList.length" class="side-error">{{ nodeState.error }}</p>
       <ul v-if="nodeList.length" class="server-list">
         <li v-for="node in nodeList" :key="node.id" class="server-row">
           <div class="server-id">
@@ -39,6 +39,13 @@ const tabs = [
           </UiTag>
         </li>
       </ul>
+      <EmptyState
+        v-else-if="nodeState.error"
+        kind="error"
+        title="读取节点状态失败"
+        :reason="nodeState.error"
+        next="确认节点连接后刷新页面重试。"
+      />
       <EmptyState
         v-else
         title="暂无接入节点"

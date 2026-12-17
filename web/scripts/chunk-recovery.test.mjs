@@ -59,7 +59,7 @@ test('ModuleView turns a failed lazy page into a recovery state, not blank space
   assert.match(view, /pageError\.value = /)
   assert.match(view, /recoverChunkError\(\)/)
   assert.match(view, /<PageShell v-if="pageError">/)
-  assert.match(view, /页面加载失败/)
+  assert.match(view, /页面资源未能加载/)
   assert.match(view, /@click="reloadPage"/)
   assert.match(view, /window\.location\.reload\(\)/)
   // The page branches keep their existing v-else-if chain after the error

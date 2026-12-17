@@ -33,11 +33,19 @@ function sync() {
   panel.setAttribute('aria-labelledby', header.id)
 }
 
+// Interactive content placed in the header (a link, button, input or a
+// focusable extra) handles its own Enter and Space; the header must not
+// swallow those keys.
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable], [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"]'
+
 function onKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
   const target = event.target
   if (!(target instanceof Element) || event.altKey || event.ctrlKey || event.metaKey) return
   const header = target.closest<HTMLElement>('.arco-collapse-item-header')
   if (!header || (event.key !== 'Enter' && event.key !== ' ')) return
+  const child = target.closest(INTERACTIVE)
+  if (child && child !== header) return
   // Space would scroll the page and Enter would reach a form's default button; the click is Arco's own
   // toggle, so a disabled item still does nothing.
   event.preventDefault()

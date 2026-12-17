@@ -75,8 +75,7 @@ function submit() {
     :visible="visible"
     title="拉取镜像"
     :width="600"
-    :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="!busy && (visible = false)"
   >
     <UiAlert type="info" title="从镜像仓库拉取">
@@ -84,7 +83,7 @@ function submit() {
       页面每秒读取一次进度；关闭窗口不会中断拉取，重新打开会接着显示。
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="拉取失败">
+    <UiAlert v-if="error" type="error" title="拉取失败" role="alert">
       {{ error }}
     </UiAlert>
 
@@ -114,15 +113,6 @@ function submit() {
         <span v-if="progress.status" class="mono status">{{ progress.status }}</span>
       </div>
 
-      <div class="actions">
-        <UiButton v-if="running" size="small" :loading="busy" @click="emit('cancel-pull')">
-          取消拉取
-        </UiButton>
-        <template v-else>
-          <UiButton size="small" @click="emit('retry')">重新拉取</UiButton>
-          <UiButton size="small" @click="visible = false">关闭</UiButton>
-        </template>
-      </div>
     </div>
 
     <template v-else>
@@ -137,7 +127,19 @@ function submit() {
         />
       </label>
 
-      <div class="actions">
+    </template>
+
+    <template #footer>
+      <div v-if="progress && (running || progress.done || finished)" class="actions">
+        <UiButton v-if="running" size="small" :loading="busy" @click="emit('cancel-pull')">
+          取消拉取
+        </UiButton>
+        <template v-else>
+          <UiButton size="small" @click="emit('retry')">重新拉取</UiButton>
+          <UiButton size="small" @click="visible = false">关闭</UiButton>
+        </template>
+      </div>
+      <div v-else class="actions">
         <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
         <UiButton
           type="primary"

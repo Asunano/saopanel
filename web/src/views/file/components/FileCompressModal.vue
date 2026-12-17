@@ -39,6 +39,7 @@ function switchFormat(value: unknown) {
 }
 
 function submit() {
+  if (props.busy) return
   const target = dest.value.trim()
   if (!target.startsWith('/')) {
     error.value = '目标必须是绝对路径（以 / 开头）'
@@ -54,7 +55,7 @@ function submit() {
 </script>
 
 <template>
-  <UiModal :visible="visible" title="压缩所选" :width="620" :footer="false" @cancel="visible = false">
+  <UiModal :visible="visible" title="压缩所选" :width="620" :footer="false" :busy="busy" @cancel="visible = false">
     <UiAlert type="info" title="压缩在面板的临时目录完成，再原子替换目标文件">
       已选择 {{ count }} 项。符号链接会被跳过并计入结果。
     </UiAlert>
@@ -73,8 +74,8 @@ function submit() {
     </div>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <div class="actions">
-      <UiButton @click="visible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" @click="submit">开始压缩</UiButton>
+      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+      <UiButton type="primary" :loading="busy" :disabled="busy" @click="submit">开始压缩</UiButton>
     </div>
   </UiModal>
 </template>

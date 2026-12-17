@@ -93,13 +93,16 @@ test('a page-level tab head sticks below the topbar while nested strips stay loc
   assert.match(css, /background: var\(--color-bg-2\)/)
 })
 
-test('PageHeader keeps the action row separate from the phone title', () => {
-  const header = read('src/components/ui/PageHeader.vue')
-  assert.match(header, /<h1 class="page-header-title">/)
-  assert.match(header, /<header v-if="\$slots\.extra" class="page-header">/)
-  assert.match(header, /\.page-header\s*\{[\s\S]*?flex: 0 0 auto/)
-  assert.match(header, /\.page-header-extra\s*\{[\s\S]*?margin-left: auto/)
-  assert.match(header, /@media \(max-width: 720px\) \{[\s\S]*?\.page-header-title/)
+test('ListPage keeps the toolbar row separate from the table surface', () => {
+  const list = read('src/components/ui/ListPage.vue')
+  const toolbar = read('src/components/ui/Toolbar.vue')
+  assert.match(list, /class="list-toolbar-frame"/)
+  assert.match(list, /\.list-toolbar,\s*\.list-toolbar-frame\s*\{[\s\S]*?flex: 0 0 auto;/)
+  assert.match(list, /\.list-toolbar\s*\{[\s\S]*?flex-wrap: wrap;/)
+  assert.match(
+    toolbar,
+    /@media \(max-width: 720px\) \{[\s\S]*?\.ui-toolbar \{\s*grid-template-columns: minmax\(0, 1fr\);/,
+  )
 })
 
 test('AppShell uses a 208px sider, full-width topbar and keeps theme on mobile', () => {

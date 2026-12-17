@@ -47,12 +47,15 @@ const emit = defineEmits<{
 const typed = ref('')
 const force = ref(false)
 const removeVolumes = ref(false)
+const expected = computed(() => props.expected.trim())
 const ready = computed(
-  () => !!props.expected && typed.value.trim() === props.expected && !props.busy,
+  () => expected.value !== '' && typed.value.trim() === expected.value && !props.busy,
 )
 
+// Reopening starts empty; changing the target while the dialog is open drops a
+// phrase that was typed for the previous target.
 watch(
-  [visible, () => props.expected],
+  [visible, expected],
   ([open]) => {
     if (!open) return
     typed.value = ''
@@ -60,6 +63,11 @@ watch(
     removeVolumes.value = false
   },
 )
+
+function onCancel() {
+  if (props.busy) return
+  visible.value = false
+}
 
 function submit() {
   if (!ready.value) return
@@ -72,9 +80,8 @@ function submit() {
     :visible="visible"
     :title="title"
     :width="600"
-    :footer="false"
-    :mask-closable="!busy"
-    @cancel="!busy && (visible = false)"
+    :busy="busy"
+    @cancel="onCancel"
   >
     <UiAlert
       :type="danger ? 'warning' : 'info'"
@@ -83,16 +90,18 @@ function submit() {
       {{ description }}
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="操作失败">
+    <UiAlert v-if="error" type="error" title="操作失败" role="alert">
       {{ error }}
     </UiAlert>
+
+    <slot />
 
     <div class="target">
       <span class="hint">需要输入的目标</span>
       <code class="mono">{{ expected || '—' }}</code>
     </div>
 
-    <label class="field">
+    <div class="field">
       <span>输入 <code class="mono">{{ expected }}</code> 确认</span>
       <UiInput
         v-model="typed"
@@ -101,38 +110,40 @@ function submit() {
         :disabled="busy"
         @keyup.enter="submit"
       />
-    </label>
+    </div>
 
-    <label v-if="allowForce" class="force">
-      <UiSwitch v-model="force" :disabled="busy" />
+    <div v-if="allowForce" class="force">
+      <UiSwitch v-model="force" :disabled="busy" :aria-label="forceLabel" />
       <span>
         <strong>{{ forceLabel }}</strong>
         <span class="hint block">{{ forceHint }}</span>
       </span>
-    </label>
+    </div>
 
-    <label v-if="allowVolumes" class="force">
-      <UiSwitch v-model="removeVolumes" :disabled="busy" />
+    <div v-if="allowVolumes" class="force">
+      <UiSwitch v-model="removeVolumes" :disabled="busy" :aria-label="volumesLabel" />
       <span>
         <strong>{{ volumesLabel }}</strong>
         <span class="hint block">
           只删除 Docker 为这个容器创建的匿名卷；命名卷（named volume）始终保留。
         </span>
       </span>
-    </label>
-
-    <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
-      <UiButton
-        type="primary"
-        :status="danger ? 'danger' : 'normal'"
-        :loading="busy"
-        :disabled="!ready"
-        @click="submit"
-      >
-        {{ confirmLabel }}
-      </UiButton>
     </div>
+
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="onCancel">取消</UiButton>
+        <UiButton
+          type="primary"
+          :status="danger ? 'danger' : 'normal'"
+          :loading="busy"
+          :disabled="!ready"
+          @click="submit"
+        >
+          {{ confirmLabel }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 
@@ -172,7 +183,6 @@ function submit() {
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-24);
 }
 
 .mono {
@@ -180,5 +190,4 @@ function submit() {
   font-family: var(--font-mono);
   font-size: var(--fs-hint);
 }
-
 </style>

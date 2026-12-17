@@ -38,7 +38,7 @@ export function useCronPage() {
   const removeBusy = ref(false)
 
   // A root run, and re-enabling a disabled root task, are separate destructive
-  // acts: each needs its own approval and typed name.
+  // acts: each needs its own typed task name confirmation.
   const rootGate = ref<{ task: CronTask; action: 'save' | 'run' } | null>(null)
 
   const filteredTasks = computed(() => {
@@ -93,20 +93,18 @@ export function useCronPage() {
       rootGate.value = { task, action: 'save' }
       return
     }
-    await doToggle(task, enabled)
+    try {
+      await doToggle(task, enabled)
+    } catch (e) {
+      error.value = describeCronError(e)
+    }
   }
 
-  async function doToggle(
-    task: CronTask,
-    enabled: boolean,
-    gate?: { confirm: string; approval: string },
-  ) {
+  async function doToggle(task: CronTask, enabled: boolean, gate?: { confirm: string }) {
     busy.value = task.id
     try {
       await toggleTask(task, enabled, gate)
       await refresh()
-    } catch (e) {
-      error.value = describeCronError(e)
     } finally {
       busy.value = ''
     }
@@ -141,27 +139,37 @@ export function useCronPage() {
       rootGate.value = { task, action: 'run' }
       return
     }
-    await doRun(task)
+    try {
+      await doRun(task)
+    } catch (e) {
+      error.value = describeCronError(e)
+    }
   }
 
-  async function doRun(task: CronTask, gate?: { confirm: string; approval: string }) {
+  async function doRun(task: CronTask, gate?: { confirm: string }) {
     busy.value = task.id
     try {
       const job: CronJob = await runTask(task, gate)
       toast.success(`已提交 ${job.id}`)
       await refresh()
-    } catch (e) {
-      error.value = describeCronError(e)
     } finally {
       busy.value = ''
     }
   }
 
-  async function onRootConfirmed(gate: { confirm: string; approval: string }, task: CronTask) {
+  // Resolves true only after the write succeeded. The dialog closes on true;
+  // on failure the rejection carries the operator-facing message and the
+  // dialog keeps the typed name and shows it inline.
+  async function onRootConfirmed(gate: { confirm: string }, task: CronTask): Promise<boolean> {
     const action = rootGate.value?.action
-    rootGate.value = null
-    if (action === 'run') await doRun(task, gate)
-    else await doToggle(task, true, gate)
+    if (!action) return false
+    try {
+      if (action === 'run') await doRun(task, gate)
+      else await doToggle(task, true, gate)
+      return true
+    } catch (e) {
+      throw new Error(describeCronError(e))
+    }
   }
 
   function closeRootGate(visible: boolean) {

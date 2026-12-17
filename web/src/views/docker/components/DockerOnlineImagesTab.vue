@@ -211,16 +211,17 @@ onBeforeUnmount(() => {
       v-model:visible="detailsVisible"
       :title="details?.name ?? '镜像简介'"
       :width="560"
-      :footer="false"
     >
       <p class="hint">{{ details?.description }}</p>
       <div class="tags">
         <UiTag v-for="tag in details?.tags ?? []" :key="tag" size="small">{{ tag }}</UiTag>
       </div>
       <p class="hint">来源：{{ details?.source }}。目录条目只是预填文本，不承诺镜像可用。</p>
-      <div class="row-actions">
-        <UiButton @click="detailsVisible = false">关闭</UiButton>
-      </div>
+      <template #footer>
+        <div class="row-actions">
+          <UiButton @click="detailsVisible = false">关闭</UiButton>
+        </div>
+      </template>
     </UiModal>
   </DockerWorkSurface>
 </template>

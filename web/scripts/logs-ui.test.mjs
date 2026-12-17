@@ -327,7 +327,8 @@ test('ModuleView resolves the logs builtin component', () => {
 test('logs page is admin-only and makes no request for a non-admin', () => {
   const page = read('src/views/logs/index.vue')
   assert.match(page, /const isAdmin = computed\(\(\) => session\.user\?\.role === 'admin'\)/)
-  assert.match(page, /<PageHeader[\s\S]*title="日志"/)
+  assert.match(page, /<PageShell[^>]*class="logs-page"/)
+  assert.match(page, /aria-label="日志分类"/)
   assert.match(page, /<UiAlert v-if="!isAdmin" type="warning"/)
   assert.match(page, /if \(admin && !loaded\.value\) void loadSources\(\)/)
   assert.match(page, /<template v-else>/)

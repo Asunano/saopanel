@@ -180,11 +180,11 @@ onMounted(loadRules)
       <div class="grid">
         <label class="field">
           <span>动作</span>
-          <UiSelect v-model="action" :options="actionOptions" />
+          <UiSelect v-model="action" :options="actionOptions" aria-label="动作" />
         </label>
         <label class="field">
           <span>协议</span>
-          <UiSelect v-model="proto" :options="protoOptions" />
+          <UiSelect v-model="proto" :options="protoOptions" aria-label="协议" />
         </label>
         <label class="field">
           <span>端口</span>

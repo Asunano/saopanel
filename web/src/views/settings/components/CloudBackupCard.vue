@@ -51,10 +51,12 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
         <UiButton
           :loading="testing"
           :disabled="saving || !view?.enabled"
+          :title="view?.enabled ? '' : '启用远端副本并保存后可测试连接'"
           @click="testConnection"
         >
           测试已保存配置
         </UiButton>
+        <span v-if="view && !view.enabled" class="hint">启用远端副本并保存后可测试连接</span>
       </template>
 
       <UiSkeleton v-if="loading" :animation="true" />
@@ -73,16 +75,14 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
 
         <SettingsRow label="Provider" hint="Local 用于本机目录；S3、WebDAV 与远程 rclone RC 必须使用 HTTPS。">
           <template #control>
-            <div role="group" aria-label="Provider">
-              <UiSelect v-model="form.provider" :options="providerOptions" />
-            </div>
+            <UiSelect v-model="form.provider" :options="providerOptions" aria-label="Provider" />
           </template>
         </SettingsRow>
         <SettingsRow label="启用远端副本" hint="关闭后不创建 Provider，本地备份继续工作。">
-          <template #control><UiSwitch v-model="form.enabled" class="setting-switch" /></template>
+          <template #control><UiSwitch v-model="form.enabled" class="setting-switch" aria-label="启用远端副本" /></template>
         </SettingsRow>
         <SettingsRow label="自动上传" hint="站点/数据库备份成功后自动上传。">
-          <template #control><UiSwitch v-model="form.auto_upload" class="setting-switch" /></template>
+          <template #control><UiSwitch v-model="form.auto_upload" class="setting-switch" aria-label="自动上传" /></template>
         </SettingsRow>
         <SettingsRow label="保留天数" hint="0 表示使用默认 30 天；范围 0–3650。" control-id="settings-backup-retention">
           <template #control><UiInput id="settings-backup-retention" v-model="form.retention" type="number" :input-attrs="{ inputmode: 'numeric' }" /></template>
@@ -119,7 +119,7 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
             <template #control><UiInput v-model="form.s3.prefix" placeholder="saopanel" /></template>
           </SettingsRow>
           <SettingsRow label="Path-style 寻址" hint="MinIO 通常开启；AWS S3 通常关闭。">
-            <template #control><UiSwitch v-model="form.s3.path_style" class="setting-switch" /></template>
+            <template #control><UiSwitch v-model="form.s3.path_style" class="setting-switch" aria-label="Path-style 寻址" /></template>
           </SettingsRow>
           <SettingsRow
             label="Access Key"
@@ -201,12 +201,8 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
     >
       <template #header>
         <div class="object-controls">
-          <div role="group" aria-label="对象前缀" class="object-select">
-            <UiSelect v-model="objectPrefix" :options="objectPrefixOptions" />
-          </div>
-          <div role="group" aria-label="返回条数上限" class="object-select">
-            <UiSelect v-model="objectLimit" :options="limitOptions" />
-          </div>
+          <UiSelect v-model="objectPrefix" :options="objectPrefixOptions" aria-label="对象前缀" class="object-select" />
+          <UiSelect v-model="objectLimit" :options="limitOptions" aria-label="返回条数上限" class="object-select" />
           <UiButton :loading="objectsLoading" :disabled="!view?.enabled" @click="refreshObjects">刷新列表</UiButton>
         </div>
       </template>

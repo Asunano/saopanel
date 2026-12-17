@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Batch TTL editor for the checked keys: 0/PERSIST or a positive number of
 // seconds. The backend applies it to every selected key and reports missing.
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { expireRedisKeys } from '../../../../api/redis'
 import { describeApiError } from '../../../../errors'
 import {
   UiButton,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiModal,
   UiSelect,
@@ -27,11 +29,18 @@ const emit = defineEmits<{
 const ttlOption = ref('forever')
 const ttlCustom = ref('')
 const busy = ref(false)
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const ttl = computed(() => parseTtl(ttlOption.value, ttlCustom.value))
-const canSubmit = computed(
-  () => !busy.value && props.keys.length > 0 && !ttl.value.issue,
-)
 const previewKeys = computed(() => props.keys.slice(0, 4))
+const formModel = computed(() => ({ ttlOption: ttlOption.value, ttlCustom: ttlCustom.value }))
+const rules = computed(() => ({
+  ttlCustom: [
+    {
+      validator: (_value: unknown, cb: (error?: string) => void) =>
+        cb(ttl.value.issue || undefined),
+    },
+  ],
+}))
 
 watch(
   () => props.visible,
@@ -39,6 +48,7 @@ watch(
     if (!open) return
     ttlOption.value = 'forever'
     ttlCustom.value = ''
+    void nextTick(() => formRef.value?.clearValidate())
   },
 )
 
@@ -47,7 +57,8 @@ function close() {
 }
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (busy.value || !props.keys.length) return
+  if (await formRef.value?.validate()) return
   busy.value = true
   try {
     const res = await expireRedisKeys(props.keys, ttl.value.value, props.db, props.conn)
@@ -74,10 +85,10 @@ async function submit() {
     title="批量设置有效期"
     :width="560"
     :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="close"
   >
-    <form class="form" @submit.prevent="submit">
+    <UiForm ref="formRef" :model="formModel" :rules="rules" layout="vertical" class="form" @submit="submit">
       <p class="hint">将为选中的 {{ keys.length }} 个 key 设置有效期。</p>
       <div class="key-list">
         <code v-for="key in previewKeys" :key="key" class="mono key-name">{{ key }}</code>
@@ -85,8 +96,11 @@ async function submit() {
           … 共 {{ keys.length }} 个 key
         </span>
       </div>
-      <div class="field">
-        <span>有效期</span>
+      <UiFormItem
+        field="ttlCustom"
+        label="有效期"
+        extra="永久为 0；自定义秒数范围 1 到 315360000。"
+      >
         <div class="ttl-row">
           <UiSelect
             v-model="ttlOption"
@@ -100,24 +114,23 @@ async function submit() {
             placeholder="秒数 1-315360000"
             autocomplete="off"
             :disabled="busy"
+            :input-attrs="{ inputmode: 'numeric' }"
             aria-label="自定义有效期秒数"
           />
         </div>
-        <span class="hint">永久为 0；自定义秒数范围 1 到 315360000。</span>
-        <span v-if="ttl.issue" class="hint">{{ ttl.issue }}</span>
-      </div>
+      </UiFormItem>
       <div class="actions">
         <UiButton :disabled="busy" @click="close">取消</UiButton>
         <UiButton
           type="primary"
           html-type="submit"
           :loading="busy"
-          :disabled="!canSubmit"
+          :disabled="busy || !keys.length"
         >
           保存
         </UiButton>
       </div>
-    </form>
+    </UiForm>
   </UiModal>
 </template>
 

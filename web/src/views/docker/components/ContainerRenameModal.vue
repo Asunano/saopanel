@@ -62,10 +62,10 @@ async function submit() {
     :visible="visible"
     :title="container ? `重命名 · ${container.name}` : '重命名容器'"
     :width="520"
-    :mask-closable="false"
+    :busy="busy"
     @cancel="close"
   >
-    <UiAlert v-if="error" type="error" title="重命名失败">
+    <UiAlert v-if="error" type="error" title="重命名失败" role="alert">
       {{ error }}
     </UiAlert>
 

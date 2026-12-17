@@ -125,6 +125,7 @@ export function checkUpdate(): Promise<UpdateStatus> {
 export interface UpdateApplyResult {
   started: boolean
   version: string
+  task_id?: string
 }
 
 export function applyUpdate(version: string): Promise<UpdateApplyResult> {

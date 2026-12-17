@@ -86,12 +86,13 @@ watch(() => props.refreshKey, refresh)
   </UiCard>
 
   <UiCard title="节点快照">
-    <div v-if="nodes.length > 1" class="node-tabs">
+    <div v-if="nodes.length > 1" class="node-tabs" role="group" aria-label="选择节点">
       <UiButton
         v-for="node in nodes"
         :key="node.id"
         size="small"
         :type="selectedNode?.id === node.id ? 'primary' : 'secondary'"
+        :aria-pressed="selectedNode?.id === node.id"
         @click="selectedID = node.id"
       >
         {{ node.name }}

@@ -38,10 +38,8 @@ const capabilityText: Record<string, string> = {
   <UiModal
     v-model:visible="visible"
     :title="title"
-    :footer="false"
     :width="620"
-    :mask-closable="!busy"
-    @cancel="!busy && (visible = false)"
+    :busy="busy"
   >
     <template v-if="app">
       <UiAlert
@@ -136,7 +134,10 @@ const capabilityText: Record<string, string> = {
         安装后从「数据库」页或 <code>/phpmyadmin/</code> 打开；登录仍需数据库账号密码。
       </p>
 
-      <div class="actions">
+    </template>
+
+    <template #footer>
+      <div v-if="app" class="actions">
         <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
         <UiButton
           type="primary"
@@ -187,6 +188,5 @@ const capabilityText: Record<string, string> = {
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-24);
 }
 </style>

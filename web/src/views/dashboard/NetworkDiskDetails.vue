@@ -187,7 +187,7 @@ function formatIops(value: number): string {
     empty-next="确认节点在线；节点约每 10 秒上报一次。"
   >
     <div class="detail-controls">
-      <div class="mode-switch" role="group" aria-label="'详情类型'">
+      <div class="mode-switch" role="group" aria-label="详情类型">
         <UiButton
           v-for="item in MODES"
           :key="item.key"
@@ -206,6 +206,7 @@ function formatIops(value: number): string {
           v-model="iface"
           class="detail-select"
           size="small"
+          aria-label="网卡"
           :options="ifaceOptions"
           placeholder="全部网卡（汇总）"
         />
@@ -214,6 +215,7 @@ function formatIops(value: number): string {
           v-model="diskName"
           class="detail-select"
           size="small"
+          aria-label="磁盘"
           :options="diskOptions"
           placeholder="全部磁盘（汇总）"
         />

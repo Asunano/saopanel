@@ -52,8 +52,7 @@ const warnings = computed(() => props.report?.warnings ?? [])
     :visible="visible"
     title="同步规则（只读对账）"
     :width="900"
-    :footer="false"
-    :mask-closable="!loading"
+    :busy="loading"
     @cancel="emit('update:visible', false)"
   >
     <div class="stack">
@@ -126,13 +125,15 @@ const warnings = computed(() => props.report?.warnings ?? [])
         </div>
         <p v-else class="hint">没有检测到对账问题。</p>
 
-        <div class="actions">
-          <UiButton @click="emit('update:visible', false)">关闭</UiButton>
-        </div>
       </template>
 
       <p v-else class="hint">还没有对账结果。</p>
     </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="loading" @click="emit('update:visible', false)">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

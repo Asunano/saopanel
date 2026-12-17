@@ -7,10 +7,9 @@ import {
   EmptyState,
   UiAlert,
   UiButton,
-  UiInput,
-  UiModal,
   UiTable,
   UiTag,
+  UiTypedConfirm,
   reportError,
   statusColor,
   toast,
@@ -46,12 +45,13 @@ const emit = defineEmits<{ close: [] }>()
 
 const backups = ref<ServerDatabaseBackup[]>([])
 const loading = ref(false)
+let loadToken = 0
 const busy = ref('')
 const error = ref('')
 const restoreTarget = ref<ServerDatabaseBackup | null>(null)
-const restoreConfirm = ref('')
 const deleteTarget = ref<ServerDatabaseBackup | null>(null)
-const deleteConfirm = ref('')
+const restoreVisible = computed({ get: () => !!restoreTarget.value, set: (v) => { if (!v) restoreTarget.value = null } })
+const deleteVisible = computed({ get: () => !!deleteTarget.value, set: (v) => { if (!v) deleteTarget.value = null } })
 
 // The catalogue id is the addressable key; a legacy row without one still gets
 // a stable key from the backup name. Arco's row-key names a field on the
@@ -70,26 +70,25 @@ const columns = [
   { title: '状态', slotName: 'state', width: 110 },
   { title: '操作', slotName: 'actions', width: 210, fixed: 'right' as const },
 ]
-const restoreValid = computed(
-  () => !!restoreTarget.value && restoreConfirm.value.trim() === props.database.name,
-)
-const deleteValid = computed(
-  () => !!deleteTarget.value && deleteConfirm.value.trim() === deleteTarget.value.backup_name,
-)
+const restoreExpected = computed(() => (restoreTarget.value ? props.database.name : ''))
+const deleteExpected = computed(() => deleteTarget.value?.backup_name ?? '')
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
+  error.value = ''
   try {
     // v1 lists the catalogue by schema id; create, delete, restore and download
     // all address the same rows by their v1 ids.
     const res = await listServerDatabaseBackups(props.database.id)
+    if (token !== loadToken) return
     backups.value = res.backups
-    error.value = ''
   } catch (e) {
+    if (token !== loadToken) return
     error.value = '读取备份列表失败，请稍后重试'
     reportError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -129,12 +128,11 @@ function download(b: ServerDatabaseBackup) {
 
 function openRestore(b: ServerDatabaseBackup) {
   restoreTarget.value = b
-  restoreConfirm.value = ''
 }
 
 async function doRestore() {
   const b = restoreTarget.value
-  if (!b || !restoreValid.value) return
+  if (!b || busy.value) return
   busy.value = 'restore'
   try {
     // v1 queues a database_import job (202) addressed by the backup id; the
@@ -143,7 +141,7 @@ async function doRestore() {
       props.server.id,
       props.database.name,
       b.backup_name,
-      restoreConfirm.value.trim(),
+      props.database.name,
       props.database,
       b,
     )
@@ -159,12 +157,11 @@ async function doRestore() {
 
 function openDelete(b: ServerDatabaseBackup) {
   deleteTarget.value = b
-  deleteConfirm.value = ''
 }
 
 async function doDelete() {
   const b = deleteTarget.value
-  if (!b || !deleteValid.value) return
+  if (!b || busy.value) return
   busy.value = 'delete'
   try {
     // The backup row's id is both the v1 path target and its confirm value.
@@ -172,7 +169,7 @@ async function doDelete() {
       props.server.id,
       props.database.name,
       b.backup_name,
-      deleteConfirm.value.trim(),
+      b.backup_name,
       props.database,
       b,
     )
@@ -186,7 +183,19 @@ async function doDelete() {
   }
 }
 
-watch(() => [props.server.id, props.database.id], load, { immediate: true })
+watch(
+  () => [props.server.id, props.database.id],
+  () => {
+    // The confirmation dialogs and rows belong to the previous target; drop
+    // them before reading the new catalogue so an old backup id cannot be
+    // acted on under another server/database.
+    backups.value = []
+    restoreTarget.value = null
+    deleteTarget.value = null
+    void load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -213,7 +222,7 @@ watch(() => [props.server.id, props.database.id], load, { immediate: true })
       <span class="hint">数据库 {{ database.name }} · {{ database.charset || '默认字符集' }}</span>
     </div>
 
-    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+    <UiAlert v-if="error && backups.length" type="warning">{{ error }}</UiAlert>
     <div class="table-scroll">
       <UiTable
         :columns="columns"
@@ -262,6 +271,18 @@ watch(() => [props.server.id, props.database.id], load, { immediate: true })
         </template>
         <template #empty>
           <EmptyState
+            v-if="error"
+            kind="error"
+            title="读取备份列表失败"
+            :reason="error"
+            next="确认节点在线与当前账号权限后重试。"
+          >
+            <template #actions>
+              <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else
             kind="empty"
             title="暂无备份"
             reason="这个数据库还没有面板创建的备份文件。"
@@ -278,61 +299,33 @@ watch(() => [props.server.id, props.database.id], load, { immediate: true })
       <UiButton @click="emit('close')">关闭</UiButton>
     </div>
 
-    <UiModal
-      :visible="Boolean(restoreTarget)"
+    <UiTypedConfirm
+      v-model:visible="restoreVisible"
       title="恢复数据库备份"
-      :width="560"
-      :footer="false"
-      @cancel="restoreTarget = null"
+      :expected="restoreExpected"
+      :description="`恢复会覆盖数据库 ${database.name}。任务会先做安全 dump 并在失败时尝试回滚；仍建议先手动创建一份备份。`"
+      confirm-label="恢复"
+      danger
+      :busy="busy === 'restore'"
+      @confirm="doRestore"
     >
-      <div class="form">
-        <UiAlert type="warning">
-          恢复会覆盖数据库 <strong>{{ database.name }}</strong>。任务会先做安全 dump 并在失败时尝试回滚；仍建议先手动创建一份备份。
-        </UiAlert>
-        <p class="target mono">{{ restoreTarget?.backup_name }}</p>
-        <UiInput v-model="restoreConfirm" :placeholder="database.name" autocomplete="off" />
-        <span class="hint">输入数据库名确认恢复。同一数据库同时只能有一个导出或恢复任务，冲突时服务端返回 database_busy。</span>
-      </div>
-      <div class="actions">
-        <UiButton @click="restoreTarget = null">取消</UiButton>
-        <UiButton
-          type="primary"
-          status="danger"
-          :loading="busy === 'restore'"
-          :disabled="!restoreValid"
-          @click="doRestore"
-        >
-          恢复
-        </UiButton>
-      </div>
-    </UiModal>
+      <p class="target mono">{{ restoreTarget?.backup_name }}</p>
+      <p class="hint">同一数据库同时只能有一个导出或恢复任务，冲突时服务端返回 database_busy。</p>
+    </UiTypedConfirm>
 
-    <UiModal
-      :visible="Boolean(deleteTarget)"
+    <UiTypedConfirm
+      v-model:visible="deleteVisible"
       title="删除数据库备份"
-      :width="520"
-      :footer="false"
-      @cancel="deleteTarget = null"
+      :expected="deleteExpected"
+      description="只删除面板保留的备份文件，不影响目标数据库。"
+      confirm-label="删除"
+      danger
+      :busy="busy === 'delete'"
+      @confirm="doDelete"
     >
-      <div class="form">
-        <UiAlert type="warning">只删除面板保留的备份文件，不影响目标数据库。</UiAlert>
-        <p class="target mono">{{ deleteTarget?.backup_name }}</p>
-        <UiInput v-model="deleteConfirm" :placeholder="deleteTarget?.backup_name" autocomplete="off" />
-        <span class="hint">输入备份名确认删除。</span>
-      </div>
-      <div class="actions">
-        <UiButton @click="deleteTarget = null">取消</UiButton>
-        <UiButton
-          type="primary"
-          status="danger"
-          :loading="busy === 'delete'"
-          :disabled="!deleteValid"
-          @click="doDelete"
-        >
-          删除
-        </UiButton>
-      </div>
-    </UiModal>
+      <p class="target mono">{{ deleteTarget?.backup_name }}</p>
+      <p class="hint">输入备份名确认删除。</p>
+    </UiTypedConfirm>
   </div>
 </template>
 

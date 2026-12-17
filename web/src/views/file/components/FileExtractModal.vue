@@ -24,6 +24,7 @@ watch(visible, (open) => {
 })
 
 function submit() {
+  if (props.busy) return
   const target = dest.value.trim()
   if (!target.startsWith('/')) {
     error.value = '目标目录必须是绝对路径（以 / 开头）'
@@ -40,6 +41,7 @@ function submit() {
     :title="entry ? `解压 · ${entry.name}` : '解压'"
     :width="620"
     :footer="false"
+    :busy="busy"
     @cancel="visible = false"
   >
     <p v-if="entry" class="mono source">{{ entry.path }}</p>
@@ -52,8 +54,8 @@ function submit() {
     </div>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <div class="actions">
-      <UiButton @click="visible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" @click="submit">开始解压</UiButton>
+      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+      <UiButton type="primary" :loading="busy" :disabled="busy" @click="submit">开始解压</UiButton>
     </div>
   </UiModal>
 </template>

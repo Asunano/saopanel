@@ -77,7 +77,7 @@ async function submit() {
     title="删除 Key"
     :width="520"
     :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="close"
   >
     <div class="body">

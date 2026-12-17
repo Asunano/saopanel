@@ -25,6 +25,8 @@ import { computed, ref, useId, watch } from 'vue'
 import {
   UiAlert,
   UiCheckbox,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiSelect,
   UiTabPane,
@@ -185,11 +187,13 @@ defineExpose({
 </script>
 
 <template>
-  <UiAlert v-if="error" type="error" :title="errorTitle">{{ error }}</UiAlert>
+  <UiAlert v-if="error" type="error" :title="errorTitle" role="alert">{{ error }}</UiAlert>
 
-  <section class="compose-form" aria-label="Compose 项目表单">
-    <div class="field">
-      <label class="field-label" :for="fieldId('compose-project')">项目名（同时是 compose project 名；可留空）</label>
+  <UiForm :model="current" layout="vertical" class="compose-form" aria-label="Compose 项目表单">
+    <UiFormItem
+      label="项目名（同时是 compose project 名；可留空）"
+      :validate-status="showProjectError ? 'error' : undefined"
+    >
       <UiInput
         :id="fieldId('compose-project')"
         :model-value="current.project"
@@ -199,15 +203,16 @@ defineExpose({
         @update:model-value="setField('project', $event)"
         @blur="touched.project = true"
       />
-      <span v-if="showProjectError" class="field-error">{{ projectError }}</span>
-      <span v-else-if="!current.project.trim() && resolvedProject.name" class="hint resolved">
-        将使用：<code>{{ resolvedProject.name }}</code>（来自{{ projectNameSourceLabel(resolvedProject.source) }}）
-      </span>
-      <span class="hint">留空则使用 compose.yaml 顶层 name；无 name 用首个 service。填写时按输入。1–64 位，以小写字母或数字开头，仅可含小写字母、数字、_、-（Docker Compose 的要求）；文件夹直接使用项目名。</span>
-    </div>
+      <template #extra>
+        <span v-if="showProjectError" class="field-error">{{ projectError }}</span>
+        <span v-else-if="!current.project.trim() && resolvedProject.name" class="hint resolved">
+          将使用：<code>{{ resolvedProject.name }}</code>（来自{{ projectNameSourceLabel(resolvedProject.source) }}）
+        </span>
+        <span class="hint">留空则使用 compose.yaml 顶层 name；无 name 用首个 service。填写时按输入。1–64 位，以小写字母或数字开头，仅可含小写字母、数字、_、-（Docker Compose 的要求）；文件夹直接使用项目名。</span>
+      </template>
+    </UiFormItem>
 
-    <div class="field">
-      <span class="field-label">项目目录</span>
+    <UiFormItem label="项目目录">
       <div class="dir-default">
         <span class="dir-label">默认</span>
         <code>{{ defaultProjectDir || '保存时由 agent 按安装根计算' }}</code>
@@ -230,28 +235,32 @@ defineExpose({
         :placeholder="defaultProjectDir || '/srv/compose/halo'"
         :disabled="disabled"
         autocomplete="off"
+        aria-label="自定义项目目录"
         @update:model-value="setField('projectDir', $event)"
         @blur="touched.dir = true"
       />
-      <span v-if="showDirError" class="field-error">{{ dirError }}</span>
-      <span v-else-if="!dirEditable" class="hint">
-        编辑已有项目时目录固定；要换目录请删除项目后按新目录重建。
-      </span>
-      <span v-else-if="customDir" class="hint">
-        留空或与默认目录相同表示使用默认位置；自定义目录会持久化到节点，重启后列表仍能定位。
-      </span>
-    </div>
+      <template #extra>
+        <span v-if="showDirError" class="field-error">{{ dirError }}</span>
+        <span v-else-if="!dirEditable" class="hint">
+          编辑已有项目时目录固定；要换目录请删除项目后按新目录重建。
+        </span>
+        <span v-else-if="customDir" class="hint">
+          留空或与默认目录相同表示使用默认位置；自定义目录会持久化到节点，重启后列表仍能定位。
+        </span>
+      </template>
+    </UiFormItem>
 
-    <div v-if="showTemplate" class="field" role="group" :aria-labelledby="fieldId('compose-template')">
-      <span :id="fieldId('compose-template')" class="field-label">编排模板（示例片段）</span>
+    <UiFormItem v-if="showTemplate" label="编排模板（示例片段）">
       <UiSelect
         :model-value="selectedTemplate"
         :options="templateOptions"
         :disabled="disabled"
         @change="(v) => applyTemplate(String(v))"
       />
-      <span class="hint">模板只是预填文本，保存仍受同一 compose 校验；不是“一键安装应用”。</span>
-    </div>
+      <template #extra>
+        <span class="hint">模板只是预填文本，保存仍受同一 compose 校验；不是“一键安装应用”。</span>
+      </template>
+    </UiFormItem>
 
     <!-- Arco 的页签条。role/aria、roving tabindex 和方向键由 UiTabs 补齐；
          两个面板仍是 v-if，所以任一时刻只有当前页签的内容在 DOM 里，
@@ -307,7 +316,7 @@ defineExpose({
     >
       启动前 pull（先执行 compose pull；pull 失败不会执行 up）
     </UiCheckbox>
-  </section>
+  </UiForm>
 </template>
 
 <style scoped>

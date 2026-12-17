@@ -14,13 +14,18 @@ export interface RedisKeyRow {
   ttl: string
 }
 
-const props = defineProps<{
-  rows: RedisKeyRow[]
-  loading: boolean
-  scanError: string
-  filtered: boolean
-  selectedKeys: (string | number)[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    rows: RedisKeyRow[]
+    loading: boolean
+    scanError: string
+    filtered: boolean
+    selectedKeys: (string | number)[]
+    /** Writes are offered only while the service state is confirmed ok. */
+    canWrite?: boolean
+  }>(),
+  { canWrite: true },
+)
 
 const emit = defineEmits<{
   (e: 'update:selectedKeys', keys: (string | number)[]): void
@@ -55,9 +60,9 @@ const scroll = { x: '100%', minWidth: 960 }
 const empty = computed(() => {
   if (props.scanError && !props.rows.length) {
     return {
-      kind: 'empty' as const,
+      kind: 'error' as const,
       title: '读取 keyspace 失败',
-      reason: '没有读取到当前 DB 的 key 列表。',
+      reason: props.scanError,
       next: '确认 Redis 可用后重试。',
       cta: '重试',
     }
@@ -102,6 +107,7 @@ const empty = computed(() => {
           type="button"
           class="key-link mono key-name"
           :title="record.key"
+          :aria-label="`查看 key ${record.key} 详情`"
           @click="emit('open', String(record.key))"
         >
           {{ record.key }}
@@ -126,6 +132,8 @@ const empty = computed(() => {
             type="text"
             size="small"
             class="edit-link"
+            :disabled="!canWrite"
+            :aria-label="`编辑 key ${record.key}`"
             @click.stop="emit('edit', String(record.key))"
           >
             编辑
@@ -134,6 +142,8 @@ const empty = computed(() => {
             type="text"
             size="small"
             status="danger"
+            :disabled="!canWrite"
+            :aria-label="`删除 key ${record.key}`"
             @click.stop="emit('delete', String(record.key))"
           >
             删除

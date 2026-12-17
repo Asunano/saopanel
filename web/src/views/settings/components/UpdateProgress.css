@@ -1,0 +1,177 @@
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+  min-width: 0;
+}
+
+.top,
+.progress-row,
+.logs-head,
+.background {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.top {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.version-flow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-8);
+  min-width: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.progress-bar {
+  flex: 1;
+  min-width: 0;
+}
+
+.percent {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+.current-message {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--fs-hint);
+  overflow-wrap: anywhere;
+}
+
+.alert {
+  margin: 0;
+}
+
+.progress-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--sp-8) var(--sp-12);
+  margin: 0;
+  padding: var(--sp-12);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-bg-2);
+}
+
+.meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.meta-row dt {
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+}
+
+.meta-row dd {
+  margin: 0;
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
+}
+
+.logs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
+.logs-head {
+  flex-wrap: wrap;
+}
+
+.logs-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.log-box {
+  min-height: var(--size-120);
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--sp-8);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-hint);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line {
+  display: flex;
+  gap: var(--sp-8);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-ts,
+.log-level {
+  flex: 0 0 auto;
+  color: var(--color-text-3);
+}
+
+.log-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log-line.is-error .log-level,
+.log-line.is-error .log-text {
+  color: rgb(var(--danger-6));
+}
+
+.log-line.is-warn .log-level,
+.log-line.is-warn .log-text {
+  color: rgb(var(--warning-6));
+}
+
+.log-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-8);
+  margin: 0;
+  padding: var(--sp-16);
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.background {
+  flex-wrap: wrap;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-3);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+}

@@ -346,10 +346,45 @@ export function useExplorerPage(): ExplorerPage {
     upload(files, dest)
   }
 
+  // A dialog or menu owns the keyboard while it is open. The page shortcuts
+  // (F2/Delete/Ctrl+A/Ctrl+C/X/V, Enter-open, Backspace-up) must not fire
+  // behind a modal or a menu, and Escape belongs to the topmost layer: the
+  // context menu closes itself, a modal is closed by UiModal/useModalFocus.
+  function dialogOpen(): boolean {
+    return (
+      editorOpen.value ||
+      nameOpen.value ||
+      deleteOpen.value ||
+      permissionOpen.value ||
+      compressOpen.value ||
+      extractOpen.value ||
+      propertiesOpen.value ||
+      conflictOpen.value ||
+      trashOpen.value
+    )
+  }
+
+  function overlayOpen(): boolean {
+    if (dialogOpen() || contextOpen.value) return true
+    if (typeof document === 'undefined') return false
+    return Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-ui-modal], [aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"]',
+      ),
+    ).some((element) => element.getClientRects().length > 0)
+  }
+
   function onKey(event: KeyboardEvent) {
     const target = event.target as HTMLElement | null
     const tag = target?.tagName ?? ''
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+    if (overlayOpen()) {
+      if (event.key === 'Escape' && contextOpen.value && !dialogOpen()) {
+        event.preventDefault()
+        contextOpen.value = false
+      }
+      return
+    }
     const mod = event.ctrlKey || event.metaKey
     const key = event.key
     // Enter is the activation key of whatever control has the focus — a row's

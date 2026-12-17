@@ -129,7 +129,7 @@ function input() {
 }
 
 async function grant() {
-  if (!canApply.value) return
+  if (!canApply.value || busy.value) return
   busy.value = 'grant'
   try {
     await grantServerUser(props.server.id, props.user.name, input())
@@ -143,7 +143,7 @@ async function grant() {
 }
 
 async function revoke() {
-  if (!canRevoke.value) return
+  if (!canRevoke.value || busy.value) return
   busy.value = 'revoke'
   try {
     await revokeServerUser(props.server.id, props.user.name, {
@@ -201,6 +201,7 @@ watch(database, () => {
     :title="`授权 · ${user.name}${user.host ? `@${user.host}` : ''}`"
     :width="660"
     :footer="false"
+    :busy="!!busy"
     @cancel="close"
   >
     <div class="toolbar">

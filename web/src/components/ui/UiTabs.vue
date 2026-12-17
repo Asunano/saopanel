@@ -89,24 +89,17 @@ function sync() {
   }
 
   const tabs = Array.from(list.querySelectorAll<HTMLElement>(TAB))
-  // Roving tabindex: the selected tab is the only tab stop. If the selection
-  // points at nothing (a key no pane answers to) the first enabled tab keeps
-  // the strip reachable instead of dropping out of the tab order entirely.
-  const stop = tabs.find((tab) => tab.classList.contains('arco-tabs-tab-active'))
-    ?? tabs.find((tab) => !tab.classList.contains('arco-tabs-tab-disabled'))
-  for (const tab of tabs) {
+  const items = tabs.map((tab) => {
     const key = tab.querySelector<HTMLElement>(KEYED)?.dataset.uiTabKey ?? ''
     const active = tab.classList.contains('arco-tabs-tab-active')
-    const id = props.tabId?.(key) ?? ownTabId(key)
-    put(tab, 'role', 'tab')
-    put(tab, 'id', id)
-    put(tab, 'aria-selected', String(active))
-    put(tab, 'aria-disabled', tab.classList.contains('arco-tabs-tab-disabled') ? 'true' : undefined)
-    put(tab, 'tabindex', tab === stop ? '0' : '-1')
-    const controlled = props.panelId?.(key) ?? (panes.has(key) ? ownPanelId(key) : undefined)
-    // A reference to a panel that is not rendered would dangle, so it is only
-    // written once the element really exists (a v-if panel mounts later).
-    put(tab, 'aria-controls', controlled && document.getElementById(controlled) ? controlled : undefined)
+    const upstreamId = props.tabId?.(key) ?? ownTabId(key)
+    return { tab, key, active, id: upstreamId }
+  })
+
+  // Panes name first, then tabs point at them. On the first sync Arco's pane
+  // has no id yet, so writing aria-controls in the same pass as that id would
+  // find no target and drop the reference until something else re-ran sync().
+  for (const { key, active, id } of items) {
     const pane = panes.get(key)
     if (!pane) continue
     put(pane, 'role', 'tabpanel')
@@ -114,6 +107,27 @@ function sync() {
     put(pane, 'aria-labelledby', id)
     put(pane, 'inert', active ? undefined : '')
     put(pane, 'aria-hidden', active ? undefined : 'true')
+  }
+
+  // Roving tabindex: the selected tab is the only tab stop. If the selection
+  // points at nothing (a key no pane answers to) the first enabled tab keeps
+  // the strip reachable instead of dropping out of the tab order entirely.
+  // A disabled selected tab is not a tab stop either: an entirely disabled
+  // strip leaves the tab order instead of focusing a tab that cannot be used.
+  const enabled = (tab: HTMLElement) => !tab.classList.contains('arco-tabs-tab-disabled')
+  const stop = tabs.find((tab) => tab.classList.contains('arco-tabs-tab-active') && enabled(tab))
+    ?? tabs.find(enabled)
+  for (const { tab, key, active, id } of items) {
+    put(tab, 'role', 'tab')
+    put(tab, 'id', id)
+    put(tab, 'aria-selected', String(active))
+    put(tab, 'aria-disabled', enabled(tab) ? undefined : 'true')
+    put(tab, 'tabindex', tab === stop ? '0' : '-1')
+    const controlled = props.panelId?.(key) ?? (panes.has(key) ? ownPanelId(key) : undefined)
+    // A reference to a panel that is not rendered would dangle, so it is only
+    // written once the element really exists (a v-if panel mounts later). The
+    // pane loop above has already put its id in the document on this sync.
+    put(tab, 'aria-controls', controlled && document.getElementById(controlled) ? controlled : undefined)
   }
 }
 

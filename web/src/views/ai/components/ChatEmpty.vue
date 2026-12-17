@@ -19,13 +19,17 @@ const emit = defineEmits<{
   (e: 'history'): void
 }>()
 
-function when(seconds: number): string {
-  if (!seconds) return ''
-  const diff = Date.now() / 1000 - seconds
-  if (diff < 3600) return '刚刚'
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 天前`
-  return new Date(seconds * 1000).toLocaleDateString('zh-CN')
+function when(ms: number): string {
+  if (!ms) return ''
+  const diff = Math.max(0, Date.now() - ms)
+  const minute = 60_000
+  if (diff < minute) return '刚刚'
+  const hour = 60 * minute
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`
+  const day = 24 * hour
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`
+  return new Date(ms).toLocaleDateString('zh-CN')
 }
 </script>
 
@@ -47,6 +51,7 @@ function when(seconds: number): string {
         :key="prompt.label"
         class="prompt-card"
         hoverable
+        flush
       >
         <button type="button" class="prompt" @click="emit('pick', prompt.prompt)">
           <span class="prompt-label">{{ prompt.label }}</span>
@@ -159,13 +164,19 @@ function when(seconds: number): string {
   min-width: 0;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: 0;
+  padding: var(--sp-12);
   border: 0;
   background: transparent;
   color: var(--color-text-1);
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.prompt:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+  border-radius: var(--border-radius-large);
 }
 
 .prompt-label {

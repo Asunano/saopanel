@@ -30,10 +30,13 @@ test('PageShell fills the content pane and FormPage opts into the form cap', () 
   assert.match(form, /<PageShell form>/)
 })
 
-test('PageHeader keeps page actions at the far edge on desktop', () => {
-  const header = read('src/components/ui/PageHeader.vue')
-  assert.match(header, /\.page-header-extra \{[\s\S]*?margin-left: auto;/)
-  assert.match(header, /@media \(max-width: 720px\) \{[\s\S]*?\.page-header-extra \{\s*margin-left: 0;/)
+test('Toolbar keeps page actions at the far edge on desktop', () => {
+  const toolbar = read('src/components/ui/Toolbar.vue')
+  assert.match(toolbar, /\.ui-toolbar-end \{[\s\S]*?grid-column: 3;[\s\S]*?justify-content: flex-end;/)
+  assert.match(
+    toolbar,
+    /@media \(max-width: 720px\) \{[\s\S]*?\.ui-toolbar-end \{\s*grid-column: 1;[\s\S]*?justify-content: flex-start;/,
+  )
 })
 
 test('ListPage uses a fluid table with a readable narrow-screen floor', () => {
@@ -97,7 +100,16 @@ test('the update red dot is an Arco badge with a name', () => {
   const entry = read('src/components/shell/UpdateEntry.vue')
   const badge = read('src/components/ui/UiBadge.vue')
   // `dot` alone draws a count badge in Arco 2.59, so a count selects the dot.
-  assert.match(entry, /<UiBadge v-if="available" :count="1" dot label="有新版本可用" \/>/)
+  // The badge wraps the download icon so it is a corner mark, not an inline
+  // sibling in the button's flow.
+  assert.equal(
+    (entry.match(/<UiBadge v-if="available" :count="1" dot label="有新版本可用">/g) ?? []).length,
+    2,
+  )
+  assert.match(
+    entry,
+    /<UiBadge v-if="available" :count="1" dot label="有新版本可用">\s*<UiIcon name="download"/,
+  )
   assert.doesNotMatch(entry, /update-dot/)
   // The icon button's own label would otherwise swallow the badge's name.
   assert.match(entry, /:aria-label="available \? '检查更新，有新版本可用' : '检查更新'"/)
@@ -114,7 +126,7 @@ test('UiPageTabs exposes an accessible tablist and lazy-mounts category content'
   assert.match(tabs, /<UiTabs/)
   assert.match(tabs, /:active-key="active"/)
   assert.match(tabs, /:tab-id="tabID"/)
-  assert.match(tabs, /:panel-id="panels \? panelID : undefined"/)
+  assert.match(tabs, /:panel-id="controlledPanelID"/)
   assert.match(strip, /put\(list, 'role', 'tablist'\)/)
   assert.match(strip, /put\(tab, 'role', 'tab'\)/)
   assert.match(strip, /put\(tab, 'aria-selected', String\(active\)\)/)

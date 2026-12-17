@@ -118,16 +118,13 @@ test('density tokens freeze row, header, control, table and page rhythm', () => 
   assert.match(css, /body\[arco-theme='dark'\]/)
 })
 
-test('PageHeader keeps the desktop title behind the breadcrumb and paints it on phones', () => {
-  const header = read('src/components/ui/PageHeader.vue')
+test('table pages rely on the shell breadcrumb instead of repeating a page header', () => {
   const list = read('src/components/ui/ListPage.vue')
-  assert.match(header, /compact\?: boolean/)
-  assert.match(header, /descriptionCollapsible\?: boolean/)
-  assert.match(header, /class="page-header-title"/)
-  assert.match(header, /position: absolute/)
-  assert.match(header, /@media \(max-width: 720px\)/)
-  assert.match(header, /font-size: var\(--fs-page\)/)
-  assert.match(list, /:compact="compactHeader"/)
+  const detail = read('src/components/ui/DetailPage.vue')
+  assert.match(list, /<PageShell :fill="fill">/)
+  assert.match(detail, /<PageShell fill>/)
+  assert.doesNotMatch(list, /<h1\b/)
+  assert.doesNotMatch(list, /PageHeader/)
 })
 
 test('ListPage exposes the three toolbar slots, selection footer and shared footer', () => {

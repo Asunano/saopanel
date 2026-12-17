@@ -28,6 +28,9 @@ const emit = defineEmits<{
 }>()
 
 const tab = ref('switch')
+const switchBusy = ref(false)
+const takeoverBusy = ref(false)
+const busy = computed(() => switchBusy.value || takeoverBusy.value)
 const tabs = computed<PageTab[]>(() => [
   { key: 'switch', title: '管理后端切换', hint: '只改面板写目标，host_changed=false' },
   { key: 'takeover', title: '系统接管', hint: '写入主机防火墙；需要目标与确认短语' },
@@ -36,12 +39,16 @@ const tabs = computed<PageTab[]>(() => [
 watch(
   () => props.visible,
   (visible) => {
-    if (visible) tab.value = 'switch'
+    if (visible) {
+      tab.value = 'switch'
+      switchBusy.value = false
+      takeoverBusy.value = false
+    }
   },
 )
 
 function close() {
-  emit('update:visible', false)
+  if (!busy.value) emit('update:visible', false)
 }
 
 function switched(result: FirewallBackendSwitchResult) {
@@ -59,6 +66,7 @@ function applied(result: FirewallTakeoverResult) {
     title="防火墙后端"
     :width="880"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <div v-if="visible" class="body">
@@ -68,6 +76,7 @@ function applied(result: FirewallTakeoverResult) {
             :view="view"
             :active="tab === 'switch'"
             @switched="switched"
+            @busy="switchBusy = $event"
           />
         </template>
         <template #tab-takeover>
@@ -75,6 +84,7 @@ function applied(result: FirewallTakeoverResult) {
             :capabilities="capabilities"
             :cap-error="capError"
             @applied="applied"
+            @busy="takeoverBusy = $event"
           />
         </template>
       </UiPageTabs>

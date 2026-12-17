@@ -16,6 +16,8 @@ import {
   UiButton,
   UiCard,
   UiDescriptions,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiSelect,
   UiSkeleton,
@@ -25,6 +27,7 @@ import {
   toast,
 } from '../../../components/ui'
 import { formatBytes } from '../format'
+import { integerRangeError, lifecycleDirs, lifecycleDirsError } from '../lifecycleForm'
 
 const status = ref<LogLifecycleStatus | null>(null)
 const loading = ref(true)
@@ -33,6 +36,7 @@ const running = ref(false)
 const runConfirm = ref(false)
 const error = ref('')
 const report = ref<LogLifecycleReport | null>(null)
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const form = reactive({
   enabled: true,
   dirs: '',
@@ -47,6 +51,34 @@ const scheduleOptions = [
   { label: '每日 03:20', value: 'daily' },
   { label: '每小时', value: 'hourly' },
 ]
+
+const rules = {
+  max_size_mb: [
+    {
+      validator: (value: unknown, callback: (error?: string) => void) =>
+        callback(integerRangeError(value, 1, 1024, '单文件阈值（MB）') || undefined),
+    },
+  ],
+  max_age_days: [
+    {
+      validator: (value: unknown, callback: (error?: string) => void) =>
+        callback(integerRangeError(value, 1, 3650, '保留天数') || undefined),
+    },
+  ],
+  keep_files: [
+    {
+      validator: (value: unknown, callback: (error?: string) => void) =>
+        callback(integerRangeError(value, 1, 100, '保留份数') || undefined),
+    },
+  ],
+  schedule: [{ required: true, message: '请选择调度' }],
+  dirs: [
+    {
+      validator: (value: unknown, callback: (error?: string) => void) =>
+        callback(lifecycleDirsError(value) || undefined),
+    },
+  ],
+}
 
 // The status / last-run blocks are Arco's descriptions, not a grid of
 // hand-drawn chips: same fields, the library's own label column.
@@ -93,6 +125,7 @@ function fill(next: LogLifecycleStatus) {
   form.keep_files = String(p.keep_files)
   form.compress = p.compress
   form.schedule = p.schedule
+  formRef.value?.clearValidate()
 }
 
 async function load() {
@@ -110,7 +143,7 @@ async function load() {
 function policyFromForm(): LogLifecyclePolicy {
   return {
     enabled: form.enabled,
-    dirs: form.dirs.split('\n').map((line) => line.trim()).filter(Boolean),
+    dirs: [...new Set(lifecycleDirs(form.dirs))],
     max_size_mb: Number(form.max_size_mb),
     max_age_days: Number(form.max_age_days),
     keep_files: Number(form.keep_files),
@@ -120,6 +153,7 @@ function policyFromForm(): LogLifecyclePolicy {
 }
 
 async function save() {
+  if (await formRef.value?.validate()) return
   saving.value = true
   try {
     fill(await updateLogLifecycle(policyFromForm()))
@@ -174,42 +208,37 @@ onMounted(load)
     </UiCard>
 
     <UiCard class="lifecycle-card" title="策略">
-      <div class="stack">
-        <div class="form-grid">
-          <label class="field">
-            <span>启用自动切割</span>
-            <div class="switch-wrap"><UiSwitch v-model="form.enabled" /></div>
-          </label>
-          <label class="field">
-            <span>调度</span>
-            <UiSelect v-model="form.schedule" :options="scheduleOptions" />
-          </label>
-          <label class="field">
-            <span>单文件阈值（MB）</span>
-            <UiInput v-model="form.max_size_mb" type="number" :input-attrs="{ inputmode: 'numeric' }" />
-          </label>
-          <label class="field">
-            <span>保留天数</span>
-            <UiInput v-model="form.max_age_days" type="number" :input-attrs="{ inputmode: 'numeric' }" />
-          </label>
-          <label class="field">
-            <span>保留份数</span>
-            <UiInput v-model="form.keep_files" type="number" :input-attrs="{ inputmode: 'numeric' }" />
-          </label>
-          <label class="field">
-            <span>gzip 压缩</span>
-            <div class="switch-wrap"><UiSwitch v-model="form.compress" /></div>
-          </label>
+      <UiForm ref="formRef" :model="form" :rules="rules" layout="vertical" @submit.prevent>
+        <div class="stack">
+          <div class="form-grid">
+            <UiFormItem field="enabled" label="启用自动切割">
+              <div class="switch-wrap"><UiSwitch v-model="form.enabled" aria-label="启用自动切割" /></div>
+            </UiFormItem>
+            <UiFormItem field="schedule" label="调度" required>
+              <UiSelect v-model="form.schedule" :options="scheduleOptions" aria-label="调度" />
+            </UiFormItem>
+            <UiFormItem field="max_size_mb" label="单文件阈值（MB）" required>
+              <UiInput v-model="form.max_size_mb" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+            </UiFormItem>
+            <UiFormItem field="max_age_days" label="保留天数" required>
+              <UiInput v-model="form.max_age_days" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+            </UiFormItem>
+            <UiFormItem field="keep_files" label="保留份数" required>
+              <UiInput v-model="form.keep_files" type="number" :input-attrs="{ inputmode: 'numeric' }" />
+            </UiFormItem>
+            <UiFormItem field="compress" label="gzip 压缩">
+              <div class="switch-wrap"><UiSwitch v-model="form.compress" aria-label="gzip 压缩" /></div>
+            </UiFormItem>
+          </div>
+          <UiFormItem field="dirs" label="目录（每行一个，必须位于面板日志根目录下）">
+            <UiTextarea v-model="form.dirs" :auto-size="{ minRows: 3, maxRows: 8 }" />
+          </UiFormItem>
+          <div class="actions">
+            <UiButton type="primary" :loading="saving" @click="save">保存策略</UiButton>
+            <span class="hint">保存会写回 panel.yaml；轮转在进程内热生效，不需要重启。</span>
+          </div>
         </div>
-        <label class="field">
-          <span>目录（每行一个，必须位于面板日志根目录下）</span>
-          <UiTextarea v-model="form.dirs" :auto-size="{ minRows: 3, maxRows: 8 }" />
-        </label>
-        <div class="actions">
-          <UiButton type="primary" :loading="saving" @click="save">保存策略</UiButton>
-          <span class="hint">保存会写回 panel.yaml；轮转在进程内热生效，不需要重启。</span>
-        </div>
-      </div>
+      </UiForm>
     </UiCard>
 
     <UiCard class="lifecycle-card" title="目录">

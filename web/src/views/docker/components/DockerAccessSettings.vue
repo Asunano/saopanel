@@ -139,10 +139,10 @@ function close() {
     :visible="visible"
     title="容器访问设置"
     :width="560"
-    :mask-closable="false"
+    :busy="saving"
     @cancel="close"
   >
-    <UiAlert v-if="error" type="error" title="读取或保存失败">
+    <UiAlert v-if="error" type="error" title="读取或保存失败" role="alert">
       {{ error }}
       <template #action>
         <UiButton size="small" :disabled="loading" @click="load">重新读取</UiButton>

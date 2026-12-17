@@ -50,15 +50,18 @@ test('mirror card exposes the three modes and save flow', () => {
     'UiSkeleton',
     'UiSelect',
     'UiAlert',
-    'toast.success',
-    'toast.error',
   ]) {
     assert.ok(card.includes(text), `MirrorSourceCard.vue must mention ${text}`)
   }
   assert.match(card, /useSettingsDirtyFlag\('mirror-source', '镜像源', 'update', \(\) => dirty\.value\)/)
   assert.match(card, /if \(saving\.value \|\| !dirty\.value\) return/)
-  assert.match(card, /toast\.success\('镜像源已保存'\)/)
-  assert.match(card, /error\.value = messageOf\(e\)\s*\n\s*toast\.error\(error\.value\)/)
+  // One persistent outcome, not a toast on top of the inline alert.
+  assert.match(card, /saved\.value = true\s*\n\s*\} catch \(e\) \{\s*\n\s*error\.value = messageOf\(e\)/)
+  assert.doesNotMatch(card, /toast\./)
+  assert.doesNotMatch(card, /color="neutral"/)
+  assert.match(card, /<UiTag[^>]*color="gray"/)
+  assert.match(card, /<UiSelect[^>]*aria-label="镜像源档位"/)
+  assert.doesNotMatch(card, /role="group"/)
 })
 
 test('mirror card stays inside tokens and mobile width', () => {

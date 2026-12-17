@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // "获取可用模型": read the upstream list, tick the ones to keep, add them in one
 // request. The manual field covers gateways that do not implement /models or
-// return a name the listing hides.
+// return a name the listing hides. Loading, a failed read, an empty upstream
+// listing and "all upstream models already added" are separate states so the
+// dialog never claims one is another.
 import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
@@ -70,10 +72,8 @@ async function load() {
   manual.value = ''
   try {
     models.value = await fetchChannelModels({ id: channel.id })
-    if (models.value.length === 0) {
-      error.value = '上游没有返回模型；可以在下面手动填写模型名。'
-    }
   } catch (e) {
+    models.value = []
     error.value = e instanceof Error ? e.message : '读取上游模型列表失败'
   } finally {
     loading.value = false
@@ -81,8 +81,8 @@ async function load() {
 }
 
 watch(
-  () => props.visible,
-  (visible) => {
+  [() => props.visible, () => props.channel?.id],
+  ([visible]) => {
     if (visible) void load()
   },
 )
@@ -134,17 +134,22 @@ function close() {
     :visible="visible"
     title="添加模型"
     :width="600"
-    :mask-closable="false"
+    :busy="saving"
     @cancel="close"
   >
     <p v-if="channel" class="channel-line">
       {{ channel.name || channel.base_url }} · 已添加 {{ channel.models.length }} 个模型
     </p>
 
-    <UiAlert v-if="error" type="warning" :title="'读取上游模型'">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="读取上游模型失败" role="alert">
+      {{ error }}
+      <template #action>
+        <UiButton size="small" :loading="loading" @click="load">重试</UiButton>
+      </template>
+    </UiAlert>
 
-    <div class="toolbar">
-      <UiInput v-model="filter" placeholder="筛选模型名" allow-clear />
+    <div v-if="!loading && !error && models.length > 0" class="toolbar">
+      <UiInput v-model="filter" placeholder="筛选模型名" allow-clear aria-label="筛选模型名" />
       <UiCheckbox
         :model-value="allPicked"
         :disabled="visibleModels.length === 0"
@@ -155,8 +160,15 @@ function close() {
     </div>
 
     <UiSkeleton v-if="loading" :animation="true" :rows="3" />
+    <div v-else-if="error" class="empty">
+      <p class="hint">上游模型列表没有读到；请重试，或在下面手动填写模型名。</p>
+    </div>
+    <div v-else-if="models.length === 0" class="empty">
+      <UiEmpty description="上游没有返回模型；可以重新读取，或在下面手动填写模型名。" />
+      <UiButton size="small" :loading="loading" @click="load">重新读取上游模型</UiButton>
+    </div>
     <div v-else-if="available.length === 0" class="empty">
-      <UiEmpty description="上游模型都已添加；也可以手动填写模型名。" />
+      <UiEmpty description="上游返回的模型都已添加；也可以手动填写模型名。" />
     </div>
     <div v-else class="model-list">
       <UiCheckbox
@@ -173,6 +185,7 @@ function close() {
     <div class="manual">
       <UiInput
         v-model="manual"
+        aria-label="手动添加模型名"
         placeholder="手动添加：模型名，多个用逗号或换行分隔"
         allow-clear
       />
@@ -183,7 +196,7 @@ function close() {
       <div class="actions">
         <span class="hint">将添加 {{ toAdd.length }} 个模型</span>
         <div class="actions-right">
-          <UiButton @click="close">取消</UiButton>
+          <UiButton :disabled="saving" @click="close">取消</UiButton>
           <UiButton
             type="primary"
             :loading="saving"
@@ -235,6 +248,10 @@ function close() {
 }
 
 .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-8);
   padding: var(--sp-16) 0;
 }
 

@@ -47,7 +47,7 @@ function reset() {
 }
 
 async function submit() {
-  if (!valid.value) return
+  if (!valid.value || busy.value) return
   busy.value = true
   try {
     result.value = await resetServerRootPassword(props.server.id, account.value, password.value)
@@ -80,6 +80,7 @@ watch(
     :title="`重置 ${account} 密码`"
     :width="560"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <template v-if="result">

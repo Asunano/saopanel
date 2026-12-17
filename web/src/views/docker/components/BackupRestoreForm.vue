@@ -2,14 +2,14 @@
 // The restore form of one validated bundle: where it lands, what happens to an
 // existing volume, how conflicts are resolved (host port rewrites, project
 // rename, volume skip), the ownership of restored data, and a typed
-// confirmation.
+// confirmation. It is the form half of the import dialog; the modal footer
+// owns the restore verbs so a long form never scrolls them away.
 //
 // The request fields are the agent's: project, volume_policy, start,
 // port_overrides, uid/gid and the two ownership lists. The form never sends a
 // field it cannot justify, and the restore button stays disabled until every
-// preflight conflict is resolved by one of them (or explicitly left as
-// host-side work that needs a fresh upload anyway) — the agent claims the
-// session before the preflight, so a refused restore ends it.
+// preflight conflict is resolved by one of them — the agent claims the session
+// before the preflight, so a refused restore ends it.
 import { computed, ref, watch } from 'vue'
 import type {
   DockerBackupConflict,
@@ -18,7 +18,14 @@ import type {
   DockerBackupPortOverride,
   DockerBackupVolumePolicy,
 } from '../../../api/docker'
-import { UiAlert, UiButton, UiCheckbox, UiInput, UiSelect } from '../../../components/ui'
+import {
+  UiAlert,
+  UiCheckbox,
+  UiForm,
+  UiFormItem,
+  UiInput,
+  UiSelect,
+} from '../../../components/ui'
 import {
   busyPorts,
   ownershipDraftsFor,
@@ -57,6 +64,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'restore', opts: BundleRestoreOptions): void
   (e: 'retry', opts: BundleRestoreOptions): void
+  (e: 'ready', value: boolean): void
 }>()
 
 const rename = ref('')
@@ -138,6 +146,15 @@ const ready = computed(
     typed.value.trim() === target.value,
 )
 
+const formModel = computed(() => ({
+  rename: rename.value,
+  volumePolicy: volumePolicy.value,
+  startAfter: startAfter.value,
+  typed: typed.value,
+}))
+
+watch(ready, (value) => emit('ready', value), { immediate: true })
+
 // One options object for both verbs: "开始恢复" sends it to the (still open)
 // session, "用这些设置重新上传并恢复" hands it to the retry, which re-stages the
 // file and restores with exactly these values.
@@ -158,10 +175,17 @@ function submit() {
   if (!ready.value) return
   emit('restore', currentOptions())
 }
+
+function retryOptions() {
+  if (props.busy) return
+  emit('retry', currentOptions())
+}
+
+defineExpose({ ready, submit, retryOptions, currentOptions })
 </script>
 
 <template>
-  <section class="restore" aria-label="恢复设置">
+  <UiForm :model="formModel" layout="vertical" class="restore" aria-label="恢复设置">
     <UiAlert v-if="conflicts.length" type="warning" title="预检发现冲突，恢复已拒绝">
       下面这些冲突必须先解决。端口、项目名和卷策略可以直接在这里改；bind、镜像、架构冲突只能先
       在目标主机处理。后端在预检失败时已经结束了这次导入会话（一个会话只允许一次恢复），
@@ -175,29 +199,31 @@ function submit() {
       :busy="busy"
     />
 
-    <div class="field">
-      <span class="label">导入为项目</span>
+    <UiFormItem label="导入为项目" :validate-status="nameProblem ? 'error' : undefined">
       <UiInput
         v-model="rename"
         :placeholder="manifest.project"
         :disabled="busy"
         autocomplete="off"
       />
-      <p v-if="nameProblem" class="error">{{ nameProblem }}</p>
-      <p v-else-if="inheritedProblem" class="warn">{{ inheritedProblem }}</p>
-      <p v-else class="hint">
-        留空则沿用 <code class="mono">{{ manifest.project }}</code
-        >，恢复到节点 Compose 根目录下的同名项目。目标目录已存在会被拒绝，不会覆盖。
-      </p>
-    </div>
+      <template #extra>
+        <p v-if="nameProblem" class="error">{{ nameProblem }}</p>
+        <p v-else-if="inheritedProblem" class="warn">{{ inheritedProblem }}</p>
+        <p v-else class="hint">
+          留空则沿用 <code class="mono">{{ manifest.project }}</code
+          >，恢复到节点 Compose 根目录下的同名项目。目标目录已存在会被拒绝，不会覆盖。
+        </p>
+      </template>
+    </UiFormItem>
 
-    <div class="field" role="group" aria-labelledby="backup-volume-policy-label">
-      <span id="backup-volume-policy-label" class="label">已存在的命名卷</span>
+    <UiFormItem label="已存在的命名卷">
       <UiSelect v-model="volumePolicy" :options="VOLUME_OPTIONS" :disabled="busy" />
-      <p class="hint">
-        「跳过」不写入也不删除那个卷，并在结果里记下跳过；卷里的旧数据会和新项目混用，请自行确认。
-      </p>
-    </div>
+      <template #extra>
+        <p class="hint">
+          「跳过」不写入也不删除那个卷，并在结果里记下跳过；卷里的旧数据会和新项目混用，请自行确认。
+        </p>
+      </template>
+    </UiFormItem>
 
     <BackupOwnershipFields v-model:drafts="owners" :manifest="manifest" :busy="busy" />
 
@@ -215,10 +241,7 @@ function submit() {
       </ul>
     </UiAlert>
 
-    <div class="field">
-      <span class="label">
-        输入 <code class="mono">{{ target }}</code> 确认恢复
-      </span>
+    <UiFormItem :label="`输入 ${target} 确认恢复`">
       <UiInput
         v-model="typed"
         :placeholder="target"
@@ -226,48 +249,14 @@ function submit() {
         autocomplete="off"
         @keyup.enter="submit"
       />
-    </div>
-
-    <div class="actions">
-      <UiButton
-        v-if="retry"
-        size="small"
-        :disabled="busy"
-        @click="emit('retry', currentOptions())"
-      >
-        用这些设置重新上传并恢复
-      </UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="!ready" @click="submit">
-        {{ busy ? '恢复中…' : '开始恢复' }}
-      </UiButton>
-    </div>
-  </section>
+    </UiFormItem>
+  </UiForm>
 </template>
 
 <style scoped>
 .restore {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.label {
-  color: var(--color-text-2);
-  font-size: var(--fs-hint);
-  font-weight: 600;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
   gap: var(--sp-8);
 }
 

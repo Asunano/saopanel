@@ -35,6 +35,7 @@ watch(visible, (open) => {
 })
 
 function submit() {
+  if (props.busy) return
   if (invalidMode.value) {
     error.value = '权限必须是 1-4 位八进制数字（0-7777）'
     return
@@ -58,6 +59,7 @@ function submit() {
     :title="entry ? `权限 · ${entry.name}` : '权限'"
     :width="620"
     :footer="false"
+    :busy="busy"
     @cancel="visible = false"
   >
     <p v-if="entry" class="mono source">{{ entry.path }}</p>
@@ -79,8 +81,8 @@ function submit() {
     </div>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <div class="actions">
-      <UiButton @click="visible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" @click="submit">保存</UiButton>
+      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+      <UiButton type="primary" :loading="busy" :disabled="busy" @click="submit">保存</UiButton>
     </div>
   </UiModal>
 </template>

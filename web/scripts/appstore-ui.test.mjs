@@ -168,6 +168,35 @@ test('install and upgrade dialogs state impact and requirements', () => {
   assert.match(modal, /确认安装/)
 })
 
+test('appstore categories use the shared compact tabs and link the result panel', () => {
+  const filters = read('src/views/appstore/components/AppStoreFilters.vue')
+  const page = read('src/views/appstore/index.vue')
+  // The old button/aria-pressed group is replaced by UiPageTabs with counts as
+  // badges; the search stays in Toolbar #end.
+  assert.match(filters, /<UiPageTabs/)
+  assert.match(filters, /:panels="false"/)
+  assert.match(filters, /size="small"/)
+  assert.match(filters, /aria-label="应用分类"/)
+  assert.match(filters, /:items="filters"/)
+  assert.match(filters, /badge: props\.counts\.all/)
+  assert.match(filters, /<template #end>[\s\S]*?<UiInput/)
+  assert.doesNotMatch(filters, /aria-pressed|<UiButton/)
+  // The result region is the one tabpanel every tab controls through panelId.
+  assert.match(filters, /:panel-id="panelId"/)
+  assert.match(page, /panel-id="appstore-results"/)
+  assert.match(page, /id="appstore-results"[^>]*role="tabpanel"/)
+  // Refresh failure is inline in StoreNotices, not also toasted.
+  assert.match(page, /indexErrorFromRefresh\.value = true/)
+  assert.doesNotMatch(page, /toast\.error\('索引刷新失败/)
+})
+
+test('app action dialog keeps its actions in the modal footer and uses the busy guard', () => {
+  const modal = read('src/views/appstore/components/AppActionModal.vue')
+  assert.match(modal, /<UiModal[\s\S]*?:busy="busy"/)
+  assert.match(modal, /<template #footer>[\s\S]*?确认安装/)
+  assert.doesNotMatch(modal, /:footer="false"|:mask-closable|@cancel=/)
+})
+
 test('app store uses a responsive card grid instead of a squeezed table', () => {
   const page = read('src/views/appstore/index.vue')
   assert.match(page, /class="store-workbench"/)

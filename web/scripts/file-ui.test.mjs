@@ -1130,7 +1130,7 @@ test('file page is admin-only and mounts the Explorer workbench', () => {
   assert.match(controller, /const isAdmin = computed\(\(\) => session\.user\?\.role === 'admin'\)/)
   assert.match(controller, /if \(!isAdmin\.value\) return/)
   assert.match(controller, /browser\.start\(initialPath\)/)
-  assert.match(page, /<PageHeader[\s\S]*title="文件"/)
+  assert.match(page, /<PageShell fill>/)
   assert.match(page, /<UiAlert v-if="!isAdmin" type="warning"/)
   assert.match(page, /文件管理是完整 root 能力，只对管理员开放；当前账号不会发起任何文件请求/)
   // The explorer surfaces render only for an admin; nothing else can reach the
@@ -1512,4 +1512,111 @@ test('trash sheet drops to path + actions on a phone and warns that purge is per
   assert.match(modal, /彻底删除不可恢复/)
   assert.match(modal, /都会永久移除数据/)
   assert.match(modal, /slotName: 'path'/)
+})
+
+// --- C1 safety regressions -------------------------------------------------
+
+test('search start and clear drop the old directory selection and hide the bulk bar', async () => {
+  const pending = []
+  const { browser, calls } = await loadExplorer({
+    searchFiles: (root, query) =>
+      new Promise((resolve) => {
+        pending.push({ root, query, resolve })
+      }),
+  })
+  browser.currentDir.value = '/d'
+  browser.entries.value = [entry('a.txt', '/d/a.txt'), entry('b.txt', '/d/b.txt')]
+  browser.selection.value = ['/d/a.txt', '/d/b.txt']
+  browser.searchQuery.value = 'a'
+  const searching = browser.search()
+  assert.deepEqual(browser.selection.value, [])
+  assert.equal(browser.searchLoading.value, true)
+
+  // Clearing while the request is still in flight invalidates it; the old
+  // answer must not reopen a result surface after the operator cleared it.
+  browser.selection.value = ['/d/a.txt']
+  browser.clearSearch()
+  assert.deepEqual(browser.selection.value, [])
+  assert.equal(browser.searchLoading.value, false)
+  pending[0].resolve({ root: '/d', hits: [entry('a.txt', '/d/a.txt')], truncated: false })
+  await searching
+  assert.equal(browser.searchResult.value, null)
+
+  // A fresh search starts from no selection again and keeps only its own answer.
+  browser.selection.value = ['/d/b.txt']
+  browser.searchQuery.value = 'a'
+  const second = browser.search()
+  assert.deepEqual(browser.selection.value, [])
+  await flush()
+  pending[1].resolve({ root: '/d', hits: [], truncated: false })
+  await second
+  assert.ok(browser.searchResult.value)
+  assert.equal(calls.filter((call) => call.name === 'searchFiles').length, 2)
+
+  const toolbar = read('src/views/file/components/ExplorerToolbar.vue')
+  assert.match(toolbar, /v-if="selectedCount > 1 && !searchActive"/)
+  const page = read('src/views/file/index.vue')
+  assert.match(
+    page,
+    /:search-active="browser\.searchResult\.value !== null \|\| browser\.searchLoading\.value"/,
+  )
+})
+
+test('the listing header checkbox toggles select-all off and marks a partial selection', () => {
+  const list = read('src/views/file/components/ExplorerList.vue')
+  assert.match(list, /const someSelected = computed/)
+  assert.match(list, /function toggleAll\(\)/)
+  assert.match(list, /if \(allSelected\.value\) emit\('clear-selection'\)/)
+  assert.match(list, /else emit\('select-all'\)/)
+  assert.match(list, /:indeterminate="someSelected && !allSelected"/)
+  assert.match(list, /:aria-label="allSelected \? '取消全选' : '全选'"/)
+  assert.match(list, /@change="toggleAll"/)
+  const page = read('src/views/file/index.vue')
+  assert.match(page, /@clear-selection="browser\.clearSelection"/)
+})
+
+test('the explorer global shortcuts stay inert behind any dialog or menu', () => {
+  const controller = read('src/views/file/useExplorerPage.ts')
+  assert.match(controller, /function dialogOpen\(\): boolean/)
+  assert.match(controller, /function overlayOpen\(\): boolean/)
+  assert.match(controller, /if \(overlayOpen\(\)\) \{/)
+  assert.match(controller, /editorOpen\.value \|\|/)
+  assert.match(controller, /trashOpen\.value/)
+  assert.match(
+    controller,
+    /\[data-ui-modal\], \[aria-modal="true"\], \[role="dialog"\], \[role="menu"\], \[role="listbox"\]/,
+  )
+  assert.match(controller, /event\.key === 'Escape' && contextOpen\.value && !dialogOpen\(\)/)
+  assert.match(controller, /function onKey\(event: KeyboardEvent\)[\s\S]*?if \(overlayOpen\(\)\)/)
+})
+
+test('the file editor validates absolute paths and ignores stale loads and saves', () => {
+  const editor = read('src/views/file/components/FileEditorModal.vue')
+  assert.match(editor, /let loadToken = 0/)
+  assert.match(editor, /const validPath = computed/)
+  assert.match(editor, /path\.startsWith\('\/'\) && !path\.includes\('\\u0000'\)/)
+  assert.match(editor, /const token = \+\+loadToken/)
+  assert.match(editor, /if \(token !== loadToken\) return/)
+  assert.match(editor, /watch\(\s*\(\) => props\.entry\?\.path,/)
+  assert.match(editor, /await readFile\(props\.entry\.path\)/)
+  assert.match(editor, /const path = props\.entry\.path/)
+  assert.match(editor, /if \(token !== loadToken \|\| props\.entry\?\.path !== path\) return/)
+  assert.match(editor, /if \(!validPath\.value\) \{\s*error\.value = '文件路径无效/)
+  assert.match(editor, /:busy="saving"/)
+})
+
+test('file mutation dialogs block accidental close while busy', () => {
+  const deleteDialog = read('src/views/file/components/ExplorerDeleteDialog.vue')
+  assert.match(deleteDialog, /:busy="busy"/)
+  assert.match(deleteDialog, /if \(!canSubmit\.value \|\| props\.busy\) return/)
+  for (const file of [
+    'ExplorerNameDialog.vue',
+    'ExplorerConflictDialog.vue',
+    'FileCompressModal.vue',
+    'FileExtractModal.vue',
+    'FilePermissionModal.vue',
+    'FileTrashModal.vue',
+  ]) {
+    assert.match(read(`src/views/file/components/${file}`), /:busy="busy"/)
+  }
 })

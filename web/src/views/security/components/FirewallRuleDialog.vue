@@ -10,7 +10,7 @@ import {
   type FirewallCapabilities,
   type FirewallInventory,
 } from '../../../api/security'
-import { UiAlert, UiButton, UiInput, UiModal, UiSelect, UiTextarea, reportError, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiForm, UiFormItem, UiInput, UiModal, UiSelect, UiTextarea, reportError, toast } from '../../../components/ui'
 import { describeApiError } from '../../../errors'
 import {
   MAX_EXPANSION,
@@ -27,6 +27,7 @@ import {
   familySelectOptions,
   protocolSelectOptions,
   ruleBackendSelectOptions,
+  ruleFormRules,
   ruleRequest,
   type FirewallRuleDraft,
   type ManagedRuleGroup,
@@ -68,6 +69,8 @@ const directionOptions = computed(() =>
 const familyOptions = computed(() => familySelectOptions(props.capabilities, draft.backend))
 const backendView = computed(() => backendCapability(props.capabilities, draft.backend))
 
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
+const rules = ruleFormRules(draft)
 const busy = ref(false)
 const error = ref('')
 const typed = ref('')
@@ -88,7 +91,6 @@ const rows = computed(() => expansionRows(draft, preview.value, 16))
 const canSubmit = computed(
   () =>
     backendOptions.value.length > 0 &&
-    preview.value.valid &&
     !busy.value &&
     (!isEdit.value || oldDeleted.value || typed.value.trim() === expected.value),
 )
@@ -121,6 +123,7 @@ function reset() {
   error.value = ''
   typed.value = ''
   oldDeleted.value = false
+  void formRef.value?.clearValidate()
 }
 
 watch(
@@ -153,7 +156,9 @@ function close() {
 }
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (busy.value) return
+  if (await formRef.value?.validate()) return
+  if (!canSubmit.value || !preview.value.valid) return
   busy.value = true
   error.value = ''
   try {
@@ -187,7 +192,7 @@ async function submit() {
 </script>
 
 <template>
-  <UiModal :visible="visible" :title="title" :width="720" :footer="false" :mask-closable="!busy" @cancel="close">
+  <UiModal :visible="visible" :title="title" :width="720" :busy="busy" @cancel="close">
     <UiAlert v-if="isEdit" type="warning" title="修改 = 删除旧规则组 + 新增">
       后端没有 PUT；替换不是原子操作。旧规则删除后若新增失败，旧规则不会自动恢复。
       输入规则 ID <code class="mono">{{ expected }}</code> 后才允许开始。
@@ -212,48 +217,46 @@ async function submit() {
       {{ notice }}
     </UiAlert>
 
-    <div class="grid">
-      <label class="field">
-        <span>后端</span>
-        <UiSelect v-model="draft.backend" :options="backendOptions" />
-      </label>
-      <label class="field">
-        <span>协议</span>
-        <UiSelect v-model="draft.protocol" :options="protocolOptions" />
-      </label>
-      <label class="field">
-        <span>端口</span>
-        <UiInput
-          v-model="draft.ports"
-          :disabled="draft.protocol === 'icmp' || draft.protocol === 'all'"
-          placeholder="80,443,8000-8010"
-          autocomplete="off"
-        />
-        <small class="hint">TCP/UDP 必填；范围按一个端口项计。</small>
-      </label>
-      <label class="field">
-        <span>策略</span>
-        <UiSelect v-model="draft.action" :options="actionOptions" />
-      </label>
-      <label class="field">
-        <span>方向</span>
-        <UiSelect v-model="draft.direction" :options="directionOptions" />
-      </label>
-      <label class="field">
-        <span>地址族</span>
-        <UiSelect v-model="draft.family" :options="familyOptions" />
-      </label>
-      <label class="field span-2">
-        <span>来源</span>
-        <UiTextarea v-model="draft.sources" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="留空 = 所有 IP；可填 10.0.0.0/8，2001:db8::/32，逗号或换行分隔" />
-        <small class="hint">多来源会展开为规则组；IPv4/IPv6 必须与地址族匹配。</small>
-      </label>
-      <label class="field span-2">
-        <span>备注</span>
-        <UiInput v-model="draft.note" :max-length="NOTE_MAX" show-word-limit placeholder="例如 web / ssh" />
-        <small class="hint">最多 200 字符 / 200 UTF-8 字节；不能包含引号、反斜杠、控制字符或 saopanel: 前缀。</small>
-      </label>
-    </div>
+    <UiForm ref="formRef" :model="draft" :rules="rules" layout="vertical" @submit.prevent>
+      <div class="grid">
+        <UiFormItem field="backend" label="后端" required>
+          <UiSelect v-model="draft.backend" :options="backendOptions" aria-label="后端" />
+        </UiFormItem>
+        <UiFormItem field="protocol" label="协议" required>
+          <UiSelect v-model="draft.protocol" :options="protocolOptions" aria-label="协议" />
+        </UiFormItem>
+        <UiFormItem
+          field="ports"
+          label="端口"
+          :required="draft.protocol !== 'icmp' && draft.protocol !== 'all'"
+        >
+          <UiInput
+            v-model="draft.ports"
+            :disabled="draft.protocol === 'icmp' || draft.protocol === 'all'"
+            placeholder="80,443,8000-8010"
+            autocomplete="off"
+          />
+          <small class="hint">TCP/UDP 必填；范围按一个端口项计。</small>
+        </UiFormItem>
+        <UiFormItem field="action" label="策略" required>
+          <UiSelect v-model="draft.action" :options="actionOptions" aria-label="策略" />
+        </UiFormItem>
+        <UiFormItem field="direction" label="方向" required>
+          <UiSelect v-model="draft.direction" :options="directionOptions" aria-label="方向" />
+        </UiFormItem>
+        <UiFormItem field="family" label="地址族" required>
+          <UiSelect v-model="draft.family" :options="familyOptions" aria-label="地址族" />
+        </UiFormItem>
+        <UiFormItem field="sources" label="来源" class="span-2">
+          <UiTextarea v-model="draft.sources" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="留空 = 所有 IP；可填 10.0.0.0/8，2001:db8::/32，逗号或换行分隔" />
+          <small class="hint">多来源会展开为规则组；IPv4/IPv6 必须与地址族匹配。</small>
+        </UiFormItem>
+        <UiFormItem field="note" label="备注" class="span-2">
+          <UiInput v-model="draft.note" :max-length="NOTE_MAX" show-word-limit placeholder="例如 web / ssh" />
+          <small class="hint">最多 200 字符 / 200 UTF-8 字节；不能包含引号、反斜杠、控制字符或 saopanel: 前缀。</small>
+        </UiFormItem>
+      </div>
+    </UiForm>
 
     <UiAlert v-for="warning in preview.warnings" :key="warning" type="warning">{{ warning }}</UiAlert>
     <UiAlert v-if="preview.error" type="error" title="无法写入">{{ preview.error }}</UiAlert>
@@ -277,12 +280,14 @@ async function submit() {
       <UiInput v-model="typed" :placeholder="expected" autocomplete="off" :disabled="busy" />
     </label>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="close">取消</UiButton>
-      <UiButton type="primary" :status="isEdit ? 'danger' : 'normal'" :loading="busy" :disabled="!canSubmit" @click="submit">
-        {{ isEdit ? '确认替换' : '添加规则' }}
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="close">取消</UiButton>
+        <UiButton type="primary" :status="isEdit ? 'danger' : 'normal'" :loading="busy" :disabled="!canSubmit" @click="submit">
+          {{ isEdit ? '确认替换' : '添加规则' }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

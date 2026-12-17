@@ -12,10 +12,11 @@ import {
 import ChangePasswordForm from './ChangePasswordForm.vue'
 
 const open = ref(false)
+const busying = ref(false)
 const account = computed(() => session.user?.username ?? '')
 
 function close() {
-  open.value = false
+  if (!busying.value) open.value = false
 }
 </script>
 
@@ -50,12 +51,15 @@ function close() {
     :width="480"
     :footer="false"
     :mask-closable="false"
+    :busy="busying"
+    @cancel="close"
   >
     <ChangePasswordForm
       v-if="open"
       :username="account"
       @cancel="close"
       @done="close"
+      @busy="busying = $event"
     />
   </UiModal>
 </template>

@@ -6,6 +6,8 @@ import { computed, ref, watch } from 'vue'
 import {
   UiAlert,
   UiButton,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiModal,
   UiSelect,
@@ -60,6 +62,12 @@ const charset = computed(() =>
 const valid = computed(
   () => !!serverID.value && !!name.value.trim() && name.value.trim() === confirm.value.trim(),
 )
+const formModel = computed(() => ({
+  serverID: serverID.value,
+  name: name.value,
+  confirm: confirm.value,
+  purpose: purpose.value,
+}))
 
 async function loadServers() {
   loading.value = true
@@ -147,38 +155,41 @@ watch(
     title="创建数据库并绑定"
     :width="580"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <div v-if="created" class="form">
-      <UiAlert type="warning">{{ bindError }}</UiAlert>
+      <UiAlert type="warning" role="alert">{{ bindError }}</UiAlert>
       <p class="hint">
         数据库已存在，可重试绑定；也可以在「绑定已有数据库」里以后再关联。关闭不会删除数据库。
       </p>
     </div>
     <div v-else class="form">
-      <UiAlert v-if="loading">正在读取数据库服务器…</UiAlert>
+      <UiAlert v-if="loading" role="status">正在读取数据库服务器…</UiAlert>
       <UiAlert v-else-if="!usable.length" type="info">
         没有可写的数据库服务器。请先在数据库页安装或纳管服务器，并确认管理凭据可用。
       </UiAlert>
-      <template v-else>
-        <div class="field" role="group" aria-labelledby="create-site-db-server-label">
-          <label id="create-site-db-server-label">数据库服务器</label>
-          <UiSelect v-model="serverID" :options="serverOptions" />
-        </div>
-        <div class="field">
-          <label>数据库名</label>
-          <UiInput v-model="name" placeholder="例如：site_blog" autocomplete="off" />
-          <UiInput v-model="confirm" placeholder="再次输入数据库名" autocomplete="off" />
-          <span class="hint">字符集 {{ charset }}；创建与绑定会直接执行，不需要 AI 审批。</span>
-        </div>
-        <div class="field">
-          <label>用途（可选）</label>
-          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" />
-        </div>
+      <UiForm v-else :model="formModel" layout="vertical" class="form">
+        <UiFormItem label="数据库服务器" field="serverID">
+          <UiSelect v-model="serverID" :options="serverOptions" aria-label="数据库服务器" />
+        </UiFormItem>
+        <UiFormItem label="数据库名" field="name">
+          <UiInput v-model="name" placeholder="例如：site_blog" autocomplete="off" aria-label="数据库名" />
+        </UiFormItem>
+        <UiFormItem
+          label="再次输入数据库名"
+          field="confirm"
+          :extra="`字符集 ${charset}；创建与绑定会直接执行，不需要 AI 审批。`"
+        >
+          <UiInput v-model="confirm" placeholder="再次输入数据库名" autocomplete="off" aria-label="再次输入数据库名" />
+        </UiFormItem>
+        <UiFormItem label="用途（可选）" field="purpose">
+          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" aria-label="用途（可选）" />
+        </UiFormItem>
         <UiAlert type="info">
           只创建空数据库并建立站点关联；账号与授权仍需在数据库页单独管理。
         </UiAlert>
-      </template>
+      </UiForm>
     </div>
     <div class="actions">
       <template v-if="created">

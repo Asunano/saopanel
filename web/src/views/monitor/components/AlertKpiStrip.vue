@@ -7,13 +7,14 @@ import {
   type AlertEvent,
   type MonitorOverview,
 } from '../../../api/monitor'
-import { UiAlert, UiCard, UiSkeleton, UiTag, statusColor } from '../../../components/ui'
+import { UiAlert, UiCard, UiSkeleton, UiSpin, UiTag, statusColor } from '../../../components/ui'
 
 const props = defineProps<{ refreshKey: number }>()
 const overview = ref<MonitorOverview | null>(null)
 const events = ref<AlertEvent[]>([])
 const eventsLoaded = ref(false)
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 
 const openEvents = computed(() =>
@@ -60,6 +61,7 @@ const kpis = computed(() => [
 
 async function load() {
   loading.value = !overview.value
+  refreshing.value = true
   const [overviewResult, eventsResult] = await Promise.allSettled([
     getMonitorOverview(),
     listEvents('all', '', 500),
@@ -75,6 +77,7 @@ async function load() {
   }
   error.value = issues.join('；')
   loading.value = false
+  refreshing.value = false
 }
 
 onMounted(load)
@@ -84,6 +87,10 @@ watch(() => props.refreshKey, load)
 <template>
   <UiCard class="kpi-card">
     <UiAlert v-if="error" type="error" title="告警摘要读取失败">{{ error }}</UiAlert>
+    <div v-if="refreshing && !loading" class="refresh-row" role="status">
+      <UiSpin :size="14" />
+      <span class="hint">正在刷新告警摘要…</span>
+    </div>
     <UiSkeleton v-if="loading" :animation="true" />
     <div v-else class="kpi-strip">
       <div v-for="item in kpis" :key="item.key" class="kpi-item">
@@ -99,6 +106,13 @@ watch(() => props.refreshKey, load)
 </template>
 
 <style scoped>
+.refresh-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -141,7 +155,14 @@ watch(() => props.refreshKey, load)
 }
 
 @media (max-width: 900px) {
-  .kpi-strip {
+  .refresh-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--sp-12) 0;
   }
@@ -156,7 +177,14 @@ watch(() => props.refreshKey, load)
 }
 
 @media (max-width: 480px) {
-  .kpi-strip {
+  .refresh-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.kpi-strip {
     grid-template-columns: minmax(0, 1fr);
   }
 

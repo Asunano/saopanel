@@ -5,7 +5,7 @@
 // the panel displays it and never changes it.
 import { computed, reactive, ref, watch } from 'vue'
 import { addFirewallForward, type FirewallCapabilities } from '../../../api/security'
-import { UiAlert, UiButton, UiCheckbox, UiInput, UiModal, UiSelect, reportError, toast } from '../../../components/ui'
+import { UiAlert, UiButton, UiCheckbox, UiForm, UiFormItem, UiInput, UiModal, UiSelect, reportError, toast } from '../../../components/ui'
 import { describeApiError } from '../../../errors'
 import {
   NOTE_MAX,
@@ -13,6 +13,7 @@ import {
   familyOptionLabel,
   forwardBackendOptions,
   forwardFamilies,
+  forwardFormRules,
   forwardRequest,
   previewForwardDraft,
   protocolOptionLabel,
@@ -56,6 +57,8 @@ const familyOptions = computed(() =>
   })),
 )
 const backendView = computed(() => backendCapability(props.capabilities, draft.backend))
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
+const rules = forwardFormRules(draft)
 const busy = ref(false)
 const error = ref('')
 const preview = computed(() =>
@@ -76,6 +79,7 @@ function reset() {
   draft.note = ''
   busy.value = false
   error.value = ''
+  void formRef.value?.clearValidate()
 }
 
 watch(
@@ -99,7 +103,9 @@ function close() {
 }
 
 async function submit() {
-  if (!preview.value.valid || busy.value) return
+  if (busy.value) return
+  if (await formRef.value?.validate()) return
+  if (!preview.value.valid) return
   busy.value = true
   error.value = ''
   try {
@@ -128,7 +134,7 @@ async function submit() {
 </script>
 
 <template>
-  <UiModal :visible="visible" title="添加端口转发" :width="640" :footer="false" :mask-closable="!busy" @cancel="close">
+  <UiModal :visible="visible" title="添加端口转发" :width="640" :busy="busy" @cancel="close">
     <UiAlert type="warning" title="DNAT 只管理面板标记规则">
       不会修改默认 FORWARD 策略，也不会修改 Docker 的 NAT 链；ip_forward 只读取、不自动开启。
     </UiAlert>
@@ -149,48 +155,45 @@ async function submit() {
       {{ notice }}
     </UiAlert>
 
-    <div class="grid">
-      <label class="field">
-        <span>后端</span>
-        <UiSelect v-model="draft.backend" :options="backendOptions" />
-      </label>
-      <label class="field">
-        <span>地址族</span>
-        <UiSelect v-model="draft.family" :options="familyOptions" />
-      </label>
-      <label class="field">
-        <span>协议</span>
-        <UiSelect v-model="draft.protocol" :options="protocolOptions" />
-      </label>
-      <label class="field">
-        <span>公网端口</span>
-        <UiInput v-model="draft.public_port" type="number" :input-attrs="{ min: 1, max: 65535 }" placeholder="8080" />
-      </label>
-      <label class="field">
-        <span>目标 IP</span>
-        <UiInput v-model="draft.destination_ip" :placeholder="draft.family === 'ipv6' ? '2001:db8::10' : '10.0.0.5'" autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>目标端口</span>
-        <UiInput v-model="draft.destination_port" type="number" :input-attrs="{ min: 1, max: 65535 }" placeholder="80" />
-      </label>
-      <label class="field span-2">
-        <span>备注</span>
-        <UiInput v-model="draft.note" :max-length="NOTE_MAX" show-word-limit placeholder="例如 web" />
-        <small class="hint">最多 200 字符 / 200 UTF-8 字节；不能包含引号、反斜杠、控制字符或 saopanel: 前缀。</small>
-      </label>
-      <label class="checkbox span-2">
-        <UiCheckbox v-model="draft.forward_rule">同时添加 FORWARD 接受规则（同 marker）</UiCheckbox>
-      </label>
-    </div>
+    <UiForm ref="formRef" :model="draft" :rules="rules" layout="vertical" @submit.prevent>
+      <div class="grid">
+        <UiFormItem field="backend" label="后端" required>
+          <UiSelect v-model="draft.backend" :options="backendOptions" aria-label="后端" />
+        </UiFormItem>
+        <UiFormItem field="family" label="地址族" required>
+          <UiSelect v-model="draft.family" :options="familyOptions" aria-label="地址族" />
+        </UiFormItem>
+        <UiFormItem field="protocol" label="协议" required>
+          <UiSelect v-model="draft.protocol" :options="protocolOptions" aria-label="协议" />
+        </UiFormItem>
+        <UiFormItem field="public_port" label="公网端口" required>
+          <UiInput v-model="draft.public_port" type="number" :input-attrs="{ min: 1, max: 65535 }" placeholder="8080" />
+        </UiFormItem>
+        <UiFormItem field="destination_ip" label="目标 IP" required>
+          <UiInput v-model="draft.destination_ip" :placeholder="draft.family === 'ipv6' ? '2001:db8::10' : '10.0.0.5'" autocomplete="off" />
+        </UiFormItem>
+        <UiFormItem field="destination_port" label="目标端口" required>
+          <UiInput v-model="draft.destination_port" type="number" :input-attrs="{ min: 1, max: 65535 }" placeholder="80" />
+        </UiFormItem>
+        <UiFormItem field="note" label="备注" class="span-2">
+          <UiInput v-model="draft.note" :max-length="NOTE_MAX" show-word-limit placeholder="例如 web" />
+          <small class="hint">最多 200 字符 / 200 UTF-8 字节；不能包含引号、反斜杠、控制字符或 saopanel: 前缀。</small>
+        </UiFormItem>
+        <div class="checkbox span-2">
+          <UiCheckbox v-model="draft.forward_rule">同时添加 FORWARD 接受规则（同 marker）</UiCheckbox>
+        </div>
+      </div>
+    </UiForm>
 
     <UiAlert v-for="warning in preview.warnings" :key="warning" type="warning">{{ warning }}</UiAlert>
     <UiAlert v-if="preview.error" type="error" title="无法写入">{{ preview.error }}</UiAlert>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="close">取消</UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="!preview.valid || busy || backendOptions.length === 0" @click="submit">添加转发</UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="close">取消</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="busy || backendOptions.length === 0" @click="submit">添加转发</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

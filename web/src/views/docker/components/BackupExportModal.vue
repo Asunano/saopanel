@@ -81,8 +81,7 @@ async function start() {
     :visible="visible"
     title="项目备份（导出）"
     :width="640"
-    :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="!busy && (visible = false)"
   >
     <UiAlert type="info" title="打包整个 Compose 项目">
@@ -92,7 +91,7 @@ async function start() {
       大项目需要数分钟，后端没有进度和取消。
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="导出失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="导出失败" role="alert">{{ error }}</UiAlert>
 
     <div class="field">
       <span class="label">归档密码（可选）</span>
@@ -170,17 +169,19 @@ async function start() {
       </a>
     </section>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
-      <UiButton
-        type="primary"
-        :loading="busy"
-        :disabled="busy || !!result"
-        @click="start"
-      >
-        {{ busy ? '导出中…' : '开始导出' }}
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
+        <UiButton
+          type="primary"
+          :loading="busy"
+          :disabled="busy || !!result"
+          @click="start"
+        >
+          {{ busy ? '导出中…' : '开始导出' }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

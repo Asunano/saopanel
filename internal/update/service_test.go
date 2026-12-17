@@ -121,22 +121,26 @@ func TestAutoInstallRequestsTheAvailableVersion(t *testing.T) {
 func TestRequestInstallWritesTheRootRequest(t *testing.T) {
 	dir := t.TempDir()
 	svc := New(Options{DataDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	if err := svc.RequestInstall("0.2.0"); err != nil {
+	taskID, err := svc.RequestInstall("0.2.0")
+	if err != nil {
 		t.Fatalf("RequestInstall: %v", err)
+	}
+	if taskID == "" {
+		t.Fatal("RequestInstall returned an empty task id")
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "state", "update.request"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-	if len(lines) != 2 || lines[0] != "0.2.0" || lines[1] == "" {
-		t.Fatalf("request = %q", raw)
+	if len(lines) != 2 || lines[0] != "0.2.0" || lines[1] != taskID || taskID == "" {
+		t.Fatalf("request = %q, taskID = %q", raw, taskID)
 	}
-	task, err := installtasks.New(dir).Get(lines[1])
+	task, err := installtasks.New(dir).Get(taskID)
 	if err != nil || task.Status != installtasks.StatusQueued || task.Target != "0.2.0" {
 		t.Fatalf("queued task = %+v, err=%v", task, err)
 	}
-	if err := svc.RequestInstall("bad;version"); err == nil {
+	if _, err := svc.RequestInstall("bad;version"); err == nil {
 		t.Fatal("unsafe version accepted")
 	}
 }

@@ -14,7 +14,6 @@ import {
   UiSelect,
   UiSkeleton,
   UiTag,
-  toast,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
 
@@ -92,10 +91,8 @@ async function save() {
     committed.value = profile
     selected.value = profile
     saved.value = true
-    toast.success('内存档位已保存，重启面板后生效')
   } catch (e) {
     error.value = messageOf(e)
-    toast.error(error.value)
   } finally {
     saving.value = false
   }
@@ -148,9 +145,7 @@ onMounted(load)
         hint="标准档适合常规内存；低内存档（tiny）降低 GOGC/GOMEMLIMIT、采样间隔放宽到 60 秒并关闭持久化指标历史，适合 1C1G 小内存主机。"
       >
         <template #control>
-          <div role="group" aria-label="内存档位">
-            <UiSelect v-model="selected" :options="profileOptions" :disabled="saving" />
-          </div>
+          <UiSelect v-model="selected" :options="profileOptions" :disabled="saving" aria-label="内存档位" />
         </template>
       </SettingsRow>
 

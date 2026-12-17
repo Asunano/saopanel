@@ -9,10 +9,9 @@ import {
   Toolbar,
   UiAlert,
   UiButton,
-  UiInput,
-  UiModal,
   UiTable,
   UiTag,
+  UiTypedConfirm,
   reportError,
   statusColor,
   toast,
@@ -36,10 +35,15 @@ const users = ref<DatabaseUser[]>([])
 const loading = ref(false)
 const error = ref('')
 const createOpen = ref(false)
-const deleteOpen = ref(false)
 const deleteTarget = ref<DatabaseUser | null>(null)
-const deleteConfirm = ref('')
+const deleteVisible = computed({
+  get: () => Boolean(deleteTarget.value),
+  set: (open: boolean) => {
+    if (!open) deleteTarget.value = null
+  },
+})
 const deleting = ref(false)
+let loadToken = 0
 const grantOpen = ref(false)
 const grantTarget = ref<DatabaseUser | null>(null)
 const passwordOpen = ref(false)
@@ -67,20 +71,22 @@ const manageable = computed(
     props.server.management_mode !== 'readonly' &&
     (props.server.auth_mode === 'socket' || props.server.has_admin_secret),
 )
-const deleteValid = computed(
-  () => !!deleteTarget.value && deleteConfirm.value.trim() === deleteTarget.value.name,
-)
+const deleteExpected = computed(() => deleteTarget.value?.name ?? '')
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
+  error.value = ''
   try {
-    users.value = (await listServerUsers(props.server.id)).users
-    error.value = ''
+    const result = await listServerUsers(props.server.id)
+    if (token !== loadToken) return
+    users.value = result.users
   } catch (e) {
+    if (token !== loadToken) return
     error.value = '读取服务器账号失败，请稍后重试'
     reportError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -105,8 +111,6 @@ function tone(user: DatabaseUser): 'warning' | 'success' {
 
 function openDelete(user: DatabaseUser) {
   deleteTarget.value = user
-  deleteConfirm.value = ''
-  deleteOpen.value = true
 }
 
 function openGrant(user: DatabaseUser) {
@@ -135,17 +139,17 @@ function onRowAction(key: string, user: DatabaseUser) {
 
 async function saveDelete() {
   const user = deleteTarget.value
-  if (!user || !deleteValid.value) return
+  if (!user || deleting.value) return
   deleting.value = true
   try {
     await deleteServerUser(
       props.server.id,
       user.name,
       user.host ?? '',
-      deleteConfirm.value.trim(),
+      user.name,
     )
     toast.success(`已删除账号 ${who(user)}`)
-    deleteOpen.value = false
+    deleteTarget.value = null
     await load()
   } catch (e) {
     reportError(e)
@@ -158,7 +162,20 @@ function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
 }
 
-watch(() => props.server.id, load, { immediate: true })
+watch(
+  () => props.server.id,
+  (id, previous) => {
+    if (id !== previous) {
+      users.value = []
+      deleteTarget.value = null
+      grantTarget.value = null
+      passwordTarget.value = null
+      createOpen.value = false
+    }
+    void load()
+  },
+  { immediate: true },
+)
 onMounted(() => {
   media = window.matchMedia('(max-width: 720px)')
   syncNarrow()
@@ -186,7 +203,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
       </template>
     </Toolbar>
 
-    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+    <UiAlert v-if="error && users.length" type="warning">{{ error }}</UiAlert>
 
     <div class="table-scroll">
       <UiTable
@@ -236,6 +253,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         </template>
         <template #empty>
           <EmptyState
+            v-if="error"
+            kind="error"
+            title="读取账号列表失败"
+            :reason="error"
+            next="确认节点在线、当前账号是管理员，然后重试。"
+          >
+            <template #actions>
+              <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else
             kind="empty"
             title="服务器上还没有可显示的账号"
             reason="当前实例没有业务账号，或账号列表不可读。"
@@ -266,33 +295,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     :user="passwordTarget"
   />
 
-  <UiModal
-    :visible="deleteOpen"
+  <UiTypedConfirm
+    v-model:visible="deleteVisible"
     title="删除账号"
-    :width="500"
-    :footer="false"
-    @cancel="deleteOpen = false"
+    :expected="deleteExpected"
+    :description="`将删除账号 ${deleteTarget ? who(deleteTarget) : ''}。使用该账号的应用会立即失去登录权限。`"
+    confirm-label="删除账号"
+    danger
+    :busy="deleting"
+    @confirm="saveDelete"
   >
-    <div v-if="deleteTarget" class="form">
-      <UiAlert type="warning">
-        将删除账号 <strong>{{ who(deleteTarget) }}</strong>。使用该账号的应用会立即失去登录权限。
-      </UiAlert>
-      <UiInput v-model="deleteConfirm" :placeholder="deleteTarget.name" autocomplete="off" />
-      <span class="hint">输入账号名确认删除。</span>
-    </div>
-    <div class="actions">
-      <UiButton @click="deleteOpen = false">取消</UiButton>
-      <UiButton
-        type="primary"
-        status="danger"
-        :loading="deleting"
-        :disabled="!deleteValid"
-        @click="saveDelete"
-      >
-        删除账号
-      </UiButton>
-    </div>
-  </UiModal>
+    <p class="hint">输入账号名确认删除。</p>
+  </UiTypedConfirm>
 </template>
 
 <style scoped>

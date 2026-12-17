@@ -50,8 +50,13 @@ test('service actions are row-scoped, protected units are refused and panel unit
   assert.match(tab, /visibleColumns/)
   assert.match(tab, /title: '状态', slotName: 'state'/)
   assert.match(tab, /overflow-x: auto/)
-  // Three visible row actions, the rest behind "more".
-  assert.match(tab, /@click="openMore\(record\)"/)
+  // One visible row action plus the overflow menu: everything else lives in
+  // RowActions' dropdown instead of opening a second modal.
+  assert.match(tab, /<RowActions/)
+  assert.match(tab, /:actions="rowActions\(record\)"/)
+  assert.match(tab, /:max-visible="1"/)
+  assert.match(tab, /@action="onRowAction\(record, \$event\)"/)
+  assert.doesNotMatch(tab, /openMore|moreOpen|moreTarget|<UiModal/)
   assert.doesNotMatch(tab, /^import .*@arco-design/m)
 })
 
@@ -152,6 +157,16 @@ test('alert rules, events and channels are separated into sub-tabs', () => {
   assert.match(channels, /testChannel\(channel\.id\)/)
   assert.match(channels, /channel\.url/)
   assert.match(channels, /HTTPS/)
+})
+
+test('system selects have accessible names and node switching exposes selection', () => {
+  const services = read('src/views/system/components/SystemServicesTab.vue')
+  const processes = read('src/views/system/components/SystemProcessesTab.vue')
+  const overview = read('src/views/system/components/SystemOverviewTab.vue')
+  assert.match(services, /<UiSelect v-model="state" :options="stateOptions" aria-label="服务状态筛选" \/>/)
+  assert.match(processes, /<UiSelect v-model="sort" :options="sortOptions" aria-label="进程排序" \/>/)
+  assert.match(overview, /class="node-tabs" role="group" aria-label="选择节点"/)
+  assert.match(overview, /:aria-pressed="selectedNode\?\.id === node\.id"/)
 })
 
 test('ModuleView resolves both builtin pages', () => {

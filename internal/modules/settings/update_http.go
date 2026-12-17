@@ -120,7 +120,8 @@ func (m *Module) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "version_mismatch", "requested version is not the available release")
 		return
 	}
-	if err := m.deps.Update.RequestInstall(status.Latest); err != nil {
+	taskID, err := m.deps.Update.RequestInstall(status.Latest)
+	if err != nil {
 		m.deps.Logger.Error("request update install", "err", err)
 		writeError(w, http.StatusInternalServerError, "update_request_failed", "cannot queue the update")
 		return
@@ -129,9 +130,11 @@ func (m *Module) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		Event:  "settings.update.install_requested",
 		Module: Name,
 		Actor:  approval.ActorFrom(r.Context()),
-		Extra:  map[string]any{"version": status.Latest},
+		Extra:  map[string]any{"version": status.Latest, "task_id": taskID},
 	})
-	writeJSON(w, http.StatusAccepted, map[string]any{"started": true, "version": status.Latest})
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"started": true, "version": status.Latest, "task_id": taskID,
+	})
 }
 
 func (m *Module) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {

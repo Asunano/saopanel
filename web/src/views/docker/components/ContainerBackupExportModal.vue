@@ -88,8 +88,7 @@ async function start() {
     :visible="visible"
     :title="target ? `容器备份（导出） · ${target}` : '容器备份（导出）'"
     :width="660"
-    :footer="false"
-    :mask-closable="!busy"
+    :busy="busy"
     @cancel="!busy && (visible = false)"
   >
     <UiAlert type="info" title="把这个容器打包成可重建的备份">
@@ -100,7 +99,7 @@ async function start() {
       大镜像需要数分钟，后端没有进度和取消。
     </UiAlert>
 
-    <UiAlert v-if="error" type="error" title="导出失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="导出失败" role="alert">{{ error }}</UiAlert>
 
     <div class="field">
       <span class="label">归档密码（可选）</span>
@@ -179,17 +178,19 @@ async function start() {
       </a>
     </section>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
-      <UiButton
-        type="primary"
-        :loading="busy"
-        :disabled="busy || !!result"
-        @click="start"
-      >
-        {{ busy ? '导出中…' : '开始导出' }}
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
+        <UiButton
+          type="primary"
+          :loading="busy"
+          :disabled="busy || !!result"
+          @click="start"
+        >
+          {{ busy ? '导出中…' : '开始导出' }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

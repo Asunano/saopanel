@@ -57,18 +57,14 @@ async function load() {
     :visible="visible"
     :title="`Compose 日志 · ${project}`"
     :width="860"
-    :footer="false"
     @cancel="emit('update:visible', false)"
   >
-    <UiAlert v-if="error" type="error" title="读取日志失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="读取日志失败" role="alert">{{ error }}</UiAlert>
 
     <div class="bar">
       <UiTag size="small" color="gray">最近 300 行</UiTag>
+      <UiTag v-if="logs" size="small" color="gray">显示 {{ logs.split('\n').length }} 行</UiTag>
       <UiTag v-if="truncated" size="small" color="orange">已截断</UiTag>
-      <div class="bar-actions">
-        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
-        <UiButton size="small" @click="emit('update:visible', false)">关闭</UiButton>
-      </div>
     </div>
 
     <!-- While the first read is in flight the console has nothing to show, and "读取中…" named nothing:
@@ -78,6 +74,12 @@ async function load() {
       <!-- tabindex makes the scrollable pane a keyboard stop (the global
            [tabindex]:focus-visible ring then shows where the focus is). -->
       <pre tabindex="0" class="logs">{{ logs || '没有日志输出' }}</pre>
+    </template>
+    <template #footer>
+      <div class="bar-actions">
+        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
+        <UiButton size="small" @click="emit('update:visible', false)">关闭</UiButton>
+      </div>
     </template>
   </UiModal>
 </template>

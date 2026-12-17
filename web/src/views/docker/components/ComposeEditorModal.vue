@@ -201,8 +201,7 @@ async function submit(start: boolean) {
     :visible="visible"
     :title="title"
     :width="760"
-    :mask-closable="false"
-    :footer="false"
+    :busy="busy"
     @cancel="requestClose"
   >
     <UiAlert type="info" title="面板保存并托管这份 compose 文件">
@@ -237,13 +236,15 @@ async function submit(start: boolean) {
       当前文件没有读出来，保存已禁用；点“取消”后重新打开或先修复读取错误，避免用模板覆盖现有文件。
     </p>
 
-    <div class="actions">
-      <UiButton :disabled="busy" @click="requestClose">取消</UiButton>
-      <UiButton :disabled="!canSave" @click="submit(false)">仅保存（不启动）</UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="!canSave" @click="submit(true)">
-        保存并启动（up -d）
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="requestClose">取消</UiButton>
+        <UiButton :disabled="!canSave" @click="submit(false)">仅保存（不启动）</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="!canSave" @click="submit(true)">
+          保存并启动（up -d）
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 
   <UiTypedConfirm

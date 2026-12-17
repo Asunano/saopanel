@@ -48,6 +48,7 @@ const warnings = computed(() => persistStatusWarnings(props.status))
         >
           立即保存
         </UiButton>
+        <span v-if="!canPersist && reason" class="hint" role="status">{{ reason }}</span>
       </div>
     </template>
 

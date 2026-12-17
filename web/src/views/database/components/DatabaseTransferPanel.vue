@@ -20,13 +20,13 @@ import {
 import {
   databaseImportDir,
   exportServerDatabase,
-  getDatabaseJob,
   importServerDatabase,
   type DatabaseServer,
   type ManagedDatabase,
 } from '../../../api/database'
 import { uploadFile } from '../../../api/file'
 import { saveTask } from '../../../api/cron'
+import { useDatabaseImportJob } from './databaseImportJob'
 
 const props = defineProps<{
   server: DatabaseServer
@@ -40,19 +40,22 @@ const importOpen = ref(false)
 const importFile = ref<File | null>(null)
 const importConfirm = ref('')
 const importing = ref(false)
+const uploading = ref(false)
 const uploadPercent = ref(0)
-const importJobId = ref('')
-const importProgress = ref(0)
-const importStatus = ref('')
+let uploadController: AbortController | null = null
+let disposed = false
+const {
+  jobId: importJobId,
+  progress: importProgress,
+  status: importStatus,
+  poll: pollImport,
+} = useDatabaseImportJob(() => emit('changed'))
 const scheduleOpen = ref(false)
 const scheduleExpr = ref('0 3 * * *')
 const scheduleKeep = ref(7)
 const scheduling = ref(false)
-let importTimer: number | undefined
 
-const importValid = computed(
-  () => !!importFile.value && importConfirm.value.trim() === props.database.name,
-)
+const importValid = computed(() => !!importFile.value && importConfirm.value.trim() === props.database.name)
 
 async function exportSql() {
   if (!props.canWrite) return
@@ -69,10 +72,22 @@ async function exportSql() {
 }
 
 function openImport() {
+  if (importing.value) return
   importFile.value = null
   importConfirm.value = ''
   uploadPercent.value = 0
   importOpen.value = true
+}
+
+function closeImport() {
+  if (importing.value) return
+  importOpen.value = false
+}
+
+// Aborting the upload tells uploadFile to cancel the agent's staged session;
+// the worker never leaves a half-uploaded SQL file behind.
+function abortUpload() {
+  uploadController?.abort()
 }
 
 function pickImportFile(event: Event) {
@@ -91,20 +106,32 @@ function importPath(dir: string, file: File): string {
 
 async function submitImport() {
   const file = importFile.value
-  if (!file || !importValid.value) return
+  if (!file || !importValid.value || importing.value) return
+  // Pin the target before any await: a props change during the upload must
+  // not send the uploaded file to another database than the typed one.
+  const target = props.database
+  const confirmName = target.name
+  const controller = new AbortController()
+  uploadController = controller
   importing.value = true
+  uploading.value = true
   uploadPercent.value = 0
   try {
     const dir = await databaseImportDir()
+    if (controller.signal.aborted || disposed) return
     const path = importPath(dir, file)
-    const uploaded = await uploadFile(path, file, (percent) => {
-      uploadPercent.value = percent
-    })
-    const out = await importServerDatabase(
-      props.database.id,
-      uploaded.path,
-      importConfirm.value.trim(),
+    const uploaded = await uploadFile(
+      path,
+      file,
+      (percent) => {
+        uploadPercent.value = percent
+      },
+      controller.signal,
     )
+    uploading.value = false
+    if (uploadController === controller) uploadController = null
+    if (disposed) return
+    const out = await importServerDatabase(target.id, uploaded.path, confirmName)
     importJobId.value = out.job_id
     importProgress.value = 0
     importStatus.value = 'queued'
@@ -113,38 +140,15 @@ async function submitImport() {
     emit('changed')
     pollImport()
   } catch (e) {
+    if (controller.signal.aborted) {
+      toast.info('已取消上传')
+      return
+    }
     reportError(e)
   } finally {
+    if (uploadController === controller) uploadController = null
+    uploading.value = false
     importing.value = false
-  }
-}
-
-// pollImport follows the queued database_import job. A terminal status stops the
-// timer and refreshes the catalogue; a failure keeps its message visible.
-function pollImport() {
-  stopImportPoll()
-  importTimer = window.setInterval(async () => {
-    if (!importJobId.value) return stopImportPoll()
-    try {
-      const job = await getDatabaseJob(importJobId.value)
-      importProgress.value = job.progress
-      importStatus.value = job.status
-      if (['succeeded', 'failed', 'canceled', 'timeout'].includes(job.status)) {
-        stopImportPoll()
-        emit('changed')
-        if (job.status === 'succeeded') toast.success('数据库导入完成')
-        else toast.error(`数据库导入结束：${job.status}${job.message ? ` · ${job.message}` : ''}`)
-      }
-    } catch {
-      stopImportPoll()
-    }
-  }, 1200)
-}
-
-function stopImportPoll() {
-  if (importTimer !== undefined) {
-    window.clearInterval(importTimer)
-    importTimer = undefined
   }
 }
 
@@ -154,7 +158,13 @@ function openSchedule() {
   scheduleOpen.value = true
 }
 
+function closeSchedule() {
+  if (scheduling.value) return
+  scheduleOpen.value = false
+}
+
 async function submitSchedule() {
+  if (scheduling.value) return
   scheduling.value = true
   try {
     await saveTask({
@@ -181,7 +191,13 @@ async function submitSchedule() {
   }
 }
 
-onBeforeUnmount(stopImportPoll)
+onBeforeUnmount(() => {
+  // Leaving the database page mid-upload must not keep a hidden transfer
+  // alive; abort it so the agent deletes the staged session.
+  disposed = true
+  uploadController?.abort()
+  uploadController = null
+})
 </script>
 
 <template>
@@ -203,8 +219,8 @@ onBeforeUnmount(stopImportPoll)
       :visible="importOpen"
       title="从文件导入数据库"
       :width="580"
-      :footer="false"
-      @cancel="importOpen = false"
+      :busy="importing"
+      @cancel="closeImport"
     >
       <div class="form">
         <UiAlert type="warning">
@@ -218,31 +234,37 @@ onBeforeUnmount(stopImportPoll)
         <div v-if="importing" class="state">
           <!-- Arco's percent is a 0–1 ratio; uploadPercent is 0–100. -->
           <UiProgress :percent="Math.min(1, Math.max(0, uploadPercent / 100))" size="small" />
-          <span class="hint">上传 {{ uploadPercent }}%</span>
+          <span class="hint">{{ uploading ? `上传 ${uploadPercent}%` : '上传完成，正在提交导入任务…' }}</span>
         </div>
-        <UiInput v-model="importConfirm" :placeholder="database.name" autocomplete="off" />
-        <span class="hint">输入数据库名确认导入。文件先上传到节点的导入目录，再由任务删除。</span>
+        <UiInput v-model="importConfirm" :placeholder="database.name" autocomplete="off" :disabled="importing" />
+        <span class="hint">
+          输入数据库名确认导入。文件先上传到节点的导入目录，再由任务删除。
+          上传期间不能关闭弹窗；需要停止时请点击“中止上传”。
+        </span>
       </div>
-      <div class="modal-actions">
-        <UiButton :disabled="importing" @click="importOpen = false">取消</UiButton>
-        <UiButton
-          type="primary"
-          status="danger"
-          :loading="importing"
-          :disabled="!importValid || importing"
-          @click="submitImport"
-        >
-          上传并导入
-        </UiButton>
-      </div>
+      <template #footer>
+        <div class="modal-actions">
+          <UiButton v-if="uploading" status="danger" @click="abortUpload">中止上传</UiButton>
+          <UiButton :disabled="importing" @click="closeImport">取消</UiButton>
+          <UiButton
+            type="primary"
+            status="danger"
+            :loading="importing"
+            :disabled="!importValid || importing"
+            @click="submitImport"
+          >
+            上传并导入
+          </UiButton>
+        </div>
+      </template>
     </UiModal>
 
     <UiModal
       :visible="scheduleOpen"
       title="定时备份数据库"
       :width="540"
-      :footer="false"
-      @cancel="scheduleOpen = false"
+      :busy="scheduling"
+      @cancel="closeSchedule"
     >
       <div class="form">
         <UiAlert type="info">
@@ -263,10 +285,12 @@ onBeforeUnmount(stopImportPoll)
         </label>
         <p class="hint">数据库 {{ database.name }} · 服务器 {{ server.id }}</p>
       </div>
-      <div class="modal-actions">
-        <UiButton :disabled="scheduling" @click="scheduleOpen = false">取消</UiButton>
-        <UiButton type="primary" :loading="scheduling" @click="submitSchedule">创建任务</UiButton>
-      </div>
+      <template #footer>
+        <div class="modal-actions">
+          <UiButton :disabled="scheduling" @click="closeSchedule">取消</UiButton>
+          <UiButton type="primary" :loading="scheduling" :disabled="scheduling" @click="submitSchedule">创建任务</UiButton>
+        </div>
+      </template>
     </UiModal>
   </div>
 </template>

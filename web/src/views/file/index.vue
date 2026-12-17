@@ -80,6 +80,7 @@ const {
               :clipboard-mode="browser.clipboard.value?.mode ?? null"
               :search-loading="browser.searchLoading.value"
               :search-query="browser.searchQuery.value"
+              :search-active="browser.searchResult.value !== null || browser.searchLoading.value"
               @back="browser.goBack"
               @forward="browser.goForward"
               @up="browser.goUp"
@@ -161,6 +162,7 @@ const {
                 @upload-files="upload"
                 @move-paths="onDropPaths"
                 @select-all="browser.selectAll"
+                @clear-selection="browser.clearSelection"
               />
             </div>
             <footer class="status">

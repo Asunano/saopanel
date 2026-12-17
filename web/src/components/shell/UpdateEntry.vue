@@ -51,9 +51,10 @@ onMounted(() => {
   <!-- The version chip is Arco's round button: secondary while the panel is
        current, outline once an update is waiting. It stays a real button, so
        it keeps the focus, Enter and Space a hand-written chip had.
-       The red dot is Arco's badge: `dot` alone draws a count badge in 2.59
-       (the source falls through to the number shape), so a count is what
-       selects the dot, and UiBadge gives that dot the name Arco does not. -->
+       The red dot is Arco's badge wrapped round the download icon, so it sits
+       on the icon's corner instead of entering the button's inline flow.
+       `dot` alone draws a count badge in 2.59, so a count selects the dot;
+       UiBadge gives that dot the name Arco does not. -->
   <UiButton
     v-if="version"
     class="update-version"
@@ -64,8 +65,10 @@ onMounted(() => {
     @click="show"
   >
     v{{ version }}
-    <UiIcon name="download" :size="12" />
-    <UiBadge v-if="available" :count="1" dot label="有新版本可用" />
+    <UiBadge v-if="available" :count="1" dot label="有新版本可用">
+      <UiIcon name="download" :size="12" />
+    </UiBadge>
+    <UiIcon v-else name="download" :size="12" />
   </UiButton>
   <UiButton
     v-if="isAdmin()"
@@ -77,9 +80,11 @@ onMounted(() => {
     @click="show"
   >
     <template #icon>
-      <UiIcon name="download" :size="16" />
+      <UiBadge v-if="available" :count="1" dot label="有新版本可用">
+        <UiIcon name="download" :size="16" />
+      </UiBadge>
+      <UiIcon v-else name="download" :size="16" />
     </template>
-    <UiBadge v-if="available" :count="1" dot label="有新版本可用" />
   </UiButton>
 
   <UpdateDialog v-model:open="open" @checked="checked" />
@@ -92,7 +97,6 @@ onMounted(() => {
 }
 
 .update-trigger {
-  position: relative;
   display: none;
 }
 

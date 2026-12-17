@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // One row's image actions: mark, push, export, delete. They live in their own
-// component so the images tab keeps one button per row and the tab script stays
-// inside its budget. Push moved to ImagePushModal in P10 T3, which also owns the
-// saved-registry selector and the progress poller.
-import { computed, ref, watch } from 'vue'
+// component so the images tab keeps one trigger per row; the trigger is the
+// shared RowActions dropdown (menu roles and keys live there), while the
+// dialogs own their own inline error and busy state.
+import { computed, ref } from 'vue'
 import {
   describeDockerError,
   imageExportUrl,
@@ -13,23 +13,26 @@ import {
   type DockerImage,
 } from '../../../api/docker'
 import {
+  RowActions,
   UiAlert,
   UiButton,
-  UiCheckbox,
   UiInput,
   UiModal,
   UiSelect,
+  UiTag,
   toast,
+  type RowActionItem,
 } from '../../../components/ui'
 import { imageReference } from '../format'
+import DockerConfirmModal from './DockerConfirmModal.vue'
 import ImagePushModal from './ImagePushModal.vue'
 
 const props = defineProps<{ image: DockerImage }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
-const menuVisible = ref(false)
 const tagVisible = ref(false)
 const pushVisible = ref(false)
+const exportVisible = ref(false)
 const removeVisible = ref(false)
 
 const reference = computed(() => imageReference(props.image))
@@ -37,8 +40,6 @@ const busy = ref(false)
 const error = ref('')
 
 const tagTarget = ref('')
-const typed = ref('')
-const force = ref(false)
 const exportResult = ref('')
 // The reference a removal targets. An image with several tags must let the
 // operator choose one; one tag (or an untagged image) keeps the old behaviour.
@@ -46,35 +47,50 @@ const removeTarget = ref('')
 const tagOptions = computed(() =>
   (props.image.repo_tags ?? []).map((tag) => ({ label: tag, value: tag })),
 )
+const removeDescription = computed(() =>
+  `删除镜像 ${removeTarget.value || reference.value} 会移除这个引用指向的镜像层；` +
+  '如果还有其他标签指向同一个镜像，它们仍保留。请输入完整引用确认。',
+)
 
-watch(menuVisible, (open) => {
-  if (open) error.value = ''
+const menuActions = computed<RowActionItem[]>(() => {
+  const locked = busy.value
+  const title = locked ? '正在执行其他操作，请等待完成' : undefined
+  return [
+    { key: 'tag', label: '标记（tag）', disabled: locked, title },
+    { key: 'push', label: '推送到仓库', disabled: locked, title },
+    { key: 'export', label: '导出 tar 并下载', disabled: locked, title },
+    { key: 'remove', label: '删除镜像', danger: true, dividerBefore: true, disabled: locked, title },
+  ]
 })
 
+function onMenuAction(key: string) {
+  if (busy.value) return
+  if (key === 'tag') openTag()
+  else if (key === 'push') pushVisible.value = true
+  else if (key === 'export') openExport()
+  else if (key === 'remove') openRemove()
+}
+
 function openTag() {
-  menuVisible.value = false
   tagTarget.value = reference.value
   error.value = ''
   tagVisible.value = true
 }
 
-function openPush() {
-  menuVisible.value = false
-  pushVisible.value = true
+function openExport() {
+  exportResult.value = ''
+  error.value = ''
+  exportVisible.value = true
 }
 
 function openRemove() {
-  menuVisible.value = false
-  typed.value = ''
-  force.value = false
-  error.value = ''
   removeTarget.value = reference.value
+  error.value = ''
   removeVisible.value = true
 }
 
 function chooseRemoveTarget(value: string) {
   removeTarget.value = value
-  typed.value = ''
 }
 
 async function submitTag() {
@@ -117,13 +133,13 @@ async function submitExport() {
   }
 }
 
-async function submitRemove() {
+async function submitRemove(force: boolean, typedValue: string) {
   const target = removeTarget.value
-  if (!target || typed.value.trim() !== target || busy.value) return
+  if (!target || busy.value || typedValue.trim() !== target) return
   busy.value = true
   error.value = ''
   try {
-    await removeDockerImage(target, typed.value.trim(), force.value)
+    await removeDockerImage(target, typedValue.trim(), force)
     toast.success(`已删除镜像 ${target}`)
     removeVisible.value = false
     emit('changed')
@@ -136,98 +152,95 @@ async function submitRemove() {
 </script>
 
 <template>
-  <UiButton size="mini" @click="menuVisible = true">操作</UiButton>
-  <UiModal
-    v-model:visible="menuVisible"
-    :title="`镜像操作 · ${reference}`"
-    :width="520"
-    :footer="false"
-  >
-    <div class="grid">
-      <UiButton long @click="openTag">标记（tag）</UiButton>
-      <UiButton long @click="openPush">推送到仓库</UiButton>
-      <UiButton long :loading="busy" @click="submitExport">导出 tar 并下载</UiButton>
-      <UiButton long status="danger" @click="openRemove">删除镜像</UiButton>
-    </div>
-    <UiAlert v-if="error" type="error" title="操作失败">{{ error }}</UiAlert>
-    <p v-if="exportResult" class="hint">已生成 {{ exportResult }}</p>
-    <p class="hint">导出由节点执行，大镜像最长约 5 分钟；期间请保持弹窗打开。</p>
-    <div class="actions">
-      <UiButton @click="menuVisible = false">关闭</UiButton>
-    </div>
-  </UiModal>
+  <RowActions
+    :actions="menuActions"
+    :max-visible="0"
+    trigger-text="操作"
+    menu-label="镜像操作"
+    @action="onMenuAction"
+  />
 
   <UiModal
     v-model:visible="tagVisible"
     title="标记镜像"
     :width="560"
-    :footer="false"
-    :mask-closable="false"
-    :on-before-cancel="() => !busy"
+    :busy="busy"
+    @cancel="!busy && (tagVisible = false)"
   >
-    <UiAlert v-if="error" type="error" title="标记失败">{{ error }}</UiAlert>
-    <label class="field">
+    <UiAlert v-if="error" type="error" title="标记失败" role="alert">{{ error }}</UiAlert>
+    <div class="field">
       <span>新引用（repo:tag）</span>
-      <UiInput v-model="tagTarget" :disabled="busy" @keyup.enter="submitTag" />
-    </label>
-    <p class="hint">标记只是给同一个镜像再加一个名字，不复制层。</p>
-    <div class="actions">
-      <UiButton :disabled="busy" @click="tagVisible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" :disabled="!tagTarget.trim()" @click="submitTag">
-        标记
-      </UiButton>
+      <UiInput
+        v-model="tagTarget"
+        aria-label="新引用（repo:tag）"
+        :disabled="busy"
+        @keyup.enter="submitTag"
+      />
     </div>
+    <p class="hint">标记只是给同一个镜像再加一个名字，不复制层。</p>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="tagVisible = false">取消</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="!tagTarget.trim()" @click="submitTag">
+          标记
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 
   <ImagePushModal v-model:visible="pushVisible" :image="reference" @changed="emit('changed')" />
 
   <UiModal
+    v-model:visible="exportVisible"
+    :title="`导出镜像 · ${reference}`"
+    :width="520"
+    :busy="busy"
+    @cancel="!busy && (exportVisible = false)"
+  >
+    <UiAlert type="info" title="导出为 tar 归档">
+      导出由节点执行，大镜像最长约 5 分钟；期间请保持弹窗打开。下载链接在节点生成后立即开始。
+    </UiAlert>
+    <UiAlert v-if="error" type="error" title="导出失败" role="alert">{{ error }}</UiAlert>
+    <UiAlert v-if="exportResult" type="success" title="已生成">
+      {{ exportResult }}
+    </UiAlert>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="exportVisible = false">关闭</UiButton>
+        <UiButton type="primary" :loading="busy" :disabled="busy" @click="submitExport">
+          {{ busy ? '导出中…' : '导出 tar 并下载' }}
+        </UiButton>
+      </div>
+    </template>
+  </UiModal>
+
+  <DockerConfirmModal
     v-model:visible="removeVisible"
     :title="`删除镜像 · ${reference}`"
-    :width="560"
-    :footer="false"
-    :mask-closable="false"
-    :on-before-cancel="() => !busy"
+    :expected="removeTarget"
+    :description="removeDescription"
+    confirm-label="删除镜像"
+    allow-force
+    force-label="强制删除（force）"
+    :busy="busy"
+    :error="error"
+    @confirm="submitRemove"
   >
-    <UiAlert v-if="error" type="error" title="删除失败">{{ error }}</UiAlert>
-    <label v-if="tagOptions.length > 1" class="field">
+    <div v-if="tagOptions.length > 1" class="field">
       <span>选择要删除的标签</span>
       <UiSelect
         :model-value="removeTarget"
         :options="tagOptions"
         :disabled="busy"
+        aria-label="选择要删除的标签"
         @change="(v) => chooseRemoveTarget(String(v))"
       />
       <span class="hint">只删除所选引用；其余标签继续指向同一个镜像。</span>
-    </label>
-    <label class="field">
-      <span>输入完整引用 <code class="mono">{{ removeTarget }}</code> 确认</span>
-      <UiInput v-model="typed" :disabled="busy" @keyup.enter="submitRemove" />
-    </label>
-    <label class="check">
-      <UiCheckbox v-model="force" :disabled="busy">强制删除（force）</UiCheckbox>
-    </label>
-    <div class="actions">
-      <UiButton :disabled="busy" @click="removeVisible = false">取消</UiButton>
-      <UiButton
-        status="danger"
-        :loading="busy"
-        :disabled="!removeTarget || typed.trim() !== removeTarget"
-        @click="submitRemove"
-      >
-        删除
-      </UiButton>
     </div>
-  </UiModal>
+  </DockerConfirmModal>
 </template>
 
 <style scoped>
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-8);
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -235,14 +248,9 @@ async function submitRemove() {
   margin-top: var(--sp-12);
 }
 
-.field span {
+.field > span:first-child {
   color: var(--color-text-2);
   font-size: var(--fs-hint);
-}
-
-.check {
-  display: flex;
-  margin-top: var(--sp-12);
 }
 
 .actions {
@@ -250,13 +258,6 @@ async function submitRemove() {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-8);
-  margin-top: var(--sp-16);
-}
-
-.mono {
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: var(--fs-hint);
 }
 
 .hint {

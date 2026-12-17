@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One-time reset token. The token exists only in this dialog: the list never
 // carries it, there is no re-read endpoint, and closing the dialog drops it.
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError } from '../../../api'
 import {
   issuePasswordResetToken,
@@ -29,9 +29,18 @@ const emit = defineEmits<{
 }>()
 
 const currentPassword = ref('')
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const busy = ref(false)
 const error = ref('')
 const issued = ref<PasswordResetTokenResult | null>(null)
+const rules = {
+  currentPassword: [
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) =>
+        callback(currentPassword.value.trim() ? undefined : '请输入你的当前密码以确认管理员身份'),
+    },
+  ],
+}
 
 const targetName = computed(() => props.user?.username ?? '')
 const expiryText = computed(() => {
@@ -54,17 +63,15 @@ watch(
     busy.value = false
     error.value = ''
     issued.value = null
+    void nextTick(() => formRef.value?.clearValidate())
   },
 )
 
 async function submit() {
   const target = props.user
   if (!target || busy.value || issued.value) return
+  if (await formRef.value?.validate()) return
   error.value = ''
-  if (!currentPassword.value) {
-    error.value = '请输入你的当前密码以确认管理员身份'
-    return
-  }
   busy.value = true
   try {
     issued.value = await issuePasswordResetToken(target.id, currentPassword.value)
@@ -120,6 +127,9 @@ function messageOf(e: unknown): string {
     :title="`生成一次性重置码：${targetName}`"
     :width="560"
     :mask-closable="false"
+    :esc-to-close="false"
+    :closable="!issued"
+    :busy="busy"
     @cancel="close"
   >
     <template v-if="!issued">
@@ -132,8 +142,8 @@ function messageOf(e: unknown): string {
         需要输入你自己的当前密码确认管理员身份；不会要求目标用户的旧密码，也不需要验证码。
       </p>
       <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-      <UiForm :model="{ currentPassword }" layout="vertical" @submit="submit">
-        <UiFormItem label="你的当前密码" required>
+      <UiForm ref="formRef" :model="{ currentPassword }" :rules="rules" layout="vertical" @submit="submit">
+        <UiFormItem field="currentPassword" label="你的当前密码" required>
           <UiInputPassword
             v-model="currentPassword"
             autocomplete="current-password"
@@ -147,7 +157,7 @@ function messageOf(e: unknown): string {
       <UiAlert type="warning" title="一次性重置码只显示这一次">
         关闭此窗口后无法再次查看。请立即复制并交给用户；重新生成会让旧令牌失效。
       </UiAlert>
-      <UiInput :model-value="issued.token" readonly class="token-input" />
+      <UiInput :model-value="issued.token" readonly class="token-input" aria-label="一次性重置码" />
       <p class="hint">
         有效期至 {{ expiryText }}<template v-if="windowText">（{{ windowText }}内有效）</template>。
         用户需在登录入口使用“忘记密码？”输入用户名、该重置码和新密码。

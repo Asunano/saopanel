@@ -70,8 +70,11 @@ test('the toolbar is mounted and delegates to the P13-3/P13-4 operations layer',
 test('the add dialog has every required field, expansion preview and cap', () => {
   const dialog = read('src/views/security/components/FirewallRuleDialog.vue')
   for (const field of ['协议', '端口', '来源', '策略', '方向', '地址族', '备注']) {
-    assert.ok(dialog.includes(`<span>${field}</span>`), `dialog field ${field} is missing`)
+    assert.ok(dialog.includes(`label="${field}"`), `dialog field ${field} is missing`)
   }
+  assert.match(dialog, /<UiForm[^>]*:rules="rules"/)
+  assert.match(dialog, /validate\(\)/)
+  assert.match(dialog, /UiFormItem[^>]*field="ports"/)
   assert.match(dialog, /previewRuleDraft\(draft/)
   assert.match(dialog, /expansionRows\(draft, preview\.value/)
   assert.match(dialog, /maxExpansion/)

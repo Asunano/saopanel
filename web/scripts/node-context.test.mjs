@@ -73,7 +73,7 @@ test('AI chat sends node_id and pins retries to the same node', () => {
   const retry = stream.slice(stream.indexOf('async function retry'))
   assert.match(
     retry,
-    /await run\(startChat\(lastUserText[\s\S]*?lastNodeId,\s*lastAttachmentIds\)\)/,
+    /await run\(startChat\(lastUserText[\s\S]*?lastNodeId,\s*lastAttachmentIds,\s*accessMode\.value\)\)/,
   )
   assert.doesNotMatch(retry.slice(0, 800), /lastNodeId = /)
   assert.match(stream, /case 'node_not_found'/)

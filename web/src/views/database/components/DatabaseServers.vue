@@ -135,6 +135,7 @@ function engineName(server: DatabaseServer): string {
 
 async function refresh() {
   loading.value = true
+  error.value = ''
   try {
     const res = await listDatabaseServers()
     servers.value = res.servers
@@ -145,7 +146,6 @@ async function refresh() {
     if (!visibleServers.value.some((server) => server.id === selectedId.value)) {
       selectedId.value = visibleServers.value[0]?.id ?? ''
     }
-    error.value = ''
   } catch (e) {
     error.value = describeApiError(e)
   } finally {
@@ -235,7 +235,7 @@ onMounted(refresh)
     <UiSkeleton v-if="loading && !visibleServers.length" :animation="true" />
 
     <EmptyState
-      v-else-if="error"
+      v-else-if="error && !visibleServers.length"
       class="surface-empty"
       kind="error"
       title="读取数据库服务器失败"

@@ -1,46 +1,61 @@
 <script setup lang="ts">
-// Modal forwards everything to Arco's <a-modal> and adds exactly one thing:
-// a viewport cap so the dialog never grows past the window. Arco centers an
-// auto-height modal with vertical-align:middle; when the content is taller than
-// the viewport the box overflows both ways and the footer becomes unreachable.
-// Capping the box and letting only the body scroll keeps the title and the
-// footer visible on a short screen; the width cap does the same for a phone.
-// New dialogs put their actions in the `footer` slot so the footer is the only
-// action row and never scrolls away with the body.
+// Modal forwards everything to Arco's <a-modal> and adds a small, stable set
+// of rules for every dialog built on it:
+//
+// 1. Geometry: a viewport cap so the dialog never grows past the window. Arco
+//    centers an auto-height modal with vertical-align:middle; when the content
+//    is taller than the viewport the box overflows both ways and the footer
+//    becomes unreachable. Capping the box and letting only the body scroll
+//    keeps the title and footer visible on a short screen; the width cap does
+//    the same for a phone. Actions belong in the `#footer` slot (without
+//    `:footer="false"`), never in an `.actions` div inside the body, so they
+//    stay reachable while the body scrolls. A `#footer` slot always renders
+//    its footer even if a caller also passed `:footer="false"`.
+// 2. Async guard: `busy` locks every close path Arco owns — the mask, Escape,
+//    the close button, cancel and the default OK button — through Arco's own
+//    props. Callers set `:busy` instead of hand-writing `:mask-closable`,
+//    `:esc-to-close`, `:on-before-cancel` and `:closable` for the same state.
+//    Successful completion still closes by updating `visible`; callers own
+//    that.
+// 3. Focus: focus enters the dialog, Tab stays inside it, Escape belongs to
+//    the top overlay and leaving returns focus to the opener. That lives in
+//    useModalFocus; this file only wires it to the modal's `visible` prop and
+//    to Arco's `open` / `close`. Dialogs must not add a second focus handler.
+//
 // The classes are ours (`ui-modal*`): lint-web rejects Arco selectors in every
-// file, including this one, so the override cannot silently
-// follow an Arco internal rename. `fullscreen` is forwarded and skips the cap;
-// every other prop, event and slot still travels unchanged, so this remains the
-// only geometry this layer owns.
+// file, including this one, so the override cannot silently follow an Arco
+// internal rename. `fullscreen` is forwarded and skips the cap; every other
+// prop, event and slot still travels unchanged, so this remains the only
+// geometry and close-guard policy this layer owns.
 //
 // The mask defocus is the one animation Arco has no equivalent for, and
 // `maskStyle` is the library's own hook for it — so it is a prop here rather
 // than a rule that would have to name an Arco class. Reduced motion drops it.
 // `mask-style` is a modal prop of its own, so an object a caller passes is kept
 // and the blur is layered on top of it instead of replacing it.
-//
-// Focus and the accessible name are the second thing this layer owns, because
-// Arco 2.59 ships neither: opening blurs whatever had the focus and leaves it on
-// <body>, Tab walks the page behind the mask, closing never gives the focus
-// back, and the title element has no id for the dialog to be named by. Both now
-// live in useModalFocus, which also pushes the dialog onto the shared overlay
-// stack; this file only wires it to the modal's own `visible` prop and to
-// Arco's `open` / `close`. Escape, the mask and every other close path stay
-// Arco's.
 import { computed, useAttrs, useId, type CSSProperties } from 'vue'
 import { useModalFocus } from '../../composables/useModalFocus'
 
 defineOptions({ inheritAttrs: false })
-// The four props this layer answers itself, plus every prop Arco's modal takes.
-const props = defineProps<
-  { visible?: boolean; modalClass?: string | string[]; bodyClass?: string | string[]; fullscreen?: boolean }
->()
+// The wrapper owns these six props, plus every prop Arco's modal takes.
+const props = withDefaults(
+  defineProps<{
+    visible?: boolean
+    modalClass?: string | string[]
+    bodyClass?: string | string[]
+    fullscreen?: boolean
+    busy?: boolean
+    footer?: boolean
+  }>(),
+  { busy: false, footer: true },
+)
 
 const attrs = useAttrs()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const maskStyle = computed<CSSProperties | undefined>(() => {
-  const own = attrs.maskStyle
+  // Callers write either spelling on the wrapper; both reach Arco's maskStyle.
+  const own = attrs.maskStyle ?? attrs['mask-style']
   const base = own && typeof own === 'object' ? (own as CSSProperties) : undefined
   if (reducedMotion) return base
   return { backdropFilter: 'blur(4px)', ...base }
@@ -54,9 +69,25 @@ const { onOpen, onClose } = useModalFocus({ uid, visible: () => !!props.visible 
 
 <template>
   <a-modal
-    v-bind="{ ...$attrs, ...{ role: 'dialog', 'aria-modal': 'true', 'data-ui-modal': uid } }"
+    v-bind="{
+      ...$attrs,
+      ...(busy
+        ? {
+            maskClosable: false,
+            escToClose: false,
+            closable: false,
+            okLoading: true,
+            onBeforeCancel: () => false,
+          }
+        : {}),
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-busy': busy ? 'true' : undefined,
+      'data-ui-modal': uid,
+    }"
     :visible="visible"
     :fullscreen="fullscreen"
+    :footer="footer || !!$slots.footer"
     :mask-style="maskStyle"
     :modal-class="fullscreen ? modalClass : ['ui-modal', modalClass]"
     :body-class="['ui-modal-body', bodyClass]"

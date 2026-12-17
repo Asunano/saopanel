@@ -186,7 +186,7 @@ function syncNarrow() {
             @clear="clearSearch"
           />
           <div class="process-sort" role="group" aria-label="进程排序">
-            <UiSelect v-model="sort" :options="sortOptions" />
+            <UiSelect v-model="sort" :options="sortOptions" aria-label="进程排序" />
           </div>
           <UiButton :loading="refreshing" @click="submitSearch">查询</UiButton>
         </div>

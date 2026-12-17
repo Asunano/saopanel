@@ -3,7 +3,7 @@
 // TOTP or unused recovery code. The new plaintext exists only in this dialog
 // and is cleared as soon as it closes.
 
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { ApiError } from '../../../api'
 import { regenerateRecoveryCodes } from '../../../api/twoFactor'
 import {
@@ -25,9 +25,14 @@ const emit = defineEmits<{
 }>()
 
 const form = ref({ password: '', code: '' })
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const busy = ref(false)
 const error = ref('')
 const codes = ref<string[]>([])
+const rules = {
+  password: [{ required: true, message: '请输入当前密码' }],
+  code: [{ required: true, message: '请输入验证码或恢复码' }],
+}
 
 watch(
   () => props.visible,
@@ -37,16 +42,14 @@ watch(
       error.value = ''
       busy.value = false
       codes.value = []
+      void nextTick(() => formRef.value?.clearValidate())
     }
   },
 )
 
 async function submit() {
   if (busy.value) return
-  if (!form.value.password || !form.value.code.trim()) {
-    error.value = '请输入密码，以及验证码或恢复码'
-    return
-  }
+  if (await formRef.value?.validate()) return
   busy.value = true
   error.value = ''
   try {
@@ -85,18 +88,27 @@ function messageOf(e: unknown): string {
 </script>
 
 <template>
-  <UiModal :visible="visible" title="重新生成恢复码" :width="520" @cancel="close">
+  <UiModal
+    :visible="visible"
+    title="重新生成恢复码"
+    :width="520"
+    :mask-closable="false"
+    :esc-to-close="false"
+    :closable="!codes.length"
+    :busy="busy"
+    @cancel="close"
+  >
     <template v-if="!codes.length">
       <p class="hint">
         需要验证密码，以及当前验证器验证码或一枚未使用的恢复码。
         生成后，现有恢复码会全部失效。
       </p>
       <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-      <UiForm :model="form" layout="vertical">
-        <UiFormItem label="当前密码" required>
+      <UiForm ref="formRef" :model="form" :rules="rules" layout="vertical" @submit.prevent>
+        <UiFormItem field="password" label="当前密码" required>
           <UiInputPassword v-model="form.password" autocomplete="current-password" />
         </UiFormItem>
-        <UiFormItem label="验证码或恢复码" required>
+        <UiFormItem field="code" label="验证码或恢复码" required>
           <UiInput
             v-model="form.code"
             autocomplete="one-time-code"

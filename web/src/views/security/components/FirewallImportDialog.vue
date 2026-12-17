@@ -164,8 +164,7 @@ async function apply() {
     :visible="visible"
     title="导入防火墙规则"
     :width="960"
-    :footer="false"
-    :mask-closable="!previewBusy && !applyBusy"
+    :busy="previewBusy || applyBusy"
     @cancel="close"
   >
     <div class="stack">
@@ -214,6 +213,9 @@ async function apply() {
         />
       </label>
 
+      <p v-if="blocked" class="hint" role="status">{{ blocked }}</p>
+    </div>
+    <template #footer>
       <div class="actions">
         <UiButton :disabled="previewBusy || applyBusy" @click="close">取消</UiButton>
         <UiButton
@@ -234,7 +236,7 @@ async function apply() {
           导入规则
         </UiButton>
       </div>
-    </div>
+    </template>
   </UiModal>
 </template>
 

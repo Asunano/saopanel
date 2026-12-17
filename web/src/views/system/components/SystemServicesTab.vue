@@ -11,13 +11,13 @@ import {
 } from '../../../api/system'
 import {
   EmptyState,
+  RowActions,
   TableFooter,
   Toolbar,
   UiAlert,
   UiButton,
   UiCard,
   UiInput,
-  UiModal,
   UiSelect,
   UiSkeleton,
   UiSpin,
@@ -26,6 +26,7 @@ import {
   UiTypedConfirm,
   statusColor,
   toast,
+  type RowActionItem,
 } from '../../../components/ui'
 import {
   actionText,
@@ -49,27 +50,22 @@ const systemd = ref<boolean | null>(null)
 const total = ref(0)
 const truncated = ref(false)
 const busy = ref('')
-const moreTarget = ref<SystemService | null>(null)
-const moreOpen = ref(false)
 const pending = ref<{ unit: string; action: ServiceAction } | null>(null)
 const confirmOpen = ref(false)
 const confirmError = ref('')
 const narrow = ref(false)
 let media: MediaQueryList | null = null
 let loadSeq = 0
-
 const visibleColumns = computed(() =>
   narrow.value
     ? [
-        { title: '服务', slotName: 'service' },
-        { title: '状态', slotName: 'state', width: 76 },
-        { title: '操作', slotName: 'actions', width: 124, fixed: 'right' },
-      ]
+      { title: '服务', slotName: 'service' },
+      { title: '状态', slotName: 'state', width: 76 },
+      { title: '操作', slotName: 'actions', width: 124, fixed: 'right' },
+    ]
     : columns,
 )
-const tableScroll = computed(() =>
-  narrow.value ? { x: '100%', minWidth: 0 } : { x: 860 },
-)
+const tableScroll = computed(() => (narrow.value ? { x: '100%', minWidth: 0 } : { x: 860 }))
 
 const hasFilter = computed(() => query.value.trim() !== '' || state.value !== 'all')
 const showInitialError = computed(() => !!error.value && services.value.length === 0)
@@ -145,7 +141,6 @@ async function run(unit: string, action: ServiceAction, confirm = '') {
 }
 
 function requestAction(service: SystemService, action: ServiceAction) {
-  moreOpen.value = false
   if (requiresTypedConfirm(service.name, action)) {
     pending.value = { unit: service.name, action }
     confirmOpen.value = true
@@ -155,9 +150,21 @@ function requestAction(service: SystemService, action: ServiceAction) {
   void run(service.name, action)
 }
 
-function openMore(service: SystemService) {
-  moreTarget.value = service
-  moreOpen.value = true
+function rowActions(service: SystemService): RowActionItem[] {
+  const primary: RowActionItem =
+    service.active === 'active'
+      ? { key: 'stop', label: '停止', danger: true, disabled: protectedStop(service), title: stopTitle(service) }
+      : { key: 'start', label: '启动' }
+  return [primary,
+    { key: 'restart', label: '重启服务', disabled: service.active !== 'active' },
+    { key: 'reload', label: '重载配置', disabled: service.active !== 'active' },
+    { key: 'enable', label: '开机启用', disabled: service.enabled === 'enabled' },
+    { key: 'disable', label: '禁用开机启动', danger: true, disabled: protectedStop(service) || service.enabled !== 'enabled', dividerBefore: true },
+  ]
+}
+
+function onRowAction(service: SystemService, key: string) {
+  requestAction(service, key as ServiceAction)
 }
 
 function submitConfirm(typed: string) {
@@ -220,7 +227,7 @@ function syncNarrow() {
             @clear="load"
           />
           <div class="service-filter" role="group" aria-label="服务状态筛选">
-            <UiSelect v-model="state" :options="stateOptions" />
+            <UiSelect v-model="state" :options="stateOptions" aria-label="服务状态筛选" />
           </div>
           <UiButton :loading="refreshing" @click="load">查询</UiButton>
         </div>
@@ -288,28 +295,11 @@ function syncNarrow() {
             </UiTag>
           </template>
           <template #actions="{ record }">
-            <div class="row-actions">
-              <UiButton
-                v-if="record.active !== 'active'"
-                :size="narrow ? 'mini' : 'small'"
-                :loading="busy === `start:${record.name}`"
-                @click="requestAction(record, 'start')"
-              >
-                启动
-              </UiButton>
-              <UiButton
-                v-else
-                :size="narrow ? 'mini' : 'small'"
-                status="danger"
-                :disabled="protectedStop(record)"
-                :title="stopTitle(record)"
-                :loading="busy === `stop:${record.name}`"
-                @click="requestAction(record, 'stop')"
-              >
-                停止
-              </UiButton>
-              <UiButton :size="narrow ? 'mini' : 'small'" @click="openMore(record)">更多</UiButton>
-            </div>
+            <RowActions
+              :actions="rowActions(record)"
+              :max-visible="1"
+              @action="onRowAction(record, $event)"
+            />
           </template>
           <template #empty>
             <EmptyState
@@ -340,43 +330,6 @@ function syncNarrow() {
     </template>
     </div>
   </UiCard>
-
-  <UiModal v-model:visible="moreOpen" :title="moreTarget?.name" :footer="false" :width="520">
-    <p class="hint">
-      更多操作。停止或禁用系统关键服务会被后端拒绝；重启关键服务需要输入 unit 名称确认。
-    </p>
-    <div v-if="moreTarget" class="more-grid">
-      <UiButton
-        :disabled="moreTarget.active !== 'active'"
-        :loading="busy === `restart:${moreTarget.name}`"
-        @click="requestAction(moreTarget, 'restart')"
-      >
-        重启服务
-      </UiButton>
-      <UiButton
-        :disabled="moreTarget.active !== 'active'"
-        :loading="busy === `reload:${moreTarget.name}`"
-        @click="requestAction(moreTarget, 'reload')"
-      >
-        重载配置
-      </UiButton>
-      <UiButton
-        :disabled="moreTarget.enabled === 'enabled'"
-        :loading="busy === `enable:${moreTarget.name}`"
-        @click="requestAction(moreTarget, 'enable')"
-      >
-        开机启用
-      </UiButton>
-      <UiButton
-        status="danger"
-        :disabled="protectedStop(moreTarget) || moreTarget.enabled !== 'enabled'"
-        :loading="busy === `disable:${moreTarget.name}`"
-        @click="requestAction(moreTarget, 'disable')"
-      >
-        禁用开机启动
-      </UiButton>
-    </div>
-  </UiModal>
 
   <UiTypedConfirm
     v-model:visible="confirmOpen"

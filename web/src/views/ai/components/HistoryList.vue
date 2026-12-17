@@ -70,6 +70,7 @@ function relativeTime(ms: number): string {
       v-model="query"
       class="history-search"
       size="small"
+      allow-clear
       placeholder="搜索历史对话"
       aria-label="搜索历史对话"
     />
@@ -92,6 +93,8 @@ function relativeTime(ms: number): string {
       title="没有匹配的历史"
       reason="当前搜索词没有命中标题、摘要或模型。"
       next="清除搜索后再试。"
+      cta="清除搜索"
+      @action="query = ''"
     />
 
     <ul v-else class="history-items">

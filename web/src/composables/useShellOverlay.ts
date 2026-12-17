@@ -1,6 +1,8 @@
-// Focus trap, Escape close, focus return and body scroll lock for the two shell
-// overlays. A module-level counter keeps two overlays from restoring the wrong
-// overflow value when one closes the other.
+// Focus trap, Escape close, focus return, body scroll lock and optional
+// background inert for the shell/side drawers (ShellDrawer, ChatDrawer, the
+// command palette and the terminal's mobile drawer). A module-level counter
+// keeps two overlays from restoring the wrong overflow value when one closes
+// the other.
 //
 // The stack below is the other half of the same problem: with two overlays
 // open, a key belongs to the one the user is looking at. Every overlay that
@@ -8,6 +10,11 @@
 // or traps Tab, so one Escape closes the top overlay and leaves the one under
 // it open. UiModal pushes its dialogs onto the same stack, so a dialog opened
 // over a drawer is the top overlay too, and a drawer opened over a dialog.
+//
+// Callers that draw their overlay inside the app root (not teleported to body)
+// can pass `inertRoot`: while open, every sibling along the path from that root
+// to the app root is inert, so the background is out of the tab order and the
+// accessibility tree too — not only the Tab trap's cycle.
 
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 
@@ -58,16 +65,80 @@ function unlockScroll(): void {
   if (lockCount === 0) document.body.style.overflow = originalOverflow
 }
 
+// Reference-counted background inertness. A second overlay marking the same
+// sibling (or an app that already had `inert` bound on it) must not have its
+// state restored early or cleared to the wrong value.
+interface InertEntry {
+  previous: string | null
+  count: number
+}
+const inertEntries = new Map<HTMLElement, InertEntry>()
+const INERT_SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT'])
+
+function markInert(el: Element, out: HTMLElement[]): void {
+  if (!(el instanceof HTMLElement) || INERT_SKIP.has(el.tagName)) return
+  const existing = inertEntries.get(el)
+  if (existing) existing.count += 1
+  else {
+    inertEntries.set(el, { previous: el.getAttribute('inert'), count: 1 })
+    el.setAttribute('inert', '')
+  }
+  out.push(el)
+}
+
+// overlaySiblings walks from the overlay root towards <body> and returns every
+// sibling along that path. Ancestors (the app root and the page holding the
+// overlay) stay interactive; a teleported root directly under <body> marks the
+// rest of <body> except other dialog containers that may sit above it.
+function overlaySiblings(root: HTMLElement): HTMLElement[] {
+  const marked: HTMLElement[] = []
+  let node: HTMLElement = root
+  let first = true
+  while (node.parentElement) {
+    const parent = node.parentElement
+    if (parent === document.body) {
+      if (!first) break
+      for (const child of Array.from(parent.children)) {
+        if (child !== node && !child.hasAttribute('data-ui-modal')) markInert(child, marked)
+      }
+      break
+    }
+    for (const child of Array.from(parent.children)) {
+      if (child !== node) markInert(child, marked)
+    }
+    node = parent
+    first = false
+  }
+  return marked
+}
+
+function releaseInert(elements: HTMLElement[]): void {
+  for (const el of elements) {
+    const entry = inertEntries.get(el)
+    if (!entry) continue
+    entry.count -= 1
+    if (entry.count > 0) continue
+    inertEntries.delete(el)
+    if (entry.previous === null) el.removeAttribute('inert')
+    else el.setAttribute('inert', entry.previous)
+  }
+}
+
 export interface ShellOverlayOptions {
   active: () => boolean
   container: Ref<HTMLElement | null>
   onClose: () => void
   initialFocus?: () => HTMLElement | null | undefined
+  // Optional root of an overlay rendered inside the app (not teleported):
+  // its sibling branches become inert while the overlay is open.
+  inertRoot?: () => HTMLElement | null | undefined
 }
 
 export function useShellOverlay(options: ShellOverlayOptions): void {
   let previousFocus: HTMLElement | null = null
   let locked = false
+  let inerted: HTMLElement[] = []
+  let inertApplied = false
   const token = Symbol('shell-overlay')
 
   function focusable(): HTMLElement[] {
@@ -76,6 +147,30 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
     return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
       (node) => node.offsetParent !== null,
     )
+  }
+
+  function focusInitial(): void {
+    const wanted = options.initialFocus?.()
+    if (wanted) {
+      wanted.focus()
+      if (document.activeElement === wanted) return
+    }
+    focusable()[0]?.focus()
+  }
+
+  function applyInert(): void {
+    if (inertApplied || !options.inertRoot) return
+    const root = options.inertRoot()
+    if (!root?.isConnected) return
+    inerted = overlaySiblings(root)
+    inertApplied = true
+  }
+
+  function clearInert(): void {
+    if (!inertApplied) return
+    releaseInert(inerted)
+    inerted = []
+    inertApplied = false
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -123,11 +218,14 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
           lockScroll()
         }
         void nextTick(() => {
+          if (!options.active()) return
+          // The background guard is synchronous once the ref is mounted, so
+          // focus is placed into a dialog that is already the only live region.
+          applyInert()
           // An overlay that opened above this one in the same tick owns the
           // focus now.
           if (!isTopOverlay(token)) return
-          const target = options.initialFocus?.() ?? focusable()[0]
-          target?.focus()
+          focusInitial()
         })
       } else {
         // An overlay that opened above this one and is still open keeps the
@@ -138,6 +236,7 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
           locked = false
           unlockScroll()
         }
+        clearInert()
         const target = previousFocus
         previousFocus = null
         if (top && target?.isConnected) void nextTick(() => target.focus())
@@ -154,5 +253,6 @@ export function useShellOverlay(options: ShellOverlayOptions): void {
       locked = false
       unlockScroll()
     }
+    clearInert()
   })
 }

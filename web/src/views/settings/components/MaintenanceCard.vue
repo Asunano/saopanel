@@ -90,9 +90,18 @@ onMounted(load)
         :show-footer="false"
       >
         <template #header>
-          <UiButton type="primary" :loading="running" :disabled="!status.enabled" @click="runNow">
-            立即备份
-          </UiButton>
+          <div class="run-head">
+            <UiButton
+              type="primary"
+              :loading="running"
+              :disabled="!status.enabled"
+              :title="status.enabled ? '' : '自动备份未启用，不能立即创建备份'"
+              @click="runNow"
+            >
+              立即备份
+            </UiButton>
+            <span v-if="!status.enabled" class="hint">自动备份未启用，不能立即创建备份</span>
+          </div>
         </template>
         <SettingsRow label="自动备份">
           <template #status>
@@ -152,6 +161,13 @@ onMounted(load)
 </template>
 
 <style scoped>
+.run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
 .maintenance-stack {
   display: flex;
   flex-direction: column;

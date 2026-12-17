@@ -4,8 +4,9 @@
 // That is what a plain <ol> of steps reported before the strip moved to Arco.
 //
 // The state of a step (wait / process / finish / error) is colour and icon in Arco, so it stays whatever
-// text the caller renders inside the step. `current` is a prop only so the wrapper can mark the current
-// step; it is handed to <a-steps> unchanged.
+// text the caller renders inside the step. `current` is handed to <a-steps> unchanged; the current step
+// is read back from Arco's own active class, so controlled and uncontrolled (default-current) strips
+// are both marked.
 //
 // The steps come through the slot, so the strip changes without this component re-rendering: a
 // MutationObserver marks whatever is drawn.
@@ -14,7 +15,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 defineOptions({ inheritAttrs: false })
 
 
-const props = defineProps<{ current?: number }>()
+defineProps<{ current?: number }>()
 const root = ref<{ $el?: HTMLElement } | null>(null)
 let observer: MutationObserver | null = null
 
@@ -22,10 +23,11 @@ function sync() {
   const el = root.value?.$el
   if (!el) return
   el.setAttribute('role', 'list')
-  el.querySelectorAll<HTMLElement>('.arco-steps-item').forEach((item, index) => {
+  el.querySelectorAll<HTMLElement>('.arco-steps-item').forEach((item) => {
     item.setAttribute('role', 'listitem')
-    // Arco numbers its steps from 1, in the DOM order used here.
-    if (props.current !== undefined && props.current === index + 1) {
+    // Arco marks the current step (whether from `current` or its own
+    // default-current state) with the active class.
+    if (item.classList.contains('arco-steps-item-active')) {
       item.setAttribute('aria-current', 'step')
     } else {
       item.removeAttribute('aria-current')

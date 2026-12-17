@@ -127,7 +127,6 @@ watch(
     :visible="visible"
     :title="container ? `容器详情 · ${container.name}` : '容器详情'"
     :width="920"
-    :footer="false"
     @cancel="visible = false"
   >
     <UiAlert v-if="error" type="error" title="读取容器详情失败">
@@ -220,9 +219,11 @@ watch(
       <span v-else class="hint">没有环境变量</span>
     </template>
 
-    <div class="actions">
-      <UiButton @click="visible = false">关闭</UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton @click="visible = false">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

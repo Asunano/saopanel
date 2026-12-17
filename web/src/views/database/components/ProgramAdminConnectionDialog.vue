@@ -68,7 +68,7 @@ function reset() {
 }
 
 async function submit() {
-  if (!valid.value) return
+  if (!valid.value || busy.value) return
   busy.value = true
   try {
     await initializeDatabaseProgramAdminConnection(props.program.id, {
@@ -111,6 +111,7 @@ watch(
     :title="`初始化 ${program.name} 管理连接`"
     :width="600"
     :footer="false"
+    :busy="busy"
     @cancel="close"
   >
     <UiAlert type="info">

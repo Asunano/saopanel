@@ -39,17 +39,34 @@ const props = withDefaults(
     panels?: boolean
     sticky?: boolean
     accent?: 'primary' | 'success'
+    /** Strip density; the 52px page rhythm stays the default. */
+    size?: 'small' | 'medium' | 'large'
+    /** Disables the whole strip without changing which category is selected. */
+    disabled?: boolean
+    /** Result-region id the strip controls when `panels` is off. */
+    panelId?: string
   }>(),
-  { ariaLabel: '页面分类', fill: false, panels: true, sticky: false, accent: 'primary' },
+  {
+    ariaLabel: '页面分类',
+    fill: false,
+    panels: true,
+    sticky: false,
+    accent: 'primary',
+    size: 'large',
+    disabled: false,
+    panelId: undefined,
+  },
 )
 const emit = defineEmits<{ (e: 'update:activeKey', key: string): void }>()
 
 const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 const mounted = reactive(new Set<string>())
 
+const enabled = (item: PageTab) => !item.disabled
+const firstEnabledKey = () => props.items.find(enabled)?.key ?? ''
 const active = computed(() => {
   const item = props.items.find((entry) => entry.key === props.activeKey)
-  return item && !item.disabled ? item.key : (props.items.find((entry) => !entry.disabled)?.key ?? '')
+  return item && enabled(item) ? item.key : firstEnabledKey()
 })
 
 function tabID(key: string): string {
@@ -60,15 +77,30 @@ function panelID(key: string): string {
   return `ui-tab-panel-${uid}-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 }
 
+// With `panels` off the caller owns the one result region (a grid, a table):
+// every tab points at its id instead of at a panel this wrapper does not draw.
+const controlledPanelID = (key: string): string | undefined =>
+  props.panels ? panelID(key) : props.panelId
+
 // The strip owns the click and the keys now; this is the one place that turns
 // a selection into the page's `update:activeKey`, and a disabled or already
 // selected tab never gets that far (Arco's tab ignores both).
 function select(key: string | number) {
   const wanted = String(key)
   const item = props.items.find((entry) => entry.key === wanted)
-  if (!item || item.disabled || wanted === active.value) return
+  if (!item || item.disabled || props.disabled || wanted === active.value) return
   mounted.add(wanted)
   emit('update:activeKey', wanted)
+}
+
+// An initial (or newly invalid) activeKey must be corrected immediately, not
+// only when the item list changes later: the strip's selection is the first
+// enabled category in that case.
+function syncActiveKey() {
+  const first = firstEnabledKey()
+  if (first && !props.items.some((entry) => entry.key === props.activeKey && enabled(entry))) {
+    emit('update:activeKey', first)
+  }
 }
 
 watch(
@@ -80,13 +112,9 @@ watch(
 )
 
 watch(
-  () => props.items.map((item) => `${item.key}:${item.disabled ? '1' : '0'}`).join('|'),
-  () => {
-    const first = props.items.find((item) => !item.disabled)
-    if (first && !props.items.some((item) => item.key === props.activeKey && !item.disabled)) {
-      emit('update:activeKey', first.key)
-    }
-  },
+  () => [props.activeKey, props.items.map((item) => `${item.key}:${item.disabled ? '1' : '0'}`).join('|')],
+  syncActiveKey,
+  { immediate: true },
 )
 </script>
 
@@ -97,15 +125,16 @@ watch(
   >
     <div class="ui-page-tabs-head">
       <!-- header-padding=false drops Arco's own first-tab inset, so the first
-           category still lines up with the page grid. size=large is the closest
-           of Arco's four strips to the 52px page rhythm. -->
+           category still lines up with the page grid. size=large is the default
+           and the closest of Arco's strips to the 52px page rhythm; a compact
+           filter strip opts into small. -->
       <UiTabs
         class="ui-page-tabs-strip"
         :active-key="active"
         :aria-label="ariaLabel"
         :tab-id="tabID"
-        :panel-id="panels ? panelID : undefined"
-        size="large"
+        :panel-id="controlledPanelID"
+        :size="size"
         :header-padding="false"
         hide-content
         @update:active-key="select"
@@ -114,7 +143,7 @@ watch(
           v-for="item in items"
           :key="item.key"
           :title="item.title"
-          :disabled="item.disabled"
+          :disabled="disabled || item.disabled"
         >
           <!-- Arco's tab has no title attribute, so the hint travels on the
                title this component renders. The badge is an Arco tag (UiTag);

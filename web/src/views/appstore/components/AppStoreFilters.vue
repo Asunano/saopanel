@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Toolbar, UiButton, UiInput } from '../../../components/ui'
+import { Toolbar, UiInput, UiPageTabs, type PageTab } from '../../../components/ui'
 
 type CatalogFilter = 'all' | 'installed' | 'update'
 
@@ -8,36 +8,38 @@ const props = defineProps<{
   counts: { all: number; installed: number; update: number }
   shown: number
   disabled?: boolean
+  panelId?: string
 }>()
 const filter = defineModel<CatalogFilter>('filter', { required: true })
 const search = defineModel<string>('search', { required: true })
 
-// The category strip is Arco's own primary/outline button pair, matching the
-// cron filters: no local border, radius or active-state rule, so light and dark
-// themes both follow the library.
-const filters = computed<{ value: CatalogFilter; label: string; count: number }[]>(() => [
-  { value: 'all', label: '全部', count: props.counts.all },
-  { value: 'installed', label: '已安装', count: props.counts.installed },
-  { value: 'update', label: '可更新', count: props.counts.update },
+// The categories are the shared page-tab strip: Arco's look and keyboard/ARIA
+// from the wrapper layer, with the result count on each tab as a badge.
+const filters = computed<PageTab[]>(() => [
+  { key: 'all', title: '全部', badge: props.counts.all },
+  { key: 'installed', title: '已安装', badge: props.counts.installed },
+  { key: 'update', title: '可更新', badge: props.counts.update },
 ])
+
+function selectFilter(key: string) {
+  if (key === 'all' || key === 'installed' || key === 'update') filter.value = key
+}
 </script>
 
 <template>
   <Toolbar aria-label="应用筛选">
     <template #start>
-      <div class="chips" role="group" aria-label="应用分类">
-        <UiButton
-          v-for="item in filters"
-          :key="item.value"
-          size="small"
-          :type="filter === item.value ? 'primary' : 'outline'"
-          :aria-pressed="filter === item.value"
-          :disabled="props.disabled"
-          @click="filter = item.value"
-        >
-          {{ item.label }} <span class="count">{{ item.count }}</span>
-        </UiButton>
-      </div>
+      <UiPageTabs
+        class="store-tabs"
+        :items="filters"
+        :active-key="filter"
+        :panels="false"
+        :panel-id="panelId"
+        size="small"
+        :disabled="props.disabled"
+        aria-label="应用分类"
+        @update:active-key="selectFilter"
+      />
     </template>
     <template #end>
       <UiInput
@@ -54,17 +56,14 @@ const filters = computed<{ value: CatalogFilter; label: string; count: number }[
 </template>
 
 <style scoped>
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-8);
+.store-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-/* The button is a flex box, which drops the whitespace between the label and
-   the count; the gap has to be a margin. */
-.count {
-  margin-left: var(--sp-4);
-  font-variant-numeric: tabular-nums;
+/* The toolbar filter row is a compact strip, not the 52px page header. */
+.store-tabs :deep(.ui-page-tabs-head) {
+  min-height: 0;
 }
 
 .search {

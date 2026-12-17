@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // SSH hardening is a two-step write: preview against the agent, then type the
-// agent-reported hostname to apply. The dialog never asks for keys or passwords.
-import { computed, onMounted, ref } from 'vue'
+// agent-reported hostname to apply. Any form edit drops the old plan and
+// phrase; a successful apply stays locked until a fresh preview.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api, type NodeView } from '../../../api'
 import {
   hardenSSH,
@@ -14,12 +15,22 @@ import {
   UiButton,
   UiCard,
   UiDescriptions,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiModal,
   UiSwitch,
   reportError,
   toast,
 } from '../../../components/ui'
+import {
+  hardenApplyReady,
+  hardenInputOf,
+  hardenPlanRows,
+  hardenRules,
+  sameHardenInput,
+  type SSHHardeningForm,
+} from '../sshHardenFlow'
 
 const props = defineProps<{ ssh: SSHAudit }>()
 const emit = defineEmits<{ (e: 'applied'): void }>()
@@ -31,12 +42,17 @@ const open = ref(false)
 const busy = ref(false)
 const error = ref('')
 const plan = ref<SSHHardenResult | null>(null)
+const previewed = ref<SSHHardenInput | null>(null)
 const applied = ref(false)
-const port = ref(22)
-const disableRoot = ref(true)
-const disablePassword = ref(true)
-const adminUser = ref('')
-const confirm = ref('')
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
+const form = reactive<SSHHardeningForm>({
+  port: 22,
+  disable_root: true,
+  disable_password: true,
+  admin_user: '',
+  confirm: '',
+})
+const rules = hardenRules(form, () => plan.value?.hostname ?? '')
 
 const onlineNodes = computed(() => nodes.value.filter((node) => node.status === 'online'))
 const currentPorts = computed(() => (props.ssh.available ? props.ssh.settings.ports : []))
@@ -49,46 +65,11 @@ const gateReason = computed(() => {
   if (onlineNodes.value.length === 0) return '没有在线的 agent；SSH 加固只能由 root agent 执行。'
   return ''
 })
-const formValid = computed(() => {
-  if (port.value < 1 || port.value > 65535) return false
-  if (!disableRoot.value && !disablePassword.value) return true
-  const user = adminUser.value.trim()
-  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) return false
-  return !(disableRoot.value && user === 'root')
-})
-const confirmMatches = computed(
-  () =>
-    !!plan.value &&
-    confirm.value.trim().toLowerCase() === plan.value.hostname.toLowerCase(),
+const input = (): SSHHardenInput => hardenInputOf(form)
+const canApply = computed(() =>
+  hardenApplyReady(plan.value, previewed.value, input(), form.confirm, busy.value, applied.value),
 )
-const canApply = computed(
-  () => !!plan.value && plan.value.changed && confirmMatches.value && !busy.value,
-)
-const planRows = computed(() => {
-  const p = plan.value
-  if (!p) return []
-  return [
-    { label: '主机', value: p.hostname },
-    { label: 'Agent 节点', value: p.node_id || '—' },
-    { label: 'SSH 单元', value: p.unit || '—' },
-    { label: '当前端口', value: p.current_ports.join(', ') || '—' },
-    { label: '目标端口', value: p.target_ports.join(', ') || '—' },
-    { label: '计划变更', value: p.changed ? 'changed: true' : 'changed: false' },
-    {
-      label: '旧端口保护',
-      value: p.escape_ports.length
-        ? `${p.escape_ports.join(', ')} · 至 ${formatTime(p.escape_until)}`
-        : '无需保留',
-    },
-    {
-      label: '公钥检查',
-      value: p.public_key.found
-        ? `found: true · valid: ${p.public_key.valid} · ${p.public_key.user || '—'} · ${p.public_key.keys} 把`
-        : 'found: false',
-    },
-    { label: '配置', value: p.config_path || '—' },
-  ]
-})
+const planRows = computed(() => (plan.value ? hardenPlanRows(plan.value, formatTime) : []))
 
 function formatTime(value?: string) {
   if (!value) return '—'
@@ -110,16 +91,35 @@ async function loadNodes() {
 }
 
 function defaults() {
-  const ports = props.ssh.available ? props.ssh.settings.ports : []
-  port.value = ports[0] ?? 22
-  disableRoot.value = props.ssh.settings.permit_root_login !== 'no'
-  disablePassword.value = props.ssh.settings.password_authentication !== 'no'
-  adminUser.value = ''
-  confirm.value = ''
+  // Clear old state first so the field watcher sees nothing to invalidate.
   plan.value = null
+  previewed.value = null
   applied.value = false
   error.value = ''
+  const ports = props.ssh.available ? props.ssh.settings.ports : []
+  form.port = ports[0] ?? 22
+  form.disable_root = props.ssh.settings.permit_root_login !== 'no'
+  form.disable_password = props.ssh.settings.password_authentication !== 'no'
+  form.admin_user = ''
+  form.confirm = ''
+  void formRef.value?.clearValidate()
 }
+
+function invalidatePreview() {
+  plan.value = null
+  previewed.value = null
+  applied.value = false
+  form.confirm = ''
+}
+
+watch(
+  () => [form.port, form.disable_root, form.disable_password, form.admin_user],
+  () => {
+    if (!plan.value && !previewed.value && !applied.value) return
+    invalidatePreview()
+    error.value = '表单已修改，请重新预演后再应用'
+  },
+)
 
 async function show() {
   defaults()
@@ -127,38 +127,51 @@ async function show() {
   await loadNodes()
 }
 
-function input(): SSHHardenInput {
-  return {
-    port: Number(port.value),
-    disable_root: disableRoot.value,
-    disable_password: disablePassword.value,
-    admin_user: adminUser.value.trim(),
-  }
-}
-
 async function preview() {
-  if (!formValid.value || busy.value) return
+  if (busy.value) return
+  if (await formRef.value?.validateField(['port', 'admin_user'])) return
   busy.value = true
   error.value = ''
   applied.value = false
+  plan.value = null
+  previewed.value = null
   try {
-    plan.value = await hardenSSH(input(), true)
-    confirm.value = ''
+    const snapshot = input()
+    const result = await hardenSSH(snapshot, true)
+    if (!sameHardenInput(input(), snapshot)) {
+      error.value = '表单在预演期间已修改，请重新预演'
+      return
+    }
+    plan.value = result
+    previewed.value = snapshot
+    form.confirm = ''
+    void formRef.value?.clearValidate('confirm')
   } catch (e) {
     plan.value = null
+    previewed.value = null
     error.value = reportError(e, 'SSH 加固预演失败')
   } finally {
     busy.value = false
   }
 }
 
+function confirmEnter() {
+  if (canApply.value) void apply()
+  else void formRef.value?.validateField('confirm')
+}
+
 async function apply() {
-  if (!canApply.value) return
+  if (!canApply.value || !previewed.value) return
+  if (await formRef.value?.validateField('confirm')) return
   busy.value = true
   error.value = ''
   try {
-    plan.value = await hardenSSH({ ...input(), confirm: confirm.value.trim() }, false)
+    // Send the exact previewed snapshot, never whatever the form holds now.
+    const result = await hardenSSH({ ...previewed.value, confirm: form.confirm.trim() }, false)
+    plan.value = result
     applied.value = true
+    previewed.value = null
+    form.confirm = ''
     toast.success('SSH 加固已应用；旧端口会在 24 小时后自动关闭')
     emit('applied')
   } catch (e) {
@@ -195,79 +208,94 @@ onMounted(loadNodes)
       应用前必须先确认已有可用公钥，并保持当前 SSH 会话不关闭。面板不能替代你验证新端口和新密钥。
     </UiAlert>
 
-    <UiModal :visible="open" title="SSH 加固" :width="760" :footer="false" @cancel="close">
-      <div class="form">
-        <div class="grid">
-          <div class="field">
-            <label for="ssh-harden-port">SSH 新端口</label>
-            <UiInput id="ssh-harden-port" v-model.number="port" type="number" :input-attrs="{ min: 1, max: 65535 }" />
-            <span class="hint">保持当前端口可只加固认证；改端口会保留旧端口 24h。</span>
+    <UiModal :visible="open" title="SSH 加固" :width="760" :busy="busy" @cancel="close">
+      <UiForm ref="formRef" :model="form" :rules="rules" layout="vertical" @submit.prevent>
+        <div class="form">
+          <div class="grid">
+            <UiFormItem field="port" label="SSH 新端口" required>
+              <UiInput v-model.number="form.port" type="number" :input-attrs="{ min: 1, max: 65535 }" />
+              <p class="hint">保持当前端口可只加固认证；改端口会保留旧端口 24h。</p>
+            </UiFormItem>
+            <UiFormItem
+              field="admin_user"
+              label="已有公钥的管理用户"
+              :required="form.disable_root || form.disable_password"
+            >
+              <UiInput v-model="form.admin_user" placeholder="例如 deploy，不能是 root" autocomplete="off" />
+              <p class="hint">只读检查该用户的 authorized_keys；不会创建或修改密钥。</p>
+            </UiFormItem>
           </div>
-          <div class="field">
-            <label for="ssh-harden-admin-user">已有公钥的管理用户</label>
-            <UiInput id="ssh-harden-admin-user" v-model="adminUser" placeholder="例如 deploy，不能是 root" autocomplete="off" />
-            <span class="hint">只读检查该用户的 authorized_keys；不会创建或修改密钥。</span>
+          <div class="switches">
+            <div class="switch-row">
+              <UiSwitch v-model="form.disable_root" aria-label="禁用 root 直接登录（PermitRootLogin no）" />
+              <span>禁用 root 直接登录（PermitRootLogin no）</span>
+            </div>
+            <div class="switch-row">
+              <UiSwitch v-model="form.disable_password" aria-label="禁用密码/键盘交互登录（只保留公钥）" />
+              <span>禁用密码/键盘交互登录（只保留公钥）</span>
+            </div>
           </div>
-        </div>
-        <div class="switches">
-          <label class="switch-row">
-            <UiSwitch v-model="disableRoot" />
-            <span>禁用 root 直接登录（PermitRootLogin no）</span>
-          </label>
-          <label class="switch-row">
-            <UiSwitch v-model="disablePassword" />
-            <span>禁用密码/键盘交互登录（只保留公钥）</span>
-          </label>
-        </div>
-        <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-        <UiAlert v-if="ssh.available === false && ssh.reason" type="info">
-          面板侧 SSH 审计不可用：{{ ssh.reason }}。以 agent 预演结果为准。
-        </UiAlert>
+          <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
+          <UiAlert v-if="ssh.available === false && ssh.reason" type="info">
+            面板侧 SSH 审计不可用：{{ ssh.reason }}。以 agent 预演结果为准。
+          </UiAlert>
 
-        <template v-if="plan">
-          <UiDescriptions :data="planRows" :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }" />
-          <UiAlert v-if="(disableRoot || disablePassword) && plan.public_key.valid" type="success">
-            已找到 {{ plan.public_key.keys }} 把可用公钥：{{ plan.public_key.path }}
-          </UiAlert>
-          <UiAlert
-            v-else-if="disableRoot || disablePassword"
-            type="warning"
-            title="公钥前置条件未满足"
-          >
-            {{ plan.public_key.reason || '未找到可用公钥' }}
-          </UiAlert>
-          <UiAlert v-if="plan.escape_ports.length" type="warning" title="旧端口逃生窗口">
-            {{ plan.escape_ports.join(', ') }} 将保留至 {{ formatTime(plan.escape_until) }}；
-            agent 会在到期后自动移除并 reload。请在此期间验证新端口可登录。
-          </UiAlert>
-          <UiAlert v-if="!plan.changed" type="info">预演结果显示配置已经是目标状态，无需应用。</UiAlert>
-          <UiAlert v-for="warning in plan.warnings || []" :key="warning" type="warning">
-            {{ warning }}
-          </UiAlert>
-          <div v-if="plan.steps.length" class="steps">
-            <strong>执行步骤</strong>
-            <ol>
-              <li v-for="step in plan.steps" :key="step">{{ step }}</li>
-            </ol>
-          </div>
-          <UiAlert v-if="applied" type="success" title="加固已应用">
-            备份目录：<span class="mono">{{ plan.backup_dir || '—' }}</span>。
-            旧端口到期前保持当前会话，并在新端口验证公钥登录。
-          </UiAlert>
-          <div v-if="plan.changed && !applied" class="field">
-            <label for="ssh-harden-confirm">输入主机名确认：<span class="mono">{{ plan.hostname }}</span></label>
-            <UiInput id="ssh-harden-confirm" v-model="confirm" :placeholder="plan.hostname" autocomplete="off" />
-            <span class="hint">只有完全一致时“应用”按钮才会启用。</span>
-          </div>
-        </template>
-      </div>
-      <div class="actions">
-        <UiButton :disabled="busy" @click="close">关闭</UiButton>
-        <UiButton :loading="busy" :disabled="!formValid" @click="preview">预演加固</UiButton>
-        <UiButton type="primary" status="danger" :loading="busy" :disabled="!canApply" @click="apply">
-          应用加固
-        </UiButton>
-      </div>
+          <template v-if="plan">
+            <UiDescriptions :data="planRows" :column="{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }" />
+            <UiAlert v-if="(form.disable_root || form.disable_password) && plan.public_key.valid" type="success">
+              已找到 {{ plan.public_key.keys }} 把可用公钥：{{ plan.public_key.path }}
+            </UiAlert>
+            <UiAlert
+              v-else-if="form.disable_root || form.disable_password"
+              type="warning"
+              title="公钥前置条件未满足"
+            >
+              {{ plan.public_key.reason || '未找到可用公钥' }}
+            </UiAlert>
+            <UiAlert v-if="plan.escape_ports.length" type="warning" title="旧端口逃生窗口">
+              {{ plan.escape_ports.join(', ') }} 将保留至 {{ formatTime(plan.escape_until) }}；
+              agent 会在到期后自动移除并 reload。请在此期间验证新端口可登录。
+            </UiAlert>
+            <UiAlert v-if="!plan.changed" type="info">预演结果显示配置已经是目标状态，无需应用。</UiAlert>
+            <UiAlert v-for="warning in plan.warnings || []" :key="warning" type="warning">
+              {{ warning }}
+            </UiAlert>
+            <div v-if="plan.steps.length" class="steps">
+              <strong>执行步骤</strong>
+              <ol>
+                <li v-for="step in plan.steps" :key="step">{{ step }}</li>
+              </ol>
+            </div>
+            <UiAlert v-if="applied" type="success" title="加固已应用">
+              备份目录：<span class="mono">{{ plan.backup_dir || '—' }}</span>。
+              旧端口到期前保持当前会话，并在新端口验证公钥登录。如需再次应用，请先重新预演。
+            </UiAlert>
+            <UiFormItem
+              v-if="plan.changed && !applied"
+              field="confirm"
+              :label="`输入主机名确认：${plan.hostname}`"
+              required
+            >
+              <UiInput
+                v-model="form.confirm"
+                :placeholder="plan.hostname"
+                autocomplete="off"
+                @keyup.enter="confirmEnter"
+              />
+              <p class="hint">只有完全一致时“应用”按钮才会启用；按回车也可确认。</p>
+            </UiFormItem>
+          </template>
+        </div>
+      </UiForm>
+      <template #footer>
+        <div class="actions">
+          <UiButton :disabled="busy" @click="close">关闭</UiButton>
+          <UiButton :loading="busy" :disabled="busy" @click="preview">预演加固</UiButton>
+          <UiButton type="primary" status="danger" :loading="busy" :disabled="!canApply" @click="apply">
+            应用加固
+          </UiButton>
+        </div>
+      </template>
     </UiModal>
   </UiCard>
 </template>

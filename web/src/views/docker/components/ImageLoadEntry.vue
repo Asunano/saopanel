@@ -95,12 +95,12 @@ onBeforeUnmount(() => {
 <template>
   <UiButton @click="open">导入镜像</UiButton>
 
-  <UiModal v-model:visible="visible" title="导入镜像" :width="620" :footer="false">
+  <UiModal v-model:visible="visible" title="导入镜像" :width="620" :busy="busy">
     <UiAlert type="info" title="上传镜像归档">
       支持 <code>docker save</code> 生成的 tar 或 tar.gz；最大 4 GiB。归档直接流式上传到节点，
       由节点导入后删除，面板不保存副本。导入由节点执行，最长约 5 分钟，期间请保持弹窗打开。
     </UiAlert>
-    <UiAlert v-if="error" type="error" title="导入失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="导入失败" role="alert">{{ error }}</UiAlert>
     <UiAlert v-if="result" type="success" title="导入完成">
       {{ result.loaded.length ? result.loaded.join('、') : '镜像已导入' }}
       <template #action>
@@ -121,22 +121,24 @@ onBeforeUnmount(() => {
     </div>
     <!-- The sentence says what the node is doing, so it stays as the tip of Arco's spin. -->
     <UiSpin v-else-if="phase === 'loading'" tip="归档已上传，节点正在导入…" />
-    <div class="actions">
-      <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
-      <input
-        ref="fileInput"
-        class="visually-hidden"
-        type="file"
-        tabindex="-1"
-        accept=".tar,.tar.gz,.tgz,application/x-tar"
-        :disabled="busy"
-        @change="pick"
-      />
-      <UiButton :disabled="busy" @click="fileInput?.click()">
-        {{ busy ? '导入中…' : '选择归档并导入' }}
-      </UiButton>
-    </div>
     <pre v-if="result?.output" class="log" tabindex="0">{{ result.output }}</pre>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="busy" @click="visible = false">关闭</UiButton>
+        <input
+          ref="fileInput"
+          class="visually-hidden"
+          type="file"
+          tabindex="-1"
+          accept=".tar,.tar.gz,.tgz,application/x-tar"
+          :disabled="busy"
+          @change="pick"
+        />
+        <UiButton :disabled="busy" @click="fileInput?.click()">
+          {{ busy ? '导入中…' : '选择归档并导入' }}
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

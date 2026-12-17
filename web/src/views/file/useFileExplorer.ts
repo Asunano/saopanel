@@ -114,6 +114,7 @@ export function useFileExplorer() {
   const searchError = ref('')
   const properties = ref<FileProperties | null>(null)
   let loadId = 0
+  let searchSeq = 0
 
   const history = ref<string[]>([])
   const historyIndex = ref(-1)
@@ -167,11 +168,13 @@ export function useFileExplorer() {
       return
     }
     const request = ++loadId
+    searchSeq += 1
     loading.value = true
     error.value = ''
     searchResult.value = null
     searchError.value = ''
     searchQuery.value = ''
+    searchLoading.value = false
     try {
       const res = await listFiles(target, { hidden: hidden.value, limit: 1000 })
       if (request !== loadId) return
@@ -505,19 +508,30 @@ export function useFileExplorer() {
       searchError.value = '请输入搜索关键词'
       return
     }
+    // A search result is an open action surface, not the directory listing:
+    // drop the old selection before the query starts so no bulk action can
+    // still target entries the search replaced.
+    clearSelection()
+    const token = ++searchSeq
     searchLoading.value = true
     searchError.value = ''
     try {
-      searchResult.value = await searchFiles(currentDir.value, query, 300, hidden.value)
+      const result = await searchFiles(currentDir.value, query, 300, hidden.value)
+      if (token !== searchSeq) return
+      searchResult.value = result
     } catch (e) {
+      if (token !== searchSeq) return
       searchResult.value = null
       searchError.value = describeFileError(e)
     } finally {
-      searchLoading.value = false
+      if (token === searchSeq) searchLoading.value = false
     }
   }
 
   function clearSearch(): void {
+    searchSeq += 1
+    searchLoading.value = false
+    clearSelection()
     searchResult.value = null
     searchError.value = ''
     searchQuery.value = ''

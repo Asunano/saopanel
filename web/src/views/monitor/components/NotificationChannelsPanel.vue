@@ -32,6 +32,7 @@ const props = defineProps<{ refreshKey: number }>()
 defineOptions({ inheritAttrs: false })
 const channels = ref<NotificationChannel[]>([])
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 const modalOpen = ref(false)
 const editing = ref<NotificationChannel | null>(null)
@@ -74,6 +75,7 @@ function act(channel: NotificationChannel, key: string) {
 
 async function load() {
   loading.value = !channels.value.length
+  refreshing.value = true
   try {
     channels.value = await listChannels()
     error.value = ''
@@ -81,6 +83,7 @@ async function load() {
     error.value = describeMonitorError(e)
   } finally {
     loading.value = false
+    refreshing.value = false
   }
 }
 
@@ -157,7 +160,7 @@ watch(() => props.refreshKey, load)
     <Toolbar>
       <template #start>
         <UiButton type="primary" size="small" @click="openCreate">新建渠道</UiButton>
-        <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
+        <UiButton size="small" :loading="loading || refreshing" @click="load">刷新</UiButton>
       </template>
       <template #context>
         <span class="hint">阈值触发时发送 webhook；站内事件始终保留。</span>
@@ -181,6 +184,7 @@ watch(() => props.refreshKey, load)
       :columns="columns"
       :pagination="false"
       :scroll="{ x: 620 }"
+      :loading="loading || refreshing"
       row-key="id"
       stripe
     >

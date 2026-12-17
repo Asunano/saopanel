@@ -62,8 +62,9 @@ function go(page: number) {
 function changeSize(event: Event) {
   const size = Number((event.target as HTMLSelectElement).value)
   if (!Number.isFinite(size) || size === props.pageSize) return
+  // Changing the page size is its own event: consumers reset the page in
+  // their handler, so emitting page-change as well would fire it twice.
   emit('page-size-change', size)
-  emit('page-change', 1)
 }
 
 function jumpToPage() {

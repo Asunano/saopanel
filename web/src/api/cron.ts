@@ -132,7 +132,6 @@ const ERROR_HINTS: Record<string, string> = {
   approval_expired: '审批令牌已过期',
   root_task_needs_name: 'root 任务必须有名称',
   root_task_confirm_mismatch: '请按提示输入任务名',
-  root_task_needs_approval: 'root 任务需要一次审批',
 }
 
 export function describeCronError(error: unknown): string {
@@ -350,9 +349,7 @@ export async function listTasks(): Promise<CronList> {
   }
 }
 
-export async function saveTask(
-  task: Partial<CronTask> & { confirm?: string; approval?: string },
-): Promise<CronTask> {
+export async function saveTask(task: Partial<CronTask> & { confirm?: string }): Promise<CronTask> {
   const input = toTaskBody(task)
   if (!task.id) {
     const created = await callV1<V1CronTask>('/api/v1/cron/tasks', writeInit('POST', input))
@@ -382,7 +379,7 @@ export async function deleteTask(task: TaskRef): Promise<void> {
 export async function toggleTask(
   task: TaskRef & Partial<Pick<CronTask, 'run_as'>>,
   enabled: boolean,
-  gate?: { confirm: string; approval: string },
+  _gate?: { confirm: string },
 ): Promise<CronTask> {
   // The gate is still rendered for root tasks, but the agent owns the
   // enable/disable write; only create/update/run repeat the task name.
@@ -397,7 +394,7 @@ export async function toggleTask(
 
 export async function runTask(
   task: TaskRef & Partial<Pick<CronTask, 'run_as'>>,
-  gate?: { confirm: string; approval: string },
+  gate?: { confirm: string },
 ): Promise<CronJob> {
   const query = gate?.confirm ? `?confirm=${encodeURIComponent(gate.confirm)}` : ''
   const accepted = await callV1<V1CronRunAccepted>(

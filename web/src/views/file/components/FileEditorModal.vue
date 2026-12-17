@@ -25,10 +25,19 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const discardOpen = ref(false)
+// Every load and save owns a token: switching files (or closing and reopening)
+// while a read/write is in flight must not let the older answer fill the newer
+// editor, and a save must not mark a different file as clean.
+let loadToken = 0
+const validPath = computed(() => {
+  const path = props.entry?.path ?? ''
+  return path.startsWith('/') && !path.includes('\u0000')
+})
 const dirty = computed(() => content.value !== original.value)
 const canSave = computed(
   () =>
     props.writable &&
+    validPath.value &&
     dirty.value &&
     !truncated.value &&
     !binary.value &&
@@ -38,40 +47,70 @@ const canSave = computed(
 )
 
 async function load() {
-  if (!props.entry) return
+  const token = ++loadToken
   loading.value = true
   error.value = ''
   binary.value = false
   truncated.value = false
   content.value = ''
   original.value = ''
+  if (!props.entry) {
+    loading.value = false
+    return
+  }
+  if (!validPath.value) {
+    error.value = '文件路径无效：必须是绝对路径'
+    loading.value = false
+    return
+  }
   try {
     const res = await readFile(props.entry.path)
+    if (token !== loadToken) return
     binary.value = res.binary
     truncated.value = res.truncated
     content.value = res.binary ? '' : res.content
     original.value = content.value
   } catch (e) {
+    if (token !== loadToken) return
     error.value = describeFileError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
 watch(visible, (open) => {
-  if (open) void load()
-  else discardOpen.value = false
+  if (open) {
+    void load()
+    return
+  }
+  loadToken += 1
+  loading.value = false
+  discardOpen.value = false
 })
+
+// The page can point the open editor at another file (e.g. after a refresh);
+// reload through the same token path so the older read cannot land last.
+watch(
+  () => props.entry?.path,
+  (path, previous) => {
+    if (!visible.value || !path || path === previous) return
+    void load()
+  },
+)
 
 async function save() {
   if (!props.entry || !canSave.value) return
+  const token = loadToken
+  const path = props.entry.path
   saving.value = true
   error.value = ''
   try {
     await writeText(props.entry.path, content.value)
+    if (token !== loadToken || props.entry?.path !== path) return
     original.value = content.value
     emit('saved')
   } catch (e) {
+    if (token !== loadToken || props.entry?.path !== path) return
     error.value = describeFileError(e)
   } finally {
     saving.value = false
@@ -100,6 +139,7 @@ function discard() {
     :title="entry ? `预览 · ${entry.name}` : '预览'"
     :width="900"
     :footer="false"
+    :busy="saving"
     @cancel="requestClose"
   >
     <div v-if="entry" class="meta">

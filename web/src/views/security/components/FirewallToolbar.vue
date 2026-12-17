@@ -32,6 +32,7 @@ const emit = defineEmits<{
     >
       添加端口规则
     </UiButton>
+    <span v-if="!canAddRule && addReason" class="hint" role="status">{{ addReason }}</span>
     <UiButton
       size="small"
       :disabled="!!importReason"
@@ -40,6 +41,7 @@ const emit = defineEmits<{
     >
       导入
     </UiButton>
+    <span v-if="importReason" class="hint" role="status">{{ importReason }}</span>
     <UiButton
       size="small"
       :disabled="!!exportReason"
@@ -48,6 +50,7 @@ const emit = defineEmits<{
     >
       导出
     </UiButton>
+    <span v-if="exportReason" class="hint" role="status">{{ exportReason }}</span>
     <UiButton
       size="small"
       :disabled="!!scanReason"
@@ -56,6 +59,7 @@ const emit = defineEmits<{
     >
       端口扫描
     </UiButton>
+    <span v-if="scanReason" class="hint" role="status">{{ scanReason }}</span>
     <UiButton
       size="small"
       :disabled="!!syncReason"
@@ -64,6 +68,7 @@ const emit = defineEmits<{
     >
       同步规则
     </UiButton>
+    <span v-if="syncReason" class="hint" role="status">{{ syncReason }}</span>
     <span class="hint">地区规则 0 / 未启用（需要 GeoIP，本阶段不做）</span>
   </div>
 </template>

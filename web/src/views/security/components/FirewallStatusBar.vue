@@ -91,6 +91,7 @@ function onPing(value: string | number | boolean): void {
         切换管理后端
       </UiButton>
       <span class="hint">管理后端只改面板写目标；系统接管在弹窗另一页签</span>
+      <span v-if="!canSwitch && switchReason" class="hint" role="status">{{ switchReason }}</span>
     </div>
   </div>
 

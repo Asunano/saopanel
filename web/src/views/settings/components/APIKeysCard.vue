@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Script credentials. A key's plaintext is shown once; the list is prefix-only,
 // so the screen cannot become a place to recover an old secret.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   createAPIKey,
   listAPIKeys,
@@ -37,6 +37,7 @@ import {
   roleTone,
   ROLE_OPTIONS,
 } from './usersModel'
+import { apiKeyCreateRules } from './usersFormRules'
 
 const narrow = useNarrow()
 // A phone keeps the identity of the key and the one action that matters; the
@@ -56,12 +57,14 @@ const error = ref('')
 const saving = ref(false)
 
 const createOpen = ref(false)
+const createFormRef = ref<InstanceType<typeof UiForm> | null>(null)
 const form = reactive({
   name: '',
   role: 'viewer' as UserRole,
   destructive: false,
   expires_days: 0,
 })
+const rules = apiKeyCreateRules()
 
 const tokenOpen = ref(false)
 const tokenValue = ref('')
@@ -89,6 +92,7 @@ function openCreate() {
   form.destructive = false
   form.expires_days = 0
   createOpen.value = true
+  void nextTick(() => createFormRef.value?.clearValidate())
 }
 
 function scopes(): string[] {
@@ -97,6 +101,7 @@ function scopes(): string[] {
 
 async function submitCreate() {
   if (saving.value) return
+  if (await createFormRef.value?.validate()) return
   saving.value = true
   try {
     const days = Number(form.expires_days)
@@ -213,20 +218,20 @@ onMounted(load)
     </UiTable>
   </SettingsSection>
 
-  <UiModal v-model:visible="createOpen" title="新建 API 密钥" :width="520">
-    <UiForm :model="form" layout="vertical">
-      <UiFormItem label="名称" required>
+  <UiModal v-model:visible="createOpen" title="新建 API 密钥" :width="520" :busy="saving">
+    <UiForm ref="createFormRef" :model="form" :rules="rules" layout="vertical" @submit.prevent>
+      <UiFormItem field="name" label="名称" required>
         <UiInput v-model="form.name" placeholder="例如 ci-deploy" />
       </UiFormItem>
-      <UiFormItem label="角色" required role="group" aria-label="角色">
-        <UiSelect v-model="form.role" :options="ROLE_OPTIONS" />
+      <UiFormItem field="role" label="角色" required>
+        <UiSelect v-model="form.role" :options="ROLE_OPTIONS" aria-label="角色" />
       </UiFormItem>
-      <UiFormItem label="有效期（天）">
+      <UiFormItem field="expires_days" label="有效期（天）">
         <UiInput v-model.number="form.expires_days" type="number" placeholder="0 表示长期有效" />
       </UiFormItem>
-      <UiFormItem v-if="form.role === 'admin'" label="危险操作">
+      <UiFormItem v-if="form.role === 'admin'" field="destructive" label="危险操作">
         <div class="switch-row">
-          <UiSwitch v-model="form.destructive" />
+          <UiSwitch v-model="form.destructive" aria-label="允许该密钥执行危险操作" />
           <span class="hint">允许该密钥执行 Destructive 工具（删除、恢复等）</span>
         </div>
       </UiFormItem>
@@ -244,11 +249,13 @@ onMounted(load)
     :title="`密钥已创建：${tokenName}`"
     :width="560"
     :mask-closable="false"
+    :esc-to-close="false"
+    :closable="false"
   >
     <UiAlert type="warning" title="只显示一次">
       关闭此窗口后无法再次查看。请立即复制并保存在安全位置。
     </UiAlert>
-    <UiInput :model-value="tokenValue" readonly class="token-input" />
+    <UiInput :model-value="tokenValue" readonly class="token-input" aria-label="API 密钥明文" />
     <template #footer>
       <div class="modal-actions">
         <UiButton @click="copyToken">复制</UiButton>

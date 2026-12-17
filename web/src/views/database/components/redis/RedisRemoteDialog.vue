@@ -2,7 +2,7 @@
 // Manage saved remote Redis connections. Passwords are write-only: the list
 // only reports has_password, adding PING-tests the target, and there is no edit
 // flow (delete and re-add instead). Failures are reported as toasts.
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   createRedisConnection,
   deleteRedisConnection,
@@ -13,6 +13,8 @@ import { describeApiError } from '../../../../errors'
 import {
   UiAlert,
   UiButton,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiInputPassword,
   UiModal,
@@ -31,7 +33,7 @@ const emit = defineEmits<{
 
 const connections = ref<RedisConnection[]>([])
 const loading = ref(false)
-const loadFailed = ref(false)
+const loadError = ref('')
 const deleting = ref('')
 const submitting = ref(false)
 const connId = ref('')
@@ -39,6 +41,7 @@ const connName = ref('')
 const connHost = ref('')
 const connPort = ref('6379')
 const connPassword = ref('')
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 let loadToken = 0
 
 const idIssue = computed(() => {
@@ -50,7 +53,6 @@ const idIssue = computed(() => {
   if (id === 'local') return 'ID 不能为 local'
   return ''
 })
-const nameIssue = computed(() => (connName.value.trim() ? '' : '请输入名称'))
 const hostIssue = computed(() => {
   const host = connHost.value.trim()
   if (!host) return '请输入主机地址'
@@ -66,10 +68,13 @@ const portIssue = computed(() => {
   if (port < 1 || port > 65535) return '端口需为 1 到 65535 的数字'
   return ''
 })
-const formHint = computed(
-  () => idIssue.value || nameIssue.value || hostIssue.value || portIssue.value,
-)
-const canSubmit = computed(() => !submitting.value && !formHint.value)
+const formModel = computed(() => ({ connId: connId.value, connName: connName.value, connHost: connHost.value, connPort: connPort.value }))
+const rules = computed(() => ({
+  connId: [{ required: true, message: '请输入连接 ID' }, { validator: (_v: unknown, cb: (error?: string) => void) => cb(idIssue.value || undefined) }],
+  connName: [{ required: true, message: '请输入名称' }],
+  connHost: [{ required: true, message: '请输入主机地址' }, { validator: (_v: unknown, cb: (error?: string) => void) => cb(hostIssue.value || undefined) }],
+  connPort: [{ required: true, message: '请输入端口' }, { validator: (_v: unknown, cb: (error?: string) => void) => cb(portIssue.value || undefined) }],
+}))
 
 function resetForm() {
   connId.value = ''
@@ -77,21 +82,22 @@ function resetForm() {
   connHost.value = ''
   connPort.value = '6379'
   connPassword.value = ''
+  void nextTick(() => formRef.value?.clearValidate())
 }
 
 async function load() {
   const current = ++loadToken
   loading.value = true
+  loadError.value = ''
   try {
     const result = await listRedisConnections()
     if (current !== loadToken) return
     connections.value = result.connections ?? []
-    loadFailed.value = false
     emit('update:connections', connections.value)
   } catch (e) {
     if (current !== loadToken) return
-    loadFailed.value = true
-    toast.error(`读取远程数据库失败：${describeApiError(e)}`)
+    loadError.value = describeApiError(e)
+    toast.error(`读取远程数据库失败：${loadError.value}`)
   } finally {
     if (current === loadToken) loading.value = false
   }
@@ -121,7 +127,8 @@ function useConnection(row: RedisConnection) {
 }
 
 async function add() {
-  if (!canSubmit.value) return
+  if (submitting.value) return
+  if (await formRef.value?.validate()) return
   submitting.value = true
   try {
     const id = connId.value.trim()
@@ -168,7 +175,7 @@ async function remove(row: RedisConnection) {
     title="远程数据库"
     :width="720"
     :footer="false"
-    :mask-closable="!submitting && !deleting"
+    :busy="submitting || !!deleting"
     @cancel="close"
   >
     <div class="dialog-body">
@@ -190,8 +197,8 @@ async function remove(row: RedisConnection) {
         </header>
 
         <UiSpin v-if="loading && !connections.length" tip="正在读取远程连接…" />
-        <div v-else-if="loadFailed && !connections.length" class="placeholder">
-          <p class="hint">读取远程连接失败。</p>
+        <div v-else-if="loadError && !connections.length" class="placeholder" role="alert">
+          <p class="hint">读取远程连接失败：{{ loadError }}</p>
           <UiButton size="small" :loading="loading" @click="load">重试</UiButton>
         </div>
         <p v-else-if="!connections.length" class="hint">还没有配置远程数据库。</p>
@@ -230,69 +237,66 @@ async function remove(row: RedisConnection) {
 
       <section class="section" aria-label="添加远程连接">
         <strong>添加远程连接</strong>
-        <form class="form" @submit.prevent="add">
+        <UiForm ref="formRef" :model="formModel" :rules="rules" layout="vertical" class="form" @submit="add">
           <div class="grid">
-            <label class="field">
-              <span>ID</span>
+            <UiFormItem field="connId" label="ID" extra="小写字母、数字、_、-，最长 32 位，不能为 local。">
               <UiInput
                 v-model="connId"
                 placeholder="例如 prod-cache"
                 autocomplete="off"
                 :disabled="submitting"
               />
-              <span class="hint">小写字母、数字、_、-，最长 32 位，不能为 local。</span>
-            </label>
-            <label class="field">
-              <span>名称</span>
+            </UiFormItem>
+            <UiFormItem field="connName" label="名称">
               <UiInput
                 v-model="connName"
                 placeholder="例如 生产缓存"
                 autocomplete="off"
                 :disabled="submitting"
               />
-            </label>
-            <label class="field">
-              <span>主机</span>
+            </UiFormItem>
+            <UiFormItem field="connHost" label="主机">
               <UiInput
                 v-model="connHost"
                 placeholder="IP 或域名"
                 autocomplete="off"
                 :disabled="submitting"
               />
-            </label>
-            <label class="field">
-              <span>端口</span>
+            </UiFormItem>
+            <UiFormItem field="connPort" label="端口">
               <UiInput
                 v-model="connPort"
                 placeholder="6379"
                 autocomplete="off"
+                :input-attrs="{ inputmode: 'numeric' }"
                 :disabled="submitting"
               />
-            </label>
+            </UiFormItem>
           </div>
-          <label class="field">
-            <span>密码（可选）</span>
+          <UiFormItem
+            field="connPassword"
+            label="密码（可选）"
+            extra="密码只提交一次，保存后不会回显。"
+          >
             <UiInputPassword
               v-model="connPassword"
               placeholder="未设置可留空"
               autocomplete="new-password"
               :disabled="submitting"
             />
-            <span class="hint">密码只提交一次，保存后不会回显。</span>
-          </label>
-          <p v-if="formHint" class="hint">{{ formHint }}</p>
+          </UiFormItem>
           <div class="actions">
             <UiButton :disabled="submitting" @click="close">取消</UiButton>
             <UiButton
               type="primary"
               html-type="submit"
               :loading="submitting"
-              :disabled="!canSubmit"
+              :disabled="submitting"
             >
               添加
             </UiButton>
           </div>
-        </form>
+        </UiForm>
       </section>
     </div>
   </UiModal>

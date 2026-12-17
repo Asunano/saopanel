@@ -2,7 +2,7 @@
 // Administrator reset. The target user's old password is unknowable by design:
 // the server has only a hash. The acting administrator re-authenticates with
 // their own password, and every target session is revoked by the server.
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../../api'
 import {
   resetUserPassword,
@@ -36,11 +36,34 @@ const form = reactive({
   confirm: '',
   force_change: true,
 })
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 const busy = ref(false)
 const error = ref('')
 const success = ref<AdminPasswordResetResult | null>(null)
 
 const targetName = computed(() => props.user?.username ?? '')
+const rules = computed(() => ({
+  current_password: [{ required: true, message: '请输入你的当前密码以确认管理员身份' }],
+  password: [
+    { required: true, message: '请输入目标用户的新密码' },
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) => {
+        const value = form.password
+        if (!value) return callback(undefined)
+        callback(passwordPolicyError(value, targetName.value) || undefined)
+      },
+    },
+  ],
+  confirm: [
+    { required: true, message: '请再次输入目标用户的新密码' },
+    {
+      validator: (_value: unknown, callback: (error?: string) => void) => {
+        if (form.confirm && form.confirm !== form.password) return callback('两次输入的新密码不一致')
+        callback(undefined)
+      },
+    },
+  ],
+}))
 const successText = computed(() => {
   const result = success.value
   if (!result) return ''
@@ -65,30 +88,15 @@ watch(
     busy.value = false
     error.value = ''
     success.value = null
+    void nextTick(() => formRef.value?.clearValidate())
   },
 )
 
 async function submit() {
   const target = props.user
   if (!target || busy.value || success.value) return
+  if (await formRef.value?.validate()) return
   error.value = ''
-  if (!form.current_password) {
-    error.value = '请输入你的当前密码以确认管理员身份'
-    return
-  }
-  if (!form.password) {
-    error.value = '请输入目标用户的新密码'
-    return
-  }
-  const policy = passwordPolicyError(form.password, target.username)
-  if (policy) {
-    error.value = policy
-    return
-  }
-  if (form.password !== form.confirm) {
-    error.value = '两次输入的新密码不一致'
-    return
-  }
   busy.value = true
   try {
     const result = await resetUserPassword(target.id, {
@@ -140,6 +148,7 @@ function messageOf(e: unknown): string {
     :title="`重置密码：${targetName}`"
     :width="520"
     :mask-closable="false"
+    :busy="busy"
     @cancel="close"
   >
     <UiAlert v-if="success" type="success" title="密码已重置">
@@ -155,22 +164,22 @@ function messageOf(e: unknown): string {
         需要输入你自己的当前密码确认管理员身份；不会要求目标用户的旧密码，也不需要验证码。
       </p>
       <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-      <UiForm :model="form" layout="vertical" @submit="submit">
-        <UiFormItem label="你的当前密码" required>
+      <UiForm ref="formRef" :model="form" :rules="rules" layout="vertical" @submit="submit">
+        <UiFormItem field="current_password" label="你的当前密码" required>
           <UiInputPassword
             v-model="form.current_password"
             autocomplete="current-password"
             placeholder="管理员再次确认"
           />
         </UiFormItem>
-        <UiFormItem label="目标用户的新密码" required>
+        <UiFormItem field="password" label="目标用户的新密码" required>
           <UiInputPassword
             v-model="form.password"
             autocomplete="new-password"
             :placeholder="PASSWORD_POLICY_HINT"
           />
         </UiFormItem>
-        <UiFormItem label="确认新密码" required>
+        <UiFormItem field="confirm" label="确认新密码" required>
           <UiInputPassword
             v-model="form.confirm"
             autocomplete="new-password"
@@ -178,7 +187,7 @@ function messageOf(e: unknown): string {
           />
         </UiFormItem>
         <div class="switch-row">
-          <UiSwitch v-model="form.force_change" />
+          <UiSwitch v-model="form.force_change" aria-label="要求用户下次登录后立即修改密码" />
           <div class="switch-copy">
             <strong>要求用户下次登录后立即修改密码</strong>
             <p class="hint">默认开启；关闭后新密码立即生效，用户不会被强制改密。</p>

@@ -26,6 +26,7 @@ import {
 } from '../../../components/ui'
 import { useNarrow } from '../../../composables/useNarrow'
 import { metricLabels, operatorLabels, severityLabels } from '../labels'
+import { clampPage, pageSlice } from '../pagination'
 
 const props = defineProps<{ refreshKey: number }>()
 const events = ref<AlertEvent[]>([])
@@ -35,6 +36,7 @@ const query = ref('')
 const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(true)
+const refreshing = ref(false)
 const error = ref('')
 const busy = ref('')
 
@@ -85,9 +87,14 @@ const filtered = computed(() => {
       .some((value) => String(value).toLowerCase().includes(needle))
   })
 })
-const paged = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filtered.value.slice(start, start + pageSize.value)
+const filterActive = computed(
+  () => query.value.trim() !== '' || severity.value !== 'all' || status.value !== 'all',
+)
+const safePage = computed(() => clampPage(page.value, filtered.value.length, pageSize.value))
+const paged = computed(() => pageSlice(filtered.value, page.value, pageSize.value))
+
+watch(safePage, (next) => {
+  if (page.value !== next) page.value = next
 })
 
 function severityTone(value: string): StatusTone {
@@ -135,6 +142,7 @@ function act(event: AlertEvent, action: string) {
 
 async function load() {
   loading.value = !events.value.length
+  refreshing.value = true
   try {
     events.value = await listEvents(status.value, '', 500)
     error.value = ''
@@ -142,6 +150,7 @@ async function load() {
     error.value = describeMonitorError(e)
   } finally {
     loading.value = false
+    refreshing.value = false
   }
 }
 
@@ -194,7 +203,7 @@ watch(() => props.refreshKey, load)
       </template>
       <template #end>
         <UiInput v-model="query" class="event-search" placeholder="搜索规则、节点或消息" allow-clear />
-        <UiButton :loading="loading" @click="load">刷新</UiButton>
+        <UiButton :loading="loading || refreshing" @click="load">刷新</UiButton>
       </template>
     </Toolbar>
 
@@ -212,7 +221,7 @@ watch(() => props.refreshKey, load)
         :pagination="false"
         :scroll="scroll"
         row-key="id"
-        :loading="loading"
+        :loading="loading || refreshing"
         stripe
       >
         <template #time="{ record }">
@@ -253,10 +262,10 @@ watch(() => props.refreshKey, load)
         </template>
         <template #empty>
           <EmptyState
-            :kind="error ? 'error' : query || severity !== 'all' ? 'filtered' : 'empty'"
-            :title="error ? '事件读取失败' : query || severity !== 'all' ? '没有匹配的事件' : '暂无告警事件'"
-            :reason="error || (query || severity !== 'all' ? '当前筛选条件下没有告警事件。' : '阈值触发后，事件会按时间显示在这里。')"
-            :next="error ? '检查监控存储后重试。' : query || severity !== 'all' ? '调整筛选或清除搜索后再试。' : '检查规则是否启用，或等待下一次采样。'"
+            :kind="error ? 'error' : filterActive ? 'filtered' : 'empty'"
+            :title="error ? '事件读取失败' : filterActive ? '没有匹配的事件' : '暂无告警事件'"
+            :reason="error || (filterActive ? '当前状态、级别或搜索条件下没有告警事件。' : '阈值触发后，事件会按时间显示在这里。')"
+            :next="error ? '检查监控存储后重试。' : filterActive ? '调整状态/级别筛选或清除搜索后再试。' : '检查规则是否启用，或等待下一次采样。'"
           />
         </template>
       </UiTable>
@@ -265,7 +274,7 @@ watch(() => props.refreshKey, load)
     <TableFooter
       :total="filtered.length"
       :shown="paged.length"
-      :page="page"
+      :page="safePage"
       :page-size="pageSize"
       :page-sizes="[10, 20, 50, 100]"
       @page-change="page = $event"

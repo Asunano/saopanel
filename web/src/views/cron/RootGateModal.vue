@@ -1,19 +1,24 @@
 <script setup lang="ts">
 // One dialog for every root-task act: save (which also covers re-enabling a
-// disabled root task) and run-now. Both mint a one-shot approval nonce behind
-// the typed task name, so the page never grows a second confirmation flow.
+// disabled root task) and run-now. Both repeat the task name as the second
+// factor. The parent owns the request and resolves its callback only after it
+// succeeds, so the dialog stays open with the failure shown inline.
 import { ref, watch } from 'vue'
 import { UiInput, UiModal } from '../../components/ui'
 import { describeCronError, type CronTask } from '../../api/cron'
+
+interface RootGate {
+  confirm: string
+}
 
 const props = defineProps<{
   visible: boolean
   task: CronTask | null
   action: 'save' | 'run'
+  confirm: (gate: RootGate, task: CronTask) => Promise<boolean>
 }>()
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
-  (e: 'confirmed', gate: { confirm: string; approval: string }, task: CronTask): void
 }>()
 
 const typed = ref('')
@@ -43,7 +48,11 @@ async function ok(): Promise<boolean> {
   }
   busy.value = true
   try {
-    emit('confirmed', { confirm: typed.value, approval: '' }, task)
+    const done = await props.confirm({ confirm: typed.value.trim() }, task)
+    if (!done) {
+      if (!error.value) error.value = '操作未完成，请重试'
+      return false
+    }
     emit('update:visible', false)
     return true
   } catch (e) {
@@ -60,7 +69,7 @@ async function ok(): Promise<boolean> {
     :visible="visible"
     :title="action === 'run' ? '以 root 立即运行' : '重新启用 root 任务'"
     :width="460"
-    :ok-loading="busy"
+    :busy="busy"
     @before-ok="ok"
     @cancel="close"
   >
@@ -70,8 +79,14 @@ async function ok(): Promise<boolean> {
         {{ action === 'run' ? '以 root 运行。' : '将恢复 root 调度。' }}
         请输入任务名确认：
       </p>
-      <UiInput v-model="typed" placeholder="输入任务名" />
-      <p v-if="error" class="error-text">{{ error }}</p>
+      <UiInput
+        v-model="typed"
+        placeholder="输入任务名"
+        aria-label="输入任务名确认"
+        :disabled="busy"
+        autocomplete="off"
+      />
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     </div>
   </UiModal>
 </template>

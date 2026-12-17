@@ -66,7 +66,7 @@ watch(
       <UiTag v-if="truncated" size="small" color="orange">已截断</UiTag>
       <span class="spacer" />
       <div class="tail-field">
-        <UiSelect v-model="tail" :options="tailOptions" size="small" />
+        <UiSelect v-model="tail" :options="tailOptions" size="small" aria-label="日志行数" />
       </div>
       <UiButton size="small" :loading="loading" @click="load">刷新</UiButton>
       <UiButton size="small" @click="emit('open-full')">完整日志</UiButton>

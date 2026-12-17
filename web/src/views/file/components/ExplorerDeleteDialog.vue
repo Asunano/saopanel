@@ -22,13 +22,13 @@ watch(visible, (open) => {
 })
 
 function submit() {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || props.busy) return
   emit('confirm', { permanent: permanent.value })
 }
 </script>
 
 <template>
-  <UiModal :visible="visible" title="删除" :width="560" :footer="false" @cancel="visible = false">
+  <UiModal :visible="visible" title="删除" :width="560" :footer="false" :busy="busy" @cancel="visible = false">
     <UiAlert type="warning" title="确认删除这些项目">
       共 {{ entries.length }} 项。默认移入回收站，可恢复；永久删除不可恢复。
     </UiAlert>
@@ -50,7 +50,7 @@ function submit() {
       <UiInput id="delete-confirm" v-model="typed" placeholder="DELETE" autocomplete="off" />
     </div>
     <div class="actions">
-      <UiButton @click="visible = false">取消</UiButton>
+      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
       <UiButton type="primary" status="danger" :loading="busy" :disabled="!canSubmit" @click="submit">
         删除
       </UiButton>

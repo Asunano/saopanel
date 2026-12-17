@@ -26,6 +26,7 @@ const databases = ref<ManagedDatabase[]>([])
 const selectedId = ref('')
 const loading = ref(true)
 const error = ref('')
+let loadToken = 0
 
 const selected = computed(
   () => databases.value.find((database) => database.id === selectedId.value) ?? null,
@@ -41,19 +42,22 @@ const options = computed(() =>
 )
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
+  error.value = ''
   try {
     const res = await listServerDatabases(props.server.id)
+    if (token !== loadToken) return
     databases.value = res.databases
     if (!databases.value.some((database) => database.id === selectedId.value)) {
       selectedId.value = databases.value[0]?.id ?? ''
     }
-    error.value = ''
   } catch (e) {
+    if (token !== loadToken) return
     error.value = '读取数据库列表失败，无法选择备份目标。'
     reportError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -66,7 +70,18 @@ function size(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`
 }
 
-watch(() => props.server.id, load, { immediate: true })
+watch(
+  () => props.server.id,
+  (id, previous) => {
+    if (id !== previous) {
+      databases.value = []
+      selectedId.value = ''
+      error.value = ''
+    }
+    void load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -88,7 +103,7 @@ watch(() => props.server.id, load, { immediate: true })
       </template>
     </Toolbar>
 
-    <UiAlert v-if="error" type="warning">
+    <UiAlert v-if="error && databases.length" type="warning">
       {{ error }}
       <template #action>
         <UiButton size="small" @click="load">重试</UiButton>
@@ -97,6 +112,17 @@ watch(() => props.server.id, load, { immediate: true })
 
     <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
     <UiSpin v-if="loading && !databases.length" tip="正在读取数据库列表…" />
+    <EmptyState
+      v-else-if="error && !databases.length"
+      kind="error"
+      title="读取数据库列表失败"
+      :reason="error"
+      next="确认节点在线、当前账号是管理员，然后重试。"
+    >
+      <template #actions>
+        <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+      </template>
+    </EmptyState>
     <EmptyState
       v-else-if="!databases.length"
       kind="empty"

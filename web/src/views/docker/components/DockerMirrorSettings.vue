@@ -21,7 +21,7 @@ import {
   UiInput,
   UiModal,
   UiTextarea,
-  UiTypedConfirm,
+  UiPopconfirm,
   toast,
 } from '../../../components/ui'
 
@@ -32,14 +32,12 @@ const emit = defineEmits<{
   (e: 'refresh'): void
 }>()
 
-// Saving restarts Docker and briefly interrupts every container, so an
-// installed engine needs an explicit acknowledgement. Before install there is
-// no daemon to restart and the write only lands in daemon.json.
-const RESTART_CONFIRM = '重启 Docker'
+// Saving an installed engine restarts Docker and briefly interrupts every
+// container: an ordinary apply, so it asks through the lightweight popconfirm
+// instead of the typed gate reserved for destructive deletes.
 const saving = ref(false)
 const saveError = ref('')
 const result = ref<DockerMirrorResult | null>(null)
-const confirmOpen = ref(false)
 
 const form = reactive({
   mirrors: '',
@@ -90,15 +88,6 @@ watch(visible, (open) => {
   result.value = null
 })
 
-function requestSave() {
-  if (!canSave.value) return
-  if (willRestart.value) {
-    confirmOpen.value = true
-    return
-  }
-  void save()
-}
-
 async function save() {
   if (!canSave.value) return
   saving.value = true
@@ -118,7 +107,6 @@ async function save() {
       proxy,
     }
     result.value = await updateDockerMirror(config)
-    confirmOpen.value = false
     toast.success(
       result.value.restart_skipped
         ? '已写入 daemon.json；Docker 尚未安装，安装时会先应用该配置'
@@ -129,9 +117,6 @@ async function save() {
     emit('saved', config)
   } catch (e) {
     saveError.value = describeDockerError(e)
-    // Close the typed gate so the inline error and retry stay reachable; the
-    // modal has no error surface of its own, and one alert is the whole report.
-    confirmOpen.value = false
   } finally {
     saving.value = false
   }
@@ -139,16 +124,11 @@ async function save() {
 </script>
 
 <template>
-  <!-- v-model:visible lets Arco's own `update:visible` close the dialog on Esc
-       and on the close icon, so @cancel alone cannot hold a save open: the guard
-       has to be on-before-cancel (same contract as CreateContainerModal). -->
   <UiModal
     v-model:visible="visible"
     title="镜像源与代理"
     :width="640"
-    :mask-closable="!saving"
-    :on-before-cancel="() => !saving"
-    @cancel="!saving && (visible = false)"
+    :busy="saving"
   >
     <div class="body">
       <header class="head">
@@ -208,7 +188,7 @@ async function save() {
         </SettingsRow>
       </div>
 
-      <UiAlert v-if="saveError" type="error" title="保存失败">
+      <UiAlert v-if="saveError" type="error" title="保存失败" role="alert">
         {{ saveError }}
       </UiAlert>
 
@@ -234,22 +214,20 @@ async function save() {
     <template #footer>
       <div class="actions">
         <UiButton :disabled="saving" @click="visible = false">取消</UiButton>
-        <UiButton type="primary" :loading="saving" :disabled="!canSave" @click="requestSave">
-          保存并应用
-        </UiButton>
+        <UiPopconfirm
+          :content="willRestart
+            ? '保存会重启 Docker，所有容器会短暂中断；确认保存并应用？'
+            : 'Docker 尚未安装，保存只写入 daemon.json；确认保存？'"
+          @ok="save"
+        >
+          <UiButton type="primary" :loading="saving" :disabled="!canSave">
+            保存并应用
+          </UiButton>
+        </UiPopconfirm>
       </div>
     </template>
   </UiModal>
 
-  <UiTypedConfirm
-    v-model:visible="confirmOpen"
-    title="保存镜像源并重启 Docker"
-    :expected="RESTART_CONFIRM"
-    description="保存后 agent 会重启 Docker 服务并用 docker info 验证；重启期间所有容器（包括正在运行的业务容器）会短暂中断，没有 restart 策略的容器不会自动回来。请输入“重启 Docker”确认。"
-    confirm-label="保存并重启"
-    :busy="saving"
-    @confirm="save"
-  />
 </template>
 
 <style scoped>

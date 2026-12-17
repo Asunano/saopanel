@@ -39,6 +39,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'applied', result: FirewallTakeoverResult): void
+  (e: 'busy', value: boolean): void
 }>()
 
 const target = ref('')
@@ -50,6 +51,8 @@ const previewError = ref('')
 const applyError = ref('')
 const preview = ref<FirewallTakeoverPreview | null>(null)
 const result = ref<FirewallTakeoverResult | null>(null)
+
+watch([previewBusy, applyBusy], ([previewing, applying]) => emit('busy', previewing || applying))
 
 const view = computed(() => firewallTakeoverView(props.capabilities, props.capError, target.value))
 const options = computed(() => view.value.options)
@@ -140,6 +143,7 @@ async function apply() {
         :options="options"
         :disabled="previewBusy || applyBusy"
         placeholder="选择目标后端"
+        aria-label="接管目标（必须显式选择，不会自动推断）"
       />
       <small v-if="reasonFor(target)" class="hint">{{ reasonFor(target) }}</small>
       <small v-else-if="options.length === 0" class="hint">
@@ -175,6 +179,7 @@ async function apply() {
         :placeholder="view.expected"
         autocomplete="off"
         :disabled="applyBusy || previewBusy || !preview"
+        @keyup.enter="apply"
       />
     </label>
 
@@ -191,6 +196,7 @@ async function apply() {
       >
         执行系统接管
       </UiButton>
+      <span v-if="blocked" class="hint" role="status">{{ blocked }}</span>
     </div>
 
     <FirewallTakeoverResultView v-if="result && outcome" :result="result" :outcome="outcome" />

@@ -88,6 +88,7 @@ function pickSite(path: string | number) {
       <UiSelect
         :model-value="params.source"
         :options="siteOptions"
+        aria-label="从站点选择"
         placeholder="选择站点根目录"
         @update:model-value="(v) => pickSite(String(v))"
       />
@@ -97,6 +98,7 @@ function pickSite(path: string | number) {
       <UiSelect
         model-value=""
         :options="presetOptions"
+        aria-label="快捷目标"
         placeholder="选择数据库或面板备份目录"
         @update:model-value="(v) => pickSite(String(v))"
       />
@@ -141,6 +143,7 @@ function pickSite(path: string | number) {
         <span>方法</span>
         <UiSelect
           v-model="params.method"
+          aria-label="请求方法"
           :options="[
             { label: 'GET', value: 'GET' },
             { label: 'HEAD', value: 'HEAD' },
@@ -171,7 +174,7 @@ function pickSite(path: string | number) {
       <UiTextarea v-model="params.body" :auto-size="{ minRows: 2, maxRows: 5 }" />
     </label>
     <div class="row">
-      <UiSwitch v-model="params.allow_private" size="small" />
+      <UiSwitch v-model="params.allow_private" size="small" aria-label="允许访问内网或回环地址" />
       <span>允许访问内网/回环地址</span>
     </div>
     <p class="hint">
@@ -202,11 +205,11 @@ function pickSite(path: string | number) {
       </label>
     </div>
     <div class="row">
-      <UiSwitch v-model="params.recursive" size="small" />
+      <UiSwitch v-model="params.recursive" size="small" aria-label="包含子目录" />
       <span>包含子目录</span>
     </div>
     <div class="row">
-      <UiSwitch v-model="params.dry_run" size="small" />
+      <UiSwitch v-model="params.dry_run" size="small" aria-label="仅演练（只记录将删除的文件）" />
       <span>仅演练（只记录将删除的文件）</span>
     </div>
   </div>

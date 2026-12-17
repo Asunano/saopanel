@@ -2,6 +2,7 @@
 // The users table also offers a self-service action. It calls the same endpoint
 // as the account card, never the admin reset: an admin reset of yourself would
 // revoke the browser session doing the reset.
+import { ref } from 'vue'
 import { UiModal } from '../../../components/ui'
 import ChangePasswordForm from './ChangePasswordForm.vue'
 
@@ -15,8 +16,10 @@ const emit = defineEmits<{
   (e: 'done'): void
 }>()
 
+const busying = ref(false)
+
 function close() {
-  emit('update:visible', false)
+  if (!busying.value) emit('update:visible', false)
 }
 
 function finished() {
@@ -32,6 +35,7 @@ function finished() {
     :width="480"
     :footer="false"
     :mask-closable="false"
+    :busy="busying"
     @cancel="close"
   >
     <ChangePasswordForm
@@ -39,6 +43,7 @@ function finished() {
       :username="username"
       @cancel="close"
       @done="finished"
+      @busy="busying = $event"
     />
   </UiModal>
 </template>

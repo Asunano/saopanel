@@ -41,7 +41,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 
     <SettingsRow label="启用 HTTPS">
       <template #control>
-        <UiSwitch v-model="form.tls_enabled" class="setting-switch" />
+        <UiSwitch v-model="form.tls_enabled" class="setting-switch" aria-label="启用 HTTPS" />
       </template>
     </SettingsRow>
     <SettingsRow
@@ -58,7 +58,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       hint="生产环境建议提供受信任证书；自签名会触发浏览器警告。"
     >
       <template #control>
-        <UiSwitch v-model="form.tls_self_signed" class="setting-switch" />
+        <UiSwitch v-model="form.tls_self_signed" class="setting-switch" aria-label="无证书时使用自签名" />
       </template>
     </SettingsRow>
     <SettingsRow

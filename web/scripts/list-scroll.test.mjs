@@ -20,11 +20,15 @@ test('ListPage gives tables a readable floor inside a local scroller', () => {
   assert.match(page, /\.list-toolbar\s*\{[\s\S]*?flex-wrap:\s*wrap;/)
 })
 
-test('database engine chips wrap on narrow screens', () => {
+test('database engine row wraps and leaves the engine menu room to shrink', () => {
   const page = read('src/views/database/index.vue')
-  // The chips share a wrapping block with the advanced body; the selector list
-  // may grow, but the wrap must stay on the chips themselves.
-  assert.match(page, /\.chips[^{}]*\{[\s\S]*?flex-wrap:\s*wrap;/)
+  const menu = read('src/views/database/components/EngineMenu.vue')
+  // The engine strip is Arco's horizontal menu now (it folds overflow on its
+  // own); the row and its actions still wrap instead of forcing the page wide.
+  assert.match(page, /\.engine-row\s*\{[\s\S]*?flex-wrap:\s*wrap;/)
+  assert.match(page, /\.engine-row \.engine-nav\s*\{[\s\S]*?min-width:\s*0;/)
+  assert.match(page, /\.engine-actions\s*\{[\s\S]*?flex-wrap:\s*wrap;/)
+  assert.match(menu, /<UiMenu[\s\S]*?mode="horizontal"/)
 })
 
 test('site list keeps runtime categories outside the table card', () => {

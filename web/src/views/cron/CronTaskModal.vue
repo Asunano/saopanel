@@ -152,11 +152,11 @@ async function submit(): Promise<boolean> {
 
       <div class="field" role="group" aria-labelledby="cron-task-type-label">
         <span id="cron-task-type-label">类型</span>
-        <UiSelect :model-value="form.type" :options="typeOptions" @update:model-value="(v) => chooseType(String(v))" />
+        <UiSelect :model-value="form.type" :options="typeOptions" aria-label="任务类型" @update:model-value="(v) => chooseType(String(v))" />
       </div>
       <div class="field" role="group" aria-labelledby="cron-task-backend-label">
         <span id="cron-task-backend-label">后端</span>
-        <UiSelect :model-value="form.backend" :options="backendOptions" @update:model-value="(v) => chooseBackend(String(v))" />
+        <UiSelect :model-value="form.backend" :options="backendOptions" aria-label="调度后端" @update:model-value="(v) => chooseBackend(String(v))" />
       </div>
 
       <label class="field wide">
@@ -183,6 +183,7 @@ async function submit(): Promise<boolean> {
         <span id="cron-task-run-as-label">运行用户</span>
         <UiSelect
           v-model="form.run_as"
+          aria-label="运行用户"
           :options="[
             { label: 'saopanel（默认，无 root 权限）', value: 'saopanel' },
             { label: 'root（高危：需确认任务名）', value: 'root' },
@@ -193,6 +194,7 @@ async function submit(): Promise<boolean> {
         <span id="cron-task-overlap-label">并发</span>
         <UiSelect
           v-model="form.overlap"
+          aria-label="并发策略"
           :options="[
             { label: '上次未结束则跳过', value: 'skip' },
             { label: '允许并行', value: 'allow' },
@@ -209,19 +211,19 @@ async function submit(): Promise<boolean> {
         />
       </label>
       <div class="row">
-        <UiSwitch v-model="form.catch_up" size="small" />
+        <UiSwitch v-model="form.catch_up" size="small" aria-label="错过窗口后补跑（默认跳过）" />
         <span>错过窗口后补跑（默认跳过）</span>
       </div>
 
       <UiAlert v-if="form.run_as === 'root'" class="wide" type="warning" title="以 root 运行">
         <div class="root-field">
           <p>此任务以 root 运行。请输入任务名 <code>{{ form.name || '（先填名称）' }}</code> 确认：</p>
-          <UiInput v-model="rootConfirm" placeholder="输入任务名" />
-          <span class="hint">保存前会记一条 destructive 审批，可在审批记录里追溯。</span>
+          <UiInput v-model="rootConfirm" placeholder="输入任务名" aria-label="输入任务名确认" />
+          <span class="hint">保存时会校验任务名；root 任务只能由人工在面板中修改。</span>
         </div>
       </UiAlert>
 
-      <UiAlert v-if="formError" class="wide" type="error">{{ formError }}</UiAlert>
+      <UiAlert v-if="formError" class="wide" type="error" title="保存失败" role="alert">{{ formError }}</UiAlert>
     </div>
   </UiModal>
 </template>

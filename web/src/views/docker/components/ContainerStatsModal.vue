@@ -62,7 +62,6 @@ watch(
     :visible="visible"
     :title="container ? `资源占用 · ${container.name}` : '资源占用'"
     :width="760"
-    :footer="false"
     @cancel="visible = false"
   >
     <div class="toolbar">
@@ -126,10 +125,12 @@ watch(
       </div>
     </template>
 
-    <div class="footer">
-      <UiTag size="small" color="gray">容器 ID {{ stats?.container_id?.slice(0, 12) || '—' }}</UiTag>
-      <UiButton @click="visible = false">关闭</UiButton>
-    </div>
+    <template #footer>
+      <div class="footer">
+        <UiTag size="small" color="gray">容器 ID {{ stats?.container_id?.slice(0, 12) || '—' }}</UiTag>
+        <UiButton @click="visible = false">关闭</UiButton>
+      </div>
+    </template>
   </UiModal>
 </template>
 

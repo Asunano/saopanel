@@ -13,6 +13,7 @@ import {
   UiModal,
   UiTable,
   UiTag,
+  UiTypedConfirm,
   reportError,
   statusColor,
   toast,
@@ -38,11 +39,16 @@ const createOpen = ref(false)
 const newName = ref('')
 const newConfirm = ref('')
 const creating = ref(false)
-const deleteOpen = ref(false)
 const deleteTarget = ref<ManagedDatabase | null>(null)
-const deleteConfirm = ref('')
+const deleteVisible = computed({
+  get: () => Boolean(deleteTarget.value),
+  set: (open: boolean) => {
+    if (!open) deleteTarget.value = null
+  },
+})
 const deleting = ref(false)
 const backupTarget = ref<ManagedDatabase | null>(null)
+let loadToken = 0
 
 
 const desktopColumns = [
@@ -71,21 +77,23 @@ const manageable = computed(
 const createValid = computed(
   () => !!newName.value.trim() && newConfirm.value.trim() === newName.value.trim(),
 )
-const deleteValid = computed(
-  () => !!deleteTarget.value && deleteConfirm.value.trim() === deleteTarget.value.name,
-)
+const deleteExpected = computed(() => deleteTarget.value?.name ?? '')
 const databases = computed(() => details.value?.databases ?? [])
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
+  error.value = ''
   try {
-    details.value = await listServerDatabases(props.server.id)
-    error.value = ''
+    const result = await listServerDatabases(props.server.id)
+    if (token !== loadToken) return
+    details.value = result
   } catch (e) {
+    if (token !== loadToken) return
     error.value = '读取服务器数据库失败，请稍后重试'
     reportError(e)
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
@@ -95,9 +103,14 @@ function openCreate() {
   createOpen.value = true
 }
 
+function closeCreate() {
+  if (creating.value) return
+  createOpen.value = false
+}
+
 async function saveCreate() {
   const name = newName.value.trim()
-  if (!createValid.value) return
+  if (!createValid.value || creating.value) return
   creating.value = true
   try {
     await createServerDatabase(props.server.id, name, newConfirm.value.trim())
@@ -113,8 +126,6 @@ async function saveCreate() {
 
 function openDelete(db: ManagedDatabase) {
   deleteTarget.value = db
-  deleteConfirm.value = ''
-  deleteOpen.value = true
 }
 
 function openBackups(db: ManagedDatabase) {
@@ -141,7 +152,7 @@ function onRowAction(key: string, db: ManagedDatabase) {
 
 async function saveDelete() {
   const db = deleteTarget.value
-  if (!db || !deleteValid.value) return
+  if (!db || deleting.value) return
   deleting.value = true
   try {
     // The row's id and the parent server's ETag travel with the call; the
@@ -149,12 +160,12 @@ async function saveDelete() {
     await deleteServerDatabase(
       props.server.id,
       db.name,
-      deleteConfirm.value.trim(),
+      db.name,
       props.server,
       db,
     )
     toast.success(`已删除数据库 ${db.name}`)
-    deleteOpen.value = false
+    deleteTarget.value = null
     await load()
   } catch (e) {
     reportError(e)
@@ -167,7 +178,20 @@ function syncNarrow(event?: MediaQueryListEvent) {
   compact.value = event ? event.matches : Boolean(media?.matches)
 }
 
-watch(() => props.server.id, load, { immediate: true })
+watch(
+  () => props.server.id,
+  (id, previous) => {
+    if (id !== previous) {
+      // Drop the previous server's rows and targets before reading the new server.
+      details.value = null
+      deleteTarget.value = null
+      backupTarget.value = null
+      createOpen.value = false
+    }
+    void load()
+  },
+  { immediate: true },
+)
 onMounted(() => {
   media = window.matchMedia('(max-width: 720px)')
   syncNarrow()
@@ -194,7 +218,7 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     <UiAlert v-if="details?.stale" type="warning">
       无法连接服务器，下面显示面板上次记录的目录：{{ details.warning }}
     </UiAlert>
-    <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+    <UiAlert v-if="error && databases.length" type="warning">{{ error }}</UiAlert>
 
     <div class="table-scroll">
       <UiTable
@@ -225,6 +249,18 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
         </template>
         <template #empty>
           <EmptyState
+            v-if="error"
+            kind="error"
+            title="读取数据库列表失败"
+            :reason="error"
+            next="确认节点在线、当前账号是管理员，然后重试。"
+          >
+            <template #actions>
+              <UiButton type="primary" :loading="loading" @click="load">重试</UiButton>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else
             kind="empty"
             title="服务器上还没有业务数据库"
             reason="当前实例可管理，但目录里没有数据库。"
@@ -237,57 +273,49 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
     </div>
   </div>
 
-  <UiModal :visible="createOpen" title="创建数据库" :width="500" :footer="false" @cancel="createOpen = false">
+  <UiModal
+    :visible="createOpen"
+    title="创建数据库"
+    :width="500"
+    :busy="creating"
+    @cancel="closeCreate"
+  >
     <div class="form">
       <div class="target">
         字符集 {{ charsetFor(server) }}
         <span class="hint">MariaDB 使用 utf8mb4，PostgreSQL 使用 UTF8。</span>
       </div>
-      <UiInput v-model="newName" placeholder="数据库名" autocomplete="off" />
-      <UiInput v-model="newConfirm" placeholder="再次输入数据库名" autocomplete="off" />
+      <UiInput v-model="newName" placeholder="数据库名" autocomplete="off" :disabled="creating" />
+      <UiInput v-model="newConfirm" placeholder="再次输入数据库名" autocomplete="off" :disabled="creating" />
       <UiAlert type="info">
         创建会直接提交给数据库服务器，不经过 AI 审批；请输入两次名称确认。
       </UiAlert>
     </div>
-    <div class="actions">
-      <UiButton @click="createOpen = false">取消</UiButton>
-      <UiButton type="primary" :loading="creating" :disabled="!createValid" @click="saveCreate">
-        创建数据库
-      </UiButton>
-    </div>
+    <template #footer>
+      <div class="actions">
+        <UiButton :disabled="creating" @click="closeCreate">取消</UiButton>
+        <UiButton type="primary" :loading="creating" :disabled="!createValid || creating" @click="saveCreate">
+          创建数据库
+        </UiButton>
+      </div>
+    </template>
   </UiModal>
 
-  <UiModal
-    :visible="deleteOpen"
+  <UiTypedConfirm
+    v-model:visible="deleteVisible"
     title="删除数据库"
-    :width="500"
-    :footer="false"
-    @cancel="deleteOpen = false"
+    :expected="deleteExpected"
+    :description="`将先生成安全备份 pre-drop-[UTC 时间戳].sql，备份成功后才永久删除数据库「${deleteTarget?.name ?? ''}」及其中全部数据，不能撤销。`"
+    confirm-label="删除数据库"
+    danger
+    :busy="deleting"
+    @confirm="saveDelete"
   >
-    <div v-if="deleteTarget" class="form">
-      <UiAlert type="warning">
-        将先生成安全备份 <strong>pre-drop-[UTC 时间戳].sql</strong>，备份成功后才永久删除数据库
-        <strong>{{ deleteTarget.name }}</strong> 及其中全部数据，不能撤销。
-      </UiAlert>
-      <span class="hint">
-        备份任务失败、超时、取消或文件为空时会拒绝删除；安全备份保留 7 天。
-      </span>
-      <UiInput v-model="deleteConfirm" :placeholder="deleteTarget.name" autocomplete="off" />
-      <span class="hint">输入数据库名确认删除；面板会等待安全备份任务完成。</span>
-    </div>
-    <div class="actions">
-      <UiButton @click="deleteOpen = false">取消</UiButton>
-      <UiButton
-        type="primary"
-        status="danger"
-        :loading="deleting"
-        :disabled="!deleteValid"
-        @click="saveDelete"
-      >
-        删除数据库
-      </UiButton>
-    </div>
-  </UiModal>
+    <p class="hint">
+      备份任务失败、超时、取消或文件为空时会拒绝删除；安全备份保留 7 天。
+      输入数据库名确认删除；面板会等待安全备份任务完成。
+    </p>
+  </UiTypedConfirm>
 
   <ServerDatabaseBackups
     v-if="backupTarget"

@@ -3,7 +3,7 @@
 // database-server capability check: read-only servers and servers without a
 // usable admin credential cannot be selected.
 import { computed, ref, watch } from 'vue'
-import { UiAlert, UiButton, UiCard, UiInput, UiSelect, UiSpin, UiSwitch, UiTag } from '../../../components/ui'
+import { UiAlert, UiButton, UiCard, UiForm, UiFormItem, UiInput, UiSelect, UiSpin, UiSwitch, UiTag } from '../../../components/ui'
 import { createServerDatabase, listDatabaseServers } from '../../../api/database'
 import type { DatabaseServer, ManagedDatabase } from '../../../api/database'
 import { bindSiteDatabase, type Site } from '../../../api/site'
@@ -62,6 +62,11 @@ const nameLimit = computed(
 const nameError = computed(() =>
   enabled.value && attempted.value ? databaseNameProblem(name.value, nameLimit.value) : '',
 )
+const databaseModel = computed(() => ({
+  serverId: serverId.value,
+  name: name.value,
+  purpose: purpose.value,
+}))
 const blocked = computed(() => enabled.value && (loading.value || !writableServers.value.length))
 
 watch(blocked, (value) => emit('blocked-change', value), { immediate: true })
@@ -198,14 +203,12 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
       <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
       <UiSpin v-else-if="loading" tip="正在读取可写数据库服务器…" />
 
-      <div v-else-if="writableServers.length" class="fields">
+      <UiForm v-else-if="writableServers.length" :model="databaseModel" layout="vertical" class="fields">
         <div class="field-grid">
-          <label class="field">
-            <span class="field-label">数据库服务器</span>
-            <UiSelect v-model="serverId" :options="serverOptions" />
-          </label>
-          <label class="field">
-            <span class="field-label">数据库名</span>
+          <UiFormItem label="数据库服务器" field="serverId">
+            <UiSelect v-model="serverId" :options="serverOptions" aria-label="数据库服务器" />
+          </UiFormItem>
+          <UiFormItem label="数据库名" field="name" :validate-status="nameError ? 'error' : undefined">
             <UiInput
               :model-value="name"
               :error="!!nameError"
@@ -213,20 +216,20 @@ defineExpose({ validate, createFor, retry, shouldCreate: () => enabled.value })
               placeholder="site_blog"
               autocomplete="off"
               :max-length="64"
+              aria-label="数据库名"
               @update:model-value="chooseName"
             />
             <span v-if="nameError" class="field-error">{{ nameError }}</span>
             <span v-else class="hint">默认由站点标识生成，只使用安全字符。</span>
-          </label>
+          </UiFormItem>
         </div>
 
-        <label class="field">
-          <span class="field-label">用途（可选）</span>
-          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" />
-        </label>
+        <UiFormItem label="用途（可选）" field="purpose">
+          <UiInput v-model="purpose" placeholder="例如：主站" :max-length="200" aria-label="用途（可选）" />
+        </UiFormItem>
 
         <p class="hint">数据库创建后自动绑定到站点；账号与权限仍需在数据库页管理。</p>
-      </div>
+      </UiForm>
 
       <div v-else class="no-server">
         <UiAlert type="warning">

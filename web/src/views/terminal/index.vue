@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, request } from '../../api'
 import {
@@ -14,6 +14,7 @@ import {
   type StatusTone,
 } from '../../components/ui'
 import { nodeList, nodeState, loadNodes } from '../../composables/useNodeContext'
+import { useShellOverlay } from '../../composables/useShellOverlay'
 import { session } from '../../state'
 import { describeApiError } from '../../errors'
 import { listSshTargets, sshTerminalTicket, type SshTarget } from '../../api/ssh'
@@ -136,18 +137,26 @@ function openSide(tab: string) {
   sideOpen.value = true
 }
 
-function onEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !sideOpen.value) return
-  sideOpen.value = false
-}
+// The phone/tablet drawer is an in-app overlay: useShellOverlay owns the
+// initial focus, Tab trap, Escape, background inert while open and focus
+// return to the side-jump button. `inertRoot` is the outer root that holds
+// both the scrim and the panel, while `container` is the panel itself.
+const drawerRoot = ref<HTMLElement | null>(null)
+const drawerPanel = ref<HTMLElement | null>(null)
+useShellOverlay({
+  active: () => sideOpen.value,
+  container: drawerPanel,
+  inertRoot: () => drawerRoot.value,
+  onClose: () => { sideOpen.value = false },
+  initialFocus: () =>
+    drawerPanel.value?.querySelector<HTMLElement>('button:not([disabled])') ?? drawerPanel.value,
+})
 
 onMounted(() => {
-  window.addEventListener('keydown', onEscape)
   void loadNodes()
   void loadSshTargets()
   syncDefaults()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
 const tone = computed<StatusTone>(() => {
   if (status.value === 'connected') return 'success'
@@ -178,13 +187,19 @@ async function toggleFullscreen() {
       <template #start>
         <span id="terminal-target-label" class="target-label">连接目标</span>
         <span class="target-field target-kind" role="group" aria-labelledby="terminal-target-label">
-          <UiSelect v-model="targetKind" :options="kindOptions" @change="stopCurrent" />
+          <UiSelect
+            v-model="targetKind"
+            :options="kindOptions"
+            aria-label="连接目标"
+            @change="stopCurrent"
+          />
         </span>
         <span v-if="targetKind === 'node'" class="target-field target-value" role="group" aria-label="Agent 节点">
           <UiSelect
             v-model="nodeID"
             :options="nodeOptions"
             placeholder="选择 agent 节点"
+            aria-label="Agent 节点"
             @change="stopCurrent"
           />
         </span>
@@ -193,6 +208,7 @@ async function toggleFullscreen() {
             v-model="sshID"
             :options="sshOptions"
             placeholder="选择外部 SSH 目标"
+            aria-label="外部 SSH 目标"
             @change="stopCurrent"
           />
         </span>
@@ -296,14 +312,7 @@ async function toggleFullscreen() {
     </div>
 
     <Transition name="drawer">
-      <div
-        v-if="sideOpen"
-        class="terminal-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="终端侧栏"
-        @keydown.esc="sideOpen = false"
-      >
+      <div v-if="sideOpen" ref="drawerRoot" class="terminal-drawer">
         <button
           type="button"
           class="drawer-backdrop"
@@ -312,10 +321,17 @@ async function toggleFullscreen() {
           aria-hidden="true"
           @click="sideOpen = false"
         />
-        <section class="drawer-panel">
+        <section
+          ref="drawerPanel"
+          class="drawer-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="终端侧栏"
+          tabindex="-1"
+        >
           <header class="drawer-head">
             <strong>终端侧栏</strong>
-            <UiButton size="small" @click="sideOpen = false">关闭</UiButton>
+            <UiButton size="small" aria-label="关闭终端侧栏" @click="sideOpen = false">关闭</UiButton>
           </header>
           <div class="drawer-body">
             <TerminalSidePanel v-model:tab="sideTab" />

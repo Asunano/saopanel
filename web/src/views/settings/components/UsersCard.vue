@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Account list and CRUD. The last-admin rule is enforced by the server; the
 // UI mirrors it so a click that cannot succeed is disabled and explained.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   createUser,
   deleteUser,
@@ -44,14 +44,16 @@ import {
   USER_MOBILE_COLUMNS,
   userRowActions,
 } from './usersModel'
+import { userCreateRules } from './usersFormRules'
 
 const users = ref<AdminUser[]>([])
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
-
 const createOpen = ref(false)
+const createFormRef = ref<InstanceType<typeof UiForm> | null>(null)
 const createForm = reactive({ username: '', password: '', role: 'viewer' as UserRole })
+const createRules = userCreateRules(createForm)
 const editTarget = ref<AdminUser | null>(null)
 const editRole = ref<UserRole>('viewer')
 const editOpen = ref(false)
@@ -64,11 +66,7 @@ const selfOpen = ref(false)
 const selfName = ref('')
 const deleteTarget = ref<AdminUser | null>(null)
 const deleteOpen = ref(false)
-
-const adminCount = computed(
-  () => users.value.filter((u) => u.role === 'admin' && !u.disabled).length,
-)
-
+const adminCount = computed(() => users.value.filter((u) => u.role === 'admin' && !u.disabled).length)
 const narrow = useNarrow()
 const columns = computed(() => (narrow.value ? USER_MOBILE_COLUMNS : USER_COLUMNS))
 
@@ -102,10 +100,12 @@ function openCreate() {
   createForm.password = ''
   createForm.role = 'viewer'
   createOpen.value = true
+  void nextTick(() => createFormRef.value?.clearValidate())
 }
 
 async function submitCreate() {
   if (saving.value) return
+  if (await createFormRef.value?.validate()) return
   saving.value = true
   try {
     await createUser({ ...createForm })
@@ -291,16 +291,16 @@ onMounted(load)
     </UiTable>
   </SettingsSection>
 
-  <UiModal v-model:visible="createOpen" title="新建用户" :width="520">
-    <UiForm :model="createForm" layout="vertical">
-      <UiFormItem label="用户名" required>
+  <UiModal v-model:visible="createOpen" title="新建用户" :width="520" :busy="saving">
+    <UiForm ref="createFormRef" :model="createForm" :rules="createRules" layout="vertical" @submit.prevent>
+      <UiFormItem field="username" label="用户名" required>
         <UiInput v-model="createForm.username" placeholder="3-32 位，字母/数字/._-" />
       </UiFormItem>
-      <UiFormItem label="初始密码" required>
+      <UiFormItem field="password" label="初始密码" required>
         <UiInputPassword v-model="createForm.password" placeholder="至少 10 位，混合三类字符" />
       </UiFormItem>
-      <UiFormItem label="角色" required role="group" aria-label="角色">
-        <UiSelect v-model="createForm.role" :options="ROLE_OPTIONS" />
+      <UiFormItem field="role" label="角色" required>
+        <UiSelect v-model="createForm.role" :options="ROLE_OPTIONS" aria-label="角色" />
       </UiFormItem>
     </UiForm>
     <template #footer>
@@ -311,11 +311,11 @@ onMounted(load)
     </template>
   </UiModal>
 
-  <UiModal v-model:visible="editOpen" :title="`修改角色：${editTarget?.username ?? ''}`" :width="480">
+  <UiModal v-model:visible="editOpen" :title="`修改角色：${editTarget?.username ?? ''}`" :width="480" :busy="saving">
     <!-- Arco's form requires a model; this one has a single field. -->
-    <UiForm :model="{ role: editRole }" layout="vertical">
-      <UiFormItem label="角色" role="group" aria-label="角色">
-        <UiSelect v-model="editRole" :options="ROLE_OPTIONS" />
+    <UiForm :model="{ role: editRole }" :rules="{ role: [{ required: true, message: '请选择角色' }] }" layout="vertical" @submit.prevent>
+      <UiFormItem field="role" label="角色">
+        <UiSelect v-model="editRole" :options="ROLE_OPTIONS" aria-label="角色" />
       </UiFormItem>
     </UiForm>
     <p v-if="editTarget && isLastAdmin(editTarget)" class="hint">
@@ -323,8 +323,15 @@ onMounted(load)
     </p>
     <template #footer>
       <div class="modal-actions">
-        <UiButton @click="editOpen = false">取消</UiButton>
-        <UiButton type="primary" :loading="saving" @click="saveRole">保存</UiButton>
+        <UiButton :disabled="saving" @click="editOpen = false">取消</UiButton>
+        <UiButton
+          type="primary"
+          :loading="saving"
+          :disabled="!!(editTarget && isLastAdmin(editTarget) && editRole !== 'admin')"
+          @click="saveRole"
+        >
+          保存
+        </UiButton>
       </div>
     </template>
   </UiModal>

@@ -6,7 +6,6 @@ import {
   toPanelSettingsUpdate,
   type PanelSettingsUpdate,
 } from '../../../api/settings'
-import { toast } from '../../../components/ui'
 
 // Docker access is a switch on its own module page now
 // (views/docker/components/DockerAccessSettings.vue). This form still sends the
@@ -178,10 +177,8 @@ export function useAccessNetwork() {
       syncSection(key, next)
       saved[key] = true
       refreshDirty()
-      toast.success('配置已保存，重启面板后生效')
     } catch (e) {
       errors[key] = messageOf(e)
-      toast.error(errors[key])
     } finally {
       saving[key] = false
     }

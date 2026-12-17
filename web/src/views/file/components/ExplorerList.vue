@@ -29,6 +29,7 @@ const emit = defineEmits<{
   (e: 'upload-files', files: File[], dest?: string): void
   (e: 'move-paths', dest: string, paths: string[]): void
   (e: 'select-all'): void
+  (e: 'clear-selection'): void
   (e: 'menu', entry: FileEntry, rect: { left: number; right: number; top: number; bottom: number }): void
 }>()
 
@@ -52,7 +53,17 @@ onBeforeUnmount(() => media?.removeEventListener('change', syncNarrow))
 
 const selectedSet = computed(() => new Set(props.selected))
 const allSelected = computed(() => props.entries.length > 0 && props.entries.every((entry) => selectedSet.value.has(entry.path)))
+const someSelected = computed(() => props.entries.some((entry) => selectedSet.value.has(entry.path)))
 const internalMime = 'application/x-saopanel-paths'
+
+// The header checkbox mirrors the browser select-all contract: checked selects
+// every row, checked again clears them, and a partial selection shows the
+// native indeterminate mark instead of pretending the directory is fully
+// selected.
+function toggleAll() {
+  if (allSelected.value) emit('clear-selection')
+  else emit('select-all')
+}
 
 function sortMark(key: SortKey): string {
   if (props.sortKey !== key) return ''
@@ -207,7 +218,13 @@ function onScroll(event: Event) {
         <thead>
           <tr>
             <th class="check">
-              <input type="checkbox" :checked="allSelected" aria-label="全选" @change="emit('select-all')" />
+              <input
+                type="checkbox"
+                :checked="allSelected"
+                :indeterminate="someSelected && !allSelected"
+                :aria-label="allSelected ? '取消全选' : '全选'"
+                @change="toggleAll"
+              />
             </th>
             <!-- The cell keeps the pointer target: a click anywhere in it sorts.
                  The button inside is what the keyboard focuses, and its native

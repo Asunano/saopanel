@@ -15,6 +15,7 @@ import {
   UiAlert,
   UiButton,
   UiInput,
+  UiInputPassword,
   UiModal,
   UiProgress,
   UiSelect,
@@ -204,15 +205,14 @@ async function cancel() {
     v-model:visible="visible"
     title="推送镜像"
     :width="620"
-    :footer="false"
-    :mask-closable="false"
-    :on-before-cancel="() => !busy"
+    :busy="busy"
+    @cancel="!busy && (visible = false)"
   >
     <UiAlert type="info" title="推送需要仓库主机">
       地址必须带仓库主机，例如 <code>registry.example.com/team/app:1.0</code>。
       选择已保存仓库时，浏览器只发送仓库 id，密码由面板注入。
     </UiAlert>
-    <UiAlert v-if="error" type="error" title="推送失败">{{ error }}</UiAlert>
+    <UiAlert v-if="error" type="error" title="推送失败" role="alert">{{ error }}</UiAlert>
 
     <template v-if="!progress">
       <label class="field">
@@ -234,20 +234,9 @@ async function cancel() {
         </label>
         <label class="field">
           <span>密码 / Token（临时，不落库、不写审计）</span>
-          <UiInput v-model="pushPass" type="password" :disabled="busy" autocomplete="new-password" />
+          <UiInputPassword v-model="pushPass" :disabled="busy" autocomplete="new-password" />
         </label>
       </template>
-      <div class="actions">
-        <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
-        <UiButton
-          type="primary"
-          :loading="busy"
-          :disabled="!pushRef.trim() || hostMismatch"
-          @click="submit"
-        >
-          开始推送
-        </UiButton>
-      </div>
     </template>
 
     <template v-else>
@@ -269,10 +258,24 @@ async function cancel() {
           <span>层 {{ progress.layers_done }}/{{ progress.layers_total }}</span>
           <span v-if="progress.status" class="mono">{{ progress.status }}</span>
         </div>
-        <div class="actions">
-          <UiButton v-if="progress.running" size="small" @click="cancel">取消推送</UiButton>
-          <UiButton v-else size="small" @click="visible = false">关闭</UiButton>
-        </div>
+      </div>
+    </template>
+
+    <template #footer>
+      <div v-if="!progress" class="actions">
+        <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+        <UiButton
+          type="primary"
+          :loading="busy"
+          :disabled="!pushRef.trim() || hostMismatch"
+          @click="submit"
+        >
+          开始推送
+        </UiButton>
+      </div>
+      <div v-else class="actions">
+        <UiButton v-if="progress.running" size="small" @click="cancel">取消推送</UiButton>
+        <UiButton v-else size="small" @click="visible = false">关闭</UiButton>
       </div>
     </template>
   </UiModal>

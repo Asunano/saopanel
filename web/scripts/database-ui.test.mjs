@@ -11,46 +11,55 @@ import ts from 'typescript'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (path) => readFileSync(join(root, path), 'utf8')
 
-test('database page is a program-first full-height workspace', () => {
+test('database page is a single-instance engine workspace at full height', () => {
   const page = read('src/views/database/index.vue')
 
   assert.match(page, /<PageShell fill class="database-page">/)
-  // The page itself owns the height chain; the scroller is the program cards.
+  // The page itself owns the height chain; the workspace and cards own their scroll.
   assert.match(
     page,
     /\.database-page \{[\s\S]*?height: 100%;[\s\S]*?min-height: 0;[\s\S]*?overflow: hidden;/,
   )
-  assert.match(page, /\.page-body \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/)
+  assert.match(
+    page,
+    /\.workspace \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;/,
+  )
   assert.doesNotMatch(page, /:deep\(\.ui-page-tabs|:deep\(\.ui-tab-panel/)
   assert.doesNotMatch(page, /UiPageTabs/)
 
-  // P9-2: the app-store program cards are the primary surface, and the registry
-  // server below them is only the one a card manages (not an adopt entry).
+  // Option 1: one horizontal engine menu, then the selected engine's own program
+  // card or install guide. There is no server rail and no second instance picker.
+  assert.match(page, /<EngineMenu[\s\S]*?:selected="selectedEngine"[\s\S]*?:statuses="engineStatus"/)
   assert.match(
     page,
-    /<ProgramCards[\s\S]*?@manage="manageProgram"[\s\S]*?@changed="onProgramChanged"/,
+    /<ProgramCards[\s\S]*?ref="programRef"[\s\S]*?:program="activeProgram"[\s\S]*?@changed="onProgramChanged"/,
   )
-  assert.match(
-    page,
-    /<DatabaseServers[\s\S]*?:show-adopt="false"[\s\S]*?:filter-ids="programServerIds"/,
-  )
+  assert.match(page, /@goto-appstore="router\.push\('\/appstore'\)"/)
+  assert.match(page, /programRef\?\.openAdmin\(\)/)
 
-  // Adopting a pre-existing server stays an advanced, collapsed action: a
-  // clean install must never be asked to adopt what the store just installed.
-  // The disclosure is Arco's collapse now; UiCollapseItem gives the header the
-  // Enter/Space a <summary> answered, and destroy-on-hide mounts the body only
-  // while the section is open, which is what v-if="advancedOpen" did.
-  assert.match(page, /<div class="advanced">\s*<UiCollapse v-model:active-key="advancedKeys" :bordered="false" destroy-on-hide>/)
-  assert.match(page, /<UiCollapseItem value="advanced" header="高级：已有数据库服务器（纳管 \/ 兼容）">/)
+  // The managed program's linked server is the only embedded server row, and
+  // the embedded surface never offers adoption from inside the workspace.
+  assert.match(
+    page,
+    /<DatabaseServers[\s\S]*?ref="serversRef"[\s\S]*?embedded[\s\S]*?:filter-ids="\[activeProgram\.server_id\]"[\s\S]*?:show-adopt="false"/,
+  )
   assert.doesNotMatch(page, /<details|<summary/)
-  assert.match(page, /<DatabaseServers ref="advancedRef" show-adopt \/>/)
+  assert.doesNotMatch(page, /programServerIds/)
+  assert.doesNotMatch(page, /advanceRef|advancedRef/)
+
+  // Redis is the colocated engine in the same workspace; external connections
+  // stay in the modal/install-guide flow instead of a primary adopt card.
+  assert.match(page, /<RedisWorkspace[\s\S]*?v-show="selectedEngine === 'redis'"[\s\S]*?:active="selectedEngine === 'redis'"/)
+  assert.match(page, /<ExternalConnectionsModal[\s\S]*?v-model:visible="externalOpen"/)
+  assert.match(page, /<ServerAdoptDialog v-model:visible="adoptOpen"/)
+  assert.match(page, /连接外部数据库/)
 })
 
 test('server selection is a compact picker and one toolbar, not a rail', () => {
   const panel = read('src/views/database/components/DatabaseServers.vue')
   const css = read('src/views/database/components/DatabaseServers.css')
 
-  assert.match(panel, /<Toolbar aria-label="数据库服务器工具栏">/)
+  assert.match(panel, /<Toolbar v-if="!embedded" aria-label="数据库服务器工具栏">/)
   assert.doesNotMatch(panel, /server-list|server-item/)
   assert.match(panel, /class="instance-field"/)
   assert.match(panel, /class="select-wrap"/)
@@ -751,5 +760,119 @@ test('grant, revoke and password send the v1 methods and bodies', async () => {
     })
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+// --- C1 safety regressions -------------------------------------------------
+
+test('database panels separate load errors from genuine empty states', () => {
+  const servers = read('src/views/database/components/DatabaseServers.vue')
+  assert.match(servers, /v-else-if="error && !visibleServers\.length"/)
+  assert.match(servers, /v-if="error && visibleServers\.length"/)
+  assert.doesNotMatch(servers, /v-else-if="error"\s/)
+
+  for (const [file, rows] of [
+    ['ServerDatabasePanel.vue', 'databases'],
+    ['ServerUsersPanel.vue', 'users'],
+  ]) {
+    const source = read(`src/views/database/components/${file}`)
+    assert.match(source, new RegExp(`v-if="error && ${rows}\\.length"`))
+    assert.match(source, /<EmptyState\s+v-if="error"\s+kind="error"/)
+    assert.match(source, /let loadToken = 0/)
+    assert.match(source, /if \(token !== loadToken\) return/)
+  }
+
+  for (const [file, rows] of [
+    ['ServerBackupsPanel.vue', 'databases'],
+    ['ServerBackupList.vue', 'backups'],
+  ]) {
+    const source = read(`src/views/database/components/${file}`)
+    assert.match(source, new RegExp(`v-if="error && ${rows}\\.length"`))
+    assert.match(source, /kind="error"/)
+  }
+  const instances = read('src/views/database/components/ServerInstanceBackups.vue')
+  assert.match(instances, /v-if="error && backups\.length"/)
+  assert.match(instances, /kind="error"/)
+  assert.match(instances, /if \(token !== loadToken\) return/)
+})
+
+test('database import blocks accidental close while uploading and aborts the transfer', () => {
+  const panel = read('src/views/database/components/DatabaseTransferPanel.vue')
+  assert.match(panel, /:busy="importing"/)
+  assert.match(panel, /let uploadController: AbortController \| null = null/)
+  assert.match(panel, /const controller = new AbortController\(\)/)
+  assert.match(panel, /controller\.signal,/)
+  assert.match(panel, /function abortUpload\(\)/)
+  assert.match(panel, /uploadController\?\.abort\(\)/)
+  assert.match(panel, /@cancel="closeImport"/)
+  assert.match(panel, /function closeImport\(\) \{\s*if \(importing\.value\) return/)
+  assert.match(panel, /disposed = true/)
+  assert.match(panel, /const target = props\.database/)
+  assert.match(panel, /importServerDatabase\(target\.id, uploaded\.path, confirmName\)/)
+  assert.match(panel, /:busy="scheduling"/)
+  assert.match(panel, /function closeSchedule\(\) \{\s*if \(scheduling\.value\) return/)
+
+  const job = read('src/views/database/components/databaseImportJob.ts')
+  assert.match(job, /onBeforeUnmount\(stop\)/)
+  assert.match(job, /window\.clearInterval\(timer\)/)
+  assert.match(job, /export function useDatabaseImportJob/)
+})
+
+test('instance backup delete asks for the visible backup name but sends the real id', () => {
+  const panel = read('src/views/database/components/ServerInstanceBackups.vue')
+  assert.match(panel, /const deleteExpected = computed\(\(\) =>[\s\S]*?backup_name/)
+  assert.match(panel, /<UiTypedConfirm[\s\S]*?:expected="deleteExpected"/)
+  assert.match(panel, /deleteDatabaseBackup\(b\.id, b\.id\)/)
+  assert.doesNotMatch(panel, /deleteConfirm/)
+  assert.doesNotMatch(panel, /输入备份 ID/)
+  const list = read('src/views/database/components/ServerBackupList.vue')
+  assert.match(list, /const deleteExpected = computed\(\(\) => deleteTarget\.value\?\.backup_name \?\? ''\)/)
+  assert.match(list, /<UiTypedConfirm[\s\S]*?:expected="deleteExpected"/)
+  assert.match(
+    list,
+    /deleteServerDatabaseBackup\([\s\S]*?b\.backup_name,\s*b\.backup_name,\s*props\.database,\s*b,/,
+  )
+})
+
+test('database typed confirmations use UiTypedConfirm and busy close guards', () => {
+  for (const file of [
+    'ServerUnregisterDialog.vue',
+    'ProgramUninstallDialog.vue',
+    'ServerBackupList.vue',
+    'ServerInstanceBackups.vue',
+    'ServerDatabasePanel.vue',
+    'ServerUsersPanel.vue',
+  ]) {
+    const source = read(`src/views/database/components/${file}`)
+    assert.match(source, /UiTypedConfirm/)
+    assert.doesNotMatch(source, /:mask-closable|:esc-to-close|:on-before-cancel/)
+  }
+  const unregister = read('src/views/database/components/ServerUnregisterDialog.vue')
+  assert.match(unregister, /:expected="expected"/)
+  assert.match(unregister, /:busy="busy"/)
+  assert.match(unregister, /unregisterDatabaseServer\(server\.id, server\.id, server\)/)
+
+  const uninstall = read('src/views/database/components/ProgramUninstallDialog.vue')
+  assert.match(uninstall, /:expected="program\.id"/)
+  assert.match(uninstall, /:busy="busy"/)
+  assert.match(uninstall, /<UiSwitch v-model="keepData"/)
+
+  for (const [file, busy] of [
+    ['ServerAdoptDialog.vue', 'busy'],
+    ['ProgramAdminConnectionDialog.vue', 'busy'],
+    ['ServerRootPasswordDialog.vue', 'busy'],
+    ['ServerUserPasswordDialog.vue', 'busy'],
+    ['ServerUserCreateDialog.vue', 'busy'],
+    ['ServerUserGrantDialog.vue', '!!busy'],
+    ['DatabaseTransferPanel.vue', 'importing'],
+    ['redis/RedisDeleteDialog.vue', 'busy'],
+    ['redis/RedisBackupsDialog.vue', 'creating || !!deleting'],
+    ['redis/RedisRemoteDialog.vue', 'submitting || !!deleting'],
+    ['redis/RedisKeyDialog.vue', 'submitting'],
+    ['redis/RedisBulkExpireDialog.vue', 'busy'],
+  ]) {
+    const source = read(`src/views/database/components/${file}`)
+    assert.match(source, new RegExp(`:busy="${busy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
+    assert.doesNotMatch(source, /:mask-closable/)
   }
 })

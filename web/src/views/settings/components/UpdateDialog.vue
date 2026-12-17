@@ -4,8 +4,8 @@
 // the operator keeps control of the host.
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError } from '../../../api'
 import { applyUpdate, checkUpdate, getUpdateSettings, type UpdateStatus } from '../../../api/settings'
+import { listInstallTasks, type InstallTask } from '../../../api/tasks'
 import {
   UiAlert,
   UiButton,
@@ -15,6 +15,8 @@ import {
   statusColor,
   toast,
 } from '../../../components/ui'
+import UpdateProgress from './UpdateProgress.vue'
+import { readableUpdateStatus, updateMessageOf } from './updateDialogModel'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{
@@ -28,6 +30,10 @@ const loading = ref(false)
 const checking = ref(false)
 const applying = ref(false)
 const started = ref(false)
+const activeTask = ref('')
+const taskVersion = ref('')
+const taskFrom = ref('')
+const doneTask = ref<InstallTask | null>(null)
 const error = ref('')
 
 const available = computed(() => !!status.value?.available)
@@ -50,47 +56,7 @@ const checkedAt = computed(() => {
   return Number.isNaN(date.getTime()) ? raw : date.toLocaleString()
 })
 
-function messageOf(e: unknown): string {
-  if (e instanceof ApiError && e.status === 403) return '只有管理员可以检查更新'
-  if (e instanceof ApiError && e.status === 429) return '检查过于频繁，请稍后再试'
-  if (e instanceof ApiError && e.status === 409) {
-    switch (e.code) {
-      case 'update_url_empty':
-        return '未配置更新源地址，请在 设置 → 更新 中填写'
-      case 'update_pubkey_missing':
-        return '未配置发布公钥，请在 设置 → 更新 中填写'
-      case 'update_disabled':
-        return '自动检查已关闭（可在 设置 → 更新 中开启）'
-      case 'update_in_progress':
-        return '已有更新检查正在进行，请稍后再试'
-      default:
-        return e.message
-    }
-  }
-  return e instanceof Error ? e.message : '检查更新失败'
-}
-
-function readableStatus(raw: string): string {
-  if (!raw) return ''
-  if (raw.includes('signature')) return '发布清单签名校验失败：公钥不匹配或文件被修改'
-  if (raw.includes('channel') && raw.includes('does not match')) return '发布源通道与当前设置不一致'
-  if (raw.includes('no package for this architecture')) return '发布源没有当前架构的安装包'
-  if (raw.includes('downgrade')) return '发布源版本低于当前安装，已阻止降级'
-  if (raw.includes('status 404')) return '发布源返回 404，请检查清单地址'
-  if (raw.includes('status ')) return `发布源返回异常状态：${raw}`
-  if (
-    raw.includes('no such host') ||
-    raw.includes('connection') ||
-    raw.includes('timeout') ||
-    raw.includes('context canceled') ||
-    raw.includes('deadline')
-  ) {
-    return '无法连接发布源，请检查 DNS、代理或网络'
-  }
-  return raw
-}
-
-const remoteError = computed(() => readableStatus(status.value?.error || ''))
+const remoteError = computed(() => readableUpdateStatus(status.value?.error || ''))
 
 async function load() {
   if (loading.value) return
@@ -102,7 +68,7 @@ async function load() {
     // A first visit has no cached check yet; run one so the entry is useful.
     if (!status.value.checked_at) await runCheck()
   } catch (e) {
-    error.value = messageOf(e)
+    error.value = updateMessageOf(e)
   } finally {
     loading.value = false
   }
@@ -115,12 +81,8 @@ async function runCheck() {
   try {
     status.value = await checkUpdate()
     emit('checked', status.value)
-    if (status.value.available) toast.success(`发现新版本 ${status.value.latest}`)
-    else if (status.value.error) toast.error('检查完成，但发布源返回错误')
-    else toast.success('已是最新版本')
   } catch (e) {
-    error.value = messageOf(e)
-    toast.error(error.value)
+    error.value = updateMessageOf(e)
   } finally {
     checking.value = false
   }
@@ -145,15 +107,57 @@ async function installNow() {
   applying.value = true
   error.value = ''
   try {
-    await applyUpdate(status.value.latest)
+    const res = await applyUpdate(status.value.latest)
+    taskFrom.value = status.value.current
+    taskVersion.value = res.version || status.value.latest
+    activeTask.value = res.task_id || ''
     started.value = true
     window.dispatchEvent(new Event('saopanel:tasks-refresh'))
-    toast.success('更新已开始，面板会短暂重启')
   } catch (e) {
-    error.value = messageOf(e)
-    toast.error(error.value)
+    error.value = updateMessageOf(e)
   } finally {
     applying.value = false
+  }
+}
+
+function onTaskDone(task: InstallTask) {
+  doneTask.value = task
+  window.dispatchEvent(new Event('saopanel:tasks-refresh'))
+}
+
+function retryUpdate() {
+  activeTask.value = ''
+  taskFrom.value = ''
+  taskVersion.value = ''
+  doneTask.value = null
+  started.value = false
+  error.value = ''
+  void runCheck()
+}
+
+function runningUpdateTask(tasks: InstallTask[]): InstallTask | null {
+  const target = (status.value?.latest || '').replace(/^v/, '')
+  return (
+    tasks.find((task) => {
+      if (task.kind !== 'panel_update') return false
+      if (task.status !== 'queued' && task.status !== 'running') return false
+      if (task.status === 'running') return true
+      return !target || (task.target || '').replace(/^v/, '') === target
+    }) ?? null
+  )
+}
+
+async function restoreRunningTask() {
+  if (!props.open || activeTask.value) return
+  try {
+    const running = runningUpdateTask(await listInstallTasks(10))
+    if (!running || !props.open || activeTask.value) return
+    activeTask.value = running.id
+    taskVersion.value = running.target || status.value?.latest || ''
+    taskFrom.value = running.from_version || status.value?.current || ''
+    started.value = true
+  } catch {
+    // Restoring the live view is best-effort; the normal status still renders.
   }
 }
 
@@ -167,32 +171,52 @@ function goSettings() {
 }
 
 function close() {
+  if (checking.value || applying.value) return
   emit('update:open', false)
 }
 
 watch(
   () => props.open,
   (open) => {
-    if (open) void load()
+    if (open) {
+      void load().then(() => restoreRunningTask())
+      return
+    }
+    activeTask.value = ''
+    taskFrom.value = ''
+    taskVersion.value = ''
+    doneTask.value = null
+    started.value = false
   },
 )
 </script>
 
 <template>
-  <UiModal :visible="open" title="面板更新" :width="640" :footer="false" @cancel="close">
+  <UiModal :visible="open" title="面板更新" :width="720" :footer="false" :busy="checking || applying" @cancel="close">
     <div class="update">
       <div class="head">
         <div class="current">
           <span class="label">当前版本</span>
-          <strong>v{{ status?.current || '—' }}</strong>
+          <strong>v{{ (activeTask ? taskFrom : '') || status?.current || '—' }}</strong>
         </div>
-        <UiTag v-if="status" size="small" :color="statusColor(tone)">{{ stateText }}</UiTag>
+        <UiTag v-if="status && !activeTask" size="small" :color="statusColor(tone)">{{ stateText }}</UiTag>
       </div>
 
-      <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
-      <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
-      <UiSpin v-else-if="loading" tip="正在读取更新状态…" />
-      <template v-else-if="status">
+      <UpdateProgress
+        v-if="activeTask"
+        :task-id="activeTask"
+        :version="taskVersion"
+        :from-version="taskFrom"
+        @done="onTaskDone"
+        @reload="reloadPage"
+        @close="close"
+        @retry="retryUpdate"
+      />
+      <template v-else>
+        <UiAlert v-if="error" type="warning">{{ error }}</UiAlert>
+        <!-- The sentence names what is being read, so it stays as the tip of Arco's spin. -->
+        <UiSpin v-else-if="loading" tip="正在读取更新状态…" />
+        <template v-else-if="status">
         <UiAlert v-if="!status.enabled" type="info" title="自动检查已关闭">
           本次为手动检查；如需每日后台检查，请到「设置 → 更新」打开「自动检查」并保存。
         </UiAlert>
@@ -236,9 +260,10 @@ watch(
           点击「立即更新」会请求本机 root updater 执行签名安装，面板会短暂重启；也可以复制命令手动执行
           <code>sudo sp update</code>。Docker 部署请拉取新镜像。
         </p>
+        </template>
+        <!-- Same state, reached when no check has ever answered: the tip keeps the sentence. -->
+        <UiSpin v-else tip="正在读取更新状态…" />
       </template>
-      <!-- Same state, reached when no check has ever answered: the tip keeps the sentence. -->
-      <UiSpin v-else tip="正在读取更新状态…" />
     </div>
   </UiModal>
 </template>

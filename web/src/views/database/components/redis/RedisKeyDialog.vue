@@ -2,7 +2,7 @@
 // Add/edit dialog for one Redis key. Create picks one of the five editable
 // types; edit loads the current value first and refuses to save truncated
 // values or Stream (the read surface cannot round-trip them safely).
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   createRedisKey,
   getRedisKey,
@@ -14,6 +14,8 @@ import { describeApiError } from '../../../../errors'
 import {
   UiAlert,
   UiButton,
+  UiForm,
+  UiFormItem,
   UiInput,
   UiModal,
   UiSelect,
@@ -58,21 +60,42 @@ const loading = ref(false)
 const submitting = ref(false)
 const loadError = ref('')
 const blocked = ref(false)
+const formRef = ref<InstanceType<typeof UiForm> | null>(null)
 let loadToken = 0
 
 const ttl = computed(() => parseTtl(ttlOption.value, ttlCustom.value))
 const parsed = computed(() => parseKeyValue(type.value, valueText.value))
-const validationHint = computed(
-  () => keyNameIssue(key.value) || ttl.value.issue || parsed.value.issue,
-)
 const canSubmit = computed(
-  () =>
-    !submitting.value &&
-    !loading.value &&
-    !loadError.value &&
-    !blocked.value &&
-    !validationHint.value,
+  () => !submitting.value && !loading.value && !loadError.value && !blocked.value,
 )
+const formModel = computed(() => ({
+  key: key.value,
+  type: type.value,
+  ttlOption: ttlOption.value,
+  ttlCustom: ttlCustom.value,
+  valueText: valueText.value,
+}))
+const rules = computed(() => ({
+  key: [
+    { required: true, message: '请输入键名' },
+    {
+      validator: (_value: unknown, cb: (error?: string) => void) =>
+        cb(keyNameIssue(key.value) || undefined),
+    },
+  ],
+  ttlCustom: [
+    {
+      validator: (_value: unknown, cb: (error?: string) => void) =>
+        cb(parseTtl(ttlOption.value, ttlCustom.value).issue || undefined),
+    },
+  ],
+  valueText: [
+    {
+      validator: (_value: unknown, cb: (error?: string) => void) =>
+        cb(blocked.value ? undefined : parseKeyValue(type.value, valueText.value).issue || undefined),
+    },
+  ],
+}))
 const typeLabelText = computed(() =>
   keyTypeLabel(editing.value ? shownType.value : type.value),
 )
@@ -88,6 +111,7 @@ function reset() {
   submitting.value = false
   loadError.value = ''
   blocked.value = false
+  void nextTick(() => formRef.value?.clearValidate())
 }
 
 function close() {
@@ -114,6 +138,7 @@ async function loadValue() {
     const ttlState = ttlFromValue(value.ttl)
     ttlOption.value = ttlState.option
     ttlCustom.value = ttlState.custom
+    void nextTick(() => formRef.value?.clearValidate())
   } catch (e) {
     if (current !== loadToken) return
     const message = describeApiError(e)
@@ -139,6 +164,7 @@ watch(
 
 async function submit() {
   if (!canSubmit.value) return
+  if (await formRef.value?.validate()) return
   const input: RedisKeyInput = {
     key: key.value,
     type: type.value,
@@ -166,18 +192,22 @@ async function submit() {
     :title="editing ? `编辑 Key${keyName ? ` · ${keyName}` : ''}` : '添加 Key'"
     :width="660"
     :footer="false"
-    :mask-closable="!submitting"
+    :busy="submitting"
     @cancel="close"
   >
     <div class="dialog-body">
       <UiSpin v-if="loading" tip="正在读取 key 内容…" />
-      <div v-else-if="loadError" class="failed" role="status">
+      <div v-else-if="loadError" class="failed" role="alert">
         <strong>读取失败</strong>
+        <p class="hint">{{ loadError }}</p>
         <p class="hint">无法安全编辑该 key，请关闭后重试。</p>
       </div>
-      <form v-else class="form" @submit.prevent="submit">
-        <label class="field">
-          <span>键名</span>
+      <UiForm v-else ref="formRef" :model="formModel" :rules="rules" layout="vertical" class="form" @submit="submit">
+        <UiFormItem
+          field="key"
+          label="键名"
+          extra="不能包含控制字符，最多 1024 字节。"
+        >
           <UiInput
             v-model="key"
             :disabled="editing || submitting"
@@ -185,11 +215,9 @@ async function submit() {
             autocomplete="off"
             aria-label="键名"
           />
-          <span class="hint">不能包含控制字符，最多 1024 字节。</span>
-        </label>
+        </UiFormItem>
 
-        <label class="field">
-          <span>类型</span>
+        <UiFormItem field="type" label="类型">
           <UiSelect
             v-if="!editing"
             v-model="type"
@@ -198,10 +226,13 @@ async function submit() {
             aria-label="数据类型"
           />
           <UiInput v-else :model-value="typeLabelText" disabled aria-label="数据类型" />
-        </label>
+        </UiFormItem>
 
-        <div class="field">
-          <span>有效期</span>
+        <UiFormItem
+          field="ttlCustom"
+          label="有效期"
+          extra="永久为 0；自定义秒数范围 1 到 315360000。"
+        >
           <div class="ttl-row">
             <UiSelect
               v-model="ttlOption"
@@ -215,14 +246,17 @@ async function submit() {
               placeholder="秒数 1-315360000"
               autocomplete="off"
               :disabled="submitting"
+              :input-attrs="{ inputmode: 'numeric' }"
               aria-label="自定义有效期秒数"
             />
           </div>
-          <span class="hint">永久为 0；自定义秒数范围 1 到 315360000。</span>
-        </div>
+        </UiFormItem>
 
-        <label class="field">
-          <span>值（{{ typeLabelText }}）</span>
+        <UiFormItem
+          field="valueText"
+          :label="`值（${typeLabelText}）`"
+          :extra="VALUE_HINT[type]"
+        >
           <UiTextarea
             v-model="valueText"
             :auto-size="{ minRows: 6, maxRows: 14 }"
@@ -230,13 +264,11 @@ async function submit() {
             :disabled="submitting || blocked"
             aria-label="键值"
           />
-          <span class="hint">{{ VALUE_HINT[type] }}</span>
-        </label>
+        </UiFormItem>
 
         <UiAlert v-if="blocked" type="warning" title="无法安全编辑">
           内容超出读取上限，无法安全编辑，请使用 redis-cli
         </UiAlert>
-        <p v-if="validationHint && !blocked" class="hint">{{ validationHint }}</p>
 
         <div class="actions">
           <UiButton :disabled="submitting" @click="close">取消</UiButton>
@@ -249,7 +281,7 @@ async function submit() {
             保存
           </UiButton>
         </div>
-      </form>
+      </UiForm>
     </div>
   </UiModal>
 </template>

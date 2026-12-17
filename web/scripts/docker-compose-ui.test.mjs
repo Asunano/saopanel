@@ -328,8 +328,13 @@ test('WCP-1 the retry button carries the form settings', () => {
 
   assert.match(form, /function currentOptions\(\): BundleRestoreOptions/)
   assert.match(form, /emit\('restore', currentOptions\(\)\)/)
-  assert.match(form, /@click="emit\('retry', currentOptions\(\)\)"/)
+  assert.match(form, /function retryOptions\(\)[\s\S]*?emit\('retry', currentOptions\(\)\)/)
   assert.match(form, /\(e: 'retry', opts: BundleRestoreOptions\): void/)
+  // The restore verbs live in the dialog footer so a long form cannot scroll
+  // them away; the form only exposes its ready state and both actions.
+  assert.match(modal, /@click="formRef\?\.retryOptions\(\)"/)
+  assert.match(modal, /@click="formRef\?\.submit\(\)"/)
+  assert.match(form, /defineExpose\(\{ ready, submit, retryOptions, currentOptions \}\)/)
   assert.match(modal, /@retry="retry"/)
   assert.match(machine, /function retry\(opts\?: BundleRestoreOptions\)/)
   assert.match(machine, /if \(opts\) pending\.value = opts/)

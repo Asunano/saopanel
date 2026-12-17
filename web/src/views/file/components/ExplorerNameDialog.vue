@@ -27,6 +27,7 @@ watch(visible, (open) => {
 })
 
 function submit() {
+  if (props.busy) return
   const text = value.value.trim()
   if (invalid.value) {
     error.value = '名称不能为空，不能包含 /，也不能是 . 或 ..'
@@ -38,7 +39,7 @@ function submit() {
 </script>
 
 <template>
-  <UiModal :visible="visible" :title="title" :width="480" :footer="false" @cancel="visible = false">
+  <UiModal :visible="visible" :title="title" :width="480" :footer="false" :busy="busy" @cancel="visible = false">
     <div class="field">
       <label class="label" for="explorer-name">{{ label }}</label>
       <UiInput id="explorer-name" v-model="value" :placeholder="initial" autocomplete="off" @press-enter="submit" />
@@ -46,8 +47,8 @@ function submit() {
     </div>
     <UiAlert v-if="error" type="error">{{ error }}</UiAlert>
     <div class="actions">
-      <UiButton @click="visible = false">取消</UiButton>
-      <UiButton type="primary" :loading="busy" @click="submit">确定</UiButton>
+      <UiButton :disabled="busy" @click="visible = false">取消</UiButton>
+      <UiButton type="primary" :loading="busy" :disabled="busy" @click="submit">确定</UiButton>
     </div>
   </UiModal>
 </template>
