@@ -314,11 +314,11 @@ task_begin() {
 	chmod 0750 "$TASK_DIR" 2>/dev/null || true
 	chown "$SVC_USER:$SVC_USER" "$TASK_DIR" 2>/dev/null || true
 	local installed=""
-	if [ -f "$ROOT/VERSION" ]; then
-		installed=$(head -n 1 "$ROOT/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
-	fi
-	if [ -z "$installed" ] && [ -x "$BIN_DIR/saopanel" ]; then
+	if [ -x "$BIN_DIR/saopanel" ]; then
 		installed=$("$BIN_DIR/saopanel" -version 2>/dev/null | awk '{print $2}' || true)
+	fi
+	if [ -z "$installed" ] && [ -f "$ROOT/VERSION" ]; then
+		installed=$(head -n 1 "$ROOT/VERSION" 2>/dev/null | tr -d '[:space:]' || true)
 	fi
 	TASK_FROM=$installed
 	if [ -n "$installed" ] || [ -e "$BIN_DIR/saopanel" ]; then

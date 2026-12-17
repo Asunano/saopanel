@@ -201,6 +201,7 @@ watch(open, (visible) => {
   position: absolute;
   top: 0;
   right: 0;
+  pointer-events: none;
   min-width: var(--sp-16);
   height: var(--sp-16);
   padding: 0 var(--sp-4);
