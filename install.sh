@@ -76,6 +76,8 @@ installer options (forwarded to deploy/install.sh):
   --pubkey <base64>     release signing key (forwarded to deploy/install.sh)
   --pubkey-file <file>  read the same key from a file
   --proxy <url>         proxy for downloads inside the installer
+  --mirror-mode <m>     package download policy: auto | direct | mirror
+                        (forwarded to deploy/install.sh; default auto)
   --no-agent            control plane only
   --agent-only          node agent only
   --upgrade             idempotent upgrade
@@ -91,6 +93,7 @@ environment:
   SAOPANEL_PKG_URL          same as --package <url>
   SAOPANEL_PKG_SHA256       same as --sha256 <hex>
   SAOPANEL_BASE_URL         same as --base-url <url>
+  SAOPANEL_MIRROR_MODE      auto | direct | mirror (default auto)
   SAOPANEL_SOURCE_URL       same as --source-url <url>
   SAOPANEL_PROXY            proxy for package/source downloads
   GITHUB_TOKEN              bearer token for a private GitHub source archive

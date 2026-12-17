@@ -260,6 +260,27 @@ OpenSSL 会直接拒绝安装。`--offline` 目录复用同一顺序，只是文
 `install.sh` 本身仍需通过独立 checksum/可信通道固定；发布签名覆盖的是 `latest.txt`、
 `SHA256SUMS` 以及由后者校验的包。
 
+### 镜像源与自动回退
+
+GitHub 直连较慢时，安装器、面板更新检查、root updater 与 `sp update` 默认使用 `mirror.mode: auto`
+（`panel.yaml` 可在后台「设置 → 更新 → 镜像源」修改，合法值 `auto` / `direct` / `mirror`）：
+
+- `auto`：先直连 `https://github.com/...`，超时、不响应或失败后依次回退到
+  `https://mirror-axis.drxian.qzz.io/`、`https://v4.gh-proxy.org/`；
+- `direct`：只直连 GitHub；
+- `mirror`：只走两个官方镜像。
+
+镜像前缀采用 HubProxy 风格：前缀 + 完整 GitHub URL。安装、升级与验签仍是同一套信任：
+`latest.txt` 与其 `.sig`、`SHA256SUMS` 与其 `.sig`、安装包都来自同一个 base，签名文件缺失/损坏
+或公钥不符仍直接失败，不会因回退跳过验签。非 GitHub 的 `--base-url` / `update.url`
+（自建静态镜像、回环测试地址）不套镜像，始终原样使用。
+
+安装器新增 `--mirror-mode <auto|direct|mirror>` 和 `SAOPANEL_MIRROR_MODE`（默认 `auto`）；
+`sp update` 与 root updater 从 `panel.yaml` 的 `mirror.mode` 读取模式并追加 `--mirror-mode`，
+手动传入的 `--mirror-mode` 优先。`sp update` 下载 `install.sh` 时也按该模式依次尝试 GitHub 与
+镜像，任一来源完整下载且 `install.sh.sha256` 校验通过即成功。更新检查（`internal/update`）
+对 `versions.json` 与 `.sig` 各自按模式回退，自定义 `update.url` 非 GitHub 时只直连。
+
 ### 升级、降级与数据库备份
 
 安装器把“重复执行”当作升级。升级顺序是：

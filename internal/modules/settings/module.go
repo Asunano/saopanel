@@ -92,6 +92,8 @@ func (m *Module) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /panel", m.handleGet)
 	mux.HandleFunc("PUT /panel", m.handlePut)
+	mux.HandleFunc("GET /mirror", m.handleMirrorGet)
+	mux.HandleFunc("PUT /mirror", m.handleMirrorPut)
 	mux.HandleFunc("GET /update", m.handleUpdateGet)
 	mux.HandleFunc("PUT /update", m.handleUpdatePut)
 	mux.HandleFunc("POST /update/check", m.handleUpdateCheck)

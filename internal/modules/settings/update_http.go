@@ -81,7 +81,7 @@ func (m *Module) handleUpdatePut(w http.ResponseWriter, r *http.Request) {
 		// The file is saved; the next process boot still sees it. Report the
 		// reload failure instead of pretending the running loop picked it up.
 		m.deps.Logger.Warn("reload update settings", "err", err)
-		m.deps.Update.ApplySettings(serviceSettings(in))
+		m.deps.Update.ApplySettings(serviceSettings(in, m.deps.Update.Settings().MirrorMode))
 	}
 	audit.Emit(r.Context(), audit.Event{
 		Event:  "settings.update.updated",
@@ -193,7 +193,7 @@ func hostOf(raw string) string {
 	return u.Host
 }
 
-func serviceSettings(in config.UpdateSettings) update.Settings {
+func serviceSettings(in config.UpdateSettings, mirrorMode string) update.Settings {
 	return update.Settings{
 		Enabled:       in.Enabled,
 		AutoInstall:   in.AutoInstall,
@@ -201,5 +201,6 @@ func serviceSettings(in config.UpdateSettings) update.Settings {
 		URL:           in.URL,
 		PubKey:        in.PubKey,
 		IntervalHours: in.IntervalHours,
+		MirrorMode:    mirrorMode,
 	}
 }

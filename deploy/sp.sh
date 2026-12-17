@@ -73,6 +73,30 @@ panel_health() {
 		printf 'healthy' || printf 'unhealthy'
 }
 
+panel_mirror_mode() {
+	local mode=""
+	if [ -r "$CONFIG" ]; then
+		mode=$(awk '
+			BEGIN { in_mirror = 0 }
+			/^mirror:[[:space:]]*$/ { in_mirror = 1; next }
+			in_mirror && /^[^[:space:]#]/ { in_mirror = 0 }
+			in_mirror && /^[[:space:]]+mode:/ {
+				v = $0
+				sub(/^[[:space:]]+mode:[[:space:]]*/, "", v)
+				sub(/[[:space:]]*#.*$/, "", v)
+				gsub(/["\047]/, "", v)
+				gsub(/[[:space:]]/, "", v)
+				print tolower(v)
+				exit
+			}
+		' "$CONFIG" 2>/dev/null || true)
+	fi
+	case "$mode" in
+	auto | direct | mirror) printf '%s' "$mode" ;;
+	*) printf auto ;;
+	esac
+}
+
 print_urls() {
 	if [ -r "$URL_FILE" ]; then
 		grep -v '^[[:space:]]*#' "$URL_FILE" | sed '/^[[:space:]]*$/d'
@@ -150,23 +174,57 @@ cmd_logs() {
 	journalctl -u "$PANEL_SVC" -n "$lines" --no-pager
 }
 
-download_installer() {
-	local out=$1 dir url
-	dir=$(dirname "$out")
-	url="https://github.com/Asunano/saopanel/releases/latest/download"
+download_url() {
+	local url=$1 out=$2
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			-o "$dir/install.sh" "$url/install.sh" &&
-			curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-				-o "$dir/install.sh.sha256" "$url/install.sh.sha256" || return 1
+			--connect-timeout 5 -o "$out" "$url"
+		return
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q --https-only -O "$dir/install.sh" "$url/install.sh" &&
-			wget -q --https-only -O "$dir/install.sh.sha256" "$url/install.sh.sha256" || return 1
-	else
-		return 1
+		wget -q --https-only --timeout=5 --tries=1 -O "$out" "$url"
+		return
 	fi
-	(cd "$dir" && sha256sum -c install.sh.sha256 >/dev/null) || return 1
-	printf '%s' "$dir/install.sh"
+	return 1
+}
+
+download_installer_from() {
+	local base=$1 dir=$2
+	rm -f "$dir/install.sh" "$dir/install.sh.sha256"
+	download_url "$base/install.sh" "$dir/install.sh" || {
+		rm -f "$dir/install.sh"
+		return 1
+	}
+	download_url "$base/install.sh.sha256" "$dir/install.sh.sha256" || {
+		rm -f "$dir/install.sh" "$dir/install.sh.sha256"
+		return 1
+	}
+	(cd "$dir" && sha256sum -c install.sh.sha256 >/dev/null 2>&1) || {
+		rm -f "$dir/install.sh" "$dir/install.sh.sha256"
+		return 1
+	}
+}
+
+download_installer() {
+	local out=$1 dir mode gh base bases=()
+	dir=$(dirname "$out")
+	mode=$(panel_mirror_mode)
+	gh="https://github.com/Asunano/saopanel/releases/latest/download"
+	case "$mode" in
+	direct) bases=("$gh") ;;
+	mirror)
+		bases=("https://mirror-axis.drxian.qzz.io/$gh" "https://v4.gh-proxy.org/$gh")
+		;;
+	*)
+		bases=("$gh" "https://mirror-axis.drxian.qzz.io/$gh" "https://v4.gh-proxy.org/$gh")
+		;;
+	esac
+	for base in "${bases[@]}"; do
+		if download_installer_from "$base" "$dir"; then
+			printf '%s' "$dir/install.sh"
+			return 0
+		fi
+	done
+	return 1
 }
 
 installer_path() {
@@ -191,15 +249,33 @@ cleanup_tmp() {
 	fi
 }
 
+has_mirror_mode_arg() {
+	local arg
+	for arg in "$@"; do
+		case "$arg" in
+		--mirror-mode | --mirror-mode=*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
 cmd_update() {
 	require_root update
 	say "正在升级 saopanel（沿用当前配置）..."
-	local installer
+	local installer mode
+	mode=$(panel_mirror_mode)
 	installer=$(installer_path) || die "无法取得 install.sh；请手动下载最新版安装脚本"
-	bash "$installer" --upgrade "$@" || {
-		cleanup_tmp
-		die "升级失败"
-	}
+	if has_mirror_mode_arg "$@"; then
+		bash "$installer" --upgrade "$@" || {
+			cleanup_tmp
+			die "升级失败"
+		}
+	else
+		bash "$installer" --upgrade --mirror-mode "$mode" "$@" || {
+			cleanup_tmp
+			die "升级失败"
+		}
+	fi
 	cleanup_tmp
 	print_info
 }
@@ -286,7 +362,7 @@ usage: sp [command]
   info                   版本、端口、目录
   start|stop|restart|reload
   logs [-f] [行数]       查看日志（默认 50 行）
-  update [安装器参数]    升级到最新版（沿用当前配置；其他安装器参数透传）
+  update [安装器参数]    升级到最新版（沿用当前配置与镜像源设置；其他安装器参数透传）
   uninstall [--purge] [--yes]
   doctor                 路径与健康检查
   version

@@ -204,6 +204,7 @@ func newHub(b *boot, reg *registry.Registry, nodes *nodehub.Registry, tunnels *n
 		SampleEvery: b.prof.SampleEvery,
 		RingPoints:  b.prof.RingPoints,
 		Tiny:        b.prof.Tiny,
+		MirrorMode:  b.cfg.ResolvedMirrorMode(),
 		Registry:    nodes,
 		Tunnels:     tunnels,
 	})

@@ -103,6 +103,10 @@ type Welcome struct {
 	// an enr_ enrollment token. It is absent on every other handshake and on
 	// reconnects; the agent persists it for the next dial.
 	Credential string `json:"credential,omitempty"`
+	// MirrorMode is the panel's GitHub download origin setting ("auto",
+	// "direct" or "mirror"). Additive: an old panel omits it, which the agent
+	// treats as auto, and an old agent ignores it.
+	MirrorMode string `json:"mirror_mode,omitempty"`
 }
 
 // Heartbeat proves liveness. It is deliberately tiny: snapshots are separate

@@ -12,6 +12,7 @@ type Settings struct {
 	URL           string `json:"url"`
 	PubKey        string `json:"pubkey"`
 	IntervalHours int    `json:"interval_hours"`
+	MirrorMode    string `json:"mirror_mode,omitempty"`
 }
 
 func (s Settings) url() string {
@@ -38,6 +39,7 @@ type Status struct {
 	ReleasedAt       string           `json:"released_at"`
 	URL              string           `json:"url"`
 	ResolvedURL      string           `json:"resolved_url"`
+	MirrorMode       string           `json:"mirror_mode"`
 	PubKey           string           `json:"pubkey"`
 	PubKeySet        bool             `json:"pubkey_set"`
 	IntervalHours    int              `json:"interval_hours"`

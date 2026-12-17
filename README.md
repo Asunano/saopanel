@@ -123,7 +123,13 @@ Linux + systemd；x86_64 / arm64 / armv7；安装脚本需要 root；1C1G 可运
 curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh
 ```
 
-国内访问 GitHub 较慢时，可使用镜像前缀 `https://mirror-axis.drxian.qzz.io/`（HubProxy 风格：前缀 + 完整 GitHub URL；安装器仍用内置 Ed25519 公钥验签，镜像无法篡改发布物）：
+安装器与面板更新默认使用镜像源模式 `auto`：先直连 GitHub，超时/不响应/失败后依次切换官方镜像 `https://mirror-axis.drxian.qzz.io/`、`https://v4.gh-proxy.org/`（均按 HubProxy 风格拼接完整 GitHub URL，安装器仍用内置 Ed25519 公钥验签，镜像无法篡改发布物）。可在后台「设置 → 更新 → 镜像源」选择 `auto` / `direct` / `mirror`，安装时对应 `--mirror-mode auto|direct|mirror` 或 `SAOPANEL_MIRROR_MODE`；`direct` 只直连，`mirror` 只用镜像，非 GitHub 的自定义 `--base-url` 始终原样使用。手工从镜像下载脚本也可：
+
+```bash
+curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh
+```
+
+自定义镜像根时仍可用 `--base-url`：
 
 ```bash
 curl -fsSL https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download/install.sh -o /tmp/install.sh && sudo bash /tmp/install.sh --base-url https://mirror-axis.drxian.qzz.io/https://github.com/Asunano/saopanel/releases/latest/download
@@ -144,11 +150,11 @@ curl -fsSL https://github.com/Asunano/saopanel/releases/latest/download/install.
 sudo bash /tmp/install.sh
 ```
 
-发布版 `install.sh` 默认从 GitHub Release 下载，并内置下载根地址与 Ed25519 公钥 `eL9kj8Njr1dy+vES2Cxem0o+7+6BfrzKDhmp2t3BU6Q=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定镜像用 `--base-url`。
+发布版 `install.sh` 默认以 `auto` 镜像模式从 GitHub Release（失败后官方镜像）下载，并内置下载根地址与 Ed25519 公钥 `eL9kj8Njr1dy+vES2Cxem0o+7+6BfrzKDhmp2t3BU6Q=`；签名缺失、签名损坏、公钥不匹配或哈希不符都会在落盘前中止。指定固定镜像或自建镜像根用 `--base-url`，切换策略用 `--mirror-mode`。
 
 安装完成后脚本会打印面板地址（随机端口）和一次性入口路径；没有默认密码，首次访问设置管理员账号。
 
-两步验证默认不强制，可在「设置 → 账户安全」为账号开启；公网部署建议开启。面板右上角版本号是更新入口：可检查签名发布源、点击「立即更新」由本机 root updater 执行，或在「设置 → 更新」开启自动检查/自动安装；后台检查到新版本会弹窗提示。
+两步验证默认不强制，可在「设置 → 账户安全」为账号开启；公网部署建议开启。面板右上角版本号是更新入口：可检查签名发布源、点击「立即更新」由本机 root updater 执行，或在「设置 → 更新」开启自动检查/自动安装；同一页的「镜像源」（`panel.yaml` 的 `mirror.mode`，默认 `auto`）控制更新检查、root updater 与 `sp update` 的下载来源；后台检查到新版本会弹窗提示。
 
 ### 方式二：自建静态镜像
 
@@ -201,7 +207,7 @@ sp uninstall            # 保留数据；sp uninstall --purge 连数据一起删
 sp doctor               # 路径与健康检查
 ```
 
-升级/卸载仍然由同一个签名安装器执行；`sp` 只是入口，不另写一套逻辑。
+升级/卸载仍然由同一个签名安装器执行；`sp` 只是入口，不另写一套逻辑。`sp update` 与 root updater 会读取后台「设置 → 更新 → 镜像源」写入的 `mirror.mode`（缺省 `auto`），下载安装器与发布包时按该模式在 GitHub 与两个官方镜像间回退；手工传入 `--mirror-mode` 可覆盖。
 
 ### 升级与卸载（不用 sp 时）
 
@@ -226,7 +232,7 @@ sudo bash deploy/install.sh --uninstall --purge
 
 配置文件默认是 `/opt/saopanel/etc/panel.yaml`（权限 `0600`）。优先级为：默认值 < 命令行参数 < 配置文件 < 环境变量。未知配置键会在启动时直接报错，避免拼写错误被静默忽略。
 
-常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。内存档位由 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，缺省 `standard`）控制，可在面板设置中修改；`SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` 仅作为显式运行时覆盖，systemd 单元默认不写入它们。
+常用环境变量：`SAOPANEL_ROOT`、`SAOPANEL_LISTEN`、`SAOPANEL_LOG_LEVEL`、`SAOPANEL_ENTRANCE_PATH`、`SAOPANEL_ENTRANCE_TTL`、`SAOPANEL_PANEL_ID`、`SAOPANEL_GOGC`、`SAOPANEL_GOMEMLIMIT`。镜像源配置为 `panel.yaml` 的 `mirror.mode`（`auto` / `direct` / `mirror`，缺省 `auto`），安装器可用 `SAOPANEL_MIRROR_MODE` 覆盖。内存档位由 `panel.yaml` 的 `memory_profile`（`standard` / `tiny`，缺省 `standard`）控制，可在面板设置中修改；`SAOPANEL_GOGC` / `SAOPANEL_GOMEMLIMIT` 仅作为显式运行时覆盖，systemd 单元默认不写入它们。
 
 `SAOPANEL_PANEL_ID`（对应 `panel.id`）是面板在节点单写 lease 中的身份，必须跨重启稳定；留空时使用主机名。容器每次重建会换主机名，写入共享节点时应显式设置。
 

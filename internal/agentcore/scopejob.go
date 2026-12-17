@@ -323,6 +323,7 @@ func (a *Agent) detachedSpec(run protocol.JobRun) jobs.DetachedSpec {
 		ManifestDir: a.appPaths.ManifestDir, AppsRoot: a.appPaths.AppsRoot, UnitDir: a.appPaths.UnitDir,
 		DockerSocket:  a.opts.DockerSocket,
 		RuntimeMaxSec: run.RuntimeMaxSec, ProbeSec: run.ProbeSec, RunAs: run.RunAs,
+		MirrorMode: a.currentMirrorMode(),
 		Backup:     run.Backup,
 		Database:   run.Database,
 		Cron:       run.Cron,

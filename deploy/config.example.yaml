@@ -38,6 +38,14 @@
 data_dir: /opt/saopanel
 log_level: info
 
+# GitHub download/update origin policy: auto | direct | mirror.
+# auto (the default) tries GitHub directly, then the official mirrors
+# https://mirror-axis.drxian.qzz.io/ and https://v4.gh-proxy.org/.
+# direct forces GitHub only; mirror uses the mirrors only. Non-GitHub update.url
+# values (self-hosted feeds) are always fetched directly.
+mirror:
+  mode: auto  # auto | direct | mirror
+
 # Memory profile: standard | tiny. The panel reads this at startup and applies
 # GOGC, GOMEMLIMIT, GOMAXPROCS and sampling/history settings; node agents get
 # the same profile in Welcome when they (re)connect. Edit it in the panel under

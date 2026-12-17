@@ -8,66 +8,147 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
+	"sync"
+
+	"saopanel/internal/core/mirror"
 )
 
+// fetchResult keeps the response URL (for redirect safety) separate from the
+// canonical base used to resolve sibling resources. A mirror-served index must
+// resolve its signature and manifests against the original GitHub URL so each
+// one still tries every mirror candidate.
+type fetchResult struct {
+	body  []byte
+	final *url.URL
+	base  *url.URL
+}
+
 func (m *Manager) fetchIndex(ctx context.Context) (Index, []byte, []byte, *url.URL, error) {
-	raw, final, err := m.fetch(ctx, m.cfg.url, MaxIndexBytes, CodeDownloadFailed, "index download failed")
+	res, err := m.fetchDetailed(ctx, m.cfg.url, MaxIndexBytes, CodeDownloadFailed,
+		"index download failed")
 	if err != nil {
 		return Index{}, nil, nil, nil, err
 	}
-	if err := validateIndexURL(final); err != nil {
+	if err := validateIndexURL(res.final); err != nil {
 		return Index{}, nil, nil, nil, coded(CodeDownloadFailed,
 			"index redirect left the index.json path", err)
 	}
-	sigURL := signatureURL(final)
+	if err := validateIndexURL(res.base); err != nil {
+		return Index{}, nil, nil, nil, coded(CodeDownloadFailed,
+			"index redirect left the index.json path", err)
+	}
+	sigURL := signatureURL(res.base)
 	sig, _, err := m.fetch(ctx, sigURL, MaxSignatureBytes, CodeDownloadFailed,
 		"index signature download failed")
 	if err != nil {
 		return Index{}, nil, nil, nil, err
 	}
-	if err := verifySignature(m.cfg.key, raw, sig); err != nil {
+	if err := verifySignature(m.cfg.key, res.body, sig); err != nil {
 		return Index{}, nil, nil, nil, coded(CodeSignatureInvalid,
 			"index signature verification failed", err)
 	}
-	idx, err := parseIndex(raw)
+	idx, err := parseIndex(res.body)
 	if err != nil {
 		return Index{}, nil, nil, nil, coded(CodeIndexInvalid, "index document is invalid", err)
 	}
-	return idx, raw, sig, final, nil
+	return idx, res.body, sig, res.base, nil
 }
 
 func (m *Manager) fetch(ctx context.Context, u *url.URL, max int64, code, what string) ([]byte, *url.URL, error) {
+	res, err := m.fetchDetailed(ctx, u, max, code, what)
+	if err != nil {
+		return nil, nil, err
+	}
+	return res.body, res.base, nil
+}
+
+func (m *Manager) fetchDetailed(ctx context.Context, u *url.URL, max int64, code, what string) (fetchResult, error) {
 	if err := validateFetchURL(u); err != nil {
-		return nil, nil, coded(code, what, err)
+		return fetchResult{}, coded(code, what, err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	client, rec := mirrorClient(m.client)
+	body, used, err := mirror.FetchBytes(ctx, client, u.String(), m.mirrorMode(), max,
+		mirror.Options{
+			Mirrors: m.cfg.mirrors,
+			Headers: map[string]string{
+				"Accept":     "application/json, application/octet-stream;q=0.9",
+				"User-Agent": "saopanel-appstore/1",
+			},
+		})
 	if err != nil {
-		return nil, nil, coded(code, what, err)
+		return fetchResult{}, coded(code, what, err)
 	}
-	req.Header.Set("Accept", "application/json, application/octet-stream;q=0.9")
-	req.Header.Set("User-Agent", "saopanel-appstore/1")
-	res, err := m.client.Do(req)
-	if err != nil {
-		return nil, nil, coded(code, what, err)
+	final := rec.finalURL()
+	if final == nil {
+		parsed, parseErr := url.Parse(used)
+		if parseErr != nil {
+			return fetchResult{}, coded(code, what, parseErr)
+		}
+		final = parsed
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, nil, coded(code, what+" (HTTP "+strconv.Itoa(res.StatusCode)+")", nil)
-	}
-	if res.ContentLength > max {
-		return nil, nil, coded(code, what+" (response exceeds the size limit)", nil)
-	}
-	body, err := readLimited(res.Body, max)
-	if err != nil {
-		return nil, nil, coded(code, what, err)
-	}
-	final := res.Request.URL
 	if err := validateFetchURL(final); err != nil {
-		return nil, nil, coded(code, what, err)
+		return fetchResult{}, coded(code, what, err)
 	}
-	return body, final, nil
+	return fetchResult{body: body, final: final, base: canonicalBase(u, used, final)}, nil
+}
+
+func (m *Manager) mirrorMode() string {
+	if m.cfg.mirrorMode == nil {
+		return mirror.DefaultMode
+	}
+	return mirror.ModeOrDefault(m.cfg.mirrorMode())
+}
+
+// canonicalBase avoids pinning the base URL to a mirror host: when a mirror
+// candidate served the index, relative signature and manifest requests must be
+// built from the original GitHub URL so fallback can still try every mirror.
+func canonicalBase(raw *url.URL, used string, final *url.URL) *url.URL {
+	if used == raw.String() {
+		return final
+	}
+	if mirror.IsGitHubURL(final.String()) {
+		return final
+	}
+	return raw
+}
+
+// mirrorClientRecorder remembers the last request URL that produced an HTTP
+// response, so redirect validation still sees the real final URL even though
+// mirror.FetchBytes only returns the winning candidate.
+type mirrorClientRecorder struct {
+	base http.RoundTripper
+	mu   sync.Mutex
+	url  *url.URL
+}
+
+func (r *mirrorClientRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.base.RoundTrip(req)
+	if err == nil && resp != nil {
+		r.mu.Lock()
+		r.url = req.URL
+		r.mu.Unlock()
+	}
+	return resp, err
+}
+
+func (r *mirrorClientRecorder) finalURL() *url.URL {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.url
+}
+
+func mirrorClient(client *http.Client) (*http.Client, *mirrorClientRecorder) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	rec := &mirrorClientRecorder{base: client.Transport}
+	if rec.base == nil {
+		rec.base = http.DefaultTransport
+	}
+	cloned := *client
+	cloned.Transport = rec
+	return &cloned, rec
 }
 
 func readLimited(r io.Reader, max int64) ([]byte, error) {

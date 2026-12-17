@@ -134,6 +134,25 @@ export function applyUpdate(version: string): Promise<UpdateApplyResult> {
   })
 }
 
+export type MirrorMode = 'auto' | 'direct' | 'mirror'
+
+export interface MirrorSettings {
+  mode: MirrorMode | string
+  mirrors: string[]
+  default_mode: string
+}
+
+export function getMirrorSettings(): Promise<MirrorSettings> {
+  return request<MirrorSettings>('/api/settings/mirror')
+}
+
+export function saveMirrorSettings(mode: string): Promise<MirrorSettings> {
+  return request<MirrorSettings>('/api/settings/mirror', {
+    method: 'PUT',
+    body: JSON.stringify({ mode }),
+  })
+}
+
 export interface RemoteBackupLocalView {
   root: string
   prefix: string

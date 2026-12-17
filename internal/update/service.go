@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"saopanel/internal/core/mirror"
 	"saopanel/internal/core/rt"
 )
 
@@ -104,6 +105,7 @@ func normalizeSettings(in Settings) Settings {
 	if in.IntervalHours <= 0 {
 		in.IntervalHours = 24
 	}
+	in.MirrorMode = mirror.ModeOrDefault(in.MirrorMode)
 	return in
 }
 
@@ -186,6 +188,7 @@ func (s *Service) Status() Status {
 		Error:         c.Error,
 		URL:           st.URL,
 		ResolvedURL:   st.url(),
+		MirrorMode:    st.MirrorMode,
 		PubKey:        st.PubKey,
 		PubKeySet:     st.PubKey != "",
 		IntervalHours: st.IntervalHours,

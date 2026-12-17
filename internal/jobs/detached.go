@@ -41,6 +41,9 @@ type DetachedSpec struct {
 
 	RuntimeMaxSec int `json:"runtime_max_sec,omitempty"`
 	ProbeSec      int `json:"probe_sec,omitempty"`
+	// MirrorMode is the agent's GitHub download mode ("auto" when absent, as
+	// written by an older agent). App installs use it for artefact downloads.
+	MirrorMode string `json:"mirror_mode,omitempty"`
 	// Backup is the site backup payload, present only for the three site backup
 	// kinds. The child gets every path and the exact configuration bytes.
 	Backup   *protocol.BackupRun   `json:"backup,omitempty"`
@@ -101,10 +104,12 @@ func runDetachedApp(ctx context.Context, spec DetachedSpec, rep ReportFunc, logw
 	if err != nil {
 		return err
 	}
+	host := appinstall.NewHost()
+	host.MirrorMode = spec.MirrorMode
 	inst, err := appinstall.New(appinstall.Options{
 		AppsRoot: spec.AppsRoot, UnitDir: spec.UnitDir,
 		DockerSocket: spec.DockerSocket,
-		Env:          appinstall.NewHost(), Logger: slog.New(slog.NewTextHandler(logw, nil)),
+		Env:          host, Logger: slog.New(slog.NewTextHandler(logw, nil)),
 	})
 	if err != nil {
 		return fmt.Errorf("installer: %w", err)

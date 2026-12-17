@@ -9,12 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"saopanel/internal/core/mirror"
 )
 
 const maxFeedBytes = 1 << 20
@@ -28,11 +29,11 @@ func (s *Service) fetchManifest(ctx context.Context, st Settings) (*Manifest, er
 	if err != nil {
 		return nil, err
 	}
-	data, err := s.fetch(ctx, manifestURL)
+	data, err := s.fetch(ctx, st, manifestURL)
 	if err != nil {
 		return nil, fmt.Errorf("versions.json: %w", err)
 	}
-	sig, err := s.fetch(ctx, sigURL)
+	sig, err := s.fetch(ctx, st, sigURL)
 	if err != nil {
 		return nil, fmt.Errorf("versions.json.sig: %w", err)
 	}
@@ -100,28 +101,15 @@ func decodeJSON(data []byte, dst any) error {
 	return nil
 }
 
-func (s *Service) fetch(ctx context.Context, rawURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+func (s *Service) fetch(ctx context.Context, st Settings, rawURL string) ([]byte, error) {
+	body, _, err := mirror.FetchBytes(ctx, s.client(), rawURL, st.MirrorMode, maxFeedBytes, mirror.Options{
+		Headers: map[string]string{
+			"Accept":     "application/json",
+			"User-Agent": "saopanel-update/" + versionForUA(s.opts.CurrentVersion),
+		},
+	})
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "saopanel-update/"+versionForUA(s.opts.CurrentVersion))
-
-	resp, err := s.client().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxFeedBytes {
-		return nil, fmt.Errorf("response is larger than %d bytes", maxFeedBytes)
 	}
 	if len(body) == 0 {
 		return nil, fmt.Errorf("empty response")

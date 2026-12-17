@@ -88,6 +88,7 @@ func updateSettings(cfg config.Config) update.Settings {
 		URL:           s.URL,
 		PubKey:        s.PubKey,
 		IntervalHours: s.IntervalHours,
+		MirrorMode:    cfg.ResolvedMirrorMode(),
 	}
 }
 

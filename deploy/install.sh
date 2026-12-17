@@ -48,10 +48,12 @@ INSTALLER_VERSION="0.3.0"
 # signature from another. A published installer also carries the root it was
 # built for (BUILTIN_RELEASE_BASE_URL). A GitHub asset and the mirror use the
 # same flat/channel layouts, so either origin works without special cases.
-# BUILTIN_RELEASE_BASE_URL is baked into a published install.sh by
+# GitHub roots may fall back to the official mirrors under the same pinned
+# signature trust according to --mirror-mode/SAOPANEL_MIRROR_MODE (default
+# auto). BUILTIN_RELEASE_BASE_URL is baked into a published install.sh by
 # scripts/release.sh, so the script downloads packages from the release it came
-# from (a GitHub asset or the mirror), not from a different origin. Keep this
-# assignment on one line: that is the injection point.
+# from (or its official mirrors). Keep this assignment on one line: that is the
+# injection point.
 BUILTIN_RELEASE_BASE_URL="${SAOPANEL_BUILTIN_RELEASE_BASE_URL:-}"
 
 BASE_URL="${SAOPANEL_BASE_URL:-${BUILTIN_RELEASE_BASE_URL:-https://github.com/Asunano/saopanel/releases/latest/download}}"
@@ -167,6 +169,7 @@ PORT=""              # empty: pick a random port in 20000-31999 (06 §3.2.1)
 ENTRANCE_PATH=""     # empty: generate ten characters from crypto/rand
 NO_SECRET=false
 CHANNEL=stable
+MIRROR_MODE="${SAOPANEL_MIRROR_MODE:-auto}"
 WANT_VERSION=latest
 TARGET_VERSION=""
 VERSION_RELATION=unknown
@@ -264,6 +267,11 @@ usage: sudo bash install.sh [options]
   --version <v>         release version, default latest
   --base-url <url>      release root (or set SAOPANEL_BASE_URL); accepts
                         <base>/<channel>/ and flat <base>/ asset layouts
+  --mirror-mode <m>     GitHub download policy: auto | direct | mirror
+                        (default auto; SAOPANEL_MIRROR_MODE works too).
+                        auto tries GitHub then the official mirrors; direct
+                        and mirror force one side. Non-GitHub base URLs are
+                        always used as given.
   --pubkey <base64>     Ed25519 release public key; verifies latest.txt and
                         SHA256SUMS signatures (or set SAOPANEL_RELEASE_PUBKEY)
   --pubkey-file <file>  read the same key from a file (SAOPANEL_RELEASE_PUBKEY_FILE)
@@ -573,6 +581,8 @@ while [ $# -gt 0 ]; do
 	--force-clean) FORCE_CLEAN=true ;;
 	--base-url) need_value "$@"; BASE_URL=$2; BASE_URL_EXPLICIT=true; shift ;;
 	--base-url=*) BASE_URL=${1#*=} ;;
+	--mirror-mode) need_value "$@"; MIRROR_MODE=$2; shift ;;
+	--mirror-mode=*) MIRROR_MODE=${1#*=} ;;
 	--channel) need_value "$@"; CHANNEL=$2; shift ;;
 	--channel=*) CHANNEL=${1#*=} ;;
 	--version) need_value "$@"; WANT_VERSION=$2; shift ;;
@@ -645,10 +655,30 @@ case "$BASE_URL" in
 *[[:space:]]*) die "--base-url/SAOPANEL_BASE_URL must not contain whitespace" ;;
 esac
 
-# GitHub Releases is the default origin; a mirror is opt-in with --base-url or
-# SAOPANEL_BASE_URL. There is deliberately no silent second origin: the script
-# installs the release it was downloaded from.
+MIRROR_MODE=$(printf '%s' "$MIRROR_MODE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
+case "$MIRROR_MODE" in
+auto | direct | mirror) ;;
+*) die "--mirror-mode/SAOPANEL_MIRROR_MODE must be auto, direct or mirror: $MIRROR_MODE" ;;
+esac
+
+# GitHub Releases is the default origin. In auto mode it is tried first and
+# the official mirrors take over after a failure/timeout under the same pinned
+# signature trust; direct and mirror force one origin class. Non-GitHub base
+# URLs (custom static mirrors, loopback tests) are never rewritten.
 BASES=("$BASE_URL")
+case "$BASE_URL" in
+https://github.com/*)
+	case "$MIRROR_MODE" in
+	direct) BASES=("$BASE_URL") ;;
+	mirror)
+		BASES=("https://mirror-axis.drxian.qzz.io/$BASE_URL" "https://v4.gh-proxy.org/$BASE_URL")
+		;;
+	auto)
+		BASES=("$BASE_URL" "https://mirror-axis.drxian.qzz.io/$BASE_URL" "https://v4.gh-proxy.org/$BASE_URL")
+		;;
+	esac
+	;;
+esac
 
 if [ -n "$RELEASE_PUBKEY_FILE" ]; then
 	[ -z "$RELEASE_PUBKEY_EXPLICIT" ] ||
@@ -2501,6 +2531,29 @@ set -euo pipefail
 ROOT="$ROOT"
 REQ="\$ROOT/state/update.request"
 INSTALLER="\$ROOT/etc/install.sh"
+panel_mirror_mode() {
+	local mode=""
+	if [ -r "\$ROOT/etc/panel.yaml" ]; then
+		mode=\$(awk '
+			BEGIN { in_mirror = 0 }
+			/^mirror:[[:space:]]*\$/ { in_mirror = 1; next }
+			in_mirror && /^[^[:space:]#]/ { in_mirror = 0 }
+			in_mirror && /^[[:space:]]+mode:/ {
+				v = \$0
+				sub(/^[[:space:]]+mode:[[:space:]]*/, "", v)
+				sub(/[[:space:]]*#.*\$/, "", v)
+				gsub(/["\047]/, "", v)
+				gsub(/[[:space:]]/, "", v)
+				print tolower(v)
+				exit
+			}
+		' "\$ROOT/etc/panel.yaml" 2>/dev/null || true)
+	fi
+	case "\$mode" in
+	auto | direct | mirror) printf '%s' "\$mode" ;;
+	*) printf auto ;;
+	esac
+}
 [ -f "\$REQ" ] || exit 0
 version=\$(head -n 1 "\$REQ" | tr -d '[:space:]')
 case "\$version" in
@@ -2516,7 +2569,7 @@ rm -f "\$REQ"
 	exit 65
 }
 echo "update-runner: installing \$version"
-exec /bin/bash "\$INSTALLER" --upgrade --version "\$version" --no-clear
+exec /bin/bash "\$INSTALLER" --upgrade --version "\$version" --no-clear --mirror-mode "\$(panel_mirror_mode)"
 EOF
 }
 

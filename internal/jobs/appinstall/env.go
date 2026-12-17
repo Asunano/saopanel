@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"saopanel/internal/core/mirror"
 )
 
 // Env is the host: download, run one binary, talk to systemd, probe a port.
@@ -43,6 +45,8 @@ type Env interface {
 type Host struct {
 	// Client is reused: a download per call would leak idle connections.
 	Client *http.Client
+	// MirrorMode is the GitHub download mode ("auto" when empty).
+	MirrorMode string
 	// Cmd overrides exec for tests; nil means exec.CommandContext.
 	Cmd func(ctx context.Context, name string, args ...string) *exec.Cmd
 }
@@ -60,28 +64,10 @@ func (h *Host) client() *http.Client {
 }
 
 // Fetch streams one artefact to dst, refusing to write more than limit bytes,
-// and returns the size written.
+// and returns the size written. GitHub artefacts follow the host's mirror mode.
 func (h *Host) Fetch(ctx context.Context, url, dst string, limit int64) (int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, err
-	}
-	resp, err := h.client().Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("http %d", resp.StatusCode)
-	}
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	// One byte over the manifest's size is enough to know the artefact is not
-	// what the manifest describes; downloading a terabyte would not help.
-	return io.Copy(f, io.LimitReader(resp.Body, limit+1))
+	n, _, err := mirror.FetchFile(ctx, h.client(), url, h.MirrorMode, dst, limit, mirror.Options{})
+	return n, err
 }
 
 // Run executes a fixed argv. There is no shell anywhere in this path.

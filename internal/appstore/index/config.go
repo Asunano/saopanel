@@ -14,8 +14,10 @@ import (
 
 func parseSource(c Config) sourceConfig {
 	out := sourceConfig{
-		source:   strings.TrimSpace(c.URL),
-		cacheDir: strings.TrimSpace(c.CacheDir),
+		source:     strings.TrimSpace(c.URL),
+		cacheDir:   strings.TrimSpace(c.CacheDir),
+		mirrors:    c.Mirrors,
+		mirrorMode: c.MirrorMode,
 	}
 	rawURL, rawKey := strings.TrimSpace(c.URL), strings.TrimSpace(c.PublicKey)
 	switch {

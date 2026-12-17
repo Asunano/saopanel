@@ -87,14 +87,22 @@ type Config struct {
 	Client    *http.Client
 	Timeout   time.Duration
 	Now       func() time.Time
+	// MirrorMode reports the current GitHub download mode ("auto", "direct" or
+	// "mirror"). Nil means auto; the agent wires this to its Welcome mode.
+	MirrorMode func() string
+	// Mirrors overrides the mirror prefixes for GitHub fallback. Nil uses the
+	// official list; tests inject local httptest mirrors here.
+	Mirrors []string
 }
 
 type sourceConfig struct {
-	url      *url.URL
-	key      ed25519.PublicKey
-	source   string
-	cacheDir string
-	err      *Error
+	url        *url.URL
+	key        ed25519.PublicKey
+	source     string
+	cacheDir   string
+	mirrors    []string
+	mirrorMode func() string
+	err        *Error
 }
 
 type cacheMeta struct {

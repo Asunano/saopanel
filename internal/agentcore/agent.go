@@ -107,6 +107,10 @@ type Agent struct {
 
 	sendSeq atomic.Uint64
 	apiAddr atomic.Value // HTTP API base URL, set before Run (SetAPIAddr)
+	// mirrorMode is the normalized GitHub download mode from Welcome ("auto"
+	// when no Welcome has arrived). atomic so the scope/job paths can read it
+	// while a reconnect applies a new value.
+	mirrorMode atomic.Value
 }
 
 // New prepares an agent. The node id is stable across restarts so the panel
@@ -238,12 +242,13 @@ func (a *Agent) session(ctx context.Context) error {
 
 	// 1. Hello, then welcome. Both are written before the pump starts so the
 	// connection has exactly one writer at a time.
-	heartbeat, sampleEvery, credential, tiny, err := a.handshake(conn)
+	heartbeat, sampleEvery, credential, tiny, mirrorMode, err := a.handshake(conn)
 	if err != nil {
 		return err
 	}
 	a.adoptCredential(credential) // an enrollment-issued nct_ for the next dial
 	a.applyProfile(tiny)
+	a.setMirrorMode(mirrorMode)
 
 	// 2. Full snapshot right after the handshake. On a reconnect this is what
 	// repairs whatever the panel missed while the link was down.

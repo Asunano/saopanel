@@ -101,6 +101,7 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 		HeartbeatSec: int(h.heartbeat / time.Second),
 		SampleSec:    int(h.sampleEvery / time.Second),
 		Tiny:         h.tiny,
+		MirrorMode:   h.mirrorMode,
 		Credential:   credential,
 	}})
 	rt.Go("nodehub.keepalive", func(context.Context) { sess.keepalive(h.heartbeat, h.log) })

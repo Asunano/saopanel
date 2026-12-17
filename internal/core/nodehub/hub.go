@@ -23,6 +23,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"saopanel/internal/core/mirror"
 	"saopanel/pkg/protocol"
 )
 
@@ -72,6 +73,9 @@ type Options struct {
 	RingPoints int
 	// Tiny tells agents to use the low-memory profile in Welcome.
 	Tiny bool
+	// MirrorMode is dictated to agents in Welcome: "auto" (direct first, then
+	// mirrors), "direct" or "mirror". Empty defaults to auto.
+	MirrorMode string
 	// TerminalOpenTimeout bounds how long the panel waits for an agent to
 	// allocate a PTY. Zero keeps the 10s default.
 	TerminalOpenTimeout time.Duration
@@ -95,6 +99,7 @@ type Hub struct {
 	sampleEvery         time.Duration
 	ringPoints          int
 	tiny                bool
+	mirrorMode          string
 	terminalOpenTimeout time.Duration
 	registry            *Registry
 	tunnels             *TunnelHub
@@ -164,6 +169,7 @@ func New(o Options) *Hub {
 		sampleEvery:         o.SampleEvery,
 		ringPoints:          o.RingPoints,
 		tiny:                o.Tiny,
+		mirrorMode:          mirror.ModeOrDefault(o.MirrorMode),
 		terminalOpenTimeout: o.TerminalOpenTimeout,
 		registry:            o.Registry,
 		tunnels:             o.Tunnels,

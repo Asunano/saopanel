@@ -21,6 +21,7 @@ import ChangePasswordCard from './components/ChangePasswordCard.vue'
 import CloudBackupCard from './components/CloudBackupCard.vue'
 import MaintenanceCard from './components/MaintenanceCard.vue'
 import MemoryProfileCard from './components/MemoryProfileCard.vue'
+import MirrorSourceCard from './components/MirrorSourceCard.vue'
 import PanelInfoCard from './components/PanelInfoCard.vue'
 import SettingsAside from './components/SettingsAside.vue'
 import TwoFactorCard from './components/TwoFactorCard.vue'
@@ -33,7 +34,7 @@ const TABS: SettingsTab[] = [
   { key: 'access', title: '访问与网络', description: '来源、入口门禁、端口与 HTTPS' },
   { key: 'users', title: '用户与密钥', description: '角色、API 密钥与权限' },
   { key: 'backup', title: '云备份', description: '远端镜像与保留策略' },
-  { key: 'update', title: '更新', description: '签名发布源与升级命令' },
+  { key: 'update', title: '更新', description: '签名发布源、镜像源与升级命令' },
   { key: 'maintenance', title: '维护', description: '面板自备份与恢复' },
 ]
 
@@ -177,6 +178,10 @@ watch(() => route.hash, applyHashTab)
                   <UiTag size="small" color="arcoblue">立即生效</UiTag>
                   <p>两步验证、用户、API 密钥和更新通道保存后立即生效。</p>
                 </div>
+                <div class="effect">
+                  <UiTag size="small" color="arcoblue">镜像源</UiTag>
+                  <p>镜像源保存后面板更新检查立即生效；节点 agent 重启或重连面板后应用。</p>
+                </div>
               </div>
             </SettingsSection>
           </template>
@@ -202,6 +207,7 @@ watch(() => route.hash, applyHashTab)
           </template>
 
           <template #tab-update>
+            <MirrorSourceCard />
             <UpdateCard />
           </template>
 

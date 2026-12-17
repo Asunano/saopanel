@@ -81,6 +81,7 @@ type Config struct {
 	// Update is the signed release-feed policy (06 §5.1). The panel only
 	// checks; it never downloads or installs automatically.
 	Update Update `yaml:"update"`
+	Mirror Mirror `yaml:"mirror"`
 }
 
 // HTTP is the persisted listen surface.
@@ -269,6 +270,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := ValidateUpdateBase(c.Update); err != nil {
+		return err
+	}
+	if err := c.normalizeMirror(); err != nil {
 		return err
 	}
 	return nil

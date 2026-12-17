@@ -65,9 +65,10 @@ func newAppIndexManager(a *Agent, log *slog.Logger) *index.Manager {
 		return nil
 	}
 	return index.New(index.Config{
-		URL:       os.Getenv(index.EnvURL),
-		PublicKey: os.Getenv(index.EnvPublicKey),
-		CacheDir:  appIndexCacheDir(root),
+		URL:        os.Getenv(index.EnvURL),
+		PublicKey:  os.Getenv(index.EnvPublicKey),
+		CacheDir:   appIndexCacheDir(root),
+		MirrorMode: a.currentMirrorMode,
 	}, log)
 }
 

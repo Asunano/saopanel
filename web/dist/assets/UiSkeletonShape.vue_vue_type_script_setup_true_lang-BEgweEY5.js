@@ -1,1 +1,0 @@
-import{d as a,o as t,c as r,J as s,K as n}from"./index-BP2c91WR.js";import"./AuthLayout.vue_vue_type_style_index_0_scoped_fa5e084f_lang-onDi_2cq.js";import{a as p}from"./UiSkeleton.vue_vue_type_script_setup_true_lang-DuTdzr1y.js";const f=a({inheritAttrs:!1,__name:"UiSkeletonShape",setup(_){return(e,c)=>{const o=p;return t(),r(o,s(n(e.$attrs)),null,16)}}});export{f as _};
