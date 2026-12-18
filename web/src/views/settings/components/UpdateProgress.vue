@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// Live progress for one panel update task. The panel restarts during the
-// install, so a failed poll is treated as "waiting for the panel" until the
-// recovery cap; a terminal task still wins once it is readable again.
+// Live progress for one panel update task; failed polls wait for the restarting
+// panel until the recovery cap, and a readable terminal task still wins.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../../../api'
 import { describeApiError } from '../../../errors'
@@ -9,6 +8,7 @@ import { getInstallTask, getInstallTaskLogs, type InstallTask, type JobLogLine, 
 import { formatJobLogTime, formatJobTime, jobLogLevelClass } from '../../../components/shell/jobDetailModel'
 import { jobStatusLabel, jobStatusTone } from '../../../components/shell/notificationModel'
 import { UiAlert, UiButton, UiProgress, UiSpin, UiTag, statusColor } from '../../../components/ui'
+import { notifyUpdateTerminal } from './updateProgressToast'
 
 const props = defineProps<{ taskId: string; version: string; fromVersion?: string }>()
 const emit = defineEmits<{ done: [task: InstallTask]; reload: []; close: []; retry: [] }>()
@@ -31,14 +31,13 @@ const logBox = ref<HTMLElement | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 let finished = false
+let notified = false
 let notFoundSince: number | null = null
 const status = computed(() => task.value?.status || 'queued')
 const terminal = computed(() => TERMINAL.has(status.value))
 const succeeded = computed(() => status.value === 'succeeded')
 const failed = computed(() => ['failed', 'canceled', 'timeout'].includes(status.value))
-const offlineSeconds = computed(() =>
-  offlineSince.value === null ? 0 : Math.max(0, Math.floor((now.value - offlineSince.value) / 1000)),
-)
+const offlineSeconds = computed(() => offlineSince.value === null ? 0 : Math.max(0, Math.floor((now.value - offlineSince.value) / 1000)))
 
 function stopTimer(): void {
   if (timer === undefined) return
@@ -127,6 +126,7 @@ async function load(): Promise<void> {
   if (TERMINAL.has(next.status)) {
     finished = true
     stopTimer()
+    if (!notified) { notified = true; notifyUpdateTerminal(next, props.version) }
     emit('done', next)
     window.dispatchEvent(new Event('saopanel:tasks-refresh'))
     return
@@ -137,6 +137,7 @@ function reset(): void {
   stopTimer()
   seq += 1
   finished = false
+  notified = false
   clearOffline()
   error.value = ''
   task.value = null
@@ -162,72 +163,73 @@ onBeforeUnmount(() => { finished = true; seq += 1; stopTimer() })
 
 <template>
   <div class="update-progress">
-    <div class="top">
-      <div class="version-flow">
-        v{{ fromVersion || task?.from_version || '—' }} → v{{ version || task?.target || '—' }}
+    <div class="info">
+      <div class="top">
+        <div class="version-flow">
+          v{{ fromVersion || task?.from_version || '—' }} → v{{ version || task?.target || '—' }}
+        </div>
+        <UiSpin v-if="loading && !task" :size="14" aria-label="正在读取更新任务" />
+        <UiTag v-if="task" size="small" :color="statusColor(jobStatusTone(task.status))">
+          {{ jobStatusLabel(task.status) }}
+        </UiTag>
+        <UiTag v-else size="small" color="gray">—</UiTag>
       </div>
-      <UiSpin v-if="loading && !task" :size="14" aria-label="正在读取更新任务" />
-      <UiTag v-if="task" size="small" :color="statusColor(jobStatusTone(task.status))">
-        {{ jobStatusLabel(task.status) }}
-      </UiTag>
-      <UiTag v-else size="small" color="gray">—</UiTag>
+
+      <div class="progress-row">
+        <UiProgress
+          class="progress-bar"
+          :percent="(task?.progress ?? 0) / 100"
+          :show-text="false"
+          size="small"
+        />
+        <span class="percent">{{ task?.progress ?? 0 }}%</span>
+      </div>
+      <p v-if="task?.message" class="current-message">{{ task.message }}</p>
+
+      <UiAlert v-if="error" type="error" title="无法读取更新任务" :closable="false" class="alert">
+        {{ error }}
+        <template #action>
+          <UiButton size="mini" @click="retryPolling">重试</UiButton>
+        </template>
+      </UiAlert>
+
+      <UiAlert
+        v-if="offline"
+        type="warning"
+        title="面板正在重启，等待恢复…"
+        :closable="false"
+        class="alert"
+      >
+        正在等待重新连接，已等待 {{ offlineSeconds }} 秒。{{ offlineDetail }}
+      </UiAlert>
+
+      <dl class="progress-meta">
+        <div class="meta-row"><dt>任务 ID</dt><dd class="mono">{{ task?.id || taskId }}</dd></div>
+        <div class="meta-row"><dt>状态</dt><dd>{{ task ? jobStatusLabel(task.status) : '—' }}</dd></div>
+        <div class="meta-row"><dt>进度</dt><dd>{{ task?.progress ?? 0 }}%</dd></div>
+        <div class="meta-row"><dt>开始时间</dt><dd>{{ formatJobTime(task?.started_at) }}</dd></div>
+        <div class="meta-row"><dt>结束时间</dt><dd>{{ formatJobTime(task?.finished_at) }}</dd></div>
+        <div class="meta-row"><dt>退出码</dt><dd>{{ task?.exit_code ?? '—' }}</dd></div>
+        <div class="meta-row"><dt>更新源</dt><dd>{{ task?.trigger || '—' }}</dd></div>
+        <div class="meta-row"><dt>消息</dt><dd>{{ task?.message || '—' }}</dd></div>
+      </dl>
+
+      <div v-if="succeeded || failed" class="actions">
+        <template v-if="succeeded">
+          <UiButton type="primary" @click="emit('reload')">刷新页面</UiButton>
+          <UiButton @click="emit('close')">关闭</UiButton>
+        </template>
+        <template v-else>
+          <UiButton type="primary" @click="emit('retry')">重新检查更新</UiButton>
+          <UiButton @click="emit('close')">关闭</UiButton>
+        </template>
+      </div>
+
+      <div v-else-if="!error && !terminal && (!!task || offline)" class="background">
+        <p class="hint">可在后台继续，关闭弹窗后可在通知与任务查看。</p>
+        <UiButton size="small" @click="emit('close')">后台运行</UiButton>
+      </div>
     </div>
-
-    <div class="progress-row">
-      <UiProgress
-        class="progress-bar"
-        :percent="(task?.progress ?? 0) / 100"
-        :show-text="false"
-        size="small"
-      />
-      <span class="percent">{{ task?.progress ?? 0 }}%</span>
-    </div>
-    <p v-if="task?.message" class="current-message">{{ task.message }}</p>
-
-    <UiAlert v-if="error" type="error" title="无法读取更新任务" :closable="false" class="alert">
-      {{ error }}
-      <template #action>
-        <UiButton size="mini" @click="retryPolling">重试</UiButton>
-      </template>
-    </UiAlert>
-
-    <UiAlert
-      v-if="offline"
-      type="warning"
-      title="面板正在重启，等待恢复…"
-      :closable="false"
-      class="alert"
-    >
-      正在等待重新连接，已等待 {{ offlineSeconds }} 秒。{{ offlineDetail }}
-    </UiAlert>
-
-    <UiAlert v-if="succeeded" type="success" title="更新成功" :closable="false" class="alert">
-      更新完成，面板已升级到 v{{ version || task?.target || '—' }}。
-    </UiAlert>
-
-    <UiAlert
-      v-if="failed"
-      type="error"
-      :title="status === 'canceled' ? '更新已取消' : status === 'timeout' ? '更新超时' : '更新失败'"
-      :closable="false"
-      class="alert"
-    >
-      {{ task?.message || '安装器未返回详细消息' }}
-      <span v-if="task?.exit_code !== undefined && task?.exit_code !== null">
-        （退出码 {{ task.exit_code }}）
-      </span>
-    </UiAlert>
-
-    <dl class="progress-meta">
-      <div class="meta-row"><dt>任务 ID</dt><dd class="mono">{{ task?.id || taskId }}</dd></div>
-      <div class="meta-row"><dt>状态</dt><dd>{{ task ? jobStatusLabel(task.status) : '—' }}</dd></div>
-      <div class="meta-row"><dt>进度</dt><dd>{{ task?.progress ?? 0 }}%</dd></div>
-      <div class="meta-row"><dt>开始时间</dt><dd>{{ formatJobTime(task?.started_at) }}</dd></div>
-      <div class="meta-row"><dt>结束时间</dt><dd>{{ formatJobTime(task?.finished_at) }}</dd></div>
-      <div class="meta-row"><dt>退出码</dt><dd>{{ task?.exit_code ?? '—' }}</dd></div>
-      <div class="meta-row"><dt>更新源</dt><dd>{{ task?.trigger || '—' }}</dd></div>
-      <div class="meta-row"><dt>消息</dt><dd>{{ task?.message || '—' }}</dd></div>
-    </dl>
 
     <section class="logs" aria-labelledby="update-logs-title">
       <div class="logs-head">
@@ -261,22 +263,6 @@ onBeforeUnmount(() => { finished = true; seq += 1; stopTimer() })
         </div>
       </div>
     </section>
-
-    <div v-if="succeeded || failed" class="actions">
-      <template v-if="succeeded">
-        <UiButton type="primary" @click="emit('reload')">刷新页面</UiButton>
-        <UiButton @click="emit('close')">关闭</UiButton>
-      </template>
-      <template v-else>
-        <UiButton type="primary" @click="emit('retry')">重新检查更新</UiButton>
-        <UiButton @click="emit('close')">关闭</UiButton>
-      </template>
-    </div>
-
-    <div v-else-if="!error && !terminal && (!!task || offline)" class="background">
-      <p class="hint">可在后台继续，关闭弹窗后可在通知与任务查看。</p>
-      <UiButton size="small" @click="emit('close')">后台运行</UiButton>
-    </div>
   </div>
 </template>
 

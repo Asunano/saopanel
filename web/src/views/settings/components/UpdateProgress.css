@@ -1,4 +1,12 @@
 .update-progress {
+  display: grid;
+  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  gap: var(--sp-16);
+  align-items: start;
+  min-width: 0;
+}
+
+.info {
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
@@ -55,7 +63,7 @@
 
 .progress-meta {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
   gap: var(--sp-8) var(--sp-12);
   margin: 0;
   padding: var(--sp-12);
@@ -92,6 +100,7 @@
   flex-direction: column;
   gap: var(--sp-8);
   min-width: 0;
+  align-self: stretch;
 }
 
 .logs-head {
@@ -105,8 +114,9 @@
 }
 
 .log-box {
-  min-height: var(--size-120);
-  max-height: 40vh;
+  height: min(54vh, 500px);
+  min-height: 300px;
+  max-height: min(54vh, 500px);
   overflow: auto;
   padding: var(--sp-8);
   border: 1px solid var(--color-border-2);
@@ -174,4 +184,15 @@
   color: var(--color-text-3);
   font-size: var(--fs-hint);
   line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .update-progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .log-box {
+    height: auto;
+    max-height: 45vh;
+  }
 }

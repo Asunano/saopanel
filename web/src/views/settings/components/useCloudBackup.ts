@@ -9,6 +9,7 @@ import {
   type RemoteBackupView,
   type RemoteObjectList,
 } from '../../../api/settings'
+import { toast } from '../../../components/ui'
 import { remoteBackupError } from './cloudBackupHelpers'
 
 export function useCloudBackup() {
@@ -38,8 +39,6 @@ export function useCloudBackup() {
   const saving = ref(false)
   const testing = ref(false)
   const error = ref('')
-  const saved = ref(false)
-  const testState = ref<{ ok: boolean; message: string } | null>(null)
   const objects = ref<RemoteObjectList | null>(null)
   const objectsLoading = ref(false)
   const objectsError = ref('')
@@ -87,7 +86,6 @@ export function useCloudBackup() {
     form.rclone.username = ''
     form.rclone.password = ''
     baseline.value = JSON.stringify(payload())
-    saved.value = false
   }
 
   function payload(): RemoteBackupUpdate {
@@ -142,7 +140,7 @@ export function useCloudBackup() {
     error.value = ''
     try {
       apply(await saveRemoteBackup(payload()))
-      saved.value = true
+      toast.success('云备份配置已保存，重启面板后生效')
       objects.value = null
     } catch (e) {
       error.value = remoteBackupError(e)
@@ -160,12 +158,11 @@ export function useCloudBackup() {
   async function testConnection() {
     if (testing.value) return
     testing.value = true
-    testState.value = null
     try {
       const res = await testRemoteBackup()
-      testState.value = { ok: true, message: `${res.provider}：${res.message}` }
+      toast.success(`连接测试成功：${res.provider}：${res.message}`)
     } catch (e) {
-      testState.value = { ok: false, message: remoteBackupError(e) }
+      toast.error(remoteBackupError(e))
     } finally {
       testing.value = false
     }
@@ -187,7 +184,7 @@ export function useCloudBackup() {
   onMounted(load)
 
   return {
-    form, view, loading, saving, testing, error, saved, testState, objects,
+    form, view, loading, saving, testing, error, objects,
     objectsLoading, objectsError, objectPrefix, objectLimit, provider, dirty,
     endpointHint, webdavHint, rcloneHint, save, discard, testConnection,
     refreshObjects,

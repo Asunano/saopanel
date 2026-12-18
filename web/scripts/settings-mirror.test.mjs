@@ -41,9 +41,7 @@ test('mirror card exposes the three modes and save flow', () => {
     'value: \'direct\'',
     'value: \'mirror\'',
     '保存镜像源',
-    '镜像源已保存',
-    '保存后立即用于面板更新检查',
-    '节点 agent 重启/重连后应用',
+    '镜像源已保存，立即用于面板更新检查；节点 agent 重启/重连后应用',
     '重新读取',
     'getMirrorSettings',
     'saveMirrorSettings',
@@ -55,9 +53,10 @@ test('mirror card exposes the three modes and save flow', () => {
   }
   assert.match(card, /useSettingsDirtyFlag\('mirror-source', '镜像源', 'update', \(\) => dirty\.value\)/)
   assert.match(card, /if \(saving\.value \|\| !dirty\.value\) return/)
-  // One persistent outcome, not a toast on top of the inline alert.
-  assert.match(card, /saved\.value = true\s*\n\s*\} catch \(e\) \{\s*\n\s*error\.value = messageOf\(e\)/)
-  assert.doesNotMatch(card, /toast\./)
+  // Save outcomes are toasts; the card keeps no inline success banner.
+  assert.match(card, /toast\.success\('镜像源已保存，立即用于面板更新检查；节点 agent 重启\/重连后应用'\)/)
+  assert.doesNotMatch(card, /saved\.value/)
+  assert.doesNotMatch(card, /<UiAlert v-if="saved"/)
   assert.doesNotMatch(card, /color="neutral"/)
   assert.match(card, /<UiTag[^>]*color="gray"/)
   assert.match(card, /<UiSelect[^>]*aria-label="镜像源档位"/)

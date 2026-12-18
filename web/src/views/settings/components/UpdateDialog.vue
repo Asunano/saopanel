@@ -74,6 +74,12 @@ async function load() {
   }
 }
 
+function notifyCheck(next: UpdateStatus) {
+  if (next.available) toast.success(`发现新版本 ${next.latest}`)
+  else if (next.error) toast.error('检查完成，但发布源返回错误')
+  else toast.success('已是最新版本')
+}
+
 async function runCheck() {
   if (checking.value) return
   checking.value = true
@@ -81,8 +87,11 @@ async function runCheck() {
   try {
     status.value = await checkUpdate()
     emit('checked', status.value)
+    notifyCheck(status.value)
   } catch (e) {
-    error.value = updateMessageOf(e)
+    const message = updateMessageOf(e)
+    if (!status.value) error.value = message
+    toast.error(message)
   } finally {
     checking.value = false
   }
@@ -112,9 +121,10 @@ async function installNow() {
     taskVersion.value = res.version || status.value.latest
     activeTask.value = res.task_id || ''
     started.value = true
+    if (!res.task_id) toast.info('更新已开始，请稍后刷新页面')
     window.dispatchEvent(new Event('saopanel:tasks-refresh'))
   } catch (e) {
-    error.value = updateMessageOf(e)
+    toast.error(updateMessageOf(e))
   } finally {
     applying.value = false
   }
@@ -192,14 +202,14 @@ watch(
 </script>
 
 <template>
-  <UiModal :visible="open" title="面板更新" :width="720" :footer="false" :busy="checking || applying" @cancel="close">
+  <UiModal :visible="open" title="面板更新" :width="960" :footer="false" :busy="checking || applying" @cancel="close">
     <div class="update">
-      <div class="head">
+      <div v-if="!activeTask" class="head">
         <div class="current">
           <span class="label">当前版本</span>
-          <strong>v{{ (activeTask ? taskFrom : '') || status?.current || '—' }}</strong>
+          <strong>v{{ status?.current || '—' }}</strong>
         </div>
-        <UiTag v-if="status && !activeTask" size="small" :color="statusColor(tone)">{{ stateText }}</UiTag>
+        <UiTag v-if="status" size="small" :color="statusColor(tone)">{{ stateText }}</UiTag>
       </div>
 
       <UpdateProgress
@@ -233,10 +243,6 @@ watch(
         <p class="meta">
           检查时间 {{ checkedAt }} · 架构 {{ status.arch }} · 通道 {{ status.channel }}
         </p>
-
-        <UiAlert v-if="started" type="success" title="更新已开始">
-          安装器正在后台校验并替换二进制，面板会短暂重启。稍后刷新页面；如果页面无法连接，请等 1–2 分钟。
-        </UiAlert>
 
         <pre v-if="notes" class="notes">{{ notes }}</pre>
 

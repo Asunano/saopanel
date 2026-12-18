@@ -51,7 +51,11 @@ async function submit() {
   busy.value = true
   try {
     result.value = await resetServerRootPassword(props.server.id, account.value, password.value)
-    toast.success(`已重置 ${account.value} 密码`)
+    toast.success(
+      result.value.dsn_updated
+        ? `已重置 ${account.value} 密码，面板已同步更新管理连接凭据`
+        : `已重置 ${account.value} 密码；管理连接凭据未使用该账号，未改动`,
+    )
     emit('reset')
   } catch (e) {
     reportError(e)
@@ -84,10 +88,6 @@ watch(
     @cancel="close"
   >
     <template v-if="result">
-      <UiAlert type="success">
-        {{ result.account }} 密码已重置。
-        {{ result.dsn_updated ? '面板已同步更新管理连接凭据。' : '管理连接凭据未使用该账号，未改动。' }}
-      </UiAlert>
       <UiAlert type="info">
         新密码已加密保存在面板，可在账号区反复点击显示；请同时确认依赖该账号的应用已更新。
       </UiAlert>

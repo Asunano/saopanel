@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ApiError } from '../../../api'
 import {
   getMirrorSettings,
@@ -14,6 +14,7 @@ import {
   UiSelect,
   UiSkeleton,
   UiTag,
+  toast,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
 
@@ -31,7 +32,6 @@ const committed = ref('auto')
 const selected = ref('auto')
 const mirrors = ref<string[]>([])
 const defaultMode = ref('auto')
-const saved = ref(false)
 
 const dirty = computed(
   () => !loading.value && !loadError.value && selected.value !== committed.value,
@@ -76,7 +76,6 @@ async function load() {
   loading.value = true
   loadError.value = ''
   error.value = ''
-  saved.value = false
   try {
     apply(await getMirrorSettings())
   } catch (e) {
@@ -90,14 +89,12 @@ function discard() {
   if (saving.value) return
   selected.value = committed.value
   error.value = ''
-  saved.value = false
 }
 
 async function save() {
   if (saving.value || !dirty.value) return
   saving.value = true
   error.value = ''
-  saved.value = false
   try {
     const next = await saveMirrorSettings(selected.value)
     if (next && typeof next.mode === 'string') {
@@ -105,17 +102,13 @@ async function save() {
     } else {
       committed.value = selected.value
     }
-    saved.value = true
+    toast.success('镜像源已保存，立即用于面板更新检查；节点 agent 重启/重连后应用')
   } catch (e) {
     error.value = messageOf(e)
   } finally {
     saving.value = false
   }
 }
-
-watch(selected, () => {
-  if (selected.value !== committed.value) saved.value = false
-})
 
 onMounted(load)
 </script>
@@ -153,10 +146,6 @@ onMounted(load)
     <UiSkeleton v-else-if="loading" :animation="true" :rows="3" />
 
     <template v-else>
-      <UiAlert v-if="saved" type="info" title="镜像源已保存">
-        新设置已立即用于面板更新检查；节点 agent 在重启或重连面板后应用（用于应用商店索引与应用包下载）。
-      </UiAlert>
-
       <SettingsRow
         label="镜像源档位"
         hint="自动：先直连 GitHub，约 5 秒超时/不响应/失败后依次切换下方两个镜像；仅直连：只访问 GitHub；仅镜像：依次使用两个镜像，不直连。"

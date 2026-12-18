@@ -57,7 +57,7 @@ async function submit() {
       confirm.value.trim(),
     )
     done.value = true
-    toast.success(`已更新 ${props.user.name} 的密码`)
+    toast.success(`已更新 ${props.user.name} 的密码，已加密保存在面板`)
   } catch (e) {
     reportError(e)
   } finally {
@@ -91,7 +91,6 @@ watch(
     @cancel="close"
   >
     <template v-if="done">
-      <UiAlert type="success">密码已更新并加密保存在面板，可在账号列表反复点击显示。</UiAlert>
       <MaskedSecret :value="password" />
       <p class="hint">不需要旧密码；新密码不写入审计或日志，只进入面板加密密码库。</p>
       <div class="actions">

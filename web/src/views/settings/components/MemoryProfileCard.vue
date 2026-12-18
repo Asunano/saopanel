@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ApiError } from '../../../api'
 import {
   getPanelSettings,
@@ -14,6 +14,7 @@ import {
   UiSelect,
   UiSkeleton,
   UiTag,
+  toast,
 } from '../../../components/ui'
 import { useSettingsDirtyFlag } from '../useSettingsDirty'
 
@@ -28,7 +29,6 @@ const saving = ref(false)
 const error = ref('')
 const committed = ref('standard')
 const selected = ref('standard')
-const saved = ref(false)
 
 const dirty = computed(
   () => !loading.value && !loadError.value && selected.value !== committed.value,
@@ -54,7 +54,6 @@ async function load() {
   loading.value = true
   loadError.value = ''
   error.value = ''
-  saved.value = false
   try {
     const view = await getPanelSettings()
     const profile = normalize(toPanelSettingsUpdate(view).memory_profile)
@@ -71,7 +70,6 @@ function discard() {
   if (saving.value) return
   selected.value = committed.value
   error.value = ''
-  saved.value = false
 }
 
 async function save() {
@@ -90,17 +88,13 @@ async function save() {
     const profile = normalize(next.memory_profile)
     committed.value = profile
     selected.value = profile
-    saved.value = true
+    toast.success('内存档位已保存，重启面板后生效（sp restart / systemctl restart saopanel）')
   } catch (e) {
     error.value = messageOf(e)
   } finally {
     saving.value = false
   }
 }
-
-watch(selected, () => {
-  if (selected.value !== committed.value) saved.value = false
-})
 
 onMounted(load)
 </script>
@@ -134,9 +128,9 @@ onMounted(load)
     <UiSkeleton v-else-if="loading" :animation="true" />
 
     <template v-else>
-      <UiAlert v-if="saved" type="warning" title="已保存，重启面板后生效">
-        新档位已写入 panel.yaml。可执行 <code>sp restart</code> 或
-        <code>systemctl restart saopanel</code> 重启面板；重启后节点 agent
+      <UiAlert type="warning" title="保存后需重启面板">
+        新档位写入 panel.yaml 后，执行 <code>sp restart</code> 或
+        <code>systemctl restart saopanel</code> 生效；重启后节点 agent
         会自动重连并应用同一档位。
       </UiAlert>
 

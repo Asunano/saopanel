@@ -40,7 +40,6 @@ const busy = ref(false)
 const error = ref('')
 
 const tagTarget = ref('')
-const exportResult = ref('')
 // The reference a removal targets. An image with several tags must let the
 // operator choose one; one tag (or an untagged image) keeps the old behaviour.
 const removeTarget = ref('')
@@ -78,7 +77,6 @@ function openTag() {
 }
 
 function openExport() {
-  exportResult.value = ''
   error.value = ''
   exportVisible.value = true
 }
@@ -115,17 +113,15 @@ async function submitExport() {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  exportResult.value = ''
   try {
     const out = await saveImage(reference.value)
-    exportResult.value = `${out.name} · ${out.bytes} 字节`
     const link = document.createElement('a')
     link.href = imageExportUrl(out.name)
     link.download = out.name
     document.body.appendChild(link)
     link.click()
     link.remove()
-    toast.success(`已导出 ${out.name}，开始下载`)
+    toast.success(`已导出 ${out.name}（${out.bytes} 字节），开始下载`)
   } catch (e) {
     error.value = describeDockerError(e)
   } finally {
@@ -201,9 +197,6 @@ async function submitRemove(force: boolean, typedValue: string) {
       导出由节点执行，大镜像最长约 5 分钟；期间请保持弹窗打开。下载链接在节点生成后立即开始。
     </UiAlert>
     <UiAlert v-if="error" type="error" title="导出失败" role="alert">{{ error }}</UiAlert>
-    <UiAlert v-if="exportResult" type="success" title="已生成">
-      {{ exportResult }}
-    </UiAlert>
     <template #footer>
       <div class="actions">
         <UiButton :disabled="busy" @click="exportVisible = false">关闭</UiButton>

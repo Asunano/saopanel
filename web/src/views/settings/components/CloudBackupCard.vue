@@ -23,7 +23,7 @@ import {
 import { useCloudBackup } from './useCloudBackup'
 
 const {
-  form, view, loading, saving, testing, error, saved, testState, objects,
+  form, view, loading, saving, testing, error, objects,
   objectsLoading, objectsError, objectPrefix, objectLimit, provider, dirty,
   endpointHint, webdavHint, rcloneHint, save, discard, testConnection,
   refreshObjects,
@@ -62,10 +62,6 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
       <UiSkeleton v-if="loading" :animation="true" />
 
       <template v-else>
-        <UiAlert v-if="saved" type="warning" title="已保存，重启面板后生效">
-          正在运行的备份服务不会热切换 Provider。确认新配置后重启 <code>saopanel</code>。
-        </UiAlert>
-
         <div class="facts">
           <div class="fact"><span class="fact-label">Provider</span><span class="fact-value">{{ form.provider || 'local' }}</span></div>
           <div class="fact"><span class="fact-label">自动上传</span><span class="fact-value">{{ form.auto_upload ? '开启' : '关闭' }}</span></div>
@@ -182,14 +178,6 @@ useSettingsDirtyFlag('settings-backup', '云备份', 'backup', () => dirty.value
             <template #control><UiInput v-model="form.rclone.prefix" placeholder="saopanel" /></template>
           </SettingsRow>
         </template>
-
-        <UiAlert
-          v-if="testState"
-          :type="testState.ok ? 'success' : 'error'"
-          :title="testState.ok ? '测试连接成功' : '测试连接失败'"
-        >
-          {{ testState.message }}
-        </UiAlert>
       </template>
     </SettingsSection>
 

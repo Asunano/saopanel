@@ -12,7 +12,6 @@ import {
   updateDockerMirror,
   type DockerHostStatus,
   type DockerMirrorConfig,
-  type DockerMirrorResult,
 } from '../../../api/docker'
 import {
   SettingsRow,
@@ -37,7 +36,6 @@ const emit = defineEmits<{
 // instead of the typed gate reserved for destructive deletes.
 const saving = ref(false)
 const saveError = ref('')
-const result = ref<DockerMirrorResult | null>(null)
 
 const form = reactive({
   mirrors: '',
@@ -85,14 +83,12 @@ watch(visible, (open) => {
   if (!open) return
   applyHost(props.host)
   saveError.value = ''
-  result.value = null
 })
 
 async function save() {
   if (!canSave.value) return
   saving.value = true
   saveError.value = ''
-  result.value = null
   try {
     const proxy = proxyConfigured.value
       ? {
@@ -106,11 +102,12 @@ async function save() {
       insecure_registries: insecureLines.value,
       proxy,
     }
-    result.value = await updateDockerMirror(config)
+    const result = await updateDockerMirror(config)
+    const backup = result.backup ? `；备份：${result.backup}` : ''
     toast.success(
-      result.value.restart_skipped
-        ? '已写入 daemon.json；Docker 尚未安装，安装时会先应用该配置'
-        : '镜像源已保存，Docker 已重启并验证',
+      result.restart_skipped
+        ? `已写入 daemon.json；Docker 尚未安装，安装时会先应用该配置${backup}`
+        : `镜像源已保存，Docker 已重启并验证${backup}`,
     )
     // The host card installs with the mirror that was just saved, even when its
     // own host snapshot predates this write.
@@ -190,18 +187,6 @@ async function save() {
 
       <UiAlert v-if="saveError" type="error" title="保存失败" role="alert">
         {{ saveError }}
-      </UiAlert>
-
-      <UiAlert v-if="result" type="success" title="已保存">
-        已写入 <code>{{ result.daemon_config }}</code>。
-        <template v-if="result.backup">备份：<code>{{ result.backup }}</code>。</template>
-        <template v-if="result.restart_skipped">
-          Docker 尚未安装，配置会在安装计划启动服务前应用。
-        </template>
-        <template v-else>
-          Docker 已重启<template v-if="result.verified">，并确认
-            {{ (result.verified_mirrors || []).length }} 个镜像源</template>。
-        </template>
       </UiAlert>
 
       <p class="hint">

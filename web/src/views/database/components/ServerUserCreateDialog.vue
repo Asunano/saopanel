@@ -67,7 +67,7 @@ async function submit() {
       host: account.host ?? '',
       password: secret,
     }
-    toast.success(`已创建账号 ${account.name}${account.host ? `@${account.host}` : ''}`)
+    toast.success(`已创建账号 ${account.name}${account.host ? `@${account.host}` : ''}，密码已加密保存在面板`)
     emit('created')
   } catch (e) {
     reportError(e)
@@ -93,10 +93,6 @@ watch(
 <template>
   <UiModal :visible="visible" title="创建账号" :width="560" :footer="false" :busy="busy" @cancel="close">
     <template v-if="created">
-      <UiAlert type="success">
-        账号 {{ created.user }}<span v-if="created.host">@{{ created.host }}</span>
-        已创建。密码已加密保存在面板，之后可在账号列表反复点击显示。
-      </UiAlert>
       <MaskedSecret :value="created.password" />
       <p class="hint">下一步去「授权」为该账号选择数据库和权限。</p>
     </template>

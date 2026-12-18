@@ -56,6 +56,13 @@ test('terminal tasks stop polling and notify both parent and the task tray', () 
   assert.match(script, /if \(TERMINAL\.has\(next\.status\)\)/)
   assert.match(script, /finished = true[\s\S]*stopTimer\(\)[\s\S]*emit\('done', next\)/)
   assert.match(script, /window\.dispatchEvent\(new Event\('saopanel:tasks-refresh'\)\)/)
+  // Terminal outcomes are toasts, not duplication beside progress/logs.
+  assert.match(script, /notifyUpdateTerminal\(next, props\.version\)/)
+  const helper = read('src/views/settings/components/updateProgressToast.ts')
+  assert.match(helper, /toast\.success\(`更新成功，面板已升级到 v/)
+  assert.match(helper, /toast\.error\(`\$\{title\}：/)
+  assert.doesNotMatch(progress, /<UiAlert v-if="succeeded"/)
+  assert.doesNotMatch(progress, /v-if="failed"/)
 })
 
 test('failed polls wait for a restarting panel, retry, and cap the wait', () => {
@@ -95,7 +102,6 @@ test('progress view shows versions, status, progress, meta and terminal actions'
     '退出码',
     '更新源',
     '消息',
-    '更新完成，面板已升级到 v',
     '刷新页面',
     '重新检查更新',
     '后台运行',
@@ -109,10 +115,11 @@ test('progress view shows versions, status, progress, meta and terminal actions'
   ]) {
     assert.ok(progress.includes(text), `UpdateProgress must include ${text}`)
   }
-  assert.match(progress, /<UiAlert v-if="succeeded" type="success"/)
-  assert.match(progress, /<UiAlert[\s\S]*?v-if="failed"[\s\S]*?type="error"/)
-  assert.match(progress, /task\?\.message \|\| '安装器未返回详细消息'/)
-  assert.match(progress, /退出码 \{\{ task\.exit_code \}\}/)
+  assert.match(progress, /<div class="info">[\s\S]*<section class="logs"/)
+  assert.match(progress, /刷新页面/)
+  assert.match(progress, /重新检查更新/)
+  assert.match(read('src/views/settings/components/updateProgressToast.ts'), /安装器未返回详细消息/)
+  assert.match(read('src/views/settings/components/updateProgressToast.ts'), /退出码 \$\{task\.exit_code\}/)
 })
 
 test('install log panel is accessible, scrollable, bounded and handles empty/truncated states', () => {
@@ -132,12 +139,22 @@ test('install log panel is accessible, scrollable, bounded and handles empty/tru
   assert.match(progress, /line\.ts/)
   assert.match(progress, /line\.level/)
   assert.match(progress, /line\.line/)
-  assert.match(css, /\.log-box\s*\{[^}]*max-height: 40vh/s)
+  assert.match(css, /\.log-box\s*\{[^}]*max-height: min\(54vh, 500px\)/s)
   assert.match(css, /\.log-box\s*\{[^}]*font-family: var\(--font-mono\)/s)
   assert.match(css, /\.log-box\s*\{[^}]*white-space: pre-wrap/s)
   assert.match(css, /overflow-wrap: anywhere/)
   assert.match(css, /\.log-line\.is-error[\s\S]*?--danger-6/)
   assert.match(css, /\.log-line\.is-warn[\s\S]*?--warning-6/)
+})
+
+test('UpdateProgress lays info on the left and logs on the right, stacking on phones', () => {
+  const progress = read('src/views/settings/components/UpdateProgress.vue')
+  const css = read('src/views/settings/components/UpdateProgress.css')
+  assert.match(progress, /<div class="update-progress">\s*<div class="info">[\s\S]*?<\/div>\s*<section class="logs"/)
+  assert.match(css, /\.update-progress\s*\{[^}]*display: grid;[^}]*grid-template-columns: minmax\(230px, 300px\) minmax\(0, 1fr\)/s)
+  assert.match(css, /\.info\s*\{[^}]*display: flex;[^}]*flex-direction: column/s)
+  assert.match(css, /\.logs\s*\{[^}]*min-width: 0/s)
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.update-progress\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/s)
 })
 
 test('UpdateDialog starts the live view from apply and renders UpdateProgress', () => {
@@ -148,16 +165,20 @@ test('UpdateDialog starts the live view from apply and renders UpdateProgress', 
   assert.match(script, /taskVersion\.value = res\.version \|\| status\.value\.latest/)
   assert.match(script, /activeTask\.value = res\.task_id \|\| ''/)
   assert.match(script, /started\.value = true/)
+  assert.match(script, /if \(!res\.task_id\) toast\.info\('更新已开始，请稍后刷新页面'\)/)
   assert.match(script, /window\.dispatchEvent\(new Event\('saopanel:tasks-refresh'\)\)/)
   assert.match(dialog, /<UpdateProgress[\s\S]*?:task-id="activeTask"[\s\S]*?:version="taskVersion"[\s\S]*?:from-version="taskFrom"/)
   assert.match(dialog, /@done="onTaskDone"/)
   assert.match(dialog, /@reload="reloadPage"/)
   assert.match(dialog, /@close="close"/)
   assert.match(dialog, /@retry="retryUpdate"/)
-  assert.match(dialog, /:width="720"/)
+  assert.match(dialog, /:width="960"/)
   assert.match(dialog, /:busy="checking \|\| applying"/)
-  // Legacy backends without task_id keep the static started hint and refresh.
-  assert.match(dialog, /v-if="started" type="success" title="更新已开始"/)
+  // Legacy backends without task_id get a toast and the refresh action.
+  assert.doesNotMatch(dialog, /title="更新已开始"/)
+  assert.match(script, /function notifyCheck\(next: UpdateStatus\)[\s\S]*toast\.success\(`发现新版本/)
+  assert.match(script, /toast\.error\('检查完成，但发布源返回错误'\)/)
+  assert.match(script, /toast\.error\(updateMessageOf\(e\)\)/)
   assert.match(dialog, /v-if="started" type="primary" @click="reloadPage">刷新页面/)
 })
 

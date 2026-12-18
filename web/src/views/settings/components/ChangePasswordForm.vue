@@ -18,6 +18,7 @@ import {
   UiForm,
   UiFormItem,
   UiInputPassword,
+  toast,
 } from '../../../components/ui'
 
 const props = withDefaults(
@@ -84,6 +85,7 @@ async function submit() {
   try {
     const result = await changeOwnPassword(current, next)
     success.value = result
+    toast.success(successText.value)
     form.current_password = ''
     form.new_password = ''
     form.confirm = ''
@@ -115,10 +117,10 @@ function messageOf(e: unknown): string {
 
 <template>
   <div class="change-password">
-    <UiAlert v-if="success" type="success" title="密码已修改">
+    <p v-if="success" class="hint" role="status">
       {{ successText }}
-      <p v-if="forced" class="hint">请使用新密码继续；其他设备需要重新登录。</p>
-    </UiAlert>
+      <template v-if="forced">请使用新密码继续；其他设备需要重新登录。</template>
+    </p>
 
     <template v-else>
       <p class="hint">

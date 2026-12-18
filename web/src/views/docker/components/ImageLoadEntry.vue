@@ -60,8 +60,8 @@ async function pick(event: Event) {
     result.value = await loadImage(archive.path)
     toast.success(
       result.value.loaded.length
-        ? `已导入 ${result.value.loaded.join('、')}`
-        : '已导入镜像归档',
+        ? `已导入 ${result.value.loaded.join('、')}（${result.value.bytes} 字节）`
+        : `已导入镜像归档（${result.value.bytes} 字节）`,
     )
     emit('loaded')
   } catch (e) {
@@ -101,12 +101,6 @@ onBeforeUnmount(() => {
       由节点导入后删除，面板不保存副本。导入由节点执行，最长约 5 分钟，期间请保持弹窗打开。
     </UiAlert>
     <UiAlert v-if="error" type="error" title="导入失败" role="alert">{{ error }}</UiAlert>
-    <UiAlert v-if="result" type="success" title="导入完成">
-      {{ result.loaded.length ? result.loaded.join('、') : '镜像已导入' }}
-      <template #action>
-        <span class="hint">{{ result.bytes }} 字节</span>
-      </template>
-    </UiAlert>
     <div v-if="phase === 'uploading'" class="upload" aria-live="polite">
       <!-- Arco's percent is a 0–1 ratio; the upload reports 0–100. -->
       <UiProgress

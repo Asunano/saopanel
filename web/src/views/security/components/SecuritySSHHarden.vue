@@ -266,7 +266,7 @@ onMounted(loadNodes)
                 <li v-for="step in plan.steps" :key="step">{{ step }}</li>
               </ol>
             </div>
-            <UiAlert v-if="applied" type="success" title="加固已应用">
+            <UiAlert v-if="applied" type="info" title="加固已应用（结果与后续）">
               备份目录：<span class="mono">{{ plan.backup_dir || '—' }}</span>。
               旧端口到期前保持当前会话，并在新端口验证公钥登录。如需再次应用，请先重新预演。
             </UiAlert>

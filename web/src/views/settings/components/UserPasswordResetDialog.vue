@@ -18,6 +18,7 @@ import {
   UiInputPassword,
   UiModal,
   UiSwitch,
+  toast,
 } from '../../../components/ui'
 
 const props = defineProps<{
@@ -105,6 +106,11 @@ async function submit() {
       force_change: form.force_change,
     })
     success.value = result
+    toast.success(
+      result.sessions_revoked > 0
+        ? `密码已重置，已撤销 ${result.sessions_revoked} 个登录会话`
+        : '密码已重置',
+    )
     form.current_password = ''
     form.password = ''
     form.confirm = ''
@@ -151,9 +157,7 @@ function messageOf(e: unknown): string {
     :busy="busy"
     @cancel="close"
   >
-    <UiAlert v-if="success" type="success" title="密码已重置">
-      {{ successText }}
-    </UiAlert>
+    <p v-if="success" class="hint" role="status">{{ successText }}</p>
 
     <template v-else>
       <p class="hint">
