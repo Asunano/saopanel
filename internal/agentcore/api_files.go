@@ -113,11 +113,14 @@ func (s *APIServer) handleFileList(w http.ResponseWriter, r *http.Request, rid s
 	}
 	base := filepath.Clean(path)
 	items := make([]agentapi.FileEntry, 0, len(dirents))
+	hiddenCount := 0
+	showHidden := fileListHidden(r)
 	for _, de := range dirents {
 		// The allowlist hides dot entries because they never inherit a parent
 		// grant. The full-root Explorer sees them; its hidden toggle is a query
 		// flag, not a policy rule.
-		if !fileListHidden(r) && strings.HasPrefix(de.Name(), ".") {
+		if !showHidden && strings.HasPrefix(de.Name(), ".") {
+			hiddenCount++
 			continue
 		}
 		fi, err := de.Info()
@@ -134,7 +137,7 @@ func (s *APIServer) handleFileList(w http.ResponseWriter, r *http.Request, rid s
 		OK: true,
 		Data: agentapi.FileList{
 			Path: base, Items: page, Limit: limit, Offset: offset, Total: len(items),
-			HasMore: hasMore,
+			HasMore: hasMore, HiddenCount: hiddenCount,
 		},
 		RequestID: rid,
 	})

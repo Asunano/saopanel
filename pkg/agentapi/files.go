@@ -66,6 +66,10 @@ type FileList struct {
 	Offset  int  `json:"offset"`
 	Total   int  `json:"total"`
 	HasMore bool `json:"has_more"`
+	// HiddenCount is how many dot entries the scan skipped because the client
+	// asked for visible entries only. It lets the Explorer explain an otherwise
+	// empty /root instead of claiming the directory itself is empty.
+	HiddenCount int `json:"hidden_count,omitempty"`
 }
 
 // FileSearch is the payload of GET /v1/files/search. Items is always an array

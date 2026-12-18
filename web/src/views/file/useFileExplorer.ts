@@ -92,6 +92,7 @@ export function useFileExplorer() {
   const currentDir = ref('/')
   const entries = ref<FileEntry[]>([])
   const total = ref(0)
+  const hiddenCount = ref(0)
   const hasMore = ref(false)
   const loading = ref(false)
   const loadingMore = ref(false)
@@ -151,7 +152,8 @@ export function useFileExplorer() {
   const statusText = computed(() => {
     if (loading.value) return '正在读取…'
     const suffix = hasMore.value ? `，已加载 ${entries.value.length}/${total.value}` : ''
-    return `${entries.value.filter((entry) => entry.dir).length} 个文件夹，${entries.value.filter((entry) => !entry.dir).length} 个文件${suffix}`
+    const hiddenNote = !hidden.value && hiddenCount.value > 0 ? `（另有 ${hiddenCount.value} 个隐藏项）` : ''
+    return `${entries.value.filter((entry) => entry.dir).length} 个文件夹，${entries.value.filter((entry) => !entry.dir).length} 个文件${suffix}${hiddenNote}`
   })
 
   function pushHistory(path: string) {
@@ -180,6 +182,7 @@ export function useFileExplorer() {
       if (request !== loadId) return
       entries.value = res.entries
       total.value = res.total
+      hiddenCount.value = res.hiddenCount
       hasMore.value = res.hasMore
       currentDir.value = res.path.replace(/\/+$/, '') || '/'
       const present = new Set(entries.value.map((entry) => entry.path))
@@ -552,7 +555,7 @@ export function useFileExplorer() {
   }
 
   return {
-    roots, rootsError, currentDir, entries, total, hasMore, loading, loadingMore, error, busy,
+    roots, rootsError, currentDir, entries, total, hiddenCount, hasMore, loading, loadingMore, error, busy,
     hidden, view, sortKey, sortDir, selection, clipboard, transfer, uploadController,
     searchQuery, searchResult,
     searchLoading, searchError, properties, canBack, canForward, canUp, writable, selectedSet,

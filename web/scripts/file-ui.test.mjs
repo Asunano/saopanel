@@ -1620,3 +1620,25 @@ test('file mutation dialogs block accidental close while busy', () => {
     assert.match(read(`src/views/file/components/${file}`), /:busy="busy"/)
   }
 })
+
+
+test('an empty directory with only hidden entries explains itself and offers to show them', () => {
+  const api = read('src/api/file.ts')
+  assert.match(api, /hidden_count\?: number/)
+  assert.match(api, /hiddenCount: data\.hidden_count \?\? 0/)
+  const browser = read('src/views/file/useFileExplorer.ts')
+  assert.match(browser, /const hiddenCount = ref\(0\)/)
+  assert.match(browser, /hiddenCount\.value = res\.hiddenCount/)
+  assert.match(browser, /另有 \$\{hiddenCount\.value\} 个隐藏项/)
+  const list = read('src/views/file/components/ExplorerList.vue')
+  assert.match(list, /hiddenCount: number/)
+  assert.match(list, /没有可见文件/)
+  assert.match(list, /终端 ls 也默认不显示它们/)
+  assert.match(list, /显示 \{\{ hiddenCount \}\} 个隐藏项/)
+  assert.match(list, /emit\('toggle-hidden'\)/)
+  const page = read('src/views/file/index.vue')
+  assert.match(page, /:hidden-count="browser\.hiddenCount\.value"/)
+  assert.match(page, /@toggle-hidden="browser\.toggleHidden"/)
+  const toolbar = read('src/views/file/components/ExplorerToolbar.vue')
+  assert.match(toolbar, /\.hidden-toggle-mobile \{ display: inline-flex; order: -1; \}/)
+})

@@ -141,6 +141,9 @@ func TestFileListHidesDotEntriesAndSorts(t *testing.T) {
 	if len(names) != 2 || names[0] != "index.html" || names[1] != "site" {
 		t.Fatalf("names = %v, want [index.html site]", names)
 	}
+	if list.HiddenCount != 2 {
+		t.Fatalf("hidden_count = %d, want 2", list.HiddenCount)
+	}
 }
 
 func TestFileListLimitAndNonDirectory(t *testing.T) {

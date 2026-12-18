@@ -241,7 +241,7 @@ function onEditClick(event: MouseEvent) {
   .hidden-toggle,
   .view-field { display: none; }
 
-  .hidden-toggle-mobile { display: inline-flex; }
+  .hidden-toggle-mobile { display: inline-flex; order: -1; }
   .actions,
   .selection { flex-wrap: nowrap; overflow-x: auto; padding-bottom: var(--sp-4); }
   .actions > *,

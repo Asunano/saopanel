@@ -110,6 +110,9 @@ func TestFullRootRootsAndHiddenListing(t *testing.T) {
 			t.Fatal("dot entry leaked without hidden=1")
 		}
 	}
+	if list.HiddenCount != 1 {
+		t.Fatalf("hidden_count = %d, want 1", list.HiddenCount)
+	}
 }
 
 func TestFullRootReadWriteOutsideManagedRoot(t *testing.T) {

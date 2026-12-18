@@ -18,6 +18,7 @@ const props = defineProps<{
   currentDir: string
   sortKey: SortKey
   sortDir: 1 | -1
+  hidden: boolean; hiddenCount: number
 }>()
 const emit = defineEmits<{
   (e: 'select', entry: FileEntry, event: MouseEvent): void
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   (e: 'select-all'): void
   (e: 'clear-selection'): void
   (e: 'menu', entry: FileEntry, rect: { left: number; right: number; top: number; bottom: number }): void
+  (e: 'toggle-hidden'): void; // opening dot entries from the empty-state CTA
 }>()
 
 // The details table has seven columns and no room for them on a phone: below
@@ -204,9 +206,11 @@ function onScroll(event: Event) {
     <EmptyState
       v-else-if="!entries.length"
       kind="empty"
-      title="这个文件夹是空的"
-      reason="可以新建文件夹或文件，也可以把文件拖到这里上传。"
-    />
+      :title="hiddenCount > 0 && !hidden ? '没有可见文件' : '这个文件夹是空的'" :reason="hiddenCount > 0 && !hidden ? '这里只有以 . 开头的隐藏项（例如 .ssh、.bashrc）；终端 ls 也默认不显示它们。' : '可以新建文件夹或文件，也可以把文件拖到这里上传。'"
+      :next="hiddenCount > 0 && !hidden ? `发现 ${hiddenCount} 个隐藏项` : ''"
+    >
+      <template v-if="hiddenCount > 0 && !hidden" #actions><UiButton type="primary" @click="emit('toggle-hidden')">显示 {{ hiddenCount }} 个隐藏项</UiButton></template>
+    </EmptyState>
     <div
       v-else
       class="scroll"

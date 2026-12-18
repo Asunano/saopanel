@@ -71,6 +71,8 @@ export interface FileList {
   offset: number
   total: number
   hasMore: boolean
+  /** Dot entries omitted because hidden files are off; 0 when shown. */
+  hiddenCount: number
 }
 
 export interface FileRead {
@@ -214,6 +216,7 @@ interface V1FileList {
   offset: number
   total: number
   has_more: boolean
+  hidden_count?: number
 }
 
 interface V1FileSearch {
@@ -527,6 +530,7 @@ export async function listFiles(path: string, options: ListOptions = {}): Promis
     offset: data.offset ?? options.offset ?? 0,
     total: data.total ?? 0,
     hasMore: !!data.has_more,
+    hiddenCount: data.hidden_count ?? 0,
   }
 }
 
