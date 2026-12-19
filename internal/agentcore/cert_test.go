@@ -27,6 +27,26 @@ func TestValidateCertRequest(t *testing.T) {
 	if req.SiteID != "blog" || len(req.Domains) != 2 || req.Domains[0] != "example.com" {
 		t.Fatalf("normalized request = %+v", req)
 	}
+	if req.Profile != "" {
+		t.Fatalf("DNS certificate profile = %q, want CA default", req.Profile)
+	}
+
+	ipReq, err := validateCertRequest(SiteCertRequest{
+		SiteID: "ip", Domains: []string{"23.94.128.9"}, Email: "a@b",
+	})
+	if err != nil {
+		t.Fatalf("IP certificate refused: %v", err)
+	}
+	if len(ipReq.Domains) != 1 || ipReq.Domains[0] != "23.94.128.9" || ipReq.Profile != "shortlived" {
+		t.Fatalf("IP request = %+v, want shortlived profile", ipReq)
+	}
+	mixed, err := validateCertRequest(SiteCertRequest{
+		SiteID: "mix", Domains: []string{"Example.COM.", "2001:DB8::1"}, Email: "a@b",
+	})
+	if err != nil || mixed.Profile != "shortlived" ||
+		len(mixed.Domains) != 2 || mixed.Domains[0] != "example.com" || mixed.Domains[1] != "2001:db8::1" {
+		t.Fatalf("mixed request = %+v, %v", mixed, err)
+	}
 
 	cases := []struct {
 		name string
@@ -34,7 +54,8 @@ func TestValidateCertRequest(t *testing.T) {
 		code string
 	}{
 		{"no email", SiteCertRequest{SiteID: "blog", Domains: []string{"example.com"}}, codeACMEEmailRequired},
-		{"ip address", SiteCertRequest{SiteID: "blog", Domains: []string{"23.94.128.9"}, Email: "a@b"}, "tls_domain_required"},
+		{"no domains", SiteCertRequest{SiteID: "blog", Email: "a@b"}, codeCertDomainRequired},
+		{"bad ip", SiteCertRequest{SiteID: "blog", Domains: []string{"999.1.1.1"}, Email: "a@b"}, "args_invalid"},
 		{"bad directory", SiteCertRequest{SiteID: "blog", Domains: []string{"example.com"}, Email: "a@b", Directory: "ftp://x"}, "args_invalid"},
 		{"bad domain", SiteCertRequest{SiteID: "blog", Domains: []string{"not a host"}, Email: "a@b"}, "args_invalid"},
 	}
@@ -176,4 +197,23 @@ func selfSigned(t *testing.T, domain string) ([]byte, []byte) {
 		t.Fatal("empty test certificate")
 	}
 	return certPEM, keyPEM
+}
+
+func TestIPCertificateCSRHasNoCommonName(t *testing.T) {
+	csr, _, err := newIPCertificateCSR([]string{"23.94.128.9", "www.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if csr.Subject.CommonName != "" {
+		t.Fatalf("IP CSR common name = %q, want empty", csr.Subject.CommonName)
+	}
+	if len(csr.IPAddresses) != 1 || csr.IPAddresses[0].String() != "23.94.128.9" {
+		t.Fatalf("IP SANs = %v", csr.IPAddresses)
+	}
+	if len(csr.DNSNames) != 1 || csr.DNSNames[0] != "www.example.com" {
+		t.Fatalf("DNS SANs = %v", csr.DNSNames)
+	}
+	if err := csr.CheckSignature(); err != nil {
+		t.Fatalf("CSR signature: %v", err)
+	}
 }

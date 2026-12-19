@@ -75,7 +75,7 @@ func startAgentAPI(ctx context.Context, a *agentcore.Agent, db *store.DB,
 	// listener is up and never delays startup: the immediate one answers the
 	// panel's first read with whatever the last process managed to commit,
 	// and the loop wakes every five minutes without a configuration item.
-	go srv.ReconcileLoop(ctx, agentcore.SiteReconcileEvery)
+	go startAPIBackgroundLoops(ctx, srv)
 
 	var once sync.Once
 	stop := func() {
@@ -93,6 +93,11 @@ func startAgentAPI(ctx context.Context, a *agentcore.Agent, db *store.DB,
 		stop()
 	}()
 	return stop, localURL, nil
+}
+
+func startAPIBackgroundLoops(ctx context.Context, srv *agentcore.APIServer) {
+	go srv.ReconcileLoop(ctx, agentcore.SiteReconcileEvery)
+	go srv.CertificateRenewLoop(ctx, agentcore.CertificateRenewEvery)
 }
 
 // prepareAgentAPI applies the app-index defaults and resolves the token path

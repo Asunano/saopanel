@@ -30,7 +30,10 @@ const (
 	codeCertWriteFailed    = "cert_write_failed"
 )
 
-var certDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+var (
+	certDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	certNumericDots   = regexp.MustCompile(`^\d+(?:\.\d+)+$`)
+)
 
 // IssueCertificate obtains a certificate and installs it, or renews the
 // certificate at the same paths. The caller decides whether the site row is
@@ -50,9 +53,10 @@ func (m *SiteManager) IssueCertificate(ctx context.Context, req SiteCertRequest)
 	return m.installCertificate(ctx, req, res.Certificate, res.PrivateKey)
 }
 
-// validateCertRequest normalises and checks the public inputs. It refuses an
-// IP literal before any ACME call: HTTP-01 with an IP is not a certificate the
-// panel promises to issue.
+// validateCertRequest normalises and checks the public inputs. DNS names and
+// IPv4/IPv6 literals are both ACME identifiers now. A certificate containing an
+// IP uses Let's Encrypt's "shortlived" profile (about 160 hours), whose short
+// lifetime is why the agent renews it automatically before expiry.
 func validateCertRequest(req SiteCertRequest) (SiteCertRequest, error) {
 	req.SiteID = strings.TrimSpace(strings.ToLower(req.SiteID))
 	req.Email = strings.TrimSpace(req.Email)
@@ -80,17 +84,14 @@ func validateCertRequest(req SiteCertRequest) (SiteCertRequest, error) {
 	}
 	seen := map[string]bool{}
 	out := make([]string, 0, len(req.Domains))
+	hasIP := false
 	for _, raw := range req.Domains {
-		d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
-		if d == "" {
-			return req, &codedError{"args_invalid", "a certificate domain is empty"}
+		d, isIP, err := normalizeCertDomain(raw)
+		if err != nil {
+			return req, err
 		}
-		if net.ParseIP(d) != nil {
-			return req, &codedError{codeCertDomainRequired,
-				fmt.Sprintf("%s is an IP address; ACME certificates need a DNS name", d)}
-		}
-		if len(d) > 253 || !certDomainPattern.MatchString(d) {
-			return req, &codedError{"args_invalid", fmt.Sprintf("%q is not a hostname", d)}
+		if isIP {
+			hasIP = true
 		}
 		if seen[d] {
 			continue
@@ -99,7 +100,34 @@ func validateCertRequest(req SiteCertRequest) (SiteCertRequest, error) {
 		out = append(out, d)
 	}
 	req.Domains = out
+	if hasIP {
+		req.Profile = "shortlived"
+	} else {
+		req.Profile = ""
+	}
 	return req, nil
+}
+
+// normalizeCertDomain accepts a DNS name or an IPv4/IPv6 literal and returns
+// its canonical lowercase form plus whether it is an IP identifier.
+func normalizeCertDomain(raw string) (string, bool, error) {
+	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if d == "" {
+		return "", false, &codedError{"args_invalid", "a certificate domain is empty"}
+	}
+	if ip := net.ParseIP(d); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4.String(), true, nil
+		}
+		return ip.String(), true, nil
+	}
+	if certNumericDots.MatchString(d) {
+		return "", false, &codedError{"args_invalid", fmt.Sprintf("%q is not a valid IP address", d)}
+	}
+	if len(d) > 253 || !certDomainPattern.MatchString(d) {
+		return "", false, &codedError{"args_invalid", fmt.Sprintf("%q is not a hostname or IP address", d)}
+	}
+	return d, false, nil
 }
 
 func errorCode(err error) string {

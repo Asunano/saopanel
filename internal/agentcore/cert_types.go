@@ -12,6 +12,10 @@ type SiteCertRequest struct {
 	Domains   []string `json:"domains"`
 	Email     string   `json:"email"`
 	Directory string   `json:"directory,omitempty"`
+	// Profile is the ACME certificate profile. Let's Encrypt requires the
+	// short-lived "shortlived" profile for IP identifiers (about 160 hours),
+	// while DNS names keep the CA default profile.
+	Profile string `json:"profile,omitempty"`
 }
 
 // SiteCertResult is the public metadata of the certificate that is on disk.

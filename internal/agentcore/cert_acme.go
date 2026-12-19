@@ -8,6 +8,7 @@ package agentcore
 import (
 	"context"
 	"crypto"
+	"crypto/x509"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,10 +90,53 @@ func (m *SiteManager) obtainCertificate(ctx context.Context, req SiteCertRequest
 	// The context is carried by the HTTP client through lego's config only
 	// indirectly; the agent call is bounded by the transport timeout.
 	_ = ctx
-	return client.Certificate.Obtain(certificate.ObtainRequest{
-		Domains: req.Domains,
-		Bundle:  true,
+	var res *certificate.Resource
+	if certificateHasIP(req.Domains) {
+		res, err = obtainIPCertificate(client, req)
+	} else {
+		res, err = client.Certificate.Obtain(certificate.ObtainRequest{
+			Domains: req.Domains,
+			Bundle:  true,
+			Profile: req.Profile,
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := m.saveACMEAccountSettings(req.Email, req.Directory); err != nil {
+		return nil, fmt.Errorf("remember ACME account settings: %w", err)
+	}
+	return res, nil
+}
+
+// obtainIPCertificate builds the CSR explicitly because lego's Obtain puts the
+// first identifier in the CommonName, and Let's Encrypt rejects an IP literal
+// in CommonName (badCSR). The ACME identifier order still comes from the CSR's
+// SAN list, so DNS SANs and IP SANs are both carried, with an empty subject.
+func obtainIPCertificate(client *lego.Client, req SiteCertRequest) (*certificate.Resource, error) {
+	csr, key, err := newIPCertificateCSR(req.Domains)
+	if err != nil {
+		return nil, err
+	}
+	return client.Certificate.ObtainForCSR(certificate.ObtainForCSRRequest{
+		CSR: csr, PrivateKey: key, Bundle: true, Profile: req.Profile,
 	})
+}
+
+func newIPCertificateCSR(domains []string) (*x509.CertificateRequest, crypto.PrivateKey, error) {
+	key, err := certcrypto.GeneratePrivateKey(certcrypto.EC256)
+	if err != nil {
+		return nil, nil, fmt.Errorf("generate certificate key: %w", err)
+	}
+	raw, err := certcrypto.CreateCSR(key, certcrypto.CSROptions{Domain: "", SAN: domains})
+	if err != nil {
+		return nil, nil, fmt.Errorf("create certificate CSR: %w", err)
+	}
+	csr, err := x509.ParseCertificateRequest(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse certificate CSR: %w", err)
+	}
+	return csr, key, nil
 }
 
 // acmeUser loads or creates the account key. A new key on every issue would

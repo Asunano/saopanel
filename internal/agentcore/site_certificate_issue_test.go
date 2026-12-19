@@ -307,3 +307,34 @@ func TestAPISiteCertificateIssueMethodNotAllowed(t *testing.T) {
 		t.Fatalf("a rejected method changed the site: %+v", row)
 	}
 }
+
+func TestAPISiteCertificateIssueAcceptsIPDomain(t *testing.T) {
+	fx := newSiteCertIssueFixture(t)
+	body := tlsSiteBody()
+	body["id"] = "ip-site"
+	body["domains"] = []string{"106.52.84.51"}
+	if rec := fx.post(t, body, true, "idem-site-cert-issue-ip"); rec.Code != http.StatusCreated {
+		t.Fatalf("seed IP TLS site = %d (%s)", rec.Code, rec.Body)
+	}
+	fx.issuer.result = SiteCertResult{
+		OK: true, PrimaryDomain: "106.52.84.51", Domains: []string{"106.52.84.51"},
+		NotBefore: apiTestNow, NotAfter: apiTestNow.Add(160 * time.Hour),
+		Serial: "ip-serial", FingerprintSHA256: "ip-fp",
+	}
+	rec := fx.postIssue(t, "ip-site", map[string]any{"email": "ops@example.com"}, "idem-site-cert-issue-ip-1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("IP issue = %d (%s)", rec.Code, rec.Body)
+	}
+	if fx.issuer.calls != 1 || len(fx.issuer.req.Domains) != 1 ||
+		fx.issuer.req.Domains[0] != "106.52.84.51" {
+		t.Fatalf("issuer request = %+v", fx.issuer.req)
+	}
+	repo := siterepo.New(fx.db.SQL(), "n_test", fx.s.now)
+	cert, err := repo.GetCertificate(context.Background(), "ip-site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert.Serial != "ip-serial" || len(cert.Domains) != 1 || cert.Domains[0] != "106.52.84.51" {
+		t.Fatalf("IP certificate row = %+v", cert)
+	}
+}

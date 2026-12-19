@@ -120,7 +120,7 @@ func (r *Runner) siteApplyTool() tool.Tool {
 func (r *Runner) siteCertTool() tool.Tool {
 	return tool.Tool{
 		Name: "site.cert.issue", Title: "申请站点证书", Risk: tool.RiskWrite,
-		Desc: "为站点已绑定的域名申请/续期证书并 reload（POST /v1/sites/{id}/certificates）。域名取自站点记录。",
+		Desc: "为站点已绑定的域名或 IP 申请/续期证书并 reload（POST /v1/sites/{id}/certificates）。名称取自站点记录；IP 证书使用 ACME shortlived（约 6 天），节点会自动在到期前续期。",
 		Schema: json.RawMessage(`{"type":"object","required":["id","email"],"properties":{
 				"id":{"type":"string"},"email":{"type":"string","description":"ACME 账户邮箱"},
 				"directory":{"type":"string","description":"ACME directory，测试 CA 才需要"}}`),

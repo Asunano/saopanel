@@ -83,7 +83,7 @@ const statusColor = computed(() => {
 })
 
 const facts = computed(() => [
-  { label: '域名', value: cert.value?.domains.join(' ') || props.site.domains.join(' ') || '—' },
+  { label: '域名 / IP', value: cert.value?.domains.join(' ') || props.site.domains.join(' ') || '—' },
   { label: '状态', value: statusLabel.value },
   { label: '生效', value: formatDate(cert.value?.not_before) },
   { label: '到期', value: formatDate(cert.value?.not_after) },
@@ -270,6 +270,9 @@ onMounted(load)
           保存设置
         </UiButton>
         <span class="hint">设置变更会生成新配置版本；续期不会。</span>
+        <p class="hint">
+          IP 证书使用 ACME shortlived（有效期约 6 天 / 160 小时），节点会在到期前自动续期；域名证书按 30 天窗口自动续期。
+        </p>
       </div>
     </div>
   </div>
