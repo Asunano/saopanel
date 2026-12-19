@@ -290,7 +290,7 @@ func TestApplyRejectsARootOutsideTheWebRoot(t *testing.T) {
 // TestApplyRejectsABadID: the id becomes a filename, so it is a closed set.
 func TestApplyRejectsABadID(t *testing.T) {
 	m, _, _ := newTestSite(t)
-	for _, id := range []string{"", "../etc", "Blog", "a/b", strings.Repeat("x", 33)} {
+	for _, id := range []string{"", "../etc", "Blog", "a/b", "bad_id", strings.Repeat("x", 254)} {
 		res := m.Apply(context.Background(), SiteApplyRequest{ID: id, Conf: "server { listen 80; }\n"})
 		if res.Code != "args_invalid" {
 			t.Fatalf("id %q: %+v", id, res)

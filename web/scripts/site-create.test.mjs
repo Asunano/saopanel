@@ -193,24 +193,28 @@ test('optional database creation follows the real server API and never hides fai
   assert.match(fields, /默认分类/)
 })
 
-test('site id is derived from the first domain and stays unique', async () => {
+test('site id is the primary domain with dots preserved and stays unique', async () => {
   const form = await loadSiteForm()
-  assert.equal(form.slugifySiteId('WWW.Example.com'), 'www-example-com')
+  assert.equal(form.slugifySiteId('WWW.Example.com'), 'www.example.com')
+  assert.equal(form.slugifySiteId('106.52.84.51'), '106.52.84.51')
+  assert.equal(form.slugifySiteId('Example.com.'), 'example.com')
   assert.equal(form.slugifySiteId('博客'), 'site')
   assert.equal(
-    form.nextSiteId('www.example.com', new Set(['www-example-com'])),
-    'www-example-com-2',
+    form.nextSiteId('www.example.com', new Set(['www.example.com'])),
+    'www.example.com-2',
   )
   assert.equal(
     form.nextSiteId(
       'www.example.com',
-      new Set(['www-example-com', 'www-example-com-2']),
+      new Set(['www.example.com', 'www.example.com-2']),
     ),
-    'www-example-com-3',
+    'www.example.com-3',
   )
-  const long = 'a'.repeat(40)
-  const candidate = form.nextSiteId(long, new Set([form.slugifySiteId(long)]))
-  assert.equal(candidate.length, 32)
+  const long =
+    'a'.repeat(63) + '.' + 'b'.repeat(63) + '.' + 'c'.repeat(63) + '.' + 'd'.repeat(61)
+  assert.equal(long.length, 253)
+  const candidate = form.nextSiteId(long, new Set([long]))
+  assert.equal(candidate.length, 253)
   assert.match(candidate, /-2$/)
 })
 
@@ -220,7 +224,40 @@ test('domains are parsed consistently with the payload', async () => {
     form.parseDomains('Example.com,\nwww.example.com. example.com'),
     ['example.com', 'www.example.com'],
   )
+  assert.deepEqual(form.parseDomains('106.52.84.51'), ['106.52.84.51'])
   assert.deepEqual(form.parseDomains('  '), [])
+  assert.deepEqual(
+    form.validateSiteForm(
+      {
+        id: '106.52.84.51',
+        name: '',
+        domainsText: '106.52.84.51',
+        runtime: 'proxy',
+        root: '',
+        phpVersion: '8.3',
+        upstream: 'https://ai-one.losn.cc/',
+        templateVersion: '2',
+      },
+      { webRoot: '/opt/saopanel/www' },
+    ),
+    {},
+  )
+  assert.match(
+    form.validateSiteForm(
+      {
+        id: 'bad',
+        name: '',
+        domainsText: '999.1.1.1',
+        runtime: 'static',
+        root: '',
+        phpVersion: '8.3',
+        upstream: '',
+        templateVersion: '2',
+      },
+      { webRoot: '/opt/saopanel/www' },
+    ).domains,
+    /不是有效域名或 IP 地址/,
+  )
 })
 
 test('validation targets the visible fields and conditional runtime inputs', async () => {
@@ -243,11 +280,39 @@ test('validation targets the visible fields and conditional runtime inputs', asy
   )
   assert.match(
     form.validateSiteForm(
-      { ...base, runtime: 'proxy', upstream: 'http://127.0.0.1:9000' },
+      { ...base, runtime: 'proxy', upstream: 'ftp://127.0.0.1:9000' },
       { webRoot: '/www' },
     ).upstream,
     /host:port/,
   )
+  for (const upstream of [
+    'http://127.0.0.1:9000',
+    'https://ai-one.losn.cc/',
+    'https://example.com:8443/base/',
+    '127.0.0.1:9000',
+    'unix:/run/app.sock',
+  ]) {
+    assert.equal(
+      form.validateSiteForm({ ...base, runtime: 'proxy', upstream }, { webRoot: '/www' })
+        .upstream,
+      undefined,
+      `upstream ${upstream} should be accepted`,
+    )
+  }
+  for (const upstream of [
+    'https://example.com/?q=1',
+    'https://example.com/#frag',
+    'http://user@example.com/',
+    'https://example.com/a;b',
+    '127.0.0.1:99999',
+  ]) {
+    assert.match(
+      form.validateSiteForm({ ...base, runtime: 'proxy', upstream }, { webRoot: '/www' })
+        .upstream,
+      /http:\/\/|host:port/,
+      `upstream ${upstream} should be rejected`,
+    )
+  }
   assert.match(
     form.validateSiteForm({ ...base, root: '/etc/blog' }, { webRoot: '/www' }).root,
     /必须位于 \/www 下/,

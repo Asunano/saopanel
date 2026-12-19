@@ -109,15 +109,15 @@ func TestSiteCreateSendsIfNoneMatchPrecondition(t *testing.T) {
 }
 
 func TestSiteIDDerivation(t *testing.T) {
-	long := strings.Repeat("a", 40)
+	long := ("a" + strings.Repeat("b", 62) + ".") + ("c" + strings.Repeat("d", 62) + ".") + ("e" + strings.Repeat("f", 62) + ".") + strings.Repeat("g", 59)
 	cases := []struct{ name, domain, want string }{
-		{"dots become hyphens", "saopanel.losn.cc", "saopanel-losn-cc"},
-		{"case folds", "Saopanel.LOSN.cc", "saopanel-losn-cc"},
-		{"runs collapse", "a..__--b.example.com", "a-b-example-com"},
-		{"edges trim", "  .example.com.  ", "example-com"},
-		{"digits survive", "web01.example.com", "web01-example-com"},
-		{"long truncates", long, strings.Repeat("a", 32)},
-		{"truncation drops a trailing hyphen", strings.Repeat("a", 31) + "-example.com", strings.Repeat("a", 31)},
+		{"domain kept with dots", "saopanel.losn.cc", "saopanel.losn.cc"},
+		{"case folds", "Saopanel.LOSN.cc", "saopanel.losn.cc"},
+		{"ipv4 kept", "106.52.84.51", "106.52.84.51"},
+		{"trailing dot trims", "  Example.COM.  ", "example.com"},
+		{"digits survive", "web01.example.com", "web01.example.com"},
+		{"long valid domain kept", long, long},
+		{"underscore is invalid", "a__b.example.com", ""},
 		{"no ascii left", "例子.中国", ""},
 		{"empty domain", "", ""},
 		{"punctuation only", "...", ""},
@@ -137,24 +137,29 @@ func TestSiteIDArgDerivesOrExplains(t *testing.T) {
 	if _, err := ts.invoke(t, "site.create", `{"domains":["saopanel.losn.cc"]}`); err != nil {
 		t.Fatal(err)
 	}
-	if body := string(l.last().body); !strings.Contains(body, `"id":"saopanel-losn-cc"`) {
+	if body := string(l.last().body); !strings.Contains(body, `"id":"saopanel.losn.cc"`) {
 		t.Fatalf("create body did not carry the derived id: %s", body)
 	}
 	// Preview derives it too: the agent requires an id there as well.
 	if _, err := ts.invoke(t, "site.preview", `{"domains":["Blog.Example.com"]}`); err != nil {
 		t.Fatal(err)
 	}
-	if body := string(l.last().body); !strings.Contains(body, `"id":"blog-example-com"`) {
+	if body := string(l.last().body); !strings.Contains(body, `"id":"blog.example.com"`) {
 		t.Fatalf("preview body did not carry the derived id: %s", body)
 	}
 
-	// An explicit id that is really a domain is refused before the node sees it,
-	// and the refusal names the slug to use instead.
+	// An explicit domain id is the normal shape now.
+	if _, err := ts.invoke(t, "site.create", `{"id":"saopanel.losn.cc","domains":["saopanel.losn.cc"]}`); err != nil {
+		t.Fatalf("explicit domain id = %v", err)
+	}
+
+	// An invalid explicit id is refused before the node sees it, and the refusal
+	// names the id derived from the domain.
 	before := len(l.calls)
-	_, err := ts.invoke(t, "site.create", `{"id":"saopanel.losn.cc","domains":["saopanel.losn.cc"]}`)
-	want := `args_invalid: id must be 1-32 lowercase letters, digits or hyphens; omit it to derive "saopanel-losn-cc" from the domain`
+	_, err := ts.invoke(t, "site.create", `{"id":"bad id","domains":["saopanel.losn.cc"]}`)
+	want := `args_invalid: id must be a lowercase domain or name (letters, digits, dots or hyphens, max 253); omit it to derive "saopanel.losn.cc" from the domain`
 	if err == nil || err.Error() != want {
-		t.Fatalf("explicit domain id = %v, want %q", err, want)
+		t.Fatalf("invalid explicit id = %v, want %q", err, want)
 	}
 	if len(l.calls) != before {
 		t.Fatal("an invalid id still called the node")
@@ -253,11 +258,11 @@ func assertSiteGetReads(t *testing.T, l *fakeLink, ts toolset) {
 		t.Fatalf("get answer = %#v", v)
 	}
 
-	// A domain is not a site id: the read is refused before the node sees it.
+	// A malformed id is refused before the node sees it.
 	before := len(l.calls)
-	if _, err := ts.invoke(t, "site.get", `{"id":"b.example.com"}`); err == nil ||
-		!strings.Contains(err.Error(), "id must be 1-32 lowercase letters, digits or hyphens") {
-		t.Fatalf("domain id = %v", err)
+	if _, err := ts.invoke(t, "site.get", `{"id":"bad id"}`); err == nil ||
+		!strings.Contains(err.Error(), "id must be a lowercase domain or name") {
+		t.Fatalf("invalid id = %v", err)
 	}
 	if len(l.calls) != before {
 		t.Fatal("an invalid get id still called the node")
@@ -269,8 +274,10 @@ func assertSiteGetReads(t *testing.T, l *fakeLink, ts toolset) {
 // approval card. The agent's id pattern is `^[a-z0-9][a-z0-9-]{0,31}$`
 // (internal/site/model.go): the first character must be a letter or a digit.
 func TestSiteIDMatchesTheAgentContract(t *testing.T) {
-	ok := []string{"shop", "s", "0", "web-01", "shop-", "a" + strings.Repeat("b", 31)}
-	bad := []string{"-shop", "-", "--", "a" + strings.Repeat("b", 32), "sh op", "shop_x"}
+	ok := []string{"shop", "s", "0", "web-01", "shop.example.com", "106.52.84.51",
+		"www.baidu.com", "a" + strings.Repeat("b", 31)}
+	bad := []string{"-shop", "-", "--", "a" + strings.Repeat("b", 253), "sh op",
+		"shop_x", "shop-", "999.1.1.1", "a..b"}
 	for _, id := range ok {
 		if _, err := siteID(id); err != nil {
 			t.Errorf("siteID(%q) = %v, want it accepted", id, err)

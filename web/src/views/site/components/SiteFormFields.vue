@@ -91,11 +91,11 @@ function onIdInput(value: string) {
           :model-value="model.domainsText"
           :error="!!errors.domains"
           :auto-size="{ minRows: 3, maxRows: 6 }"
-          placeholder="example.com&#10;www.example.com"
+          placeholder="example.com 或 106.52.84.51&#10;www.example.com"
           :aria-invalid="!!errors.domains"
           @update:model-value="update('domainsText', $event)"
         />
-        <span class="hint">每行一个域名；第一个作为主域名。支持逗号或空格分隔。</span>
+        <span class="hint">每行一个域名或 IPv4 地址；第一个作为主域名。支持逗号或空格分隔。</span>
         <span v-if="errors.domains" class="field-error">{{ errors.domains }}</span>
       </span>
     </div>
@@ -191,11 +191,11 @@ function onIdInput(value: string) {
           :id="fieldId('upstream')"
           :model-value="model.upstream"
           :error="!!errors.upstream"
-          placeholder="127.0.0.1:9000 或 unix:/run/app.sock"
+          placeholder="https://example.com/、127.0.0.1:9000 或 unix:/run/app.sock"
           :aria-invalid="!!errors.upstream"
           @update:model-value="update('upstream', $event)"
         />
-        <span class="hint">只接受 host:port 或 unix:/path；是否响应可在创建后探测。</span>
+        <span class="hint">支持 http:// 或 https:// 地址（可带路径），也可填 host:port 或 unix:/path；是否响应可在创建后探测。</span>
         <span v-if="errors.upstream" class="field-error">{{ errors.upstream }}</span>
       </span>
     </div>
@@ -236,7 +236,7 @@ function onIdInput(value: string) {
                   :aria-invalid="!!errors.id"
                   @update:model-value="onIdInput"
                 />
-                <span class="hint">作为配置文件名；编辑已有站点时不可修改。</span>
+                <span class="hint">默认与主域名一致（如 www.baidu.com 或 106.52.84.51）；作为配置文件名，编辑已有站点时不可修改。</span>
                 <span v-if="errors.id" class="field-error">{{ errors.id }}</span>
               </span>
             </div>

@@ -60,13 +60,13 @@ type siteCertArgs struct {
 }
 
 const siteSchema = `{"type":"object","required":["domains"],"properties":{
-	"id":{"type":"string","description":"站点 slug，1–32 位小写字母/数字/连字符；省略时由主域名派生（点替换为连字符）"},
+	"id":{"type":"string","description":"站点标识，默认由主域名原样派生（如 www.baidu.com、106.52.84.51）；小写字母/数字/点/连字符，最长 253"},
 	"name":{"type":"string"},
 	"domains":{"type":"array","items":{"type":"string"},"description":"主域名在第一位"},
 	"root":{"type":"string","description":"站点根目录，省略时用节点默认 web 根"},
 	"runtime":{"type":"string","enum":["static","php","proxy"],"description":"static 静态、php PHP、proxy 反向代理"},
 	"php_version":{"type":"string","description":"PHP 版本，如 8.2；runtime=php 时使用"},
-	"upstream":{"type":"string","description":"上游地址，如 127.0.0.1:3000；runtime=proxy 时使用"},
+	"upstream":{"type":"string","description":"上游地址，如 127.0.0.1:3000、https://example.com/ 或 unix:/path；runtime=proxy 时使用"},
 	"category":{"type":"string"},
 	"tls":{"type":"boolean"},
 	"force_https":{"type":"boolean"},
@@ -82,7 +82,7 @@ const siteListSchema = `{"type":"object","properties":{
 }}`
 
 const siteGetSchema = `{"type":"object","required":["id"],"properties":{
-	"id":{"type":"string","description":"站点 slug（1–32 位小写字母/数字/连字符），不是域名；如 shop"}
+	"id":{"type":"string","description":"站点标识（如 www.baidu.com、106.52.84.51 或 shop），小写字母/数字/点/连字符，最长 253"}
 }}`
 
 func (r *Runner) siteTools() []tool.Tool {
@@ -168,7 +168,7 @@ type siteListPage struct {
 func (r *Runner) siteGetTool() tool.Tool {
 	return tool.Tool{
 		Name: "site.get", Title: "读取站点", Risk: tool.RiskRead, Idempotent: true,
-		Desc: "读取单个站点的完整记录（GET /v1/sites/{id}）。id 是站点 slug（如 shop），不是域名；" +
+		Desc: "读取单个站点的完整记录（GET /v1/sites/{id}）。id 是站点标识（通常就是域名，如 www.baidu.com 或 106.52.84.51）；" +
 			"未知 id 返回 site_not_found。",
 		Schema: json.RawMessage(siteGetSchema),
 		Call: r.run("site", "site.get", func(ctx context.Context, raw json.RawMessage) (any, error) {

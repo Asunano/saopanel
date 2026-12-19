@@ -162,9 +162,10 @@ func TestPHPV2UsesTheUnixSocketAndChallenge(t *testing.T) {
 	}
 }
 
-// TestProxyV2CarriesBothUpstreamForms: a TCP upstream and a unix upstream
-// both get the URL form nginx expects, and both shapes carry the challenge.
-func TestProxyV2CarriesBothUpstreamForms(t *testing.T) {
+// TestProxyV2CarriesAllUpstreamForms: TCP, unix and full http(s) URL
+// upstreams all get the proxy_pass form nginx expects, and every shape carries
+// the challenge. An https upstream also enables SNI.
+func TestProxyV2CarriesAllUpstreamForms(t *testing.T) {
 	tpl, err := Lookup(TemplateProxy, 2)
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
@@ -172,9 +173,12 @@ func TestProxyV2CarriesBothUpstreamForms(t *testing.T) {
 	cases := []struct {
 		upstream string
 		want     string
+		wantSSL  bool
 	}{
-		{"127.0.0.1:9000", "proxy_pass http://127.0.0.1:9000;"},
-		{"unix:/run/app.sock", "proxy_pass http://unix:/run/app.sock:/;"},
+		{"127.0.0.1:9000", "proxy_pass http://127.0.0.1:9000;", false},
+		{"unix:/run/app.sock", "proxy_pass http://unix:/run/app.sock:/;", false},
+		{"https://ai-one.losn.cc/", "proxy_pass https://ai-one.losn.cc/;", true},
+		{"https://example.com:8443/base/", "proxy_pass https://example.com:8443/base/;", true},
 	}
 	for _, c := range cases {
 		t.Run(c.upstream, func(t *testing.T) {
@@ -186,6 +190,16 @@ func TestProxyV2CarriesBothUpstreamForms(t *testing.T) {
 			}
 			if !strings.Contains(conf, c.want) {
 				t.Fatalf("the configuration is missing %q:\n%s", c.want, conf)
+			}
+			if got := strings.Contains(conf, "proxy_ssl_server_name on;"); got != c.wantSSL {
+				t.Fatalf("proxy_ssl_server_name present=%v, want %v:\n%s", got, c.wantSSL, conf)
+			}
+			wantHost := "proxy_set_header Host $host;"
+			if strings.HasPrefix(c.upstream, "http://") || strings.HasPrefix(c.upstream, "https://") {
+				wantHost = "proxy_set_header Host $proxy_host;"
+			}
+			if !strings.Contains(conf, wantHost) {
+				t.Fatalf("configuration is missing %q:\n%s", wantHost, conf)
 			}
 			if !strings.Contains(conf, "location ^~ /.well-known/acme-challenge/") {
 				t.Fatalf("the proxy site has no challenge location:\n%s", conf)

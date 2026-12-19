@@ -215,7 +215,8 @@ func renderPHPV2(d TemplateData) (string, error) {
 	return b.String(), nil
 }
 
-func v2ProxyBody(b *strings.Builder, d TemplateData, target string, tls bool) {
+func v2ProxyBody(b *strings.Builder, d TemplateData, target, hostHeader string, tls bool) {
+	ssl := proxySSLConfig(target)
 	v2Logs(b, d)
 	if !tls {
 		v2Challenge(b, d)
@@ -225,9 +226,9 @@ func v2ProxyBody(b *strings.Builder, d TemplateData, target string, tls bool) {
 	} else {
 		fmt.Fprintf(b, `    location / {
         proxy_pass %s;
-        proxy_http_version 1.1;
+        proxy_http_version 1.1;%s
 
-        proxy_set_header Host $host;
+        %s
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -239,7 +240,7 @@ func v2ProxyBody(b *strings.Builder, d TemplateData, target string, tls bool) {
         proxy_send_timeout 300s;
     }
 
-`, target)
+`, target, ssl, hostHeader)
 	}
 	v2Dotfiles(b)
 }
@@ -253,14 +254,15 @@ func renderProxyV2(d TemplateData) (string, error) {
 		return "", err
 	}
 	target := proxyTarget(upstream)
+	hostHeader := proxyHostHeader(upstream)
 	var b strings.Builder
 	v2Header(&b, d)
 	v2HTTPStart(&b, d)
-	v2ProxyBody(&b, d, target, false)
+	v2ProxyBody(&b, d, target, hostHeader, false)
 	if d.TLS {
 		b.WriteByte('\n')
 		v2TLSStart(&b, d)
-		v2ProxyBody(&b, d, target, true)
+		v2ProxyBody(&b, d, target, hostHeader, true)
 	}
 	return b.String(), nil
 }

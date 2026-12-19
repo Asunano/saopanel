@@ -49,13 +49,16 @@ export function withRuntime(form: SiteFormState, runtime: SiteRuntime): SiteForm
   }
 }
 
-const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/
+const MAX_SITE_ID_LEN = 253
 const DOMAIN_PATTERN =
   /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
 const ROOT_PATTERN = /^\/[A-Za-z0-9._/-]*$/
 const PHP_VERSION_PATTERN = /^\d+\.\d+$/
-const UPSTREAM_HOST_PORT_PATTERN = /^[A-Za-z0-9._-]+:\d{1,5}$/
+const UPSTREAM_HOST_PORT_PATTERN = /^[A-Za-z0-9._-]+:(\d{1,5})$/
 const UPSTREAM_UNIX_PATTERN = /^unix:\/[A-Za-z0-9._/-]+$/
+const UPSTREAM_URL_PATTERN =
+  /^(https?):\/\/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?(\/[A-Za-z0-9._~%/:@-]*)?$/i
 const DATABASE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export const DEFAULT_SITE_CATEGORY = '默认分类'
@@ -96,14 +99,30 @@ export function parseDomains(text: string): string[] {
   return [...new Set(domains)]
 }
 
-export function slugifySiteId(value: string): string {
+/**
+ * siteIdFromDomain turns the first domain into the default site id: the domain
+ * itself, lowercase and without a trailing dot. Dots are kept
+ * (www.baidu.com, 106.52.84.51), never replaced by hyphens. A non-domain
+ * source (for example the display name) falls back to a href-safe slug.
+ */
+export function siteIdFromDomain(value: string): string {
+  const domain = value.toLowerCase().trim().replace(/\.+$/, '')
+  if (isValidDomainOrIP(domain)) return domain
   const slug = value
     .toLowerCase()
     .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 32)
+    .replace(/[^a-z0-9.-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^\.+|\.+$/g, '')
     .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_SITE_ID_LEN)
+    .replace(/[-.]+$/g, '')
   return slug || 'site'
+}
+
+/** Kept as the form module's historical name; it now preserves domain dots. */
+export function slugifySiteId(value: string): string {
+  return siteIdFromDomain(value)
 }
 
 /** A legal MySQL/PostgreSQL catalog name derived from the site id. */
@@ -127,18 +146,57 @@ export function databaseNameProblem(name: string, maxLength = 64): string {
 }
 
 export function nextSiteId(source: string, taken: ReadonlySet<string>): string {
-  const base = slugifySiteId(source)
+  const base = siteIdFromDomain(source)
   if (!taken.has(base)) return base
   for (let n = 2; ; n += 1) {
     const suffix = `-${n}`
-    const head = base.slice(0, Math.max(1, 32 - suffix.length)).replace(/-+$/g, '') || 'site'
-    const candidate = `${head}${suffix}`.slice(0, 32)
+    const head =
+      base.slice(0, Math.max(1, MAX_SITE_ID_LEN - suffix.length)).replace(/[-.]+$/g, '') ||
+      'site'
+    const candidate = `${head}${suffix}`.slice(0, MAX_SITE_ID_LEN)
     if (!taken.has(candidate)) return candidate
   }
 }
 
 export function defaultRoot(webRoot: string, id: string): string {
   return `${webRoot.replace(/\/+$/, '')}/${id || 'site'}`
+}
+
+function validPort(port: string | undefined): boolean {
+  if (!port) return true
+  const n = Number(port)
+  return Number.isInteger(n) && n >= 1 && n <= 65535
+}
+
+/**
+ * isValidUpstream mirrors the agent's NormalizeUpstream: host:port, unix:/path
+ * or a full http(s)://host[:port][/path] URL. A full URL lets a proxy site
+ * forward to an external website (for example https://ai-one.losn.cc/); query
+ * strings, fragments and userinfo are refused on both sides.
+ */
+export function isValidUpstream(raw: string): boolean {
+  const value = raw.trim()
+  if (!value || value.length > 2048) return false
+  const hostPort = UPSTREAM_HOST_PORT_PATTERN.exec(value)
+  if (hostPort) return validPort(hostPort[1])
+  if (UPSTREAM_UNIX_PATTERN.test(value)) return true
+  const url = UPSTREAM_URL_PATTERN.exec(value)
+  if (!url) return false
+  return validPort(url[3])
+}
+
+function isValidDomainOrIP(value: string): boolean {
+  const ip = IPV4_PATTERN.exec(value)
+  if (ip) {
+    return ip.slice(1).every((part) => {
+      const n = Number(part)
+      return n >= 0 && n <= 255 && String(n) === part
+    })
+  }
+  // A dotted-numeric string that is not a valid IPv4 is an address typo, not a
+  // hostname (999.1.1.1 / 1.2.3.4.5 must not slip through as a DNS name).
+  if (/^\d+(?:\.\d+)+$/.test(value)) return false
+  return DOMAIN_PATTERN.test(value)
 }
 
 export function validateSiteForm(
@@ -148,7 +206,9 @@ export function validateSiteForm(
   const errors: SiteFormErrors = {}
   const id = form.id.trim()
   if (!id) errors.id = '站点标识不能为空'
-  else if (!ID_PATTERN.test(id)) errors.id = '使用 1-32 位小写字母、数字或连字符'
+  else if (id.length > MAX_SITE_ID_LEN || !isValidDomainOrIP(id)) {
+    errors.id = '使用网站域名或名称（小写字母、数字、点或连字符，最长 253 位）'
+  }
 
   const domains = parseDomains(form.domainsText)
   if (!domains.length) {
@@ -156,8 +216,10 @@ export function validateSiteForm(
   } else if (domains.length > 16) {
     errors.domains = '每个站点最多 16 个域名'
   } else {
-    const invalid = domains.find((domain) => domain.length > 253 || !DOMAIN_PATTERN.test(domain))
-    if (invalid) errors.domains = `${invalid} 不是有效域名（仅支持 ASCII）`
+    const invalid = domains.find(
+      (domain) => domain.length > 253 || !isValidDomainOrIP(domain),
+    )
+    if (invalid) errors.domains = `${invalid} 不是有效域名或 IP 地址（仅支持 ASCII）`
   }
 
   if (form.runtime === 'php' && !PHP_VERSION_PATTERN.test(form.phpVersion.trim())) {
@@ -167,11 +229,8 @@ export function validateSiteForm(
   if (form.runtime === 'proxy') {
     const upstream = form.upstream.trim()
     if (!upstream) errors.upstream = '反向代理需要上游地址'
-    else if (
-      !UPSTREAM_HOST_PORT_PATTERN.test(upstream) &&
-      !UPSTREAM_UNIX_PATTERN.test(upstream)
-    ) {
-      errors.upstream = '只接受 host:port 或 unix:/path'
+    else if (!isValidUpstream(upstream)) {
+      errors.upstream = '只接受 http:// 或 https:// 地址、host:port 或 unix:/path'
     }
   }
 

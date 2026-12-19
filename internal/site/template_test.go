@@ -202,37 +202,6 @@ func TestProxyTemplateCarriesTheUnixUpstream(t *testing.T) {
 	}
 }
 
-// TestUpstreamAcceptsOnlyTwoShapes: an upstream is host:port or unix:/path.
-// Nothing else, and in particular nothing that a semicolon could end.
-func TestUpstreamAcceptsOnlyTwoShapes(t *testing.T) {
-	cases := []struct {
-		in   string
-		ok   bool
-		note string
-	}{
-		{"127.0.0.1:9000", true, "a tcp upstream"},
-		{"backend.internal:8080", true, "a named host"},
-		{"unix:/run/app.sock", true, "a unix socket"},
-		{"127.0.0.1", false, "no port"},
-		{"127.0.0.1:9000; deny all;", false, "an injected directive"},
-		{"127.0.0.1:9000 # comment", false, "a trailing comment"},
-		{"unix:relative.sock", false, "a relative socket path"},
-		{"", false, "empty"},
-		{"http://example.com", false, "a url"},
-	}
-	for _, c := range cases {
-		t.Run(c.note, func(t *testing.T) {
-			_, err := NormalizeUpstream(c.in)
-			if c.ok && err != nil {
-				t.Fatalf("%q was refused: %v", c.in, err)
-			}
-			if !c.ok && err == nil {
-				t.Fatalf("%q was accepted", c.in)
-			}
-		})
-	}
-}
-
 // TestUpstreamInjectionNeverReachesTheFile: a refused upstream is not
 // rendered with the bad part stripped - it is not rendered at all.
 func TestUpstreamInjectionNeverReachesTheFile(t *testing.T) {

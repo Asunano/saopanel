@@ -52,8 +52,9 @@ type Site struct {
 	// PHPVersion is the PHP a php site runs. The runtime itself is
 	// installed in S4; S2 renders the configuration that talks to it.
 	PHPVersion string `json:"php_version,omitempty"`
-	// Upstream is the address a proxy site forwards to: host:port or
-	// unix:/path. Nothing else is accepted.
+	// Upstream is the address a proxy site forwards to: host:port, unix:/path,
+	// or an http(s)://host[:port][/path] URL. Query strings, fragments and
+	// userinfo are refused.
 	Upstream string `json:"upstream,omitempty"`
 	// TLS says the site has a certificate and renders the HTTPS server
 	// block. The certificate bytes live outside the row; this flag only says
@@ -106,7 +107,6 @@ var (
 )
 
 var (
-	idPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	rootPattern   = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
 )
@@ -152,8 +152,9 @@ func Normalize(s Site, webRoot string) (Site, error) {
 	if s.ID == "" {
 		return Site{}, invalid("id_required", "id is required")
 	}
-	if !idPattern.MatchString(s.ID) {
-		return Site{}, invalid("id_invalid", "id must be 1-32 lowercase letters, digits or hyphens")
+	if !ValidSiteID(s.ID) {
+		return Site{}, invalid("id_invalid",
+			"id must be a lowercase domain or name (letters, digits, dots or hyphens, max 253)")
 	}
 	if s.Name == "" {
 		s.Name = s.ID
@@ -257,8 +258,9 @@ func normalizeDomains(in []string) ([]string, error) {
 		if d == "" {
 			return nil, invalid("domain_invalid", "a domain is empty")
 		}
-		if len(d) > 253 || !domainPattern.MatchString(d) {
-			return nil, invalid("domain_invalid", fmt.Sprintf("%q is not a hostname (ASCII only in S1)", d))
+		if len(d) > 253 || !validDomainOrIP(d) {
+			return nil, invalid("domain_invalid",
+				fmt.Sprintf("%q is not a hostname or IPv4 address (ASCII only)", d))
 		}
 		if seen[d] {
 			continue

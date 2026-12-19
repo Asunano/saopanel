@@ -8,9 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	sitemodel "saopanel/internal/site"
 )
 
 // checkSiteShape rejects what the agent would reject, so a bad form never shows
@@ -36,33 +37,27 @@ func checkSiteShape(f siteFields) error {
 	return nil
 }
 
-// siteIDMaxLen is the agent's id ceiling (internal/site/model.go).
-const siteIDMaxLen = 32
-
-// siteIDPattern is the agent's id contract: a lowercase slug, never a domain.
-// It is the same rule as internal/site/model.go (`^[a-z0-9][a-z0-9-]{0,31}$`):
-// the first character must be a letter or a digit, so an id like "-shop" is
-// refused here instead of burning a human approval on a call the agent would
-// reject with id_invalid. The two sides must not drift apart again.
-var siteIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+// siteIDMaxLen is the agent's id ceiling (internal/site.MaxSiteIDLen).
+const siteIDMaxLen = sitemodel.MaxSiteIDLen
 
 // siteID validates one explicit site id argument. The agent lowercases before
-// it validates, so doing the same here rejects only what the agent would reject.
+// it validates, so doing the same here rejects only what the agent would
+// reject. The rule is the agent's own ValidSiteID: a domain/IP or single label,
+// dots preserved (106.52.84.51, www.baidu.com), never a hyphenated slug.
 func siteID(v string) (string, error) {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if v == "" {
 		return "", fmt.Errorf("args_invalid: id is required")
 	}
-	if !siteIDPattern.MatchString(v) {
-		return "", fmt.Errorf("args_invalid: id must be 1-32 lowercase letters, digits or hyphens")
+	if !sitemodel.ValidSiteID(v) {
+		return "", fmt.Errorf("args_invalid: id must be a lowercase domain or name (letters, digits, dots or hyphens, max %d)", siteIDMaxLen)
 	}
 	return v, nil
 }
 
 // siteIDArg resolves the id of a preview/create call. An explicit id is
-// validated (and the refusal names the slug the domain would have produced); an
-// omitted one is derived from the primary domain, so the schema's "omit it"
-// promise is true instead of a guaranteed id_required from the agent.
+// validated; an omitted one is derived from the primary domain, so the schema's
+// "omit it" promise is true instead of a guaranteed id_required from the agent.
 func siteIDArg(explicit string, domains []string) (string, error) {
 	if strings.TrimSpace(explicit) != "" {
 		id, err := siteID(explicit)
@@ -80,34 +75,20 @@ func siteIDArg(explicit string, domains []string) (string, error) {
 	id := deriveSiteID(domain)
 	if id == "" {
 		return "", fmt.Errorf("args_invalid: cannot derive a site id from domain %q; "+
-			"pass id explicitly (1-32 lowercase letters, digits or hyphens)", domain)
+			"pass id explicitly (a lowercase domain or name, max %d)", domain, siteIDMaxLen)
 	}
 	return id, nil
 }
 
-// deriveSiteID turns a domain into the slug the agent accepts: lowercase, every
-// rune outside [a-z0-9] becomes '-', runs collapse, the ends are trimmed and the
-// result is cut to siteIDMaxLen. An empty answer means the domain cannot name a
-// site and the caller must pass an id.
+// deriveSiteID turns a domain into the site id the agent accepts: the domain
+// itself, lowercase, with a trailing dot removed. Dots stay in place so
+// www.baidu.com becomes www.baidu.com and 106.52.84.51 stays 106.52.84.51.
+// An empty answer means the domain cannot name a site and the caller must pass
+// an id.
 func deriveSiteID(domain string) string {
-	var b strings.Builder
-	b.Grow(len(domain))
-	lastHyphen := false
-	for _, r := range strings.ToLower(strings.TrimSpace(domain)) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			lastHyphen = false
-			continue
-		}
-		if !lastHyphen {
-			b.WriteByte('-')
-			lastHyphen = true
-		}
-	}
-	id := strings.Trim(b.String(), "-")
-	if len(id) > siteIDMaxLen {
-		// Trimming again keeps the cut from leaving a trailing hyphen.
-		id = strings.Trim(id[:siteIDMaxLen], "-")
+	id := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+	if !sitemodel.ValidSiteID(id) {
+		return ""
 	}
 	return id
 }

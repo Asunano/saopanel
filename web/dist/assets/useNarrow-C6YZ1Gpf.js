@@ -1,0 +1,1 @@
+import{b as i,E as s,F as c}from"./index-BagUmkJ_.js";function m(r=720){const o=`(max-width: ${r}px)`,a=i(typeof window<"u"&&window.matchMedia(o).matches);let e=null;function n(t){a.value=t?t.matches:!!e?.matches}return s(()=>{e=window.matchMedia(o),n(),e.addEventListener("change",n)}),c(()=>e?.removeEventListener("change",n)),a}export{m as u};

@@ -84,6 +84,46 @@ func TestNormalizeCategory(t *testing.T) {
 // but only with the settings they need. A php site without a PHP version and
 // a proxy site without an upstream are still refused - and refused with the
 // code that says why.
+// TestNormalizeAcceptsIPDomain: an IPv4 literal is a valid site name (nginx
+// server_name accepts it and the site id is the domain itself).
+func TestNormalizeAcceptsIPDomain(t *testing.T) {
+	s, err := Normalize(Site{
+		ID: "106.52.84.51", Domains: []string{"106.52.84.51"},
+		Runtime: RuntimeProxy, Upstream: "https://ai-one.losn.cc/",
+	}, "/opt/saopanel/www")
+	if err != nil {
+		t.Fatalf("Normalize IPv4 site: %v", err)
+	}
+	if len(s.Domains) != 1 || s.Domains[0] != "106.52.84.51" {
+		t.Fatalf("domains = %v, want 106.52.84.51", s.Domains)
+	}
+	for _, bad := range []string{"999.1.1.1", "01.2.3.4", "1.2.3.4.5"} {
+		if _, err := Normalize(Site{ID: "ip", Domains: []string{bad}, Runtime: RuntimeStatic},
+			"/opt/saopanel/www"); err == nil {
+			t.Fatalf("invalid IP domain %q was accepted", bad)
+		}
+	}
+}
+
+// TestNormalizeAcceptsHTTPSProxyUpstream: a reverse proxy site must be able to
+// name an external website, not only a bare host:port backend.
+func TestNormalizeAcceptsHTTPSProxyUpstream(t *testing.T) {
+	for _, upstream := range []string{
+		"https://ai-one.losn.cc/",
+		"https://example.com:8443/base/",
+		"http://127.0.0.1:9000",
+	} {
+		s, err := Normalize(Site{ID: "site", Domains: []string{"site.example"},
+			Runtime: RuntimeProxy, Upstream: upstream}, "")
+		if err != nil {
+			t.Fatalf("Normalize(%q): %v", upstream, err)
+		}
+		if s.Upstream != upstream {
+			t.Fatalf("Upstream = %q, want %q", s.Upstream, upstream)
+		}
+	}
+}
+
 func TestNormalizeRefusesWhatItCannotRender(t *testing.T) {
 	cases := []struct {
 		name string

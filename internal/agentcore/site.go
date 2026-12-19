@@ -25,7 +25,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -363,8 +362,8 @@ func (m *SiteManager) restore(path string, old []byte, existed bool) bool {
 }
 
 func (m *SiteManager) validate(id, root, conf string) error {
-	if !validSiteID(id) {
-		return errors.New("id must be 1-32 lowercase letters, digits or hyphens")
+	if !site.ValidSiteID(id) {
+		return errors.New("id must be a lowercase domain or name (letters, digits, dots or hyphens, max 253)")
 	}
 	if strings.TrimSpace(conf) == "" {
 		return errors.New("conf is empty")
@@ -385,6 +384,7 @@ func (m *SiteManager) validate(id, root, conf string) error {
 	return nil
 }
 
-var siteIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-
-func validSiteID(id string) bool { return siteIDPattern.MatchString(id) }
+// validSiteID keeps the manager's local name for the shared model rule: a site
+// id is its domain (www.example.com / 106.52.84.51) or a custom hostname-like
+// name, up to 253 characters; dots are part of the id, never path separators.
+func validSiteID(id string) bool { return site.ValidSiteID(id) }

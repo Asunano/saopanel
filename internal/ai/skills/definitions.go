@@ -38,7 +38,7 @@ func siteSkill() Skill {
 			"备份用 site.backups/site.backup.get/site.backup.create，site.backup.restore 会覆盖当前站点，执行前必须复述并逐次确认；" +
 			"站点删除 site.delete 进回收站（site.trash.list 查看、site.restore 恢复、site.purge 永久清除不可恢复）；" +
 			"数据库绑定用 site.databases/site.database.bind/site.database.unbind。" +
-			"id 是站点 slug（1–32 位小写字母/数字/连字符），可省略，由主域名派生（点替换为连字符）；" +
+			"id 是站点标识（通常就是主域名，如 www.baidu.com 或 106.52.84.51），可省略，由主域名原样派生；" +
 			"每一步报告实际返回的配置版本和失败原因，不要重复同一组参数重试。",
 		Tools: []string{"site.*"},
 		Checklist: []string{

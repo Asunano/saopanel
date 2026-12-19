@@ -263,7 +263,7 @@ func (r *Runner) siteProbeTool() tool.Tool {
 		Name: "site.probe", Title: "站点探测", Risk: tool.RiskRead, Idempotent: true,
 		Desc: "从节点回环地址探测站点是否可达（POST /v1/sites/{id}/probe），返回状态码/耗时。",
 		Schema: json.RawMessage(`{"type":"object","required":["id"],"properties":{
-			"id":{"type":"string","description":"站点 slug（1-32 位小写字母/数字/连字符）"}}}`),
+			"id":{"type":"string","description":"站点标识（通常就是域名，如 www.baidu.com）"}}}`),
 		Call: r.run("site", "site.probe", func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var a struct {
 				ID string `json:"id"`
